@@ -797,10 +797,12 @@ void D2D::GetTextSize(const wstring& text,
       lpSize->cx += (LONG)(overhangMetrics.left + 1);
     if (overhangMetrics.right > 0)
       lpSize->cx += (LONG)(overhangMetrics.right + 1);
-    if (overhangMetrics.top > 0)
-      lpSize->cy += (LONG)(overhangMetrics.top + 1);
-    if (overhangMetrics.bottom > 0)
-      lpSize->cy += (LONG)(overhangMetrics.bottom + 1);
+    // CENTER splits vertical padding evenly. Reserve twice the larger
+    // one-sided overhang, otherwise its excess is only half-covered.
+    const float vertical_overhang = std::max<float>(
+        0.0f, std::max<float>(overhangMetrics.top, overhangMetrics.bottom));
+    if (vertical_overhang > 0)
+      lpSize->cy += 2 * (LONG)std::ceil(vertical_overhang);
   }
 }
 
