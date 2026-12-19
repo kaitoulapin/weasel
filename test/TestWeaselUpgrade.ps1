@@ -14,14 +14,33 @@ $tipWeasel = '0804:{A3F4CDED-B1E9-41EE-9CA6-7B4D0DE6CB0A}{3D02CAB6-2B8E-4781-BA2
 $tipPinyin = '0804:{81D4E9C9-1D3B-41BC-9E6C-4B40BF79E35E}{FA550B04-5AD7-411F-A5AC-CA038EC515D7}'
 $registryPath = 'HKLM:\SOFTWARE\WOW6432Node\Rime\Weasel'
 
+function Write-SetupDiagnostics([int]$RootPid) {
+  try {
+    Write-Output ('PROCESS ROOT ' + $RootPid)
+    Get-CimInstance Win32_Process |
+      Where-Object {
+        $_.ProcessId -eq $RootPid -or $_.ParentProcessId -eq $RootPid -or
+        $_.Name -match 'Weasel|powershell'
+      } |
+      ForEach-Object {
+        Write-Output ('PROCESS ' + $_.ProcessId + ' ppid=' + $_.ParentProcessId + ' ' +
+          $_.Name + ' | ' + $_.CommandLine)
+      }
+    Get-Process | Where-Object { $_.MainWindowTitle } |
+      ForEach-Object { Write-Output ('WINDOW ' + $_.Id + ' ' + $_.ProcessName + ' | ' + $_.MainWindowTitle) }
+  } catch { Write-Output ('DIAG ERROR: ' + $_) }
+}
+
 function Invoke-Setup([string]$Path, [string]$Arguments) {
   Write-Output ('Running: ' + $Path + ' ' + $Arguments)
   # Start-Process in Windows PowerShell appends a space to the argument string.
   $process = [Diagnostics.Process]::Start($Path, $Arguments)
   # Wait only for setup; the server it starts is expected to keep running.
-  if (-not $process.WaitForExit(90000)) {
-    $process.Kill()
-    throw 'Setup timed out.'
+  $waited = 0
+  while (-not $process.WaitForExit(10000)) {
+    $waited += 10
+    Write-Output ('Still waiting after ' + $waited + 's: ' + $Path)
+    if ($waited -ge 90) { Write-SetupDiagnostics $process.Id; $process.Kill(); throw 'Setup timed out.' }
   }
   if ($process.ExitCode -ne 0) {
     throw ('Setup failed with exit code ' + $process.ExitCode)
