@@ -24,37 +24,84 @@
 
 namespace {
 
-#ifdef WEASEL_RUST_DEPLOYER
-// The GUI still owns the timing of maintenance and the shared mutex. Only
-// the transport is Rust; use the native pipe name and command definitions.
-class DeployerMaintenanceClient {
+// The Rust build uses the same maintenance scope as the standalone CLI.
+// A native-only build retains the original C++ pipe transport.
+class DeployerMaintenance {
  public:
-  bool Connect() {
-    if (!client_) {
-      const auto name = weasel::GetPipeName();
-      client_.reset(weasel_deployer_ipc_connect(name.data(), name.size()));
+  enum class State { Error = -1, Busy = 0, Acquired = 1 };
+
+  State Acquire() {
+#ifdef WEASEL_RUST_DEPLOYER
+    const auto name = weasel::GetPipeName();
+    int status = -1;
+    guard_.reset(
+        weasel_deployer_maintenance_acquire(name.data(), name.size(), &status));
+    return static_cast<State>(status);
+#else
+    mutex_ = CreateMutex(NULL, TRUE, L"WeaselDeployerMutex");
+    const DWORD status = GetLastError();
+    if (!mutex_)
+      return State::Error;
+    if (status == ERROR_ALREADY_EXISTS) {
+      Abandon();
+      return State::Busy;
     }
-    return client_ != nullptr;
+    return State::Acquired;
+#endif
   }
 
-  void StartMaintenance() {
-    weasel_deployer_ipc_send(client_.get(), WEASEL_IPC_START_MAINTENANCE);
+  void Begin() {
+#ifdef WEASEL_RUST_DEPLOYER
+    weasel_deployer_maintenance_begin(guard_.get());
+#else
+    if (client_.Connect()) {
+      LOG(INFO) << "Turning WeaselServer into maintenance mode.";
+      client_.StartMaintenance();
+    }
+#endif
   }
 
-  void EndMaintenance() {
-    weasel_deployer_ipc_send(client_.get(), WEASEL_IPC_END_MAINTENANCE);
+  void Finish() noexcept {
+#ifdef WEASEL_RUST_DEPLOYER
+    guard_.reset();
+#else
+    if (!mutex_)
+      return;
+    Abandon();
+    try {
+      if (client_.Connect()) {
+        LOG(INFO) << "Resuming service.";
+        client_.EndMaintenance();
+      }
+    } catch (...) {
+      // Cleanup must not throw, even if the Server disappears.
+    }
+#endif
   }
+
+  ~DeployerMaintenance() { Finish(); }
+
+#ifndef WEASEL_RUST_DEPLOYER
+  void Abandon() {
+    CloseHandle(mutex_);
+    mutex_ = nullptr;
+  }
+#endif
 
  private:
-  std::unique_ptr<WeaselMaintenanceClient, decltype(&weasel_deployer_ipc_close)>
-      client_{nullptr, weasel_deployer_ipc_close};
+#ifdef WEASEL_RUST_DEPLOYER
+  std::unique_ptr<WeaselMaintenance, decltype(&weasel_deployer_maintenance_close)>
+      guard_{nullptr, weasel_deployer_maintenance_close};
+#else
+  HANDLE mutex_ = nullptr;
+  weasel::Client client_;
+#endif
 };
 
+#ifdef WEASEL_RUST_DEPLOYER
 static_assert(sizeof(weasel::PipeMessage) == 12);
 static_assert(WEASEL_IPC_START_MAINTENANCE == 0x8009);
 static_assert(WEASEL_IPC_END_MAINTENANCE == 0x800a);
-#else
-using DeployerMaintenanceClient = weasel::Client;
 #endif
 
 #ifndef WEASEL_RUST_DEPLOYER
@@ -277,20 +324,6 @@ class WorkspaceMaintenance {
     }
   }
 
-  ~WorkspaceMaintenance() {
-    if (!mutex_)
-      return;
-    CloseHandle(mutex_);  // Release before resuming the Server.
-    try {
-      if (client_.Connect()) {
-        LOG(INFO) << "Resuming service.";
-        client_.EndMaintenance();
-      }
-    } catch (...) {
-      // Cleanup must not throw, even if the Server disappears.
-    }
-  }
-
  private:
   int Prepare() {
     bool report_errors = false;
@@ -299,15 +332,13 @@ class WorkspaceMaintenance {
     if (operation_ == MaintenanceOperation::Install &&
         !ConfigureWorkspace(true, &report_errors))
       return 0;
-    HANDLE mutex = CreateMutex(NULL, TRUE, L"WeaselDeployerMutex");
-    const DWORD status = GetLastError();
-    if (!mutex) {
+    const auto status = maintenance_.Acquire();
+    if (status == DeployerMaintenance::State::Error) {
       LOG(ERROR) << "Error creating WeaselDeployerMutex.";
       return 0;
     }
-    if (status == ERROR_ALREADY_EXISTS) {
+    if (status == DeployerMaintenance::State::Busy) {
       LOG(WARNING) << "another deployer process is running; aborting operation.";
-      CloseHandle(mutex);
       if (operation_ == MaintenanceOperation::Sync) {
         MSG_BY_IDS(IDS_STR_DEPLOYING_WAIT, IDS_STR_WEASEL,
                    MB_OK | MB_ICONINFORMATION);
@@ -317,17 +348,12 @@ class WorkspaceMaintenance {
       }
       return 0;
     }
-    mutex_ = mutex;
-    if (client_.Connect()) {
-      LOG(INFO) << "Turning WeaselServer into maintenance mode.";
-      client_.StartMaintenance();
-    }
+    maintenance_.Begin();
     return 1;
   }
 
   const MaintenanceOperation operation_;
-  HANDLE mutex_ = nullptr;
-  DeployerMaintenanceClient client_;
+  DeployerMaintenance maintenance_;
 };
 
 int RunRustMaintenance(MaintenanceOperation operation) {
@@ -358,14 +384,14 @@ int Configurator::RunRustSync() {
 #endif
 
 int Configurator::UpdateWorkspace(bool report_errors) {
-  HANDLE hMutex = CreateMutex(NULL, TRUE, L"WeaselDeployerMutex");
-  if (!hMutex) {
+  DeployerMaintenance maintenance;
+  const auto status = maintenance.Acquire();
+  if (status == DeployerMaintenance::State::Error) {
     LOG(ERROR) << "Error creating WeaselDeployerMutex.";
     return 1;
   }
-  if (GetLastError() == ERROR_ALREADY_EXISTS) {
+  if (status == DeployerMaintenance::State::Busy) {
     LOG(WARNING) << "another deployer process is running; aborting operation.";
-    CloseHandle(hMutex);
     if (report_errors) {
       // MessageBox(NULL,
       // L"正在執行另一項部署任務，方纔所做的修改將在輸入法再次啓動後生效。",
@@ -376,11 +402,7 @@ int Configurator::UpdateWorkspace(bool report_errors) {
     return 1;
   }
 
-  DeployerMaintenanceClient client;
-  if (client.Connect()) {
-    LOG(INFO) << "Turning WeaselServer into maintenance mode.";
-    client.StartMaintenance();
-  }
+  maintenance.Begin();
 
   {
     RimeApi* rime = rime_get_api();
@@ -390,24 +412,19 @@ int Configurator::UpdateWorkspace(bool report_errors) {
     rime->deploy_config_file("weasel.yaml", "config_version");
   }
 
-  CloseHandle(hMutex);  // should be closed before resuming service.
-
-  if (client.Connect()) {
-    LOG(INFO) << "Resuming service.";
-    client.EndMaintenance();
-  }
+  maintenance.Finish();
   return 0;
 }
 
 int Configurator::DictManagement() {
-  HANDLE hMutex = CreateMutex(NULL, TRUE, L"WeaselDeployerMutex");
-  if (!hMutex) {
+  DeployerMaintenance maintenance;
+  const auto status = maintenance.Acquire();
+  if (status == DeployerMaintenance::State::Error) {
     LOG(ERROR) << "Error creating WeaselDeployerMutex.";
     return 1;
   }
-  if (GetLastError() == ERROR_ALREADY_EXISTS) {
+  if (status == DeployerMaintenance::State::Busy) {
     LOG(WARNING) << "another deployer process is running; aborting operation.";
-    CloseHandle(hMutex);
     // MessageBox(NULL, L"正在執行另一項部署任務，請稍候再試。", L"【小狼毫】",
     // MB_OK | MB_ICONINFORMATION);
     MSG_BY_IDS(IDS_STR_DEPLOYING_WAIT, IDS_STR_WEASEL,
@@ -415,11 +432,7 @@ int Configurator::DictManagement() {
     return 1;
   }
 
-  DeployerMaintenanceClient client;
-  if (client.Connect()) {
-    LOG(INFO) << "Turning WeaselServer into maintenance mode.";
-    client.StartMaintenance();
-  }
+  maintenance.Begin();
 
   {
     RimeApi* rime = rime_get_api();
@@ -430,12 +443,7 @@ int Configurator::DictManagement() {
     dlg.DoModal();
   }
 
-  CloseHandle(hMutex);  // should be closed before resuming service.
-
-  if (client.Connect()) {
-    LOG(INFO) << "Resuming service.";
-    client.EndMaintenance();
-  }
+  maintenance.Finish();
   return 0;
 }
 
@@ -470,22 +478,18 @@ int Configurator::DictManagement(const std::vector<std::wstring>& args) {
   }
 #endif
 
-  HANDLE hMutex = CreateMutex(NULL, TRUE, L"WeaselDeployerMutex");
-  if (!hMutex) {
+  DeployerMaintenance maintenance;
+  const auto status = maintenance.Acquire();
+  if (status == DeployerMaintenance::State::Error) {
     LOG(ERROR) << "Error creating WeaselDeployerMutex.";
     return 1;
   }
-  if (GetLastError() == ERROR_ALREADY_EXISTS) {
+  if (status == DeployerMaintenance::State::Busy) {
     LOG(WARNING) << "another deployer process is running; aborting operation.";
-    CloseHandle(hMutex);
     return 1;
   }
 
-  DeployerMaintenanceClient client;
-  if (client.Connect()) {
-    LOG(INFO) << "Turning WeaselServer into maintenance mode.";
-    client.StartMaintenance();
-  }
+  maintenance.Begin();
 
 #ifdef WEASEL_RUST_DEPLOYER
   const int result = RunRustDictionaryCommand(action, first, second);
@@ -555,24 +559,19 @@ int Configurator::DictManagement(const std::vector<std::wstring>& args) {
   }
 #endif
 
-  CloseHandle(hMutex);  // should be closed before resuming service.
-
-  if (client.Connect()) {
-    LOG(INFO) << "Resuming service.";
-    client.EndMaintenance();
-  }
+  maintenance.Finish();
   return result;
 }
 
 int Configurator::SyncUserData() {
-  HANDLE hMutex = CreateMutex(NULL, TRUE, L"WeaselDeployerMutex");
-  if (!hMutex) {
+  DeployerMaintenance maintenance;
+  const auto status = maintenance.Acquire();
+  if (status == DeployerMaintenance::State::Error) {
     LOG(ERROR) << "Error creating WeaselDeployerMutex.";
     return 1;
   }
-  if (GetLastError() == ERROR_ALREADY_EXISTS) {
+  if (status == DeployerMaintenance::State::Busy) {
     LOG(WARNING) << "another deployer process is running; aborting operation.";
-    CloseHandle(hMutex);
     // MessageBox(NULL, L"正在執行另一項部署任務，請稍候再試。", L"【小狼毫】",
     // MB_OK | MB_ICONINFORMATION);
     MSG_BY_IDS(IDS_STR_DEPLOYING_WAIT, IDS_STR_WEASEL,
@@ -580,27 +579,20 @@ int Configurator::SyncUserData() {
     return 1;
   }
 
-  DeployerMaintenanceClient client;
-  if (client.Connect()) {
-    LOG(INFO) << "Turning WeaselServer into maintenance mode.";
-    client.StartMaintenance();
-  }
+  maintenance.Begin();
 
   {
     RimeApi* rime = rime_get_api();
     if (!rime->sync_user_data()) {
       LOG(ERROR) << "Error synching user data.";
-      CloseHandle(hMutex);
+#ifndef WEASEL_RUST_DEPLOYER
+      maintenance.Abandon();
+#endif
       return 1;
     }
     rime->join_maintenance_thread();
   }
 
-  CloseHandle(hMutex);  // should be closed before resuming service.
-
-  if (client.Connect()) {
-    LOG(INFO) << "Resuming service.";
-    client.EndMaintenance();
-  }
+  maintenance.Finish();
   return 0;
 }

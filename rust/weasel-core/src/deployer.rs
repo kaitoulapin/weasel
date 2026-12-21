@@ -2,13 +2,17 @@ pub(crate) mod cli;
 #[cfg(all(windows, feature = "deployer-exe"))]
 pub(crate) mod ipc;
 #[cfg(all(windows, feature = "deployer-exe"))]
+pub(crate) mod maintenance;
+#[cfg(all(windows, feature = "deployer-exe"))]
 pub(crate) mod process;
+#[cfg(all(windows, feature = "deploy-cli"))]
+pub(crate) mod profile;
 
 use std::path::PathBuf;
 
 use rime_api::{Deployer, Traits, errors::Result};
 
-pub(super) struct Settings<'a> {
+pub struct Settings<'a> {
     pub shared_data_dir: &'a str,
     pub user_data_dir: &'a str,
     pub log_dir: &'a str,
@@ -19,7 +23,7 @@ pub(super) struct Settings<'a> {
 }
 
 /// Applies Weasel's paths without starting librime's input service.
-pub(super) fn open(settings: Settings<'_>) -> Result<Deployer> {
+pub fn open(settings: Settings<'_>) -> Result<Deployer> {
     let mut traits = Traits::new();
     traits
         .set_shared_data_dir(settings.shared_data_dir)?
@@ -39,7 +43,7 @@ fn open_for_dictionary(settings: Settings<'_>) -> Result<Deployer> {
     Ok(deployer)
 }
 
-pub(super) fn deploy_workspace(runtime: &mut Deployer) -> Result<()> {
+pub fn deploy_workspace(runtime: &mut Deployer) -> Result<()> {
     // The existing command always attempts the frontend configuration after
     // deploying the workspace, even when the first native task returns false.
     let workspace = runtime.deploy_workspace();
@@ -49,25 +53,25 @@ pub(super) fn deploy_workspace(runtime: &mut Deployer) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn sync_user_data(runtime: &mut Deployer) -> Result<bool> {
+pub fn sync_user_data(runtime: &mut Deployer) -> Result<bool> {
     runtime.sync_user_data()
 }
 
-pub(super) fn user_dictionaries(settings: Settings<'_>) -> Result<Vec<String>> {
+pub fn user_dictionaries(settings: Settings<'_>) -> Result<Vec<String>> {
     open_for_dictionary(settings)?.user_dictionaries()
 }
 
-pub(super) fn backup_user_dictionary(settings: Settings<'_>, name: &str) -> Result<PathBuf> {
+pub fn backup_user_dictionary(settings: Settings<'_>, name: &str) -> Result<PathBuf> {
     open_for_dictionary(settings)?.backup_user_dictionary(name)
 }
 
-pub(super) enum Transfer<'a> {
+pub enum Transfer<'a> {
     Restore(&'a str),
     Export { name: &'a str, file: &'a str },
     Import { name: &'a str, file: &'a str },
 }
 
-pub(super) fn transfer(settings: Settings<'_>, operation: Transfer<'_>) -> Result<Option<usize>> {
+pub fn transfer(settings: Settings<'_>, operation: Transfer<'_>) -> Result<Option<usize>> {
     let mut deployer = open_for_dictionary(settings)?;
     match operation {
         Transfer::Restore(file) => {

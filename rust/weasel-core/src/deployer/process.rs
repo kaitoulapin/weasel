@@ -40,10 +40,10 @@ pub struct Exclusive {
 impl Exclusive {
     pub fn acquire() -> io::Result<Option<Self>> {
         // SAFETY: the Win32 name is a static NUL-terminated literal.
-        unsafe { Self::acquire_named(INSTANCE_NAME) }
+        unsafe { Self::acquire_raw(INSTANCE_NAME) }
     }
 
-    unsafe fn acquire_named(name: PCWSTR) -> io::Result<Option<Self>> {
+    pub(crate) unsafe fn acquire_raw(name: PCWSTR) -> io::Result<Option<Self>> {
         // SAFETY: the caller supplies a live, NUL-terminated UTF-16 name.
         // Null security attributes preserve the native caller's defaults.
         let handle = unsafe { CreateMutexW(null(), 1, name) };
@@ -99,7 +99,7 @@ mod tests {
         .chain([0])
         .collect();
         // SAFETY: the terminated name stays live during all three calls.
-        let acquire = || unsafe { Exclusive::acquire_named(name.as_ptr()).unwrap() };
+        let acquire = || unsafe { Exclusive::acquire_raw(name.as_ptr()).unwrap() };
         let first = acquire().unwrap();
         assert!(acquire().is_none());
         drop(first);

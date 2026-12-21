@@ -12,3 +12,15 @@ pub mod deployer_entry {
     pub use crate::deployer::process::{Exclusive, Sta};
     pub use crate::ffi::deployer_cli::weasel_deployer_parse_cli as parse_cli;
 }
+
+#[cfg(all(windows, feature = "deploy-cli"))]
+#[doc(hidden)]
+pub mod deploy_cli {
+    pub use crate::deployer::maintenance::Maintenance;
+    pub use crate::deployer::process::Exclusive;
+    pub use crate::deployer::profile::{Profile, pipe_name, version};
+    pub use crate::deployer::{
+        Transfer, backup_user_dictionary, deploy_workspace, open, sync_user_data, transfer,
+        user_dictionaries,
+    };
+}
