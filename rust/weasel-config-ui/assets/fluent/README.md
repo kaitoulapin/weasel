@@ -6,7 +6,7 @@ The SVGs are embedded into the Windows settings executable. No downloads are nee
 
 Local file | Upstream asset
 --- | ---
-home.svg | assets/Home/SVG/ic_fluent_home_32_color.svg
+wrench-screwdriver.svg | assets/Wrench Screwdriver/SVG/ic_fluent_wrench_screwdriver_32_color.svg
 text-edit-style.svg | assets/Text Edit Style/SVG/ic_fluent_text_edit_style_24_color.svg
 paint-brush.svg | assets/Paint Brush/SVG/ic_fluent_paint_brush_32_color.svg
 book-database.svg | assets/Book Database/SVG/ic_fluent_book_database_32_color.svg

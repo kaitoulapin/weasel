@@ -14,12 +14,12 @@ OpenCC data from its SDK. No CLI executable is required: the UI links the
 `weasel-config` Rust library directly. An ordinary `xmake build` does not
 build the experimental GPUI application.
 
-- **Overview:** redeploy and synchronize user data.
+- **Maintenance:** redeploy and synchronize user data.
 - **Input schemes:** enable schemes, reorder the switcher, and apply once.
 - **Appearance:** select independent light and dark candidate-window themes.
-- **Dictionaries:** explicitly load the list, back up a dictionary, or export
-  it to a text file using the native save dialog. For import and restore,
-  continue using [the CLI](CONFIG-CLI.md).
+- **Dictionaries:** the list loads when you open the page and can also be
+  refreshed manually. Back up a dictionary or export it using the native save
+  dialog. For import and restore, continue using [the CLI](CONFIG-CLI.md).
 
 Opening the window does not touch the profile. Operations run off the UI
 thread. Refreshing the dictionary list does not take maintenance locks or

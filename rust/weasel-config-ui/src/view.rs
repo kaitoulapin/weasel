@@ -9,7 +9,7 @@ use weasel_config::{Config, Error, SchemaSelection, ThemeSlot, Themes};
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Page {
     #[default]
-    Home,
+    Maintenance,
     Schemes,
     Themes,
     Dictionaries,
@@ -18,7 +18,7 @@ enum Page {
 impl Page {
     fn title(self) -> &'static str {
         match self {
-            Self::Home => "概览",
+            Self::Maintenance => "维护",
             Self::Schemes => "输入方案",
             Self::Themes => "外观",
             Self::Dictionaries => "用户词典",
@@ -27,7 +27,7 @@ impl Page {
 
     fn glyph(self) -> &'static str {
         match self {
-            Self::Home => "\u{e80f}",
+            Self::Maintenance => "\u{e90f}",
             Self::Schemes => "\u{e765}",
             Self::Themes => "\u{e771}",
             Self::Dictionaries => "\u{e7bc}",
@@ -39,12 +39,15 @@ impl Page {
             return None;
         }
 
-        static HOME: OnceLock<Arc<Image>> = OnceLock::new();
+        static MAINTENANCE: OnceLock<Arc<Image>> = OnceLock::new();
         static SCHEMES: OnceLock<Arc<Image>> = OnceLock::new();
         static THEMES: OnceLock<Arc<Image>> = OnceLock::new();
         static DICTIONARIES: OnceLock<Arc<Image>> = OnceLock::new();
         let (cache, svg): (&OnceLock<Arc<Image>>, &[u8]) = match self {
-            Self::Home => (&HOME, include_bytes!("../assets/fluent/home.svg")),
+            Self::Maintenance => (
+                &MAINTENANCE,
+                include_bytes!("../assets/fluent/wrench-screwdriver.svg"),
+            ),
             Self::Schemes => (
                 &SCHEMES,
                 include_bytes!("../assets/fluent/text-edit-style.svg"),
@@ -86,7 +89,7 @@ impl Page {
 
     fn section_title(self) -> &'static str {
         match self {
-            Self::Home => "维护",
+            Self::Maintenance => "维护操作",
             Self::Schemes => "已安装的输入方案",
             Self::Themes => "候选窗主题",
             Self::Dictionaries => "词典列表",
@@ -95,7 +98,7 @@ impl Page {
 
     fn description(self) -> &'static str {
         match self {
-            Self::Home => "配置你的小狼毫，或手动部署和同步 Rime 用户数据。",
+            Self::Maintenance => "重新部署小狼毫配置，或同步 Rime 用户数据。",
             Self::Schemes => "勾选要启用的方案，用 ↑ ↓ 调整切换顺序，再应用更改。",
             Self::Themes => "分别为系统浅色和深色模式选择候选窗主题。",
             Self::Dictionaries => "读取列表不会暂停小狼毫。备份或导出词典时会暂时进入维护模式。",
@@ -166,7 +169,7 @@ impl Settings {
             mica,
             colors,
             _color_updates: color_updates,
-            page: Page::Home,
+            page: Page::Maintenance,
             schemes: None,
             draft: Vec::new(),
             themes: None,
@@ -245,14 +248,14 @@ impl Settings {
         match page {
             Page::Schemes if self.schemes.is_none() => self.refresh(cx),
             Page::Themes if self.themes.is_none() => self.refresh(cx),
-            // Loading the dictionary list is an explicit refresh.
+            Page::Dictionaries => self.refresh(cx),
             _ => cx.notify(),
         }
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         match self.page {
-            Page::Home => {}
+            Page::Maintenance => {}
             Page::Schemes => self.run(cx, |config| config.schemes().map(Update::Schemes)),
             Page::Themes => self.run(cx, |config| config.themes().map(Update::Themes)),
             Page::Dictionaries => {
@@ -416,7 +419,7 @@ fn empty(text: &'static str, palette: &Palette) -> impl IntoElement {
 }
 
 impl Settings {
-    fn home(&self, p: &Palette, cx: &Context<Self>) -> AnyElement {
+    fn maintenance_page(&self, p: &Palette, cx: &Context<Self>) -> AnyElement {
         let mut content = div().flex().flex_col().gap_1();
         type Operation = fn(Config) -> weasel_config::Result<()>;
         let operations: [(_, _, _, _, _, Operation); 2] = [
@@ -692,7 +695,12 @@ impl Settings {
 
     fn dictionary_page(&self, p: &Palette, cx: &Context<Self>) -> AnyElement {
         let Some(names) = &self.dictionaries else {
-            return empty("点右上角「读取列表」开始。", p).into_any_element();
+            let message = if self.busy {
+                "正在读取词典列表…"
+            } else {
+                "尚未读取到词典列表。可点击「刷新」重试。"
+            };
+            return empty(message, p).into_any_element();
         };
         if names.is_empty() {
             return empty("此用户目录没有词典。", p).into_any_element();
@@ -757,9 +765,14 @@ impl Render for Settings {
             .gap_1()
             .px_2()
             .pt_3();
-        for (i, page) in [Page::Home, Page::Schemes, Page::Themes, Page::Dictionaries]
-            .into_iter()
-            .enumerate()
+        for (i, page) in [
+            Page::Maintenance,
+            Page::Schemes,
+            Page::Themes,
+            Page::Dictionaries,
+        ]
+        .into_iter()
+        .enumerate()
         {
             let selected = page == self.page;
             nav = nav.child(
@@ -836,15 +849,10 @@ impl Render for Settings {
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(self.page.title()),
         );
-        if self.page != Page::Home {
-            let button_label = if self.page == Page::Dictionaries && self.dictionaries.is_none() {
-                "读取列表"
-            } else {
-                "刷新"
-            };
+        if self.page != Page::Maintenance {
             header = header.child(button(
                 "refresh",
-                button_label,
+                "刷新",
                 ButtonStyle {
                     enabled: !self.busy,
                     primary: false,
@@ -912,13 +920,13 @@ impl Render for Settings {
                 .child(self.page.section_title()),
         );
         let content = match self.page {
-            Page::Home => self.home(&p, cx),
+            Page::Maintenance => self.maintenance_page(&p, cx),
             Page::Schemes => self.scheme_page(&p, cx),
             Page::Themes => self.theme_page(&p, cx),
             Page::Dictionaries => self.dictionary_page(&p, cx),
         };
         let page_name = match self.page {
-            Page::Home => "overview-list",
+            Page::Maintenance => "maintenance-list",
             Page::Schemes => "scheme-list",
             Page::Themes => "theme-list",
             Page::Dictionaries => "dictionary-list",
@@ -962,7 +970,12 @@ mod icon_tests {
     #[test]
     fn navigation_uses_color_images_unless_high_contrast_is_enabled() {
         let renderer = gpui::SvgRenderer::new(Arc::new(()));
-        for page in [Page::Home, Page::Schemes, Page::Themes, Page::Dictionaries] {
+        for page in [
+            Page::Maintenance,
+            Page::Schemes,
+            Page::Themes,
+            Page::Dictionaries,
+        ] {
             assert!(page.navigation_image(true).is_none());
             let image = page.navigation_image(false).unwrap();
             let rendered = image.to_image_data(renderer.clone()).unwrap();
