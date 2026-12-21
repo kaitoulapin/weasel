@@ -254,6 +254,9 @@ program_files:
       File "rime.dll"
       File "WinSparkle.dll"
     ${ElseIf} ${IsNativeAMD64}
+!ifdef WEASEL_CONFIG_UI
+      File "weasel-config-ui.exe"
+!endif
       File "WeaselDeployer.exe"
       File "WeaselServer.exe"
       File "rime.dll"

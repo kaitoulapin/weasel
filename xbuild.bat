@@ -176,9 +176,14 @@ if %build_arm64% == 1 (
   if errorlevel 1 goto error
 )
 xmake f -a x64 -m %build_config% %build_sdk_option%
+if errorlevel 1 goto error
 if %build_rebuild% == 1 ( xmake clean )
 xmake
 if errorlevel 1 goto error
+if %build_installer% == 1 (
+  xmake build weasel-config-ui
+  if errorlevel 1 goto error
+)
 xmake f -a x86 -m %build_config% %build_sdk_option%
 if %build_rebuild% == 1 ( xmake clean )
 xmake
@@ -198,6 +203,7 @@ if %build_installer% == 1 (
   /DWEASEL_VERSION=%WEASEL_VERSION% ^
   /DWEASEL_BUILD=%WEASEL_BUILD% ^
   /DPRODUCT_VERSION=%PRODUCT_VERSION% ^
+  /DWEASEL_CONFIG_UI ^
   output\install.nsi
   if errorlevel 1 goto error
 )

@@ -17,6 +17,8 @@ fn main() {
         WindowBackgroundAppearance, WindowBounds, WindowOptions, px, size,
     };
 
+    let page = view::Page::from_launch_args(std::env::args_os().skip(1));
+
     // GPUI uses DWMWA_SYSTEMBACKDROP_TYPE, available starting with Windows 11 22H2.
     let mica = windows_version::OsVersion::current().build >= 22621;
     let window_background = if mica {
@@ -39,7 +41,7 @@ fn main() {
                     }),
                     ..Default::default()
                 },
-                move |window, cx| cx.new(|cx| view::Settings::new(window, mica, cx)),
+                move |window, cx| cx.new(|cx| view::Settings::new(window, mica, page, cx)),
             );
             cx.spawn(async move |cx| {
                 if let Err(err) = window.await {

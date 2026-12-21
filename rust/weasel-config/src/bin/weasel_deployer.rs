@@ -70,6 +70,11 @@ fn main() -> std::process::ExitCode {
         // SAFETY: runs once on the main thread, before dispatch.
         unsafe { weasel_deployer_detach_console() };
     }
+    // Hand off before initializing Rime or taking the deployer lock. Settings
+    // enters maintenance only when the selected operation needs it.
+    if matches!(action, Action::DictionaryDialog) && open_dictionary_settings() {
+        return ExitCode::SUCCESS;
+    }
     // SAFETY: the native process setup is called once, on the main thread.
     if unsafe { weasel_deployer_prepare_native() } == 0 {
         return ExitCode::FAILURE;
@@ -91,6 +96,19 @@ fn main() -> std::process::ExitCode {
     // the single-instance handle, ATL and COM stay alive through dispatch.
     let result = unsafe { weasel_deployer_run_native(action, argv.as_ptr()) };
     ExitCode::from(u8::try_from(result).unwrap_or(1))
+}
+
+#[cfg(all(windows, not(feature = "deployer-atl-probe")))]
+fn open_dictionary_settings() -> bool {
+    use std::process::Command;
+
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    Command::new(exe.with_file_name("weasel-config-ui.exe"))
+        .args(["--page", "dictionaries"])
+        .spawn()
+        .is_ok()
 }
 
 #[cfg(not(windows))]

@@ -7,6 +7,7 @@ use gpui::{
     img, prelude::*, px,
 };
 use std::{
+    ffi::OsString,
     path::{Path, PathBuf},
     sync::{Arc, OnceLock},
 };
@@ -20,8 +21,8 @@ macro_rules! localized {
     }};
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum Page {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Page {
     #[default]
     Maintenance,
     Schemes,
@@ -30,6 +31,15 @@ enum Page {
 }
 
 impl Page {
+    pub(crate) fn from_launch_args(mut args: impl Iterator<Item = OsString>) -> Self {
+        match (args.next(), args.next(), args.next()) {
+            (Some(flag), Some(page), None) if flag == "--page" && page == "dictionaries" => {
+                Self::Dictionaries
+            }
+            _ => Self::default(),
+        }
+    }
+
     fn title(self) -> String {
         tr(match self {
             Self::Maintenance => "page-maintenance",
@@ -236,7 +246,7 @@ pub struct Settings {
 }
 
 impl Settings {
-    pub fn new(window: &Window, mica: bool, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(window: &Window, mica: bool, page: Page, cx: &mut Context<Self>) -> Self {
         let view = cx.weak_entity();
         // Once the window exits, there is no subprocess left to finish a
         // deployment. Keep it alive until the worker has resumed Weasel.
@@ -263,11 +273,11 @@ impl Settings {
                 }
             })
         });
-        Self {
+        let mut settings = Self {
             mica,
             colors,
             _color_updates: color_updates,
-            page: Page::Maintenance,
+            page,
             scrollbars: Default::default(),
             schemes: None,
             draft: Vec::new(),
@@ -277,7 +287,9 @@ impl Settings {
             busy: false,
             report: None,
             output_path: None,
-        }
+        };
+        settings.refresh(cx);
+        settings
     }
 
     fn run(
@@ -1239,4 +1251,18 @@ mod icon_tests {
             assert!(colors.len() >= 4, "missing SVG colors for {}", page.title());
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn dictionary_launch_link_selects_the_dictionary_page() {
+    let page = |args: &[&str]| Page::from_launch_args(args.iter().map(OsString::from));
+    assert_eq!(page(&[]), Page::Maintenance);
+    assert_eq!(page(&["--page", "dictionaries"]), Page::Dictionaries);
+    assert_eq!(page(&["--page"]), Page::Maintenance);
+    assert_eq!(page(&["--page", "unknown"]), Page::Maintenance);
+    assert_eq!(
+        page(&["--page", "dictionaries", "extra"]),
+        Page::Maintenance
+    );
 }

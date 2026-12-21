@@ -1,7 +1,12 @@
 # Weasel settings UI
 
-The experimental Windows x64 settings application is separate from
-`WeaselDeployer.exe`. It keeps the old installer and tray entry points intact.
+The Xmake installer bundles Weasel Settings on native x64 Windows 11.
+The tray and Start menu dictionary shortcuts still call
+`WeaselDeployer.exe /dict`, which opens Settings directly on the Dictionaries
+page. If Settings is missing or its process cannot be launched, the same
+entry opens the legacy dialog. Other `/dict` subcommands are unchanged.
+32-bit, ARM64, older Windows versions, and the MSBuild installer keep the
+legacy dialog.
 
 ```powershell
 xmake build weasel-config-ui
@@ -63,4 +68,5 @@ theme is active. The navigation states use the secondary and tertiary
 [WinUI subtle fills](https://github.com/microsoft/microsoft-ui-xaml/blob/main/controls/dev/NavigationView/NavigationView_themeresources.xaml)
 over the window background rather than a solid gray.
 
-There is no new installer wiring and no x86 UI target yet.
+For a manual build, use `weasel-config-ui.exe --page dictionaries` to open
+the dictionary page at launch.
