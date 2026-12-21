@@ -1,5 +1,6 @@
 target("weasel_core")
   set_kind("static")
+  add_packages("weasel-librime-sdk")
   on_build(function (target)
     import("lib.detect.find_tool")
     local cargo = assert(find_tool("cargo"), "install Rust with rustup (Cargo is required)")
@@ -13,7 +14,11 @@ target("weasel_core")
       "build", "--locked", "--manifest-path", path.join(crate_dir, "Cargo.toml"),
       "--target", triple, "--target-dir", cargo_dir,
       "--profile", profile
-    }, {envs = {CARGO_ENCODED_RUSTFLAGS = "-Ctarget-feature=+crt-static"}})
+    }, {envs = {
+      CARGO_ENCODED_RUSTFLAGS = "-Ctarget-feature=+crt-static",
+      -- Both halves must share the DLL, not independent librime runtimes.
+      LIBRIME_SYS_SDK_DIR = target:pkg("weasel-librime-sdk"):installdir()
+    }})
     local built = path.join(cargo_dir, triple, profile_dir, "weasel_core.lib")
     local output = target:targetfile()
     if not os.isfile(output) or os.mtime(built) > os.mtime(output) then

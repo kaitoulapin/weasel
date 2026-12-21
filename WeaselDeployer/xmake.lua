@@ -6,6 +6,7 @@ target("WeaselDeployer")
   if has_config("rust_style") then
     add_deps("weasel_core")
     add_rules("weasel.link-rust-style")
+    add_defines("WEASEL_RUST_DEPLOYER")
   end
   add_rules("add_rcfiles", "subcmd")
   add_links("imm32", "kernel32", "d2d1", "dwrite", "Shcore")

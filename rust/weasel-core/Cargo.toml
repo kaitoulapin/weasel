@@ -6,3 +6,7 @@ publish = false
 
 [lib]
 crate-type = ["staticlib"]
+
+[dependencies]
+# Local until the headless API has been validated in Weasel.
+rime-api = { package = "rime-api-xbuild", path = "../../../librime-rs-xbuild" }

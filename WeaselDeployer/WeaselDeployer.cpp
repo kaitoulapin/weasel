@@ -127,6 +127,10 @@ static int Run(int argc, wchar_t* argv[]) {
   }
 
   Configurator configurator;
+  if (!args.empty() && IsOption(args.front(), L"/dict")) {
+    return configurator.DictManagement(
+        std::vector<std::wstring>(args.begin() + 1, args.end()));
+  }
   configurator.Initialize();
 
   if (args.empty()) {
@@ -137,10 +141,6 @@ static int Run(int argc, wchar_t* argv[]) {
     return configurator.UpdateWorkspace();
   }
 
-  if (IsOption(args.front(), L"/dict")) {
-    return configurator.DictManagement(
-        std::vector<std::wstring>(args.begin() + 1, args.end()));
-  }
 
   if (IsOption(args.front(), L"/sync") && args.size() == 1) {
     return configurator.SyncUserData();

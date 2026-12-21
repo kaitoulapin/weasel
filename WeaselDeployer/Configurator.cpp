@@ -6,6 +6,9 @@
 #include "UIStyleSettingsDialog.h"
 #include "DictManagementDialog.h"
 #include <WeaselConstants.h>
+#ifdef WEASEL_RUST_DEPLOYER
+#include <WeaselDeployerRust.h>
+#endif
 #include <WeaselIPC.h>
 #include <WeaselIPCData.h>
 #include <WeaselUtility.h>
@@ -65,7 +68,10 @@ Configurator::Configurator() {
   CreateFileIfNotExist("weasel.custom.yaml");
 }
 
-void Configurator::Initialize() {
+namespace {
+
+template <typename Use>
+auto WithDeployerTraits(Use use) {
   RIME_STRUCT(RimeTraits, weasel_traits);
   std::string shared_dir = wtou8(WeaselSharedDataPath().wstring());
   std::string user_dir = wtou8(WeaselUserDataPath().wstring());
@@ -79,11 +85,47 @@ void Configurator::Initialize() {
   weasel_traits.app_name = "rime.weasel";
   std::string log_dir = WeaselLogPath().u8string();
   weasel_traits.log_dir = log_dir.c_str();
-  RimeApi* rime_api = rime_get_api();
-  assert(rime_api);
-  rime_api->setup(&weasel_traits);
-  LOG(INFO) << "WeaselDeployer reporting.";
-  rime_api->deployer_initialize(NULL);
+  return use(weasel_traits);
+}
+
+#ifdef WEASEL_RUST_DEPLOYER
+int WriteDictionaryList(void*, int kind, const char* text,
+                        size_t size) noexcept {
+  try {
+    const std::string value(text, size);
+    if (kind == 0) {
+      std::wcout << u8tow(value) << std::endl;
+    } else {
+      LOG(ERROR) << value;
+    }
+    return 1;
+  } catch (...) {
+    return 0;  // Do not let C++ exceptions unwind into Rust.
+  }
+}
+
+int ListUserDictionaries() {
+  return WithDeployerTraits([](RimeTraits& traits) {
+    const WeaselDeployerSettings settings{
+        traits.shared_data_dir, traits.user_data_dir, traits.log_dir,
+        traits.distribution_name, traits.distribution_code_name,
+        traits.distribution_version, traits.app_name};
+    return weasel_deployer_list_user_dictionaries(&settings, nullptr,
+                                                WriteDictionaryList);
+  });
+}
+#endif
+
+}  // namespace
+
+void Configurator::Initialize() {
+  WithDeployerTraits([](RimeTraits& traits) {
+    RimeApi* rime_api = rime_get_api();
+    assert(rime_api);
+    rime_api->setup(&traits);
+    LOG(INFO) << "WeaselDeployer reporting.";
+    rime_api->deployer_initialize(NULL);
+  });
 }
 
 static bool configure_switcher(RimeLeversApi* api,
@@ -230,6 +272,12 @@ int Configurator::DictManagement() {
 }
 
 int Configurator::DictManagement(const std::vector<std::wstring>& args) {
+#ifdef WEASEL_RUST_DEPLOYER
+  const bool rust_list = args.size() == 1 && IsDictCommand(args[0], L"list");
+  if (!rust_list)
+#endif
+    Initialize();
+
   if (args.empty()) {
     return DictManagement();
   }
@@ -270,65 +318,72 @@ int Configurator::DictManagement(const std::vector<std::wstring>& args) {
     client.StartMaintenance();
   }
 
-  RimeApi* rime = rime_get_api();
-  RimeLeversApi* api = GetLeversApi();
   int result = 0;
+#ifdef WEASEL_RUST_DEPLOYER
+  if (rust_list) {
+    result = ListUserDictionaries();
+  } else
+#endif
+  {
+    RimeApi* rime = rime_get_api();
+    RimeLeversApi* api = GetLeversApi();
 
-  if (!api) {
-    LOG(ERROR) << "Rime levers module is unavailable.";
-    result = 1;
-  } else if (RIME_API_AVAILABLE(rime, run_task)) {
-    rime->run_task("installation_update");
-  }
-
-  if (!result && list) {
-    RimeUserDictIterator iter = {0};
-    if (!api->user_dict_iterator_init(&iter)) {
-      LOG(ERROR) << "Failed to enumerate user dictionaries.";
+    if (!api) {
+      LOG(ERROR) << "Rime levers module is unavailable.";
       result = 1;
-    } else {
-      while (const char* dict = api->next_user_dict(&iter)) {
-        std::wcout << u8tow(dict) << std::endl;
+    } else if (RIME_API_AVAILABLE(rime, run_task)) {
+      rime->run_task("installation_update");
+    }
+
+    if (!result && list) {
+      RimeUserDictIterator iter = {0};
+      if (!api->user_dict_iterator_init(&iter)) {
+        LOG(ERROR) << "Failed to enumerate user dictionaries.";
+        result = 1;
+      } else {
+        while (const char* dict = api->next_user_dict(&iter)) {
+          std::wcout << u8tow(dict) << std::endl;
+        }
+        api->user_dict_iterator_destroy(&iter);
       }
-      api->user_dict_iterator_destroy(&iter);
-    }
-  } else if (!result && backup) {
-    const std::string dict_name = wtou8(args[1]);
-    if (!api->backup_user_dict(dict_name.c_str())) {
-      LOG(ERROR) << "Failed to backup user dictionary: " << dict_name;
-      result = 1;
-    } else {
-      const std::filesystem::path snapshot =
-          UserDataSyncDir(rime) / (args[1] + L".userdb.txt");
-      std::wcout << snapshot.wstring() << std::endl;
-    }
-  } else if (!result && restore) {
-    const std::string snapshot = wtou8(args[1]);
-    if (!api->restore_user_dict(snapshot.c_str())) {
-      LOG(ERROR) << "Failed to restore user dictionary: " << snapshot;
-      result = 1;
-    }
-  } else if (!result && export_dict) {
-    const std::string dict_name = wtou8(args[1]);
-    const std::string text_file = wtou8(args[2]);
-    const int count =
-        api->export_user_dict(dict_name.c_str(), text_file.c_str());
-    if (count < 0) {
-      LOG(ERROR) << "Failed to export user dictionary: " << dict_name;
-      result = 1;
-    } else {
-      std::wcout << count << std::endl;
-    }
-  } else if (!result && import_dict) {
-    const std::string dict_name = wtou8(args[1]);
-    const std::string text_file = wtou8(args[2]);
-    const int count =
-        api->import_user_dict(dict_name.c_str(), text_file.c_str());
-    if (count < 0) {
-      LOG(ERROR) << "Failed to import user dictionary: " << dict_name;
-      result = 1;
-    } else {
-      std::wcout << count << std::endl;
+    } else if (!result && backup) {
+      const std::string dict_name = wtou8(args[1]);
+      if (!api->backup_user_dict(dict_name.c_str())) {
+        LOG(ERROR) << "Failed to backup user dictionary: " << dict_name;
+        result = 1;
+      } else {
+        const std::filesystem::path snapshot =
+            UserDataSyncDir(rime) / (args[1] + L".userdb.txt");
+        std::wcout << snapshot.wstring() << std::endl;
+      }
+    } else if (!result && restore) {
+      const std::string snapshot = wtou8(args[1]);
+      if (!api->restore_user_dict(snapshot.c_str())) {
+        LOG(ERROR) << "Failed to restore user dictionary: " << snapshot;
+        result = 1;
+      }
+    } else if (!result && export_dict) {
+      const std::string dict_name = wtou8(args[1]);
+      const std::string text_file = wtou8(args[2]);
+      const int count =
+          api->export_user_dict(dict_name.c_str(), text_file.c_str());
+      if (count < 0) {
+        LOG(ERROR) << "Failed to export user dictionary: " << dict_name;
+        result = 1;
+      } else {
+        std::wcout << count << std::endl;
+      }
+    } else if (!result && import_dict) {
+      const std::string dict_name = wtou8(args[1]);
+      const std::string text_file = wtou8(args[2]);
+      const int count =
+          api->import_user_dict(dict_name.c_str(), text_file.c_str());
+      if (count < 0) {
+        LOG(ERROR) << "Failed to import user dictionary: " << dict_name;
+        result = 1;
+      } else {
+        std::wcout << count << std::endl;
+      }
     }
   }
 
