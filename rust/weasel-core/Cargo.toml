@@ -5,7 +5,18 @@ edition = "2024"
 publish = false
 
 [lib]
-crate-type = ["staticlib"]
+crate-type = ["staticlib", "rlib"]
+
+[features]
+deployer-exe = []
+
+[[bin]]
+name = "WeaselDeployer"
+path = "src/bin/weasel_deployer.rs"
+required-features = ["deployer-exe"]
+test = false
+bench = false
+doc = false
 
 [dependencies]
 # Local until the headless API has been validated in Weasel.

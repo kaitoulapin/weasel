@@ -2,6 +2,19 @@ use std::fmt::Write as _;
 use std::{env, fs, path::PathBuf};
 
 fn main() {
+    // Native object contents are not fingerprinted by cargo rustc's
+    // -Clink-arg values. Xmake supplies the files that can change in place.
+    const LINK_INPUTS: &str = "WEASEL_DEPLOYER_LINK_INPUTS";
+    println!("cargo:rerun-if-env-changed={LINK_INPUTS}");
+    if let Some(manifest) = env::var_os(LINK_INPUTS) {
+        let manifest = PathBuf::from(manifest);
+        println!("cargo:rerun-if-changed={}", manifest.display());
+        let contents = fs::read_to_string(manifest).expect("read Deployer native link inputs");
+        for input in contents.lines() {
+            println!("cargo:rerun-if-changed={input}");
+        }
+    }
+
     let source_path = "fields.inc";
     println!("cargo:rerun-if-changed={source_path}");
     let source = fs::read_to_string(source_path).expect("read the shared ABI field list");

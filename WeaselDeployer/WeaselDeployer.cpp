@@ -13,17 +13,7 @@ CAppModule _Module;
 #ifdef WEASEL_RUST_DEPLOYER
 #include <WeaselDeployerRust.h>
 
-static int Run(WeaselDeployerAction action, wchar_t* argv[]);
-
-static bool IsDictionaryCli(WeaselDeployerAction action) {
-  return action == WeaselDeployerAction::DictionaryHelp ||
-         action == WeaselDeployerAction::DictionaryUsageError ||
-         action == WeaselDeployerAction::DictionaryList ||
-         action == WeaselDeployerAction::DictionaryBackup ||
-         action == WeaselDeployerAction::DictionaryRestore ||
-         action == WeaselDeployerAction::DictionaryExport ||
-         action == WeaselDeployerAction::DictionaryImport;
-}
+static int Run(WeaselDeployerAction action, const wchar_t* const* argv);
 
 static int ShowHelp() {
   WCHAR msg[2048] = {0};
@@ -92,18 +82,21 @@ static void DetachGuiConsole() {
   FreeConsole();
 }
 
-int wmain(int argc, wchar_t* argv[]) {
 #ifdef WEASEL_RUST_DEPLOYER
-  const auto action = weasel_deployer_parse_cli(argc > 0 ? argc - 1 : 0,
-                                               argc > 0 ? argv + 1 : argv);
-  if (!IsDictionaryCli(action)) {
+extern "C" void weasel_deployer_detach_console() noexcept {
+  DetachGuiConsole();
+}
+
+extern "C" int weasel_deployer_run_native(
+    WeaselDeployerAction action, const wchar_t* const* argv) noexcept {
+  try {
 #else
+int wmain(int argc, wchar_t* argv[]) {
   if (!IsDictionaryCli(argc, argv)) {
-#endif
-    // The GUI entry points are launched from the tray or Explorer. Detach
-    // from the inherited or newly created console so those paths stay silent.
+    // GUI entry points should not retain the inherited console.
     DetachGuiConsole();
   }
+#endif
 
   HINSTANCE hInstance = GetModuleHandle(NULL);
   LoadWeaselLogLevelFromRegistry();
@@ -152,10 +145,15 @@ int wmain(int argc, wchar_t* argv[]) {
   ::CoUninitialize();
 
   return ret;
+#ifdef WEASEL_RUST_DEPLOYER
+  } catch (...) {
+    return 1;
+  }
+#endif
 }
 
 #ifdef WEASEL_RUST_DEPLOYER
-static int Run(WeaselDeployerAction action, wchar_t* argv[]) {
+static int Run(WeaselDeployerAction action, const wchar_t* const* argv) {
   using Action = WeaselDeployerAction;
   if (action == Action::Help)
     return ShowHelp();
@@ -185,10 +183,10 @@ static int Run(WeaselDeployerAction action, wchar_t* argv[]) {
       return configurator.RunRustDictionary(action, nullptr, nullptr);
     case Action::DictionaryBackup:
     case Action::DictionaryRestore:
-      return configurator.RunRustDictionary(action, argv[3], nullptr);
+      return configurator.RunRustDictionary(action, argv[2], nullptr);
     case Action::DictionaryExport:
     case Action::DictionaryImport:
-      return configurator.RunRustDictionary(action, argv[3], argv[4]);
+      return configurator.RunRustDictionary(action, argv[2], argv[3]);
     case Action::Help:
       break;
   }

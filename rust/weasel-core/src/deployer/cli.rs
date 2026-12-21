@@ -4,7 +4,7 @@ use std::ffi::CStr;
 /// executes the selected action; it does not interpret the arguments again.
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Action {
+pub enum Action {
     Configure = 0,
     Help = 1,
     Deploy = 2,

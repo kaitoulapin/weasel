@@ -1,3 +1,3 @@
 mod deployer;
-mod deployer_cli;
+pub(crate) mod deployer_cli;
 mod style;
