@@ -24,6 +24,39 @@
 
 namespace {
 
+#ifdef WEASEL_RUST_DEPLOYER
+// The GUI still owns the timing of maintenance and the shared mutex. Only
+// the transport is Rust; use the native pipe name and command definitions.
+class DeployerMaintenanceClient {
+ public:
+  bool Connect() {
+    if (!client_) {
+      const auto name = weasel::GetPipeName();
+      client_.reset(weasel_deployer_ipc_connect(name.data(), name.size()));
+    }
+    return client_ != nullptr;
+  }
+
+  void StartMaintenance() {
+    weasel_deployer_ipc_send(client_.get(), WEASEL_IPC_START_MAINTENANCE);
+  }
+
+  void EndMaintenance() {
+    weasel_deployer_ipc_send(client_.get(), WEASEL_IPC_END_MAINTENANCE);
+  }
+
+ private:
+  std::unique_ptr<WeaselMaintenanceClient, decltype(&weasel_deployer_ipc_close)>
+      client_{nullptr, weasel_deployer_ipc_close};
+};
+
+static_assert(sizeof(weasel::PipeMessage) == 12);
+static_assert(WEASEL_IPC_START_MAINTENANCE == 0x8009);
+static_assert(WEASEL_IPC_END_MAINTENANCE == 0x800a);
+#else
+using DeployerMaintenanceClient = weasel::Client;
+#endif
+
 #ifndef WEASEL_RUST_DEPLOYER
 constexpr int kDictCliUsageError = 2;
 
@@ -294,7 +327,7 @@ class WorkspaceMaintenance {
 
   const MaintenanceOperation operation_;
   HANDLE mutex_ = nullptr;
-  weasel::Client client_;
+  DeployerMaintenanceClient client_;
 };
 
 int RunRustMaintenance(MaintenanceOperation operation) {
@@ -343,7 +376,7 @@ int Configurator::UpdateWorkspace(bool report_errors) {
     return 1;
   }
 
-  weasel::Client client;
+  DeployerMaintenanceClient client;
   if (client.Connect()) {
     LOG(INFO) << "Turning WeaselServer into maintenance mode.";
     client.StartMaintenance();
@@ -382,7 +415,7 @@ int Configurator::DictManagement() {
     return 1;
   }
 
-  weasel::Client client;
+  DeployerMaintenanceClient client;
   if (client.Connect()) {
     LOG(INFO) << "Turning WeaselServer into maintenance mode.";
     client.StartMaintenance();
@@ -448,7 +481,7 @@ int Configurator::DictManagement(const std::vector<std::wstring>& args) {
     return 1;
   }
 
-  weasel::Client client;
+  DeployerMaintenanceClient client;
   if (client.Connect()) {
     LOG(INFO) << "Turning WeaselServer into maintenance mode.";
     client.StartMaintenance();
@@ -547,7 +580,7 @@ int Configurator::SyncUserData() {
     return 1;
   }
 
-  weasel::Client client;
+  DeployerMaintenanceClient client;
   if (client.Connect()) {
     LOG(INFO) << "Turning WeaselServer into maintenance mode.";
     client.StartMaintenance();

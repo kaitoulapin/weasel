@@ -87,3 +87,12 @@ extern "C" int weasel_deployer_sync_user_data(
     void* context,
     WeaselPrepareWorkspace prepare,
     WeaselDeployerWrite write);
+
+// An opaque, uniquely owned maintenance connection. The name is borrowed
+// UTF-16, without its terminator. A missing server returns nullptr.
+struct WeaselMaintenanceClient;
+extern "C" WeaselMaintenanceClient* weasel_deployer_ipc_connect(
+    const wchar_t* name, size_t len);
+extern "C" void weasel_deployer_ipc_send(WeaselMaintenanceClient* client,
+                                        uint32_t command);
+extern "C" void weasel_deployer_ipc_close(WeaselMaintenanceClient* client);

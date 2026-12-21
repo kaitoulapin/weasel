@@ -10,7 +10,10 @@ local function configure_deployer()
   end
   add_rules("add_rcfiles", "subcmd")
   add_links("imm32", "kernel32", "d2d1", "dwrite", "Shcore")
-  add_deps("WeaselIPC", "RimeWithWeasel", "WeaselUI")
+  if not has_config("rust_style") then
+    add_deps("WeaselIPC")
+  end
+  add_deps("RimeWithWeasel", "WeaselUI")
   add_files("$(projectdir)/xmake/PerMonitorHighDPIAware.manifest")
   add_ldflags("/DEBUG /OPT:ICF /LARGEADDRESSAWARE /ERRORREPORT:QUEUE")
   before_build(function(target)
