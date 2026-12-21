@@ -1,37 +1,40 @@
--- Git tags supply development versions. Keep VERSION in sync with releases
--- so archives and shallow checkouts without a reachable tag can also build.
+-- VERSION supplies the base release version. Git only adds build identity.
 local cached
+
+function base(projectdir)
+  local value = assert(io.readfile(path.join(projectdir, "VERSION")), "missing VERSION"):trim()
+  local major, minor, patch = value:match("^(%d+)%.(%d+)%.(%d+)$")
+  assert(major, "VERSION must contain major.minor.patch")
+  for _, component in ipairs({major, minor, patch}) do
+    assert(tonumber(component) <= 65535 and
+           (component == "0" or component:sub(1, 1) ~= "0"),
+           "VERSION components must be canonical unsigned 16-bit integers")
+  end
+  return value
+end
 
 function defines(projectdir)
   if cached then
     return cached
   end
-  local describe, base
+  local release = base(projectdir)
+  local major, minor, patch = release:match("^(%d+)%.(%d+)%.(%d+)$")
+  local describe
   try {
     function()
       describe = os.iorunv("git", {"-C", projectdir, "describe", "--tags", "--long",
         "--match", "[0-9]*.[0-9]*.[0-9]*", "--exclude", "*[^0-9.]*"}):trim()
     end
   }
-  local major, minor, patch, count, commit
+  local count, commit
   if describe then
-    major, minor, patch, count, commit =
-      describe:match("^(%d+)%.(%d+)%.(%d+)%-(%d+)%-g(%x+)$")
+    count, commit = describe:match("^%d+%.%d+%.%d+%-(%d+)%-g(%x+)$")
   end
-  if major then
-    base = table.concat({major, minor, patch}, ".")
-  else
-    base = assert(io.readfile(path.join(projectdir, "VERSION")), "missing VERSION"):trim()
-    major, minor, patch = base:match("^(%d+)%.(%d+)%.(%d+)$")
-    assert(major, "VERSION must contain major.minor.patch")
-    count = "0"
-  end
+  count = count or "0"
 
   -- VS_FIXEDFILEINFO stores each component in a 16-bit word.
-  for _, number in ipairs({major, minor, patch, count}) do
-    assert(tonumber(number) <= 65535, "Windows version components must fit in 16 bits")
-  end
-  local file = base .. "." .. count
+  assert(tonumber(count) <= 65535, "Windows build number must fit in 16 bits")
+  local file = release .. "." .. count
   local product = count ~= "0" and commit and (file .. "." .. commit) or file
   -- Values are preprocessing tokens. VERSIONINFO string fields stringize them
   -- in the .rc file instead of passing nested quotes through rc.exe.

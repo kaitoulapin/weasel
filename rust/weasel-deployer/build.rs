@@ -1,6 +1,10 @@
 use std::{env, fs, path::PathBuf};
 
+#[path = "../version.rs"]
+mod version;
+
 fn main() {
+    version::check();
     // Native object contents are not fingerprinted by cargo rustc's
     // -Clink-arg values. Xmake supplies the files that can change in place.
     const LINK_INPUTS: &str = "WEASEL_DEPLOYER_LINK_INPUTS";
@@ -25,31 +29,26 @@ fn embed_cli_icon() {
 
     const ICON: &str = "../../resource/weasel.ico";
     println!("cargo:rerun-if-changed={ICON}");
-    println!("cargo:rerun-if-changed=../../VERSION");
     println!("cargo:rerun-if-env-changed=WEASEL_BUILD_VERSION");
 
     // Keep Explorer's version in sync with the CLI's --version. The optional
     // revision hash is a product-version suffix, not a Win32 version component.
     let version = env::var("WEASEL_BUILD_VERSION")
         .unwrap_or_else(|_| include_str!("../../VERSION").trim().to_owned());
-    let mut fixed = 0u64;
-    let mut components = version.split('.');
-    for _ in 0..4 {
-        let component = components
-            .next()
-            .map(|value| {
-                value
-                    .parse::<u16>()
-                    .expect("invalid Weasel version component")
-            })
-            .unwrap_or(0);
-        fixed = (fixed << 16) | u64::from(component);
+    let mut components = [0u16; 4];
+    for (component, value) in components.iter_mut().zip(version.split('.')) {
+        *component = value.parse().expect("invalid Weasel version component");
     }
+    let [major, minor, patch, build] = components;
+    let file_version = format!("{major}.{minor}.{patch}.{build}");
+    let fixed = components.into_iter().fold(0u64, |version, component| {
+        (version << 16) | u64::from(component)
+    });
 
     WindowsResource::new()
         .set_icon(ICON)
         .set("FileDescription", "Weasel deployment CLI")
-        .set("FileVersion", &version)
+        .set("FileVersion", &file_version)
         .set("ProductVersion", &version)
         .set_version_info(VersionInfo::FILEVERSION, fixed)
         .set_version_info(VersionInfo::PRODUCTVERSION, fixed)

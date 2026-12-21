@@ -42,6 +42,11 @@ and the legacy switches, remains the entry point used by the installer and
 tray. The standalone CLI has no setup wizard.
 
 
+For a release, edit VERSION at the repository root and run xmake sync-version
+to update both internal Cargo packages and rust/Cargo.lock. Normal builds
+reject version drift and do not rewrite the manifest. Xmake adds the Git
+build count and revision to the EXE version, not to the Cargo package version.
+
 The Rust implementation and both Rust executable entry points live in
 rust/weasel-deployer. The C++ dialogs and their resources still live in
 WeaselDeployer. rust/weasel-core contains the shared style logic; building

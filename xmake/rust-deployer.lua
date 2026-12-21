@@ -74,7 +74,8 @@ rule("weasel.rust-deployer-exe")
     end
     local files = table.join(inputs, os.files(path.join(crate, "src", "**.rs")), {
       manifest, path.join(crate, "build.rs"),
-      path.join(workspace, "Cargo.toml"), path.join(workspace, "Cargo.lock")
+      path.join(workspace, "Cargo.toml"), path.join(workspace, "Cargo.lock"),
+      path.join(workspace, "version.rs"), path.join(project, "VERSION")
     })
     depend.on_changed(function()
       os.mkdir(cargo_dir)

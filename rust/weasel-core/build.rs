@@ -1,7 +1,11 @@
 use std::fmt::Write as _;
 use std::{env, fs, path::PathBuf};
 
+#[path = "../version.rs"]
+mod version;
+
 fn main() {
+    version::check();
     let source_path = "fields.inc";
     println!("cargo:rerun-if-changed={source_path}");
     let source = fs::read_to_string(source_path).expect("read the shared ABI field list");
