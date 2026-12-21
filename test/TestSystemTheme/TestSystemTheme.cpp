@@ -27,6 +27,7 @@ class Config {
   }
   ~Config() { api_->config_close(&config); }
   RimeConfig config{};
+
  private:
   RimeApi* api_ = rime_get_api();
 };
@@ -92,9 +93,10 @@ void TestResolution(const system_theme::Palette& real_palette) {
     }
   }
   unsigned int unchanged = 42;
-  Check(!ResolveThemeColor("system.unknown", COLOR_RGBA, &unchanged, snapshot) &&
-            unchanged == 42,
-        "unknown token should not assign a color");
+  Check(
+      !ResolveThemeColor("system.unknown", COLOR_RGBA, &unchanged, snapshot) &&
+          unchanged == 42,
+      "unknown token should not assign a color");
 
   Config config(kThemeYaml);
   PublishTestPalette(fixture);
@@ -124,7 +126,8 @@ void TestResolution(const system_theme::Palette& real_palette) {
   Check(static_cast<unsigned int>(fixed.hilited_mark_color) == 0xff275ec4 &&
             fixed.hilited_candidate_back_color == fixed.back_color,
         "system palette affected a literal color");
-  std::cout << "All tokens, formats, fallbacks and cached palette refresh passed\n";
+  std::cout
+      << "All tokens, formats, fallbacks and cached palette refresh passed\n";
 }
 
 void Capture(HWND hwnd, const fs::path& path, unsigned int expected) {
@@ -146,11 +149,12 @@ void Capture(HWND hwnd, const fs::path& path, unsigned int expected) {
   auto screen = GetDC(nullptr);
   auto mem = CreateCompatibleDC(screen);
   void* pixels = nullptr;
-  auto bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
+  auto bitmap =
+      CreateDIBSection(screen, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
   Check(screen && mem && bitmap && pixels, "capture allocation failed");
   auto old = SelectObject(mem, bitmap);
   const BOOL copied = BitBlt(mem, 0, 0, width, height, screen, rect.left,
-                            rect.top, SRCCOPY | CAPTUREBLT);
+                             rect.top, SRCCOPY | CAPTUREBLT);
   GdiFlush();
   std::vector<DWORD> frame(static_cast<size_t>(width) * height);
   std::copy_n(static_cast<DWORD*>(pixels), frame.size(), frame.begin());
@@ -164,14 +168,17 @@ void Capture(HWND hwnd, const fs::path& path, unsigned int expected) {
     return (v & 0xffffff) == rgb;
   });
   // Don't retain a frame if the actual candidate panel wasn't captured.
-  Check(copied && matches > 100, "capture does not contain the expected highlight");
+  Check(copied && matches > 100,
+        "capture does not contain the expected highlight");
   BITMAPFILEHEADER file_header{};
   file_header.bfType = 0x4d42;
   file_header.bfOffBits = sizeof(file_header) + sizeof(info.bmiHeader);
-  file_header.bfSize = file_header.bfOffBits + static_cast<DWORD>(frame.size() * 4);
+  file_header.bfSize =
+      file_header.bfOffBits + static_cast<DWORD>(frame.size() * 4);
   std::ofstream out(path, std::ios::binary);
   out.write(reinterpret_cast<const char*>(&file_header), sizeof(file_header));
-  out.write(reinterpret_cast<const char*>(&info.bmiHeader), sizeof(info.bmiHeader));
+  out.write(reinterpret_cast<const char*>(&info.bmiHeader),
+            sizeof(info.bmiHeader));
   out.write(reinterpret_cast<const char*>(frame.data()), frame.size() * 4);
   Check(out.good(), "failed to write capture");
 }
@@ -235,8 +242,8 @@ int wmain(int argc, wchar_t** argv) {
     auto settings = weasel::system_theme::OpenSettings();
     Check(settings.Get() != nullptr, "Windows UISettings3 unavailable");
     const auto palette = weasel::system_theme::ReadPalette(settings.Get());
-    std::cout << "Windows runtime palette: " << std::hex << palette[0]
-              << ", " << palette[3] << ", " << palette[6] << "\n";
+    std::cout << "Windows runtime palette: " << std::hex << palette[0] << ", "
+              << palette[3] << ", " << palette[6] << "\n";
     TestResolution(palette);
     if (argc == 2) {
       ShowAndCapture(argv[1], palette);

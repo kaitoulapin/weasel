@@ -199,8 +199,6 @@ int ServerImpl::Stop() {
   return 0;
 }
 
-
-
 int ServerImpl::Run() {
   // This workaround causes a VC internal error:
   // void PipeServer::Listen(ServerHandler handler);
