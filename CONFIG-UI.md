@@ -21,7 +21,9 @@ build the experimental GPUI application.
   refreshed manually. Use the actions next to a dictionary to back it up,
   export a text table, or import a text table into it. Use **Merge snapshot**
   in the header to merge into the dictionary named by the snapshot, without
-  selecting a dictionary first. File pickers do not pause input.
+  selecting a dictionary first. The file dialogs filter for tables or snapshots,
+  and exports suggest `<dictionary>_export.txt`. File pickers do not pause
+  input. Successful backups and exports offer **Show in File Explorer**.
 
 Opening the window does not touch the profile. Operations run off the UI
 thread. Refreshing the dictionary list does not take maintenance locks or

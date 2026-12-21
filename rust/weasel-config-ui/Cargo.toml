@@ -8,6 +8,7 @@ publish = false
 async-channel = "2.5.0"
 gpui = "0.3.0"
 gpui_platform = "0.3.0"
+rfd = { version = "0.18.0", default-features = false }
 weasel-config = { path = "../weasel-config", features = ["config-api"] }
 windows = { version = "0.101.0", features = ["Foundation", "UI_ViewManagement"] }
 windows-version = "0.101.0"

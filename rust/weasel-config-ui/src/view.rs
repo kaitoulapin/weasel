@@ -1,10 +1,13 @@
 use crate::appearance::{ColorWatch, Palette, SystemColors};
 use crate::scrollbar::Scrollbar;
 use gpui::{
-    AnyElement, Context, ElementId, Image, ImageFormat, PathPromptOptions, Render, SharedString,
-    Task, Window, div, img, prelude::*, px,
+    AnyElement, Context, ElementId, Image, ImageFormat, Render, SharedString, Task, Window, div,
+    img, prelude::*, px,
 };
-use std::sync::{Arc, OnceLock};
+use std::{
+    path::{Path, PathBuf},
+    sync::{Arc, OnceLock},
+};
 use weasel_config::{Config, Error, SchemaSelection, ThemeSlot, Themes};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -159,22 +162,42 @@ enum Update {
     SchemesApplied(Vec<String>),
     ThemesApplied(ThemeDraft),
     Done(String),
+    FileWritten { message: String, path: PathBuf },
 }
 
-enum DictionaryInput {
+enum DictionaryFile {
     MergeSnapshot,
     ImportTable(String),
+    ExportTable(String),
 }
 
-impl DictionaryInput {
-    fn prompt(&self) -> SharedString {
-        match self {
-            Self::MergeSnapshot => "选择要合并的词典快照".into(),
-            Self::ImportTable(name) => format!("选择要导入「{name}」的文本词表").into(),
-        }
+fn export_file_name(dictionary: &str) -> String {
+    format!("{dictionary}_export.txt")
+}
+
+impl DictionaryFile {
+    fn dialog(&self, window: &Window) -> rfd::AsyncFileDialog {
+        let dialog = rfd::AsyncFileDialog::new().set_parent(window);
+        let dialog = match self {
+            Self::MergeSnapshot => dialog
+                .set_title("选择要合并的词典快照")
+                .add_filter("词典快照 (*.userdb.txt)", &["userdb.txt"])
+                .add_filter(
+                    "旧版词典快照 (*.userdb.kct.snapshot)",
+                    &["userdb.kct.snapshot"],
+                ),
+            Self::ImportTable(name) => dialog
+                .set_title(format!("选择要导入「{name}」的文本词表"))
+                .add_filter("文本文件 (*.txt)", &["txt"]),
+            Self::ExportTable(name) => dialog
+                .set_title("导出文本词表")
+                .set_file_name(export_file_name(name))
+                .add_filter("文本文件 (*.txt)", &["txt"]),
+        };
+        dialog.add_filter("所有文件 (*.*)", &["*"])
     }
 
-    fn apply(self, config: Config, path: &std::path::Path) -> weasel_config::Result<Update> {
+    fn apply(self, config: Config, path: &Path) -> weasel_config::Result<Update> {
         match self {
             Self::MergeSnapshot => {
                 config.restore(path)?;
@@ -184,6 +207,13 @@ impl DictionaryInput {
             Self::ImportTable(name) => {
                 let count = config.import(&name, path)?;
                 Ok(Update::Done(format!("已向「{name}」导入 {count} 条。")))
+            }
+            Self::ExportTable(name) => {
+                let count = config.export(&name, path)?;
+                Ok(Update::FileWritten {
+                    message: format!("已导出 {count} 条：{}", path.display()),
+                    path: path.to_owned(),
+                })
             }
         }
     }
@@ -202,6 +232,7 @@ pub struct Settings {
     dictionaries: Option<Vec<String>>,
     busy: bool,
     report: Option<Result<String, String>>,
+    output_path: Option<PathBuf>,
 }
 
 impl Settings {
@@ -245,6 +276,7 @@ impl Settings {
             dictionaries: None,
             busy: false,
             report: None,
+            output_path: None,
         }
     }
 
@@ -257,6 +289,7 @@ impl Settings {
             return;
         }
         self.report = None;
+        self.output_path = None;
         self.busy = true;
 
         // A deployment or a named-pipe wait must not block the GPUI event loop.
@@ -306,6 +339,10 @@ impl Settings {
                         state.report = Some(Ok("主题已应用。".into()));
                     }
                     Ok(Update::Done(message)) => state.report = Some(Ok(message)),
+                    Ok(Update::FileWritten { message, path }) => {
+                        state.report = Some(Ok(message));
+                        state.output_path = Some(path);
+                    }
                     Err(Error::DeployerBusy | Error::MaintenanceBusy) => {
                         state.report = Some(Err(
                             "另一个小狼毫配置或维护操作正在运行。请稍后重试。".into(),
@@ -323,6 +360,7 @@ impl Settings {
     fn select_page(&mut self, page: Page, cx: &mut Context<Self>) {
         self.page = page;
         self.report = None;
+        self.output_path = None;
         match page {
             Page::Schemes if self.schemes.is_none() => self.refresh(cx),
             Page::Themes if self.themes.is_none() => self.refresh(cx),
@@ -342,66 +380,30 @@ impl Settings {
         }
     }
 
-    fn choose_export(&mut self, name: String, cx: &mut Context<Self>) {
+    fn choose_dictionary_file(
+        &mut self,
+        operation: DictionaryFile,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.busy {
             return;
         }
-        let directory = std::env::var_os("USERPROFILE")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir);
-        let picker = cx.prompt_for_new_path(&directory, Some("rime-dictionary.txt"));
+        let dialog = operation.dialog(window);
         self.busy = true;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let path = picker.await;
+            // The modal dialog only chooses a path. Maintenance starts after
+            // confirmation and never runs when the user cancels.
+            let file = match &operation {
+                DictionaryFile::ExportTable(_) => dialog.save_file().await,
+                _ => dialog.pick_file().await,
+            };
             let _ = this.update(cx, |state, cx| {
                 state.busy = false;
-                match path {
-                    Ok(Ok(Some(path))) => state.run(cx, move |config| {
-                        let count = config.export(&name, &path)?;
-                        Ok(Update::Done(format!(
-                            "已导出 {count} 条：{}",
-                            path.display()
-                        )))
-                    }),
-                    Ok(Ok(None)) => {}
-                    Ok(Err(err)) => state.report = Some(Err(format!("无法选择文件：{err}"))),
-                    Err(err) => state.report = Some(Err(format!("文件对话框已关闭：{err}"))),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn choose_dictionary_input(&mut self, input: DictionaryInput, cx: &mut Context<Self>) {
-        if self.busy {
-            return;
-        }
-
-        // The chooser is only UI state. Acquire maintenance after the user
-        // confirms a file, never while the dialog is open or on cancel.
-        let picker = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(input.prompt()),
-        });
-        self.busy = true;
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let selected = picker.await;
-            let _ = this.update(cx, |state, cx| {
-                state.busy = false;
-                match selected {
-                    Ok(Ok(Some(paths))) => {
-                        if let Some(path) = paths.into_iter().next() {
-                            state.run(cx, move |config| input.apply(config, &path));
-                        }
-                    }
-                    Ok(Ok(None)) => {}
-                    Ok(Err(error)) => state.report = Some(Err(format!("无法选择文件：{error}"))),
-                    Err(error) => state.report = Some(Err(format!("文件对话框已关闭：{error}"))),
+                if let Some(file) = file {
+                    let path = file.path().to_owned();
+                    state.run(cx, move |config| operation.apply(config, &path));
                 }
                 cx.notify();
             });
@@ -445,6 +447,37 @@ fn button_content(
     action: impl Fn(&mut Settings, &mut Context<Settings>) + 'static,
     cx: &Context<Settings>,
 ) -> impl IntoElement {
+    window_button_content(
+        id,
+        accessible_label,
+        content,
+        style,
+        palette,
+        move |state, _, cx| action(state, cx),
+        cx,
+    )
+}
+
+fn file_button(
+    id: impl Into<ElementId>,
+    label: &'static str,
+    style: ButtonStyle,
+    palette: &Palette,
+    action: impl Fn(&mut Settings, &Window, &mut Context<Settings>) + 'static,
+    cx: &Context<Settings>,
+) -> impl IntoElement {
+    window_button_content(id, label.into(), label, style, palette, action, cx)
+}
+
+fn window_button_content(
+    id: impl Into<ElementId>,
+    accessible_label: SharedString,
+    content: impl IntoElement,
+    style: ButtonStyle,
+    palette: &Palette,
+    action: impl Fn(&mut Settings, &Window, &mut Context<Settings>) + 'static,
+    cx: &Context<Settings>,
+) -> impl IntoElement {
     let fg = if !style.enabled {
         palette.muted
     } else if style.primary {
@@ -486,9 +519,9 @@ fn button_content(
                 })
                 .cursor_pointer()
                 .when(!style.primary, |el| el.hover(|s| s.bg(palette.hover)))
-                .on_click(cx.listener(move |state, _, _, cx| {
+                .on_click(cx.listener(move |state, _, window, cx| {
                     if !state.busy {
-                        action(state, cx);
+                        action(state, window, cx);
                     }
                 }))
         })
@@ -826,29 +859,37 @@ impl Settings {
                         move |state, cx| {
                             let name = backup.clone();
                             state.run(cx, move |config| {
-                                config
-                                    .backup(&name)
-                                    .map(|path| Update::Done(format!("已备份：{}", path.display())))
+                                config.backup(&name).map(|path| Update::FileWritten {
+                                    message: format!("已备份：{}", path.display()),
+                                    path,
+                                })
                             });
                         },
                         cx,
                     ))
-                    .child(button(
+                    .child(file_button(
                         ("export", i),
                         "导出文本",
                         style,
                         p,
-                        move |state, cx| state.choose_export(export.clone(), cx),
+                        move |state, window, cx| {
+                            state.choose_dictionary_file(
+                                DictionaryFile::ExportTable(export.clone()),
+                                window,
+                                cx,
+                            )
+                        },
                         cx,
                     ))
-                    .child(button(
+                    .child(file_button(
                         ("import", i),
                         "导入文本",
                         style,
                         p,
-                        move |state, cx| {
-                            state.choose_dictionary_input(
-                                DictionaryInput::ImportTable(import.clone()),
+                        move |state, window, cx| {
+                            state.choose_dictionary_file(
+                                DictionaryFile::ImportTable(import.clone()),
+                                window,
                                 cx,
                             );
                         },
@@ -965,7 +1006,7 @@ impl Render for Settings {
                 .child(self.page.title()),
         );
         if self.page == Page::Dictionaries {
-            header = header.child(button(
+            header = header.child(file_button(
                 "merge-dictionary-snapshot",
                 "合并快照",
                 ButtonStyle {
@@ -973,7 +1014,9 @@ impl Render for Settings {
                     primary: false,
                 },
                 &p,
-                |state, cx| state.choose_dictionary_input(DictionaryInput::MergeSnapshot, cx),
+                |state, window, cx| {
+                    state.choose_dictionary_file(DictionaryFile::MergeSnapshot, window, cx)
+                },
                 cx,
             ));
         }
@@ -1047,14 +1090,27 @@ impl Render for Settings {
                     .child(
                         div()
                             .id("operation-message")
-                            .w_full()
+                            .flex_1()
                             .min_w_0()
                             .whitespace_normal()
                             .overflow_x_hidden()
                             .overflow_y_scroll()
                             .max_h(px(84.))
                             .child(message.clone()),
-                    ),
+                    )
+                    .when_some(self.output_path.clone(), |card, path| {
+                        card.child(button(
+                            "reveal-dictionary-output",
+                            "在资源管理器中显示",
+                            ButtonStyle {
+                                enabled: true,
+                                primary: false,
+                            },
+                            &p,
+                            move |_, cx| cx.reveal_path(&path),
+                            cx,
+                        ))
+                    }),
             );
         }
         if let Some(controls) = self.page_controls(&p, cx) {
