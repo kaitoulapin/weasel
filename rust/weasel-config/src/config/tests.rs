@@ -1,0 +1,117 @@
+use super::*;
+
+#[test]
+fn operates_on_typed_configuration_in_an_isolated_profile() {
+    // Use unique local IPC names. The test never contacts the running Weasel.
+    let suffix = format!("{}-{:?}", std::process::id(), std::thread::current().id());
+    let mutex: Vec<u16> = format!("WeaselConfigTest-{suffix}")
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    let pipe: Vec<u16> = format!(r"\\.\pipe\WeaselConfigTest-{suffix}")
+        .encode_utf16()
+        .collect();
+    let run = |operation: &mut dyn FnMut() -> Result<()>| {
+        // SAFETY: mutex remains alive and NUL-terminated throughout the call.
+        let guard = unsafe { Maintenance::acquire_with_mutex(pipe.clone(), mutex.as_ptr()) }
+            .unwrap()
+            .expect("fixture lock was not released");
+        with_maintenance(guard, operation)
+    };
+    let root = tempfile::tempdir().unwrap();
+    let shared = root.path().join("data");
+    let user = root.path().join("user");
+    let log = root.path().join("log");
+    std::fs::create_dir(&shared).unwrap();
+    std::fs::create_dir(&user).unwrap();
+    std::fs::write(
+        shared.join("default.yaml"),
+        "config_version: '1.0'\nschema_list:\n  - schema: alpha\n",
+    )
+    .unwrap();
+    for id in ["alpha", "beta"] {
+        std::fs::write(shared.join(format!("{id}.schema.yaml")), format!(
+                "schema:\n  schema_id: {id}\n  name: {id}\n  version: '1.0'\nengine:\n  processors: [speller, selector, express_editor]\n  segmentors: [abc_segmentor, fallback_segmentor]\n  translators: [table_translator]\nspeller:\n  alphabet: abcdefghijklmnopqrstuvwxyz\ntranslator:\n  dictionary: {id}\n")).unwrap();
+        std::fs::write(
+            shared.join(format!("{id}.dict.yaml")),
+            format!("---\nname: {id}\nversion: '1.0'\nsort: by_weight\n...\n一\tyi\t1\n"),
+        )
+        .unwrap();
+    }
+    std::fs::write(shared.join("weasel.yaml"),
+            "config_version: '1.0'\nstyle:\n  color_scheme: paper\npreset_color_schemes:\n  paper:\n    name: Paper\n  dusk:\n    name: Dusk\n  snow:\n    name: Snow\n").unwrap();
+    let scheme_file = user.join("default.custom.yaml");
+    let theme_file = user.join("weasel.custom.yaml");
+    std::fs::write(&scheme_file, "patch:\n  'menu/page_size': 7\n").unwrap();
+    std::fs::write(&theme_file, "patch:\n  'style/font_point': 23\n").unwrap();
+
+    let profile = Profile::new(&shared, &user, &log, "Weasel test").unwrap();
+
+    run(&mut || deploy(&profile)).unwrap();
+    run(&mut || {
+        let schemes = read_schemes(&profile)?;
+        assert_eq!(schemes.enabled, ["alpha"]);
+        assert_eq!(
+            schemes
+                .available
+                .iter()
+                .map(|schema| schema.id.as_str())
+                .collect::<Vec<_>>(),
+            ["alpha", "beta"]
+        );
+        Ok(())
+    })
+    .unwrap();
+    assert!(
+        std::fs::read_to_string(user.join("build/weasel.yaml"))
+            .unwrap()
+            .contains("font_point: 23")
+    );
+    let before = std::fs::read(&scheme_file).unwrap();
+    for ids in [vec!["unknown".into()], vec!["alpha".into(), "alpha".into()]] {
+        assert!(run(&mut || write_schemes(&profile, &ids)).is_err());
+        assert_eq!(std::fs::read(&scheme_file).unwrap(), before);
+    }
+    run(&mut || write_schemes(&profile, &["beta".into(), "alpha".into()])).unwrap();
+    run(&mut || {
+        assert_eq!(read_schemes(&profile)?.enabled, ["beta", "alpha"]);
+        let themes = read_themes(&profile)?;
+        assert_eq!(themes.light.as_deref(), Some("paper"));
+        assert!(themes.dark.is_none());
+        assert_eq!(
+            themes
+                .available
+                .iter()
+                .map(|(id, _)| id.as_str())
+                .collect::<Vec<_>>(),
+            ["dusk", "paper", "snow"]
+        );
+        Ok(())
+    })
+    .unwrap();
+    assert!(
+        std::fs::read_to_string(&scheme_file)
+            .unwrap()
+            .contains("menu/page_size")
+    );
+
+    run(&mut || write_theme(&profile, ThemeSlot::Dark, "dusk")).unwrap();
+    run(&mut || write_theme(&profile, ThemeSlot::Light, "snow")).unwrap();
+    run(&mut || {
+        let themes = read_themes(&profile)?;
+        assert_eq!(themes.light.as_deref(), Some("snow"));
+        assert_eq!(themes.dark.as_deref(), Some("dusk"));
+        Ok(())
+    })
+    .unwrap();
+    let after = std::fs::read_to_string(&theme_file).unwrap();
+    assert!(after.contains("style/font_point"));
+    assert!(run(&mut || write_theme(&profile, ThemeSlot::Dark, "unknown")).is_err());
+    assert_eq!(std::fs::read_to_string(&theme_file).unwrap(), after);
+    std::fs::write(&theme_file, "patch: [malformed\n").unwrap();
+    assert!(run(&mut || write_theme(&profile, ThemeSlot::Dark, "snow")).is_err());
+    assert_eq!(
+        std::fs::read_to_string(&theme_file).unwrap(),
+        "patch: [malformed\n"
+    );
+}

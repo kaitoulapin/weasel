@@ -1,6 +1,12 @@
-# Weasel Deployer
+# Weasel configuration library
 
-This internal crate owns the deployment operations, maintenance IPC and Rust
+The Windows `config-api` feature exposes typed, blocking configuration methods
+on `Config`. The GUI and terminal are adapters over the same API; it does not
+spawn programs or interpret command output. Call it off the UI thread. The
+library resolves the installed profile on demand and holds the maintenance
+locks through librime shutdown and server resume.
+
+This internal crate also owns the maintenance IPC and Rust
 entry points for WeaselDeployer.exe and weasel-config.exe. The legacy dialogs
 and Win32 resources remain in the top-level WeaselDeployer directory.
 

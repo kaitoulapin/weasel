@@ -1,10 +1,13 @@
 use std::io;
+#[cfg(feature = "deployer-exe")]
 use std::marker::PhantomData;
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::ptr::null;
+#[cfg(feature = "deployer-exe")]
 use std::rc::Rc;
 
 use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+#[cfg(feature = "deployer-exe")]
 use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::core::PCWSTR;
@@ -12,8 +15,10 @@ use windows_sys::core::PCWSTR;
 const INSTANCE_NAME: PCWSTR = windows_sys::w!("WeaselDeployerExclusiveMutex");
 
 /// One successful COM initialization on this thread, including S_FALSE.
+#[cfg(feature = "deployer-exe")]
 pub struct Sta(PhantomData<Rc<()>>);
 
+#[cfg(feature = "deployer-exe")]
 impl Sta {
     pub fn new() -> Result<Self, i32> {
         // SAFETY: the first argument is reserved and must be null.
@@ -25,6 +30,7 @@ impl Sta {
     }
 }
 
+#[cfg(feature = "deployer-exe")]
 impl Drop for Sta {
     fn drop(&mut self) {
         // SAFETY: construction succeeded, and the guard cannot move threads.
@@ -66,9 +72,11 @@ impl Exclusive {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "deployer-exe")]
     use windows_sys::Win32::System::Com::COINIT_MULTITHREADED;
 
     #[test]
+    #[cfg(feature = "deployer-exe")]
     fn successful_sta_calls_balance_including_s_false() {
         std::thread::spawn(|| {
             let first = Sta::new().expect("initialize STA");

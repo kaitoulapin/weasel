@@ -3,7 +3,7 @@ use rime_api::{Deployer, SchemaSelection};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const GENERATOR: &str = "Weasel::Config";
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeSlot {
     Light,
     Dark,
@@ -18,6 +18,7 @@ impl ThemeSlot {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Themes {
     pub available: Vec<(String, String)>,
     pub light: Option<String>,
@@ -55,7 +56,7 @@ pub fn set_theme(runtime: &mut Deployer, slot: ThemeSlot, id: &str) -> Result<()
             .iter()
             .any(|preset| preset == id)
         {
-            return Err(format!("unknown theme {id:?}; use 'theme list'").into());
+            return Err(format!("unknown theme {id:?}").into());
         }
         let key = slot.key();
         if settings.string(key)?.as_deref() == Some(id) {
@@ -70,9 +71,7 @@ pub fn set_theme(runtime: &mut Deployer, slot: ThemeSlot, id: &str) -> Result<()
     runtime.deploy_config_file("weasel.yaml", "config_version")?;
     let settings = runtime.user_settings("weasel", GENERATOR)?;
     if settings.string(slot.key())?.as_deref() != Some(id) {
-        return Err(
-            "could not apply the theme; check the profile and run 'deploy' to retry".into(),
-        );
+        return Err("could not apply the theme; check the profile and redeploy to retry".into());
     }
     Ok(())
 }
@@ -87,7 +86,7 @@ pub fn set_schemas(runtime: &mut Deployer, ids: &[String]) -> Result<()> {
     }
     runtime.save_switcher_schemas(ids)?;
     if !runtime.deploy_workspace()? || runtime.switcher_schemas()?.enabled != ids {
-        return Err("scheme selection may have been saved, but deployment did not apply it; run 'deploy' to retry".into());
+        return Err("scheme selection may have been saved, but deployment did not apply it; redeploy to retry".into());
     }
     Ok(())
 }

@@ -1,13 +1,13 @@
 pub(crate) mod cli;
-#[cfg(all(windows, feature = "deploy-cli"))]
+#[cfg(all(windows, feature = "config-api"))]
 pub(crate) mod configuration;
-#[cfg(all(windows, feature = "deployer-exe"))]
+#[cfg(all(windows, feature = "windows-ipc"))]
 pub(crate) mod ipc;
-#[cfg(all(windows, feature = "deployer-exe"))]
+#[cfg(all(windows, feature = "windows-ipc"))]
 pub(crate) mod maintenance;
-#[cfg(all(windows, feature = "deployer-exe"))]
+#[cfg(all(windows, feature = "windows-ipc"))]
 pub(crate) mod process;
-#[cfg(all(windows, feature = "deploy-cli"))]
+#[cfg(all(windows, feature = "config-api"))]
 pub(crate) mod profile;
 
 use std::path::PathBuf;
@@ -39,7 +39,7 @@ pub fn open(settings: Settings<'_>) -> Result<Deployer> {
     Deployer::new(traits)
 }
 
-fn open_for_dictionary(settings: Settings<'_>) -> Result<Deployer> {
+pub(super) fn open_for_dictionary(settings: Settings<'_>) -> Result<Deployer> {
     let mut deployer = open(settings)?;
     let _ = deployer.update_installation();
     Ok(deployer)

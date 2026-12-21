@@ -4,14 +4,16 @@
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Write};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::path::Path;
 use std::process::Command;
 use std::ptr::null;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use clap::{Parser, Subcommand, ValueEnum};
 use unicode_width::UnicodeWidthStr;
-use weasel_deployer::deploy_cli::{
-    self, Exclusive, Maintenance, Profile, ThemeSlot, Transfer, pipe_name, version,
+use weasel_config::{
+    Config, ThemeSlot,
+    maintenance_cli::{Exclusive, Maintenance, pipe_name, version},
 };
 use windows_sys::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, GetLastError, WAIT_OBJECT_0, WAIT_TIMEOUT,
@@ -128,6 +130,16 @@ fn main() {
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 fn execute(action: Action) -> Result<i32> {
+    if !matches!(action, Action::Maintenance { .. }) {
+        let stdout = io::stdout();
+        let format = if stdout.is_terminal() {
+            ListFormat::Columns
+        } else {
+            ListFormat::Tsv
+        };
+        run_operation(action, Config, &mut stdout.lock(), format)?;
+        return Ok(0);
+    }
     // The foreground "enter" already holds the exclusive lock. "leave" signals
     // that owner, rather than racing a second maintenance transaction.
     if matches!(
@@ -143,7 +155,7 @@ fn execute(action: Action) -> Result<i32> {
     let Some(_exclusive) = Exclusive::acquire()? else {
         return Err("another Weasel deployer is running".into());
     };
-    let mut maintenance = Maintenance::acquire(pipe_name()?)?
+    let maintenance = Maintenance::acquire(pipe_name()?)?
         .ok_or("another Weasel maintenance operation is running")?;
     match action {
         Action::Maintenance {
@@ -161,20 +173,7 @@ fn execute(action: Action) -> Result<i32> {
         } => {
             return run_program(maintenance, &program);
         }
-        operation => {
-            let profile = Profile::installed()?;
-            maintenance.enter(false)?;
-            let stdout = io::stdout();
-            let format = if stdout.is_terminal() {
-                ListFormat::Columns
-            } else {
-                ListFormat::Tsv
-            };
-            let result = run_operation(operation, &profile, &mut stdout.lock(), format);
-            let resumed = maintenance.finish();
-            result?;
-            resumed?;
-        }
+        _ => unreachable!("profile operations are dispatched above"),
     }
     Ok(0)
 }
@@ -209,90 +208,69 @@ fn write_named_list(
 
 fn run_operation(
     action: Action,
-    profile: &Profile,
+    config: Config,
     out: &mut impl Write,
     format: ListFormat,
 ) -> Result<()> {
-    let settings = profile.settings()?;
     match action {
-        Action::Deploy => deploy_cli::deploy_workspace(&mut deploy_cli::open(settings)?)?,
-        Action::Sync => {
-            if !deploy_cli::sync_user_data(&mut deploy_cli::open(settings)?)? {
-                return Err("librime did not start user data synchronization".into());
-            }
-        }
+        Action::Deploy => config.deploy()?,
+        Action::Sync => config.sync()?,
         Action::Dict { command } => match command {
             Dictionary::List => {
-                for name in deploy_cli::user_dictionaries(settings)? {
+                for name in config.dictionaries()? {
                     writeln!(out, "{name}")?;
                 }
             }
-            Dictionary::Backup { name } => {
-                let path = deploy_cli::backup_user_dictionary(settings, &name)?;
-                writeln!(out, "{}", path.display())?;
+            Dictionary::Backup { name } => writeln!(out, "{}", config.backup(&name)?.display())?,
+            Dictionary::Restore { file } => config.restore(Path::new(&file))?,
+            Dictionary::Export { name, file } => {
+                writeln!(out, "{}", config.export(&name, Path::new(&file))?)?
             }
-            command => {
-                let transfer = match &command {
-                    Dictionary::Restore { file } => Transfer::Restore(file),
-                    Dictionary::Export { name, file } => Transfer::Export { name, file },
-                    Dictionary::Import { name, file } => Transfer::Import { name, file },
-                    _ => unreachable!("list and backup are handled above"),
-                };
-                if let Some(count) = deploy_cli::transfer(settings, transfer)? {
-                    writeln!(out, "{count}")?;
-                }
+            Dictionary::Import { name, file } => {
+                writeln!(out, "{}", config.import(&name, Path::new(&file))?)?
             }
         },
-        Action::Schema { command } => {
-            let mut runtime = deploy_cli::open(settings)?;
-            match command {
-                Schemes::List => {
-                    let mut available = deploy_cli::schemas(&mut runtime)?.available;
-                    available.sort_by(|left, right| left.id.cmp(&right.id));
-                    let rows = available
-                        .into_iter()
-                        .map(|schema| (schema.id, schema.name))
-                        .collect::<Vec<_>>();
-                    write_named_list(out, &rows, format)?;
-                }
-                Schemes::Selected => {
-                    for id in deploy_cli::schemas(&mut runtime)?.enabled {
-                        writeln!(out, "{id}")?;
-                    }
-                }
-                Schemes::Set { ids } => deploy_cli::set_schemas(&mut runtime, &ids)?,
+        Action::Schema { command } => match command {
+            Schemes::List => {
+                let rows = config
+                    .schemes()?
+                    .available
+                    .into_iter()
+                    .map(|schema| (schema.id, schema.name))
+                    .collect::<Vec<_>>();
+                write_named_list(out, &rows, format)?;
             }
-        }
-        Action::Theme { command } => {
-            let mut runtime = deploy_cli::open(settings)?;
-            match command {
-                Theme::List => {
-                    write_named_list(out, &deploy_cli::themes(&mut runtime)?.available, format)?;
+            Schemes::Selected => {
+                for id in config.schemes()?.enabled {
+                    writeln!(out, "{id}")?;
                 }
-                Theme::Show => {
-                    let themes = deploy_cli::themes(&mut runtime)?;
-                    writeln!(
-                        out,
-                        "light\t{}",
-                        themes.light.as_deref().unwrap_or("(unset)")
-                    )?;
-                    writeln!(
-                        out,
-                        "dark\t{}",
-                        themes.dark.as_deref().unwrap_or("(inherits light)")
-                    )?;
-                }
-                Theme::Set { mode, id } => deploy_cli::set_theme(
-                    &mut runtime,
-                    match mode {
-                        ThemeMode::Light => ThemeSlot::Light,
-                        ThemeMode::Dark => ThemeSlot::Dark,
-                    },
-                    &id,
-                )?,
             }
-        }
-        Action::Maintenance { .. } => unreachable!("maintenance does not open a Rime profile"),
+            Schemes::Set { ids } => config.set_schemes(&ids)?,
+        },
+        Action::Theme { command } => match command {
+            Theme::List => write_named_list(out, &config.themes()?.available, format)?,
+            Theme::Show => {
+                let themes = config.themes()?;
+                writeln!(
+                    out,
+                    "light\t{}",
+                    themes.light.as_deref().unwrap_or("(unset)")
+                )?;
+                writeln!(
+                    out,
+                    "dark\t{}",
+                    themes.dark.as_deref().unwrap_or("(inherits light)")
+                )?;
+            }
+            Theme::Set { mode, id } => config.set_theme(
+                match mode {
+                    ThemeMode::Light => ThemeSlot::Light,
+                    ThemeMode::Dark => ThemeSlot::Dark,
+                },
+                &id,
+            )?,
+        },
+        Action::Maintenance { .. } => unreachable!("manual maintenance is dispatched separately"),
     }
     Ok(())
 }
@@ -426,8 +404,6 @@ fn run_program(mut maintenance: Maintenance, program: &[OsString]) -> Result<i32
 mod tests {
     use super::*;
 
-    static PROFILE_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
     #[test]
     fn named_lists_align_display_width_without_changing_tsv() {
         let rows = [
@@ -479,121 +455,5 @@ mod tests {
         event.wait(&AtomicBool::new(false)).unwrap();
         drop(event);
         assert!(!ManualStop::signal(&name).unwrap());
-    }
-
-    #[test]
-    fn deploy_writes_only_to_an_isolated_rime_profile() {
-        let _guard = PROFILE_TESTS.lock().unwrap();
-        let root = tempfile::tempdir().unwrap();
-        let shared = root.path().join("data");
-        let user = root.path().join("user");
-        let log = root.path().join("log");
-        std::fs::create_dir(&shared).unwrap();
-        std::fs::write(
-            shared.join("default.yaml"),
-            "config_version: '1.0'\nschema_list: []\n",
-        )
-        .unwrap();
-        std::fs::write(
-            shared.join("weasel.yaml"),
-            "config_version: '1.0'\nstyle:\n  font_point: 23\n",
-        )
-        .unwrap();
-        let profile = Profile::new(&shared, &user, &log, "Weasel test").unwrap();
-
-        run_operation(Action::Deploy, &profile, &mut Vec::new(), ListFormat::Tsv).unwrap();
-        let built = std::fs::read_to_string(user.join("build").join("weasel.yaml")).unwrap();
-        assert!(built.contains("font_point: 23"));
-    }
-    #[test]
-    fn edits_scheme_order_and_each_theme_in_an_isolated_profile() {
-        let _guard = PROFILE_TESTS.lock().unwrap();
-        let root = tempfile::tempdir().unwrap();
-        let shared = root.path().join("data");
-        let user = root.path().join("user");
-        let log = root.path().join("log");
-        std::fs::create_dir(&shared).unwrap();
-        std::fs::create_dir(&user).unwrap();
-        std::fs::write(
-            shared.join("default.yaml"),
-            "config_version: '1.0'\nschema_list:\n  - schema: alpha\n",
-        )
-        .unwrap();
-        for id in ["alpha", "beta"] {
-            std::fs::write(shared.join(format!("{id}.schema.yaml")), format!(
-                "schema:\n  schema_id: {id}\n  name: {id}\n  version: '1.0'\nengine:\n  processors: [speller, selector, express_editor]\n  segmentors: [abc_segmentor, fallback_segmentor]\n  translators: [table_translator]\nspeller:\n  alphabet: abcdefghijklmnopqrstuvwxyz\ntranslator:\n  dictionary: {id}\n")).unwrap();
-            std::fs::write(
-                shared.join(format!("{id}.dict.yaml")),
-                format!("---\nname: {id}\nversion: '1.0'\nsort: by_weight\n...\n一\tyi\t1\n"),
-            )
-            .unwrap();
-        }
-        std::fs::write(shared.join("weasel.yaml"),
-            "config_version: '1.0'\nstyle:\n  color_scheme: paper\npreset_color_schemes:\n  paper:\n    name: Paper\n  dusk:\n    name: Dusk\n  snow:\n    name: Snow\n").unwrap();
-        let scheme_file = user.join("default.custom.yaml");
-        let theme_file = user.join("weasel.custom.yaml");
-        std::fs::write(&scheme_file, "patch:\n  'menu/page_size': 7\n").unwrap();
-        std::fs::write(&theme_file, "patch:\n  'style/font_point': 23\n").unwrap();
-
-        let profile = Profile::new(&shared, &user, &log, "Weasel test").unwrap();
-        let run = |argv: &[&str]| -> Result<String> {
-            let cli =
-                Cli::try_parse_from(std::iter::once("weasel-config").chain(argv.iter().copied()))?;
-            let mut out = Vec::new();
-            run_operation(cli.command, &profile, &mut out, ListFormat::Tsv)?;
-            Ok(String::from_utf8(out)?)
-        };
-
-        run(&["deploy"]).unwrap();
-        assert_eq!(
-            run(&["schema", "list"]).unwrap(),
-            "alpha\talpha\nbeta\tbeta\n"
-        );
-        assert_eq!(run(&["schema", "selected"]).unwrap(), "alpha\n");
-        let before = std::fs::read(&scheme_file).unwrap();
-        for ids in [
-            &["schema", "set", "unknown"][..],
-            &["schema", "set", "alpha", "alpha"][..],
-        ] {
-            assert!(run(ids).is_err());
-            assert_eq!(std::fs::read(&scheme_file).unwrap(), before);
-        }
-        run(&["schema", "set", "beta", "alpha"]).unwrap();
-        assert_eq!(run(&["schema", "selected"]).unwrap(), "beta\nalpha\n");
-        assert!(
-            std::fs::read_to_string(&scheme_file)
-                .unwrap()
-                .contains("menu/page_size")
-        );
-
-        assert_eq!(
-            run(&["theme", "list"]).unwrap(),
-            "dusk\tDusk\npaper\tPaper\nsnow\tSnow\n"
-        );
-        assert_eq!(
-            run(&["theme", "show"]).unwrap(),
-            "light\tpaper\ndark\t(inherits light)\n"
-        );
-        run(&["theme", "set", "dark", "dusk"]).unwrap();
-        assert_eq!(
-            run(&["theme", "show"]).unwrap(),
-            "light\tpaper\ndark\tdusk\n"
-        );
-        run(&["theme", "set", "light", "snow"]).unwrap();
-        assert_eq!(
-            run(&["theme", "show"]).unwrap(),
-            "light\tsnow\ndark\tdusk\n"
-        );
-        let after = std::fs::read_to_string(&theme_file).unwrap();
-        assert!(after.contains("style/font_point"));
-        assert!(run(&["theme", "set", "dark", "unknown"]).is_err());
-        assert_eq!(std::fs::read_to_string(&theme_file).unwrap(), after);
-
-        std::fs::write(&theme_file, "patch: [malformed\n").unwrap();
-        assert!(run(&["theme", "set", "dark", "snow"]).is_err());
-        assert_eq!(
-            std::fs::read_to_string(&theme_file).unwrap(),
-            "patch: [malformed\n"
-        );
     }
 }

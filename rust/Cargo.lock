@@ -5481,12 +5481,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "weasel-config"
+version = "0.18.0"
+dependencies = [
+ "clap",
+ "rime-api-xbuild",
+ "tempfile",
+ "thiserror",
+ "unicode-width",
+ "windows-sys 0.101.0",
+ "winresource",
+]
+
+[[package]]
 name = "weasel-config-ui"
 version = "0.18.0"
 dependencies = [
  "async-channel",
  "gpui",
  "gpui_platform",
+ "weasel-config",
  "windows 0.101.0",
  "windows-version 0.101.0",
  "winresource",
@@ -5495,18 +5509,6 @@ dependencies = [
 [[package]]
 name = "weasel-core"
 version = "0.18.0"
-
-[[package]]
-name = "weasel-deployer"
-version = "0.18.0"
-dependencies = [
- "clap",
- "rime-api-xbuild",
- "tempfile",
- "unicode-width",
- "windows-sys 0.101.0",
- "winresource",
-]
 
 [[package]]
 name = "web-sys"

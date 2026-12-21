@@ -4,8 +4,6 @@
 #[cfg(windows)]
 mod appearance;
 #[cfg(windows)]
-mod backend;
-#[cfg(windows)]
 mod view;
 
 #[cfg(windows)]
@@ -15,7 +13,6 @@ fn main() {
         WindowBackgroundAppearance, WindowBounds, WindowOptions, px, size,
     };
 
-    let exe = std::env::current_exe().expect("could not locate the settings executable");
     // GPUI uses DWMWA_SYSTEMBACKDROP_TYPE, available starting with Windows 11 22H2.
     let mica = windows_version::OsVersion::current().build >= 22621;
     let window_background = if mica {
@@ -26,7 +23,6 @@ fn main() {
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
-            let cli = backend::Cli::beside(&exe);
             let bounds = Bounds::centered(None, size(px(960.), px(680.)), cx);
             let window = cx.open_window(
                 WindowOptions {
@@ -39,7 +35,7 @@ fn main() {
                     }),
                     ..Default::default()
                 },
-                move |_, cx| cx.new(|cx| view::Settings::new(cli, mica, cx)),
+                move |window, cx| cx.new(|cx| view::Settings::new(window, mica, cx)),
             );
             cx.spawn(async move |cx| {
                 if let Err(err) = window.await {

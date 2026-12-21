@@ -1,12 +1,10 @@
-use crate::{
-    appearance::{ColorWatch, Palette, SystemColors},
-    backend::{Cli, Entry, Result, Schemes, Slot, Themes},
-};
+use crate::appearance::{ColorWatch, Palette, SystemColors};
 use gpui::{
     AnyElement, Context, ElementId, Image, ImageFormat, Render, SharedString, Task, Window, div,
     img, prelude::*, px,
 };
 use std::sync::{Arc, OnceLock};
+use weasel_config::{Config, Error, SchemaSelection, ThemeSlot, Themes};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Page {
@@ -105,33 +103,45 @@ impl Page {
     }
 }
 
+fn slot_label(slot: ThemeSlot) -> &'static str {
+    match slot {
+        ThemeSlot::Light => "浅色",
+        ThemeSlot::Dark => "深色",
+    }
+}
+
 enum Update {
-    Schemes(Schemes),
+    Schemes(SchemaSelection),
     Themes(Themes),
     Dictionaries(Vec<String>),
     SchemesApplied(Vec<String>),
-    ThemeApplied(Slot, String),
+    ThemeApplied(ThemeSlot, String),
     Done(String),
 }
 
 pub struct Settings {
-    cli: Cli,
     mica: bool,
     colors: SystemColors,
     _color_updates: Option<Task<()>>,
     page: Page,
-    schemes: Option<Schemes>,
+    schemes: Option<SchemaSelection>,
     draft: Vec<String>,
     themes: Option<Themes>,
-    slot: Slot,
+    slot: ThemeSlot,
     pending_theme: Option<String>,
     dictionaries: Option<Vec<String>>,
     busy: bool,
-    report: Option<Result<String>>,
+    report: Option<Result<String, String>>,
 }
 
 impl Settings {
-    pub fn new(cli: Cli, mica: bool, cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &Window, mica: bool, cx: &mut Context<Self>) -> Self {
+        let view = cx.weak_entity();
+        // Once the window exits, there is no subprocess left to finish a
+        // deployment. Keep it alive until the worker has resumed Weasel.
+        window.on_window_should_close(cx, move |_, cx| {
+            view.upgrade().is_none_or(|view| !view.read(cx).busy)
+        });
         let mut colors = SystemColors::default();
         let color_updates = ColorWatch::new().map(|(watch, updates)| {
             colors = watch.read();
@@ -153,7 +163,6 @@ impl Settings {
             })
         });
         Self {
-            cli,
             mica,
             colors,
             _color_updates: color_updates,
@@ -161,7 +170,7 @@ impl Settings {
             schemes: None,
             draft: Vec::new(),
             themes: None,
-            slot: Slot::Light,
+            slot: ThemeSlot::Light,
             pending_theme: None,
             dictionaries: None,
             busy: false,
@@ -172,19 +181,19 @@ impl Settings {
     fn run(
         &mut self,
         cx: &mut Context<Self>,
-        operation: impl FnOnce(Cli) -> Result<Update> + Send + 'static,
+        operation: impl FnOnce(Config) -> weasel_config::Result<Update> + Send + 'static,
     ) {
         if self.busy {
             return;
         }
         self.report = None;
         self.busy = true;
-        let cli = self.cli.clone();
+
         // A deployment or a named-pipe wait must not block the GPUI event loop.
-        // Run only one CLI command sequence at a time to avoid mutex conflicts.
+        // Only one operation runs at a time; the library owns the native locks.
         let job = cx
             .background_executor()
-            .spawn(async move { operation(cli) });
+            .spawn(async move { operation(Config) });
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |state, cx| {
@@ -206,17 +215,22 @@ impl Settings {
                         state.report = Some(Ok("输入方案已应用。".into()));
                     }
                     Ok(Update::ThemeApplied(slot, id)) => {
-                        if let Some(themes) = &mut state.themes
-                            && let Some(entry) =
-                                themes.current.iter_mut().find(|e| e.id == slot.arg())
-                        {
-                            entry.label = id;
+                        if let Some(themes) = &mut state.themes {
+                            match slot {
+                                ThemeSlot::Light => themes.light = Some(id),
+                                ThemeSlot::Dark => themes.dark = Some(id),
+                            }
                         }
                         state.pending_theme = None;
-                        state.report = Some(Ok(format!("{}主题已应用。", slot.label())));
+                        state.report = Some(Ok(format!("{}主题已应用。", slot_label(slot))));
                     }
                     Ok(Update::Done(message)) => state.report = Some(Ok(message)),
-                    Err(err) => state.report = Some(Err(err)),
+                    Err(Error::DeployerBusy | Error::MaintenanceBusy) => {
+                        state.report = Some(Err(
+                            "另一个小狼毫配置或维护操作正在运行。请稍后重试。".into(),
+                        ));
+                    }
+                    Err(err) => state.report = Some(Err(err.to_string())),
                 }
                 cx.notify();
             });
@@ -239,9 +253,11 @@ impl Settings {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         match self.page {
             Page::Home => {}
-            Page::Schemes => self.run(cx, |cli| cli.schemes().map(Update::Schemes)),
-            Page::Themes => self.run(cx, |cli| cli.themes().map(Update::Themes)),
-            Page::Dictionaries => self.run(cx, |cli| cli.dictionaries().map(Update::Dictionaries)),
+            Page::Schemes => self.run(cx, |config| config.schemes().map(Update::Schemes)),
+            Page::Themes => self.run(cx, |config| config.themes().map(Update::Themes)),
+            Page::Dictionaries => {
+                self.run(cx, |config| config.dictionaries().map(Update::Dictionaries))
+            }
         }
     }
 
@@ -260,8 +276,8 @@ impl Settings {
             let _ = this.update(cx, |state, cx| {
                 state.busy = false;
                 match path {
-                    Ok(Ok(Some(path))) => state.run(cx, move |cli| {
-                        let count = cli.export(&name, &path)?;
+                    Ok(Ok(Some(path))) => state.run(cx, move |config| {
+                        let count = config.export(&name, &path)?;
                         Ok(Update::Done(format!(
                             "已导出 {count} 条：{}",
                             path.display()
@@ -277,13 +293,12 @@ impl Settings {
         .detach();
     }
 
-    fn current_theme(&self, slot: Slot) -> Option<&str> {
-        self.themes
-            .as_ref()?
-            .current
-            .iter()
-            .find(|item| item.id == slot.arg())
-            .map(|item| item.label.as_str())
+    fn current_theme(&self, slot: ThemeSlot) -> Option<&str> {
+        let themes = self.themes.as_ref()?;
+        match slot {
+            ThemeSlot::Light => themes.light.as_deref(),
+            ThemeSlot::Dark => themes.dark.as_deref(),
+        }
     }
 }
 
@@ -403,13 +418,15 @@ fn empty(text: &'static str, palette: &Palette) -> impl IntoElement {
 impl Settings {
     fn home(&self, p: &Palette, cx: &Context<Self>) -> AnyElement {
         let mut content = div().flex().flex_col().gap_1();
-        for (cmd, glyph, title, description, done) in [
+        type Operation = fn(Config) -> weasel_config::Result<()>;
+        let operations: [(_, _, _, _, _, Operation); 2] = [
             (
                 "deploy",
                 "\u{e72c}",
                 "重新部署",
                 "重建输入方案和小狼毫配置",
                 "部署完成。",
+                Config::deploy,
             ),
             (
                 "sync",
@@ -417,14 +434,16 @@ impl Settings {
                 "同步用户数据",
                 "生成并合并 Rime 同步快照",
                 "同步完成。",
+                Config::sync,
             ),
-        ] {
+        ];
+        for (id, glyph, title, description, done, operation) in operations {
             content = content.child(
                 card(p)
                     .child(fluent_icon(glyph))
                     .child(label(title, description, p))
                     .child(button(
-                        cmd,
+                        id,
                         title,
                         ButtonStyle {
                             enabled: !self.busy,
@@ -432,8 +451,8 @@ impl Settings {
                         },
                         p,
                         move |state, cx| {
-                            state.run(cx, move |cli| {
-                                cli.maintenance_job(cmd)?;
+                            state.run(cx, move |config| {
+                                operation(config)?;
                                 Ok(Update::Done(done.into()))
                             })
                         },
@@ -454,21 +473,21 @@ impl Settings {
             .iter()
             .map(|id| {
                 let name = schemes
-                    .installed
+                    .available
                     .iter()
                     .find(|entry| entry.id == *id)
                     .map_or("当前启用，但未在已安装列表中找到", |entry| {
-                        entry.label.as_str()
+                        entry.name.as_str()
                     });
                 (id.as_str(), name)
             })
             .collect();
         all.extend(
             schemes
-                .installed
+                .available
                 .iter()
                 .filter(|entry| !self.draft.contains(&entry.id))
-                .map(|entry| (entry.id.as_str(), entry.label.as_str())),
+                .map(|entry| (entry.id.as_str(), entry.name.as_str())),
         );
         if all.is_empty() {
             list = list.child(empty("没有找到已安装的输入方案。", p));
@@ -560,8 +579,8 @@ impl Settings {
                             p,
                             |state, cx| {
                                 let ids = state.draft.clone();
-                                state.run(cx, move |cli| {
-                                    cli.set_schemes(&ids)?;
+                                state.run(cx, move |config| {
+                                    config.set_schemes(&ids)?;
                                     Ok(Update::SchemesApplied(ids))
                                 });
                             },
@@ -574,24 +593,27 @@ impl Settings {
                 let themes = self.themes.as_ref()?;
                 let current_id = self.current_theme(self.slot);
                 let current_label = match current_id {
-                    Some("(unset)") | None => "未设置",
-                    Some("(inherits light)") => "跟随浅色主题",
+                    None if self.slot == ThemeSlot::Dark => "跟随浅色主题",
+                    None => "未设置",
                     Some(id) => themes
-                        .installed
+                        .available
                         .iter()
-                        .find(|entry| entry.id == id)
-                        .map_or(id, |entry| entry.label.as_str()),
+                        .find(|(key, _)| key == id)
+                        .map_or(id, |(_, name)| name.as_str()),
                 };
 
                 let mut settings = card(p).child(label(
-                    format!("当前{}", self.slot.label()),
+                    format!("当前{}", slot_label(self.slot)),
                     current_label.to_owned(),
                     p,
                 ));
-                for slot in [Slot::Light, Slot::Dark] {
+                for slot in [ThemeSlot::Light, ThemeSlot::Dark] {
                     settings = settings.child(button(
-                        slot.arg(),
-                        slot.label(),
+                        match slot {
+                            ThemeSlot::Light => "light-slot",
+                            ThemeSlot::Dark => "dark-slot",
+                        },
+                        slot_label(slot),
                         ButtonStyle {
                             enabled: !self.busy,
                             primary: self.slot == slot,
@@ -620,8 +642,8 @@ impl Settings {
                             |state, cx| {
                                 if let Some(id) = state.pending_theme.clone() {
                                     let slot = state.slot;
-                                    state.run(cx, move |cli| {
-                                        cli.set_theme(slot, &id)?;
+                                    state.run(cx, move |config| {
+                                        config.set_theme(slot, &id)?;
                                         Ok(Update::ThemeApplied(slot, id))
                                     });
                                 }
@@ -640,10 +662,10 @@ impl Settings {
             return empty("尚未读取主题。", p).into_any_element();
         };
         let mut body = div().flex().flex_col().gap_2();
-        if themes.installed.is_empty() {
+        if themes.available.is_empty() {
             body = body.child(empty("没有找到可用主题。", p));
         }
-        for (i, Entry { id, label: name }) in themes.installed.iter().enumerate() {
+        for (i, (id, name)) in themes.available.iter().enumerate() {
             let selected = self.pending_theme.as_deref() == Some(id.as_str());
             let id = id.clone();
             body = body.child(
@@ -693,9 +715,10 @@ impl Settings {
                         p,
                         move |state, cx| {
                             let name = backup.clone();
-                            state.run(cx, move |cli| {
-                                cli.backup(&name)
-                                    .map(|path| Update::Done(format!("已备份：{path}")))
+                            state.run(cx, move |config| {
+                                config
+                                    .backup(&name)
+                                    .map(|path| Update::Done(format!("已备份：{}", path.display())))
                             });
                         },
                         cx,

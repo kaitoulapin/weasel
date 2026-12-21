@@ -17,7 +17,7 @@ target("weasel-config")
     end
     os.vrunv(cargo.program, {
       "build", "--locked", "--manifest-path",
-      path.join(os.projectdir(), "rust", "weasel-deployer", "Cargo.toml"),
+      path.join(os.projectdir(), "rust", "weasel-config", "Cargo.toml"),
       "--target", triple, "--target-dir", cargo_dir, "--profile", profile,
       "--features", "deploy-cli", "--bin", "weasel-config"
     }, {envs = table.join(target:toolchain("msvc"):runenvs(), {

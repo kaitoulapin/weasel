@@ -5,7 +5,7 @@ target("weasel_deployer_ffi")
   add_packages("weasel-librime-sdk")
   on_build(function(target)
     import("rust-native", {alias = "rust_native", rootdir = path.join(os.projectdir(), "xmake")})
-    rust_native.build(target, "weasel-deployer")
+    rust_native.build(target, "weasel-config")
   end)
 target_end()
 
@@ -27,7 +27,7 @@ rule("weasel.rust-deployer-exe")
     local cargo = assert(find_tool("cargo"), "install Rust with rustup (Cargo is required)")
     local project = os.projectdir()
     local workspace = path.join(project, "rust")
-    local crate = path.join(workspace, "weasel-deployer")
+    local crate = path.join(workspace, "weasel-config")
     local manifest = path.join(crate, "Cargo.toml")
     local triple = is_arch("x86") and "i686-pc-windows-msvc" or "x86_64-pc-windows-msvc"
     local profile = is_mode("debug") and "dev" or "release"

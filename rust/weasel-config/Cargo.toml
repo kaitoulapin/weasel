@@ -1,5 +1,5 @@
 [package]
-name = "weasel-deployer"
+name = "weasel-config"
 version.workspace = true
 edition = "2024"
 publish = false
@@ -8,11 +8,13 @@ publish = false
 crate-type = ["staticlib", "rlib"]
 
 [features]
-deployer-exe = ["dep:windows-sys"]
+windows-ipc = ["dep:windows-sys"]
+deployer-exe = ["windows-ipc", "windows-sys/Win32_System_Com"]
 deployer-atl-probe = ["deployer-exe"]
-deploy-cli = ["deployer-exe", "dep:clap", "dep:unicode-width", "dep:winresource", "windows-sys/Win32_Globalization",
-    "windows-sys/Win32_System_Console", "windows-sys/Win32_System_Registry",
-    "windows-sys/Win32_System_WindowsProgramming"]
+config-api = ["windows-ipc", "dep:thiserror", "windows-sys/Win32_Globalization",
+    "windows-sys/Win32_System_Registry", "windows-sys/Win32_System_WindowsProgramming"]
+deploy-cli = ["config-api", "dep:clap", "dep:unicode-width", "dep:winresource",
+    "windows-sys/Win32_System_Console"]
 
 [[bin]]
 name = "WeaselDeployer"
@@ -29,10 +31,11 @@ required-features = ["deploy-cli"]
 
 [target.'cfg(windows)'.dependencies]
 clap = { version = "4.6.10", features = ["derive"], optional = true }
+thiserror = { version = "2.0.21", optional = true }
 unicode-width = { version = "0.2.2", default-features = false, optional = true }
 windows-sys = { version = "0.101.0", optional = true, features = [
     "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem",
-    "Win32_System_Com", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Threading"
+    "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Threading"
 ] }
 
 [dependencies]

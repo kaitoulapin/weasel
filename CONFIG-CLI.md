@@ -65,10 +65,10 @@ reject version drift and do not rewrite the manifest. Xmake adds the Git
 build count and revision to the EXE version, not to the Cargo package version.
 
 The Rust implementation and both Rust executable entry points live in
-rust/weasel-deployer. The C++ dialogs and their resources still live in
+rust/weasel-config. The C++ dialogs and their resources still live in
 WeaselDeployer. rust/weasel-core contains the shared style logic; building
 that crate alone does not link librime or build either executable.
 
 Run the workspace tests (with a matching librime SDK available to Cargo):
 
-    cargo test --manifest-path rust/Cargo.toml --locked --workspace --features weasel-deployer/deploy-cli
+    cargo test --manifest-path rust/Cargo.toml --locked --workspace --features weasel-config/deploy-cli

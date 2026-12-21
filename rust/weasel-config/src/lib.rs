@@ -12,17 +12,17 @@ pub mod deployer_entry {
     pub use crate::ffi::deployer_cli::weasel_deployer_parse_cli as parse_cli;
 }
 
+#[cfg(all(windows, feature = "config-api"))]
+mod config;
+
+#[cfg(all(windows, feature = "config-api"))]
+pub use config::{Config, Error, Result, Schema, SchemaSelection, ThemeSlot, Themes};
+
+// Manual maintenance is a terminal adapter, not part of the UI-facing API.
 #[cfg(all(windows, feature = "deploy-cli"))]
 #[doc(hidden)]
-pub mod deploy_cli {
-    pub use crate::deployer::configuration::{
-        ThemeSlot, Themes, schemas, set_schemas, set_theme, themes,
-    };
+pub mod maintenance_cli {
     pub use crate::deployer::maintenance::Maintenance;
     pub use crate::deployer::process::Exclusive;
-    pub use crate::deployer::profile::{Profile, pipe_name, version};
-    pub use crate::deployer::{
-        Transfer, backup_user_dictionary, deploy_workspace, open, sync_user_data, transfer,
-        user_dictionaries,
-    };
+    pub use crate::deployer::profile::{pipe_name, version};
 }

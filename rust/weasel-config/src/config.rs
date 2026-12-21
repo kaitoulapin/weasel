@@ -1,0 +1,186 @@
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
+
+use thiserror::Error;
+
+use crate::deployer::{
+    self, configuration,
+    maintenance::Maintenance,
+    process::Exclusive,
+    profile::{Profile, pipe_name},
+};
+
+pub use crate::deployer::configuration::{ThemeSlot, Themes};
+pub use rime_api::{Schema, SchemaSelection};
+
+/// A configuration operation failed, or Weasel could not resume afterward.
+#[derive(Debug, Error)]
+pub enum Error {
+    #[error("another Weasel deployer is running")]
+    DeployerBusy,
+    #[error("another Weasel maintenance operation is running")]
+    MaintenanceBusy,
+    #[error("{0}")]
+    Io(#[from] io::Error),
+    #[error("{0}")]
+    Operation(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error("librime did not start user data synchronization")]
+    SyncNotStarted,
+    #[error("the dictionary path is not UTF-8: {0}")]
+    InvalidPath(PathBuf),
+    #[error("could not resume Weasel after maintenance: {0}")]
+    Resume(#[source] io::Error),
+    #[error("{operation}; also could not resume Weasel: {resume}")]
+    OperationAndResume {
+        #[source]
+        operation: Box<Error>,
+        resume: io::Error,
+    },
+}
+
+impl From<rime_api::errors::Error> for Error {
+    fn from(error: rime_api::errors::Error) -> Self {
+        Self::Operation(Box::new(error))
+    }
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Synchronous, typed operations on Weasel's installed Rime profile.
+///
+/// Constructing this handle does not open the profile. Each method acquires
+/// exclusive deployment access, pauses the running server if present, and
+/// releases the headless librime runtime before the server resumes. Call from
+/// a worker, not a GUI event loop.
+#[derive(Clone, Copy, Default)]
+pub struct Config;
+
+impl Config {
+    pub fn deploy(self) -> Result<()> {
+        self.run(deploy)
+    }
+
+    pub fn sync(self) -> Result<()> {
+        self.run(|profile| {
+            let mut runtime = deployer::open(profile.settings()?)?;
+            if !deployer::sync_user_data(&mut runtime)? {
+                return Err(Error::SyncNotStarted);
+            }
+            Ok(())
+        })
+    }
+
+    pub fn schemes(self) -> Result<SchemaSelection> {
+        self.run(read_schemes)
+    }
+
+    pub fn set_schemes(self, ids: &[String]) -> Result<()> {
+        self.run(|profile| write_schemes(profile, ids))
+    }
+
+    pub fn themes(self) -> Result<Themes> {
+        self.run(read_themes)
+    }
+
+    pub fn set_theme(self, slot: ThemeSlot, id: &str) -> Result<()> {
+        self.run(|profile| write_theme(profile, slot, id))
+    }
+
+    pub fn dictionaries(self) -> Result<Vec<String>> {
+        self.run(|profile| Ok(deployer::user_dictionaries(profile.settings()?)?))
+    }
+
+    pub fn backup(self, name: &str) -> Result<PathBuf> {
+        self.run(|profile| Ok(deployer::backup_user_dictionary(profile.settings()?, name)?))
+    }
+
+    pub fn restore(self, path: &Path) -> Result<()> {
+        let file = utf8_path(path)?;
+        self.run(|profile| {
+            deployer::transfer(profile.settings()?, deployer::Transfer::Restore(file))?;
+            Ok(())
+        })
+    }
+
+    pub fn export(self, name: &str, path: &Path) -> Result<usize> {
+        let file = utf8_path(path)?;
+        self.run(|profile| {
+            let mut runtime = deployer::open_for_dictionary(profile.settings()?)?;
+            Ok(runtime.export_user_dictionary(name, file)?)
+        })
+    }
+
+    pub fn import(self, name: &str, path: &Path) -> Result<usize> {
+        let file = utf8_path(path)?;
+        self.run(|profile| {
+            let mut runtime = deployer::open_for_dictionary(profile.settings()?)?;
+            Ok(runtime.import_user_dictionary(name, file)?)
+        })
+    }
+
+    fn run<T>(self, operation: impl FnOnce(&Profile) -> Result<T>) -> Result<T> {
+        let _exclusive = Exclusive::acquire()?.ok_or(Error::DeployerBusy)?;
+        let profile = Profile::installed()?;
+        let maintenance = Maintenance::acquire(pipe_name()?)?.ok_or(Error::MaintenanceBusy)?;
+        with_maintenance(maintenance, || operation(&profile))
+    }
+}
+
+fn with_maintenance<T>(
+    mut maintenance: Maintenance,
+    operation: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    // Even a failed ENTER may have reached the server. Always attempt to
+    // resume, and keep cleanup errors alongside any original failure.
+    let result = maintenance
+        .enter(false)
+        .map_err(Error::from)
+        .and_then(|()| operation());
+    match (result, maintenance.finish()) {
+        (Ok(value), Ok(())) => Ok(value),
+        (Err(error), Ok(())) => Err(error),
+        (Ok(_), Err(error)) => Err(Error::Resume(error)),
+        (Err(operation), Err(resume)) => Err(Error::OperationAndResume {
+            operation: Box::new(operation),
+            resume,
+        }),
+    }
+}
+
+fn utf8_path(path: &Path) -> Result<&str> {
+    path.to_str()
+        .ok_or_else(|| Error::InvalidPath(path.to_owned()))
+}
+
+fn deploy(profile: &Profile) -> Result<()> {
+    deployer::deploy_workspace(&mut deployer::open(profile.settings()?)?)?;
+    Ok(())
+}
+
+fn read_schemes(profile: &Profile) -> Result<SchemaSelection> {
+    let mut schemes = configuration::schemas(&mut deployer::open(profile.settings()?)?)
+        .map_err(Error::Operation)?;
+    schemes
+        .available
+        .sort_by(|left, right| left.id.cmp(&right.id));
+    Ok(schemes)
+}
+
+fn write_schemes(profile: &Profile, ids: &[String]) -> Result<()> {
+    configuration::set_schemas(&mut deployer::open(profile.settings()?)?, ids)
+        .map_err(Error::Operation)
+}
+
+fn read_themes(profile: &Profile) -> Result<Themes> {
+    configuration::themes(&mut deployer::open(profile.settings()?)?).map_err(Error::Operation)
+}
+
+fn write_theme(profile: &Profile, slot: ThemeSlot, id: &str) -> Result<()> {
+    configuration::set_theme(&mut deployer::open(profile.settings()?)?, slot, id)
+        .map_err(Error::Operation)
+}
+
+#[cfg(test)]
+mod tests;
