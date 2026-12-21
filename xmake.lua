@@ -41,6 +41,10 @@ if is_arch("x64") or is_arch("x86") then
   includes("RimeWithWeasel", "WeaselIPCServer", "WeaselServer", "WeaselDeployer")
 end
 
+if is_arch("x64") then
+  includes("xmake/config-ui.lua")
+end
+
 if is_arch("x86") then
   includes("WeaselSetup")
 end

@@ -1,5 +1,7 @@
 # Weasel configuration CLI
 
+For the experimental graphical app, see [Weasel settings UI](CONFIG-UI.md).
+
 Build with Xmake (this branch requires the Rust MSVC toolchain):
 
 ```powershell
@@ -58,7 +60,7 @@ tray. The standalone CLI has no setup wizard.
 
 
 For a release, edit VERSION at the repository root and run xmake sync-version
-to update both internal Cargo packages and rust/Cargo.lock. Normal builds
+to update the internal Cargo packages and rust/Cargo.lock. Normal builds
 reject version drift and do not rewrite the manifest. Xmake adds the Git
 build count and revision to the EXE version, not to the Cargo package version.
 

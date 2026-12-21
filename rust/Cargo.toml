@@ -1,5 +1,6 @@
 [workspace]
-members = ["weasel-core", "weasel-deployer"]
+members = ["weasel-core", "weasel-deployer", "weasel-config-ui"]
+default-members = ["weasel-core", "weasel-deployer"]
 resolver = "3"
 
 [workspace.package]
