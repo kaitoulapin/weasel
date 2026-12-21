@@ -16,39 +16,24 @@ add_defines(
 )
 
 add_includedirs("$(projectdir)/include")
--- 设置Boost库的全局路径
-boost_root = os.getenv("BOOST_ROOT")
-boost_include_path = boost_root
-boost_lib_path = boost_root .. "/stage/lib"
-add_includedirs(boost_include_path)
-add_linkdirs(boost_lib_path)
+-- Keep an existing staged Boost, otherwise use the same release as the legacy build.
+local boost_root = os.getenv("BOOST_ROOT")
+if boost_root and os.isdir(path.join(boost_root, "boost")) and os.isdir(path.join(boost_root, "stage", "lib")) then
+  add_includedirs(boost_root)
+  add_linkdirs(path.join(boost_root, "stage", "lib"))
+else
+  add_requires("boost 1.84.0", {system = false, configs = {
+    filesystem = false, serialization = true, thread = true
+  }})
+  add_packages("boost")
+  add_rules("weasel.boost-wide-serialization")
+end
+
+includes("xmake/packages.lua")
 add_cxflags("/utf-8 /MP /O2 /Oi /Gm- /EHsc /MT /GS /Gy /fp:precise /Zc:wchar_t /Zc:forScope /Zc:inline /external:W3 /Gd /TP")
 add_ldflags("/TLBID:1 /DYNAMICBASE /NXCOMPAT")
 
--- 全局ATL lib路径
-local atl_lib_dir = ''
-dpi_manifest = ''
-for include in string.gmatch(os.getenv("include"), "([^;]+)") do
-  if atl_lib_dir=='' and include:match(".*ATLMFC\\include\\?$") then
-    atl_lib_dir = include:replace("include$", "lib")
-    dpi_manifest = include:replace("ATLMFC\\include$", "Include\\Manifest\\PerMonitorHighDPIAware.manifest")
-  end
-  add_includedirs(include)
-end
-
 add_includedirs("$(projectdir)/include/wtl")
-
-if is_arch("x64") then
-  add_linkdirs("$(projectdir)/lib64")
-  add_linkdirs(atl_lib_dir .. "/x64")
-elseif is_arch("x86") then
-  add_linkdirs("$(projectdir)/lib")
-  add_linkdirs(atl_lib_dir .. "/x86")
-elseif is_arch("arm") then
-  add_linkdirs(atl_lib_dir .. "/arm")
-elseif is_arch("arm64") then
-  add_linkdirs(atl_lib_dir .. "/arm64")
-end
 
 add_links("atls", "shell32", "advapi32", "gdi32", "user32", "uuid", "ole32")
 

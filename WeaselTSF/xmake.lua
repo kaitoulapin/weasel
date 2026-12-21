@@ -17,7 +17,7 @@ target("WeaselTSF")
   end
   set_filename(fname)
 
-  add_files("$(projectdir)/PerMonitorHighDPIAware.manifest")
+  add_files("$(projectdir)/xmake/PerMonitorHighDPIAware.manifest")
   add_shflags("/DEBUG /OPT:REF /OPT:ICF")
   before_build(function(target)
     local target_dir = path.join(target:targetdir(), target:name())

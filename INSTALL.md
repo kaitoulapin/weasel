@@ -1,5 +1,24 @@
 # How to Rime with Weasel
 
+## Local build with Xmake
+
+Install Xmake and the Visual Studio C++ toolchain with a Windows SDK and ATL,
+then run from a normal PowerShell:
+
+```powershell
+xmake f -p windows -a x64 -m release --toolchain=msvc -y
+xmake
+```
+
+Use `-a x86` for the 32-bit build. Xmake fetches the pinned xbuild librime SDK
+for the target architecture and puts its DLL in `output` (x64) or
+`output/Win32` (x86), with the matching OpenCC data in `output/data/opencc`.
+A `BOOST_ROOT` with staged libraries still takes priority; otherwise Xmake
+installs Boost from Xrepo. After changing `BOOST_ROOT`, reconfigure with `-c`.
+
+This builds the programs, not the installer, and does not download the bundled
+input schemas. The legacy setup and installer workflow are described below.
+
 ## Preparation
 
   - Install **Visual Studio 2017** for *Desktop development in C++*
