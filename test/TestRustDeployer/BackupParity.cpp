@@ -57,7 +57,8 @@ struct Profile {
 
 class Native {
  public:
-  explicit Native(const Profile& profile) : api_(rime_get_api()) {
+  explicit Native(const Profile& profile, bool load_installation = true)
+      : api_(rime_get_api()) {
     const auto settings = profile.Settings();
     RIME_STRUCT(RimeTraits, traits);
     traits.shared_data_dir = settings.shared_data_dir;
@@ -72,7 +73,8 @@ class Native {
     api_->deployer_initialize(nullptr);
     RimeModule* module = api_->find_module("levers");
     levers = module ? reinterpret_cast<RimeLeversApi*>(module->get_api()) : nullptr;
-    if (!levers || !api_->run_task("installation_update")) {
+    if (!levers ||
+        (load_installation && !api_->run_task("installation_update"))) {
       api_->finalize();
       throw std::runtime_error("native test deployer initialization failed");
     }
@@ -80,6 +82,12 @@ class Native {
   ~Native() { api_->finalize(); }
   Native(const Native&) = delete;
   Native& operator=(const Native&) = delete;
+  bool Sync() {
+    if (!api_->sync_user_data())
+      return false;
+    api_->join_maintenance_thread();
+    return true;
+  }
   RimeLeversApi* levers;
 
  private:
@@ -335,4 +343,139 @@ int SeededBackupParity() {
   // The source and destination installation IDs differ intentionally, so both
   // backups exercise librime's metadata recreation in disposable DBs.
   return BackupParity(profile.user / "seed.userdb", "seed");
+}
+
+int SyncParity() {
+  RimeSetLogHandler(IgnoreBackupLog, nullptr);
+  const auto root = fs::temp_directory_path() /
+                    ("weasel-sync-parity-" + std::to_string(GetCurrentProcessId()) +
+                     "-" + std::to_string(GetTickCount64()));
+  Check(fs::create_directory(root), "sync fixture root already exists");
+
+  constexpr auto name = "weasel-sync-test";
+  const auto local_table = root / "local.tsv";
+  const auto peer_table = root / "peer.tsv";
+  {
+    std::ofstream local(local_table);
+    for (int i = 0; i < 20000; ++i)
+      local << "local" << i << "\tk" << i << "\t" << (i % 100 + 1) << '\n';
+    std::ofstream peer(peer_table);
+    for (int i = 0; i < 100; ++i)
+      peer << "peer" << i << "\tp" << i << "\t" << (i + 1) << '\n';
+    Check(local.good() && peer.good(), "failed to write sync input tables");
+  }
+  const Profile local(root / "local");
+  const Profile peer(root / "peer");
+  Check(NativeImport(local, name, local_table) == 20000 &&
+            NativeImport(peer, name, peer_table) == 100,
+        "failed to seed sync profiles");
+  NativeBackup(peer, name);
+
+  struct Host {
+    Output output;
+    int prepared = 0;
+    bool allow = true;
+  };
+  const auto prepare = +[](void* context) noexcept {
+    auto& host = *static_cast<Host*>(context);
+    ++host.prepared;
+    return host.allow && rime_get_api()->find_module("levers") ? 1 : 0;
+  };
+  const auto write = +[](void* context, int kind, const char* text,
+                         size_t length) noexcept {
+    return Capture(&static_cast<Host*>(context)->output, kind, text, length);
+  };
+  const auto run = [&](const Profile& profile, Host& host) {
+    const auto settings = profile.Settings();
+    return weasel_deployer_sync_user_data(&settings, &host, prepare, write);
+  };
+
+  const Profile rejected(root / "rejected");
+  Host veto;
+  veto.allow = false;
+  Check(run(rejected, veto) == 1 && veto.prepared == 1 && veto.output.error &&
+            veto.output.line.empty() && !fs::exists(rejected.sync),
+        "maintenance veto ran synchronization");
+  Check(weasel_deployer_sync_user_data(nullptr, nullptr, nullptr, nullptr) == 1,
+        "missing maintenance callback was accepted");
+
+  constexpr int rounds = 9;
+  std::vector<double> native_times, rust_times, deltas;
+  for (int round = 0; round < rounds; ++round) {
+    const Profile old(root / ("native-" + std::to_string(round)));
+    const Profile modern(root / ("rust-" + std::to_string(round)));
+    for (const auto* profile : {&old, &modern}) {
+      fs::copy(local.user / (std::string(name) + ".userdb"),
+               profile->user / (std::string(name) + ".userdb"),
+               fs::copy_options::recursive);
+      std::ofstream installation(profile->user / "installation.yaml", std::ios::app);
+      installation << "backup_config_files: true\n";
+      std::ofstream config(profile->user / "weasel.custom.yaml");
+      config << "patch: {}\n";
+      Check(installation.good() && config.good(), "failed to seed sync config");
+      const auto peer_dir = profile->sync / "peer";
+      fs::create_directories(peer_dir);
+      fs::copy_file(peer.Snapshot(name), peer_dir / (std::string(name) + ".userdb.txt"));
+    }
+    Host host;
+    const auto native = [&] {
+      Native runtime(old, false);
+      Check(runtime.Sync(), "native sync was rejected");
+    };
+    const auto rust = [&] { Check(run(modern, host) == 0, "Rust sync was rejected"); };
+    double a, b;
+    if (round % 2 == 0) {
+      a = Milliseconds(native);
+      b = Milliseconds(rust);
+    } else {
+      b = Milliseconds(rust);
+      a = Milliseconds(native);
+    }
+    native_times.push_back(a);
+    rust_times.push_back(b);
+    deltas.push_back(b - a);
+
+    Check(host.prepared == 1 && !host.output.error && host.output.line.empty(),
+          "sync preparation or stdout changed");
+    const auto config = "weasel-backup-test/weasel.custom.yaml";
+    Check(Rows(old.sync / config) == std::vector<std::string>{"patch: {}"} &&
+              Rows(modern.sync / config) == Rows(old.sync / config),
+          "configuration backup differs");
+    const auto snapshot = Rows(modern.Snapshot(name));
+    Check(snapshot.size() == 20100 && snapshot == Rows(old.Snapshot(name)),
+          "sync snapshots differ or lost rows");
+    const auto old_tsv = old.user / "result.tsv";
+    const auto new_tsv = modern.user / "result.tsv";
+    Check(Export(old, name, old_tsv) == 20100 && Export(modern, name, new_tsv) == 20100 &&
+              Rows(old_tsv) == Rows(new_tsv),
+          "peer and local entries were not merged identically");
+  }
+  const Profile old_failed(root / "native-worker-error");
+  const Profile rust_failed(root / "rust-worker-error");
+  for (const auto* profile : {&old_failed, &rust_failed}) {
+    // A regular file at sync_dir makes the native worker fail to write its
+    // backups; the async API nevertheless reports that it accepted the work.
+    std::ofstream blocked(profile->sync);
+    blocked << "not a directory\n";
+    Check(blocked.good(), "failed to seed blocked sync directory");
+    fs::copy(local.user / (std::string(name) + ".userdb"),
+             profile->user / (std::string(name) + ".userdb"),
+             fs::copy_options::recursive);
+  }
+  bool native_accepted;
+  {
+    Native runtime(old_failed, false);
+    native_accepted = runtime.Sync();
+  }
+  Host failed_host;
+  Check(run(rust_failed, failed_host) == (native_accepted ? 0 : 1) &&
+            failed_host.prepared == 1 && fs::is_regular_file(rust_failed.sync),
+        "worker failure changed native exit semantics");
+
+  std::cout << "Synced 20,000 local + 100 peer entries in " << rounds
+            << " paired runs; snapshots, exports, veto and worker status match.\n"
+            << std::fixed << std::setprecision(3)
+            << "sync (ms median): C++ " << Median(native_times) << ", Rust "
+            << Median(rust_times) << ", paired Rust-C++ " << Median(deltas) << '\n';
+  return 0;
 }

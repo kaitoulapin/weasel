@@ -40,11 +40,19 @@ extern "C" int weasel_deployer_transfer_user_dictionary(
     void* context,
     WeaselDeployerWrite write);
 
-// Runs after librime is initialized, before any deployment tasks. Return
+// Runs after librime is initialized, before any maintenance tasks. Return
 // nonzero to proceed. The host owns any acquired maintenance resources.
 using WeaselPrepareWorkspace = int (*)(void*);
 
 extern "C" int weasel_deployer_update_workspace(
+    const WeaselDeployerSettings* settings,
+    void* context,
+    WeaselPrepareWorkspace prepare,
+    WeaselDeployerWrite write);
+
+// Waits for the native worker before returning. A zero exit status means
+// librime accepted the request, not that every background task succeeded.
+extern "C" int weasel_deployer_sync_user_data(
     const WeaselDeployerSettings* settings,
     void* context,
     WeaselPrepareWorkspace prepare,

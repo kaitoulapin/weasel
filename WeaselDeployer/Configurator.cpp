@@ -238,9 +238,12 @@ int Configurator::Run(bool installing) {
 #ifdef WEASEL_RUST_DEPLOYER
 namespace {
 
+enum class MaintenanceOperation { Deploy, Install, Sync };
+
 class WorkspaceMaintenance {
  public:
-  explicit WorkspaceMaintenance(bool installing) : installing_(installing) {}
+  explicit WorkspaceMaintenance(MaintenanceOperation operation)
+      : operation_(operation) {}
   WorkspaceMaintenance(const WorkspaceMaintenance&) = delete;
   WorkspaceMaintenance& operator=(const WorkspaceMaintenance&) = delete;
 
@@ -271,7 +274,8 @@ class WorkspaceMaintenance {
     bool report_errors = false;
     // /install retains the existing first-run dialogs. All their native
     // handles are gone before returning to the headless Rust deployer.
-    if (installing_ && !ConfigureWorkspace(true, &report_errors))
+    if (operation_ == MaintenanceOperation::Install &&
+        !ConfigureWorkspace(true, &report_errors))
       return 0;
     HANDLE mutex = CreateMutex(NULL, TRUE, L"WeaselDeployerMutex");
     const DWORD status = GetLastError();
@@ -282,7 +286,10 @@ class WorkspaceMaintenance {
     if (status == ERROR_ALREADY_EXISTS) {
       LOG(WARNING) << "another deployer process is running; aborting operation.";
       CloseHandle(mutex);
-      if (report_errors) {
+      if (operation_ == MaintenanceOperation::Sync) {
+        MSG_BY_IDS(IDS_STR_DEPLOYING_WAIT, IDS_STR_WEASEL,
+                   MB_OK | MB_ICONINFORMATION);
+      } else if (report_errors) {
         MSG_BY_IDS(IDS_STR_DEPLOYING_RESTARTREQ, IDS_STR_WEASEL,
                    MB_OK | MB_ICONINFORMATION);
       }
@@ -296,24 +303,35 @@ class WorkspaceMaintenance {
     return 1;
   }
 
-  const bool installing_;
+  const MaintenanceOperation operation_;
   HANDLE mutex_ = nullptr;
   weasel::Client client_;
 };
 
-}  // namespace
-
-int Configurator::RunRustWorkspace(bool installing) {
-  WorkspaceMaintenance maintenance(installing);
-  return WithDeployerTraits([&maintenance](RimeTraits& traits) {
+int RunRustMaintenance(MaintenanceOperation operation) {
+  WorkspaceMaintenance maintenance(operation);
+  return WithDeployerTraits([&](RimeTraits& traits) {
     const WeaselDeployerSettings settings{
         traits.shared_data_dir, traits.user_data_dir, traits.log_dir,
         traits.distribution_name, traits.distribution_code_name,
         traits.distribution_version, traits.app_name};
-    return weasel_deployer_update_workspace(&settings, &maintenance,
-                                            WorkspaceMaintenance::Prepare,
-                                            WriteDeployerLine);
+    const auto run = operation == MaintenanceOperation::Sync
+                         ? weasel_deployer_sync_user_data
+                         : weasel_deployer_update_workspace;
+    return run(&settings, &maintenance, WorkspaceMaintenance::Prepare,
+               WriteDeployerLine);
   });
+}
+
+}  // namespace
+
+int Configurator::RunRustWorkspace(bool installing) {
+  return RunRustMaintenance(installing ? MaintenanceOperation::Install
+                                       : MaintenanceOperation::Deploy);
+}
+
+int Configurator::RunRustSync() {
+  return RunRustMaintenance(MaintenanceOperation::Sync);
 }
 #endif
 

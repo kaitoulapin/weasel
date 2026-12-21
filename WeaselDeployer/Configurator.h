@@ -14,6 +14,7 @@ class Configurator {
   int UpdateWorkspace(bool report_errors = false);
 #ifdef WEASEL_RUST_DEPLOYER
   int RunRustWorkspace(bool installing);
+  int RunRustSync();
 #endif
   int DictManagement();
   int DictManagement(const std::vector<std::wstring>& args);

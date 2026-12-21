@@ -115,18 +115,52 @@ pub unsafe extern "C" fn weasel_deployer_update_workspace(
     prepare: Option<PrepareWorkspace>,
     write: Option<Write>,
 ) -> c_int {
+    // SAFETY: this entry point forwards the synchronous host contract.
+    unsafe {
+        with_maintenance(settings, context, prepare, write, |runtime| {
+            deployer::deploy_workspace(runtime).map_err(|error| error.to_string())
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weasel_deployer_sync_user_data(
+    settings: *const RawSettings,
+    context: *mut c_void,
+    prepare: Option<PrepareWorkspace>,
+    write: Option<Write>,
+) -> c_int {
+    // SAFETY: this entry point forwards the synchronous host contract.
+    unsafe {
+        with_maintenance(settings, context, prepare, write, |runtime| {
+            if deployer::sync_user_data(runtime).map_err(|error| error.to_string())? {
+                Ok(())
+            } else {
+                Err("Could not start user data synchronization.".into())
+            }
+        })
+    }
+}
+
+unsafe fn with_maintenance(
+    settings: *const RawSettings,
+    context: *mut c_void,
+    prepare: Option<PrepareWorkspace>,
+    write: Option<Write>,
+    task: impl FnOnce(&mut rime_api::Deployer) -> Result<(), String> + std::panic::UnwindSafe,
+) -> c_int {
     let Some(prepare) = prepare else {
         return 1;
     };
     // SAFETY: the host's context and callbacks are valid for this synchronous
-    // call. Preparation borrows the initialized runtime without managing it.
+    // call. Preparation does not take ownership of the initialized runtime.
     unsafe {
         dispatch(settings, context, write, |settings| {
             let mut runtime = deployer::open(settings).map_err(|error| error.to_string())?;
             if prepare(context) == 0 {
-                return Err("Workspace deployment preparation failed.".into());
+                return Err("Deployer maintenance preparation failed.".into());
             }
-            deployer::deploy_workspace(&mut runtime).map_err(|error| error.to_string())?;
+            task(&mut runtime)?;
             Ok(Vec::new())
         })
     }

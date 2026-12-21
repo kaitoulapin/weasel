@@ -138,6 +138,9 @@ static int Run(int argc, wchar_t* argv[]) {
   if (args.size() == 1 && IsOption(args.front(), L"/install")) {
     return configurator.RunRustWorkspace(true);
   }
+  if (args.size() == 1 && IsOption(args.front(), L"/sync")) {
+    return configurator.RunRustSync();
+  }
 #endif
   configurator.Initialize();
 

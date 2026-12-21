@@ -43,6 +43,10 @@ pub(super) fn deploy_workspace(runtime: &mut Deployer) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn sync_user_data(runtime: &mut Deployer) -> Result<bool> {
+    runtime.sync_user_data()
+}
+
 pub(super) fn user_dictionaries(settings: Settings<'_>) -> Result<Vec<String>> {
     open_for_dictionary(settings)?.user_dictionaries()
 }
