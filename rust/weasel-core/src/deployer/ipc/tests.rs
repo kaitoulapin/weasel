@@ -172,34 +172,3 @@ fn workspace_guard_releases_mutex_before_resuming_server() {
     drop(guard);
     worker.join().unwrap();
 }
-
-#[cfg(feature = "deploy-cli")]
-#[test]
-fn manual_enter_leaves_service_paused_until_explicit_leave() {
-    use crate::deployer::maintenance::Maintenance;
-    let name = name();
-    let lock = name.iter().skip(9).copied().chain([0]).collect::<Vec<_>>();
-    for (command, enter) in [(START, true), (END, false)] {
-        let fixture = server(&name);
-        let worker = thread::spawn(move || {
-            accept(&fixture);
-            let mut frame = [0; 12];
-            read(&fixture, &mut frame).unwrap();
-            assert_eq!(u32::from_le_bytes(frame[..4].try_into().unwrap()), command);
-            write(&fixture, &[0; 4]).unwrap();
-            flush(&fixture);
-            // The manual command must not automatically send another packet.
-            assert!(read(&fixture, &mut frame).is_err());
-        });
-        // SAFETY: lock is NUL-terminated storage that is live throughout the call.
-        let guard = unsafe { Maintenance::acquire_with_mutex(name.clone(), lock.as_ptr()) }
-            .unwrap()
-            .unwrap();
-        if enter {
-            guard.enter_manual().unwrap();
-        } else {
-            guard.leave_manual().unwrap();
-        }
-        worker.join().unwrap();
-    }
-}

@@ -66,14 +66,6 @@ impl Maintenance {
     }
 
     #[cfg(feature = "deploy-cli")]
-    pub fn enter_manual(mut self) -> io::Result<()> {
-        self.enter(true)?;
-        // The operator explicitly asked to keep the service in maintenance.
-        self.resume = false;
-        Ok(())
-    }
-
-    #[cfg(feature = "deploy-cli")]
     pub fn leave_manual(mut self) -> io::Result<()> {
         self.lock.take();
         self.notify(LEAVE, true)

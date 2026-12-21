@@ -28,8 +28,10 @@ weasel-deploy maintenance run -- <program> [arguments...]
 
 Deploy, sync, and dictionary commands hold Weasel's maintenance mutex and
 automatically request a resume when they finish. The manual operations require
-a running Weasel service. An acknowledgement confirms receipt, not a queried
-server state. Use `maintenance run` when scripting an external executable:
+a running Weasel service. Keep the terminal running `maintenance enter` open:
+the existing server uses that process's mutex to stay paused. Press Ctrl+C in
+that terminal or run `maintenance leave` in another terminal to request a
+resume. An acknowledgement confirms receipt, not a queried server state. Use `maintenance run` when scripting an external executable:
 the wrapper attempts to resume the service even if the child fails, and normally
 returns the child's exit code. Do not invoke another Weasel deployer from the
 child: the wrapper already holds the lock. A forced termination of the wrapper
