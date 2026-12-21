@@ -3,6 +3,10 @@ target("WeaselDeployer")
   add_rules("weasel.rime-sdk")
   set_kind("binary")
   add_files("./*.cpp")
+  if has_config("rust_style") then
+    add_deps("weasel_core")
+    add_rules("weasel.link-rust-style")
+  end
   add_rules("add_rcfiles", "use_weaselconstants", "subcmd")
   add_links("imm32", "kernel32", "d2d1", "dwrite", "Shcore")
   add_deps("WeaselIPC", "RimeWithWeasel", "WeaselUI")

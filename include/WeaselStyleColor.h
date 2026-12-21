@@ -1,6 +1,9 @@
 #pragma once
 
 #include <WeaselIPCData.h>
+#ifdef WEASEL_RUST_STYLE
+#include <WeaselStyleRust.h>
+#endif
 #include <array>
 #include <stdexcept>
 #include <string>
@@ -9,6 +12,15 @@ namespace weasel {
 
 enum ColorFormat { COLOR_ABGR = 0, COLOR_ARGB, COLOR_RGBA };
 
+#ifdef WEASEL_RUST_STYLE
+inline bool ParseColorValue(const std::string& text,
+                            ColorFormat fmt,
+                            unsigned int* out) {
+  return weasel_style_parse_color(
+      reinterpret_cast<const std::uint8_t*>(text.data()), text.size(), fmt,
+      out) != 0;
+}
+#else
 inline unsigned int ARGB2ABGR(unsigned int value) {
   return (value & 0xff000000) | ((value & 0x000000ff) << 16) |
          (value & 0x0000ff00) | ((value & 0x00ff0000) >> 16);
@@ -104,6 +116,8 @@ inline bool ParseColorValue(const std::string& text,
   *out = value;
   return true;
 }
+
+#endif
 
 // The canonical list of user-editable color keys, in display order.
 inline const std::array<const char*, 22>& GetColorKeys() {
