@@ -265,8 +265,8 @@ void RimeWithWeaselHandler::UpdateColorTheme(BOOL darkMode) {
     }
   }
   const auto active = m_session_status_map.find(m_active_session);
-  m_ui->style() =
-      active == m_session_status_map.end() ? m_base_style : active->second.style;
+  m_ui->style() = active == m_session_status_map.end() ? m_base_style
+                                                       : active->second.style;
   if (m_ui->IsShown())
     m_ui->Refresh();
 }
