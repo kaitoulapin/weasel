@@ -57,6 +57,16 @@ fn main() -> std::process::ExitCode {
     // SAFETY: each argument is NUL-terminated and all storage stays live
     // until the synchronous native call returns.
     let action = unsafe { parse_cli(argv.len(), argv.as_ptr()) };
+    // Open Settings before initializing Rime or taking any maintenance lock.
+    if matches!(action, Action::DictionaryDialog) {
+        return match open_dictionary_settings() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("Could not open Weasel Settings: {err}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if !matches!(
         action,
         Action::DictionaryHelp
@@ -69,11 +79,6 @@ fn main() -> std::process::ExitCode {
     ) {
         // SAFETY: runs once on the main thread, before dispatch.
         unsafe { weasel_deployer_detach_console() };
-    }
-    // Hand off before initializing Rime or taking the deployer lock. Settings
-    // enters maintenance only when the selected operation needs it.
-    if matches!(action, Action::DictionaryDialog) && open_dictionary_settings() {
-        return ExitCode::SUCCESS;
     }
     // SAFETY: the native process setup is called once, on the main thread.
     if unsafe { weasel_deployer_prepare_native() } == 0 {
@@ -99,16 +104,21 @@ fn main() -> std::process::ExitCode {
 }
 
 #[cfg(all(windows, not(feature = "deployer-atl-probe")))]
-fn open_dictionary_settings() -> bool {
+fn open_dictionary_settings() -> std::io::Result<()> {
     use std::process::Command;
 
-    let Ok(exe) = std::env::current_exe() else {
-        return false;
-    };
-    Command::new(exe.with_file_name("weasel-config-ui.exe"))
+    let exe = std::env::current_exe()?;
+    let dir = exe.parent().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "missing installation directory",
+        )
+    })?;
+    Command::new(dir.join("weasel-config-ui.exe"))
+        .current_dir(dir)
         .args(["--page", "dictionaries"])
-        .spawn()
-        .is_ok()
+        .spawn()?;
+    Ok(())
 }
 
 #[cfg(not(windows))]

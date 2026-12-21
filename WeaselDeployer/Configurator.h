@@ -13,5 +13,4 @@ class Configurator {
   int RunRustSync();
   int RunRustDictionary(WeaselDeployerAction action, const wchar_t* first,
                         const wchar_t* second);
-  int DictManagement();
 };

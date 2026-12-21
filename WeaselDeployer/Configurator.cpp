@@ -4,7 +4,6 @@
 #include "SwitcherSettingsDialog.h"
 #include "UIStyleSettings.h"
 #include "UIStyleSettingsDialog.h"
-#include "DictManagementDialog.h"
 #include <WeaselConstants.h>
 #include <WeaselDeployerRust.h>
 #include <WeaselIPC.h>
@@ -325,37 +324,6 @@ int Configurator::UpdateWorkspace(bool report_errors) {
     rime->deploy();
     // initialize weasel config
     rime->deploy_config_file("weasel.yaml", "config_version");
-  }
-
-  maintenance.Finish();
-  return 0;
-}
-
-int Configurator::DictManagement() {
-  DeployerMaintenance maintenance;
-  const auto status = maintenance.Acquire();
-  if (status == DeployerMaintenance::State::Error) {
-    LOG(ERROR) << "Error creating WeaselDeployerMutex.";
-    return 1;
-  }
-  if (status == DeployerMaintenance::State::Busy) {
-    LOG(WARNING) << "another deployer process is running; aborting operation.";
-    // MessageBox(NULL, L"正在執行另一項部署任務，請稍候再試。", L"【小狼毫】",
-    // MB_OK | MB_ICONINFORMATION);
-    MSG_BY_IDS(IDS_STR_DEPLOYING_WAIT, IDS_STR_WEASEL,
-               MB_OK | MB_ICONINFORMATION);
-    return 1;
-  }
-
-  maintenance.Begin();
-
-  {
-    RimeApi* rime = rime_get_api();
-    if (RIME_API_AVAILABLE(rime, run_task)) {
-      rime->run_task("installation_update");  // setup user data sync dir
-    }
-    DictManagementDialog dlg;
-    dlg.DoModal();
   }
 
   maintenance.Finish();

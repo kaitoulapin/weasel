@@ -78,13 +78,11 @@ extern "C" int weasel_deployer_atl_probe() noexcept {
     return 92;
   AtlProbeDialog<IDD_SWITCHER_SETTING> switcher;
   AtlProbeDialog<IDD_STYLE_SETTING> style;
-  AtlProbeDialog<IDD_DICT_MANAGEMENT> dictionary;
-  const bool opened = switcher.DoModal() == IDOK && style.DoModal() == IDOK &&
-                      dictionary.DoModal() == IDOK;
+  const bool opened = switcher.DoModal() == IDOK && style.DoModal() == IDOK;
   _Module.Term();
   if (!opened)
     return 93;
-  std::cout << "ATL opened and closed all three Deployer dialog templates."
+  std::cout << "ATL opened and closed both Deployer dialog templates."
             << std::endl;
   return 0;
 }
@@ -151,9 +149,6 @@ static int Run(WeaselDeployerAction action, const wchar_t* const* argv) {
       return configurator.RunRustWorkspace(true);
     case Action::Sync:
       return configurator.RunRustSync();
-    case Action::DictionaryDialog:
-      configurator.Initialize();
-      return configurator.DictManagement();
     case Action::DictionaryHelp:
     case Action::DictionaryUsageError:
       configurator.Initialize();
@@ -168,6 +163,7 @@ static int Run(WeaselDeployerAction action, const wchar_t* const* argv) {
     case Action::DictionaryImport:
       return configurator.RunRustDictionary(action, argv[2], argv[3]);
     case Action::Help:
+    case Action::DictionaryDialog:  // Handled before entering the native host.
       break;
   }
   return 1;

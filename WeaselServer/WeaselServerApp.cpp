@@ -77,7 +77,8 @@ void WeaselServerApp::SetupMenuHandlers() {
       std::bind(execute, dir / L"WeaselDeployer.exe", std::wstring()));
   m_server.AddMenuHandler(
       ID_WEASELTRAY_DICT_MANAGEMENT,
-      std::bind(execute, dir / L"WeaselDeployer.exe", std::wstring(L"/dict")));
+      std::bind(execute, dictionary_settings(),
+                std::wstring(L"--page dictionaries")));
   m_server.AddMenuHandler(
       ID_WEASELTRAY_SYNC,
       std::bind(execute, dir / L"WeaselDeployer.exe", std::wstring(L"/sync")));

@@ -1,5 +1,6 @@
 ﻿#include "stdafx.h"
 #include "WeaselTrayIcon.h"
+#include "WeaselServerApp.h"
 #include <atlstr.h>
 
 // nasty
@@ -17,7 +18,13 @@ WeaselTrayIcon::WeaselTrayIcon(weasel::UI& ui)
       m_schema_ascii_icon(),
       m_disabled(false) {}
 
-void WeaselTrayIcon::CustomizeMenu(HMENU hMenu) {}
+void WeaselTrayIcon::CustomizeMenu(HMENU hMenu) {
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(WeaselServerApp::dictionary_settings(),
+                                        ec)) {
+    DeleteMenu(hMenu, ID_WEASELTRAY_DICT_MANAGEMENT, MF_BYCOMMAND);
+  }
+}
 
 BOOL WeaselTrayIcon::Create(HWND hTargetWnd) {
   HMODULE hModule = GetModuleHandle(NULL);

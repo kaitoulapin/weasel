@@ -1,12 +1,10 @@
 # Weasel settings UI
 
 The Xmake installer bundles Weasel Settings on native x64 Windows 11.
-The tray and Start menu dictionary shortcuts still call
-`WeaselDeployer.exe /dict`, which opens Settings directly on the Dictionaries
-page. If Settings is missing or its process cannot be launched, the same
-entry opens the legacy dialog. Other `/dict` subcommands are unchanged.
-32-bit, ARM64, older Windows versions, and the MSBuild installer keep the
-legacy dialog.
+The tray and Start menu dictionary entries open its Dictionaries page
+without starting WeaselDeployer. `WeaselDeployer.exe /dict` also opens that
+page, and other `/dict` subcommands are unchanged. Builds without Weasel
+Settings do not offer a dictionary window.
 
 ```powershell
 xmake build weasel-config-ui

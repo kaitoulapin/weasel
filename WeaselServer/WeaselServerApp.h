@@ -52,6 +52,10 @@ class WeaselServerApp {
     return true;
   }
 
+  static fs::path dictionary_settings() {
+    return install_dir() / L"weasel-config-ui.exe";
+  }
+
   static fs::path install_dir() {
     WCHAR exe_path[MAX_PATH] = {0};
     GetModuleFileNameW(GetModuleHandle(NULL), exe_path, _countof(exe_path));

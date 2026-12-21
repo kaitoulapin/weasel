@@ -39,9 +39,6 @@
     <ClInclude Include="UIStyleSettings.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="DictManagementDialog.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="FontSettingDialog.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -63,9 +60,6 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="UIStyleSettings.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="DictManagementDialog.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="..\RimeWithWeasel\WeaselUtility.cpp">
