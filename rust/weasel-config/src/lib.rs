@@ -18,6 +18,9 @@ mod config;
 #[cfg(all(windows, feature = "config-api"))]
 pub use config::{Config, Error, Result, Schema, SchemaSelection, ThemeSlot, Themes};
 
+#[cfg(all(windows, feature = "config-api"))]
+pub use deployer::profile::{UiLanguage, ui_language};
+
 // Manual maintenance is a terminal adapter, not part of the UI-facing API.
 #[cfg(all(windows, feature = "deploy-cli"))]
 #[doc(hidden)]

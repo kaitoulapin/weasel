@@ -126,3 +126,73 @@ impl Profile {
         })
     }
 }
+
+/// The three UI languages used by the original Windows resources.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UiLanguage {
+    English,
+    SimplifiedChinese,
+    TraditionalChinese,
+}
+
+/// Reads Weasel's existing language setting, falling back to the Windows UI
+/// language. This does not open or update the input profile.
+pub fn ui_language() -> UiLanguage {
+    let mut units = [0u16; 4];
+    let mut bytes = std::mem::size_of_val(&units) as u32;
+    // SAFETY: the names are terminated, and the buffer and byte count cover
+    // the complete three-letter registry value plus its terminator.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!(r"Software\Rime\Weasel"),
+            w!("Language"),
+            RRF_RT_REG_SZ,
+            null_mut(),
+            units.as_mut_ptr().cast(),
+            &mut bytes,
+        )
+    };
+    let preference = if status == ERROR_SUCCESS && bytes == 8 {
+        String::from_utf16(&units[..3]).ok()
+    } else {
+        None
+    };
+    // SAFETY: this Win32 function takes no pointers and has no side effects.
+    resolve_ui_language(preference.as_deref(), unsafe { GetUserDefaultUILanguage() })
+}
+
+fn resolve_ui_language(preference: Option<&str>, windows: u16) -> UiLanguage {
+    match preference {
+        Some("chs") => UiLanguage::SimplifiedChinese,
+        Some("cht") => UiLanguage::TraditionalChinese,
+        Some("eng") => UiLanguage::English,
+        _ => match windows {
+            0x0804 | 0x1004 => UiLanguage::SimplifiedChinese, // China, Singapore
+            0x0404 | 0x0c04 | 0x1404 => UiLanguage::TraditionalChinese, // Taiwan, Hong Kong, Macau
+            _ => UiLanguage::English,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ui_language_matches_legacy_windows_resource_selection() {
+        for (setting, langid, expected) in [
+            (Some("chs"), 0x0409, UiLanguage::SimplifiedChinese),
+            (Some("cht"), 0x0804, UiLanguage::TraditionalChinese),
+            (Some("eng"), 0x0404, UiLanguage::English),
+            (None, 0x0804, UiLanguage::SimplifiedChinese),
+            (None, 0x1004, UiLanguage::SimplifiedChinese),
+            (None, 0x0404, UiLanguage::TraditionalChinese),
+            (None, 0x0c04, UiLanguage::TraditionalChinese),
+            (None, 0x1404, UiLanguage::TraditionalChinese),
+            (Some("unknown"), 0x0411, UiLanguage::English),
+        ] {
+            assert_eq!(resolve_ui_language(setting, langid), expected);
+        }
+    }
+}

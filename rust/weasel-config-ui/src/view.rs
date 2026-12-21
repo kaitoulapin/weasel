@@ -1,5 +1,7 @@
 use crate::appearance::{ColorWatch, Palette, SystemColors};
+use crate::localization::{tr, tr_args};
 use crate::scrollbar::Scrollbar;
+use fluent_bundle::FluentArgs;
 use gpui::{
     AnyElement, Context, ElementId, Image, ImageFormat, Render, SharedString, Task, Window, div,
     img, prelude::*, px,
@@ -9,6 +11,14 @@ use std::{
     sync::{Arc, OnceLock},
 };
 use weasel_config::{Config, Error, SchemaSelection, ThemeSlot, Themes};
+
+macro_rules! localized {
+    ($id:literal, $($key:literal => $value:expr),+ $(,)?) => {{
+        let mut args = FluentArgs::new();
+        $(args.set($key, $value);)+
+        tr_args($id, &args)
+    }};
+}
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Page {
@@ -20,13 +30,13 @@ enum Page {
 }
 
 impl Page {
-    fn title(self) -> &'static str {
-        match self {
-            Self::Maintenance => "维护",
-            Self::Schemes => "输入方案",
-            Self::Themes => "外观",
-            Self::Dictionaries => "用户词典",
-        }
+    fn title(self) -> String {
+        tr(match self {
+            Self::Maintenance => "page-maintenance",
+            Self::Schemes => "page-schemes",
+            Self::Themes => "page-themes",
+            Self::Dictionaries => "page-dictionaries",
+        })
     }
 
     fn glyph(self) -> &'static str {
@@ -91,31 +101,22 @@ impl Page {
             .into_any_element()
     }
 
-    fn section_title(self) -> &'static str {
-        match self {
-            Self::Maintenance => "维护操作",
-            Self::Schemes => "已安装的输入方案",
-            Self::Themes => "候选窗主题",
-            Self::Dictionaries => "词典列表",
-        }
+    fn section_title(self) -> String {
+        tr(match self {
+            Self::Maintenance => "section-maintenance",
+            Self::Schemes => "section-schemes",
+            Self::Themes => "section-themes",
+            Self::Dictionaries => "section-dictionaries",
+        })
     }
 
-    fn description(self) -> &'static str {
-        match self {
-            Self::Maintenance => "重新部署小狼毫配置，或同步 Rime 用户数据。",
-            Self::Schemes => "勾选要启用的方案，用 ↑ ↓ 调整切换顺序，再应用更改。",
-            Self::Themes => "分别为系统浅色和深色模式选择候选窗主题。",
-            Self::Dictionaries => {
-                "读取列表和选择文件不会暂停小狼毫。执行词典操作时才会暂时进入维护模式。"
-            }
-        }
-    }
-}
-
-fn slot_label(slot: ThemeSlot) -> &'static str {
-    match slot {
-        ThemeSlot::Light => "浅色",
-        ThemeSlot::Dark => "深色",
+    fn description(self) -> String {
+        tr(match self {
+            Self::Maintenance => "detail-maintenance",
+            Self::Schemes => "detail-schemes",
+            Self::Themes => "detail-themes",
+            Self::Dictionaries => "detail-dictionaries",
+        })
     }
 }
 
@@ -180,21 +181,18 @@ impl DictionaryFile {
         let dialog = rfd::AsyncFileDialog::new().set_parent(window);
         let dialog = match self {
             Self::MergeSnapshot => dialog
-                .set_title("选择要合并的词典快照")
-                .add_filter("词典快照 (*.userdb.txt)", &["userdb.txt"])
-                .add_filter(
-                    "旧版词典快照 (*.userdb.kct.snapshot)",
-                    &["userdb.kct.snapshot"],
-                ),
+                .set_title(tr("dictionary-merge-picker"))
+                .add_filter(tr("file-snapshot"), &["userdb.txt"])
+                .add_filter(tr("file-legacy-snapshot"), &["userdb.kct.snapshot"]),
             Self::ImportTable(name) => dialog
-                .set_title(format!("选择要导入「{name}」的文本词表"))
-                .add_filter("文本文件 (*.txt)", &["txt"]),
+                .set_title(localized!("dictionary-import-picker", "name" => name.as_str()))
+                .add_filter(tr("file-text"), &["txt"]),
             Self::ExportTable(name) => dialog
-                .set_title("导出文本词表")
+                .set_title(tr("dictionary-export-picker"))
                 .set_file_name(export_file_name(name))
-                .add_filter("文本文件 (*.txt)", &["txt"]),
+                .add_filter(tr("file-text"), &["txt"]),
         };
-        dialog.add_filter("所有文件 (*.*)", &["*"])
+        dialog.add_filter(tr("file-all"), &["*"])
     }
 
     fn apply(self, config: Config, path: &Path) -> weasel_config::Result<Update> {
@@ -206,12 +204,14 @@ impl DictionaryFile {
             }
             Self::ImportTable(name) => {
                 let count = config.import(&name, path)?;
-                Ok(Update::Done(format!("已向「{name}」导入 {count} 条。")))
+                Ok(Update::Done(
+                    localized!("dictionary-imported", "name" => name.as_str(), "count" => count),
+                ))
             }
             Self::ExportTable(name) => {
                 let count = config.export(&name, path)?;
                 Ok(Update::FileWritten {
-                    message: format!("已导出 {count} 条：{}", path.display()),
+                    message: localized!("dictionary-exported", "count" => count, "path" => path.to_string_lossy().into_owned()),
                     path: path.to_owned(),
                 })
             }
@@ -315,16 +315,16 @@ impl Settings {
                         state.report = Some(match names {
                             Ok(names) => {
                                 state.dictionaries = Some(names);
-                                Ok("词典快照已合并。".into())
+                                Ok(tr("dictionary-merged"))
                             }
-                            Err(error) => Err(format!("快照已合并，但无法刷新词典列表：{error}")),
+                            Err(error) => Err(localized!("dictionary-merged-refresh-failed", "error" => error.to_string())),
                         });
                     }
                     Ok(Update::SchemesApplied(ids)) => {
                         if let Some(schemes) = &mut state.schemes {
                             schemes.enabled = ids;
                         }
-                        state.report = Some(Ok("输入方案已应用。".into()));
+                        state.report = Some(Ok(tr("schemes-applied")));
                     }
                     Ok(Update::ThemesApplied(draft)) => {
                         if let Some(themes) = &mut state.themes {
@@ -336,7 +336,7 @@ impl Settings {
                             }
                         }
                         state.theme_draft = ThemeDraft::default();
-                        state.report = Some(Ok("主题已应用。".into()));
+                        state.report = Some(Ok(tr("themes-applied")));
                     }
                     Ok(Update::Done(message)) => state.report = Some(Ok(message)),
                     Ok(Update::FileWritten { message, path }) => {
@@ -344,11 +344,9 @@ impl Settings {
                         state.output_path = Some(path);
                     }
                     Err(Error::DeployerBusy | Error::MaintenanceBusy) => {
-                        state.report = Some(Err(
-                            "另一个小狼毫配置或维护操作正在运行。请稍后重试。".into(),
-                        ));
+                        state.report = Some(Err(tr("operation-busy")));
                     }
-                    Err(err) => state.report = Some(Err(err.to_string())),
+                    Err(err) => state.report = Some(Err(localized!("operation-error", "error" => err.to_string()))),
                 }
                 cx.notify();
             });
@@ -460,13 +458,14 @@ fn button_content(
 
 fn file_button(
     id: impl Into<ElementId>,
-    label: &'static str,
+    label: impl Into<SharedString>,
     style: ButtonStyle,
     palette: &Palette,
     action: impl Fn(&mut Settings, &Window, &mut Context<Settings>) + 'static,
     cx: &Context<Settings>,
 ) -> impl IntoElement {
-    window_button_content(id, label.into(), label, style, palette, action, cx)
+    let label = label.into();
+    window_button_content(id, label.clone(), label, style, palette, action, cx)
 }
 
 fn window_button_content(
@@ -572,8 +571,8 @@ fn label(
         )
 }
 
-fn empty(text: &'static str, palette: &Palette) -> impl IntoElement {
-    card(palette).text_color(palette.muted).child(text)
+fn empty(text: impl Into<SharedString>, palette: &Palette) -> impl IntoElement {
+    card(palette).text_color(palette.muted).child(text.into())
 }
 
 impl Settings {
@@ -584,17 +583,17 @@ impl Settings {
             (
                 "deploy",
                 "\u{e72c}",
-                "重新部署",
-                "重建输入方案和小狼毫配置",
-                "部署完成。",
+                "deploy",
+                "deploy-description",
+                "deploy-done",
                 Config::deploy,
             ),
             (
                 "sync",
                 "\u{e895}",
-                "同步用户数据",
-                "生成并合并 Rime 同步快照",
-                "同步完成。",
+                "sync",
+                "sync-description",
+                "sync-done",
                 Config::sync,
             ),
         ];
@@ -602,10 +601,10 @@ impl Settings {
             content = content.child(
                 card(p)
                     .child(fluent_icon(glyph))
-                    .child(label(title, description, p))
+                    .child(label(tr(title), tr(description), p))
                     .child(button(
                         id,
-                        title,
+                        tr(title),
                         ButtonStyle {
                             enabled: !self.busy,
                             primary: false,
@@ -614,7 +613,7 @@ impl Settings {
                         move |state, cx| {
                             state.run(cx, move |config| {
                                 operation(config)?;
-                                Ok(Update::Done(done.into()))
+                                Ok(Update::Done(tr(done)))
                             })
                         },
                         cx,
@@ -626,10 +625,10 @@ impl Settings {
 
     fn scheme_page(&self, p: &Palette, cx: &Context<Self>) -> AnyElement {
         let Some(schemes) = &self.schemes else {
-            return empty("尚未读取输入方案。", p).into_any_element();
+            return empty(tr("schemes-not-loaded"), p).into_any_element();
         };
         let mut list = div().flex().flex_col().gap_2();
-        let mut all: Vec<(&str, &str)> = self
+        let mut all: Vec<(&str, String)> = self
             .draft
             .iter()
             .map(|id| {
@@ -637,9 +636,7 @@ impl Settings {
                     .available
                     .iter()
                     .find(|entry| entry.id == *id)
-                    .map_or("当前启用，但未在已安装列表中找到", |entry| {
-                        entry.name.as_str()
-                    });
+                    .map_or_else(|| tr("scheme-missing"), |entry| entry.name.clone());
                 (id.as_str(), name)
             })
             .collect();
@@ -648,34 +645,32 @@ impl Settings {
                 .available
                 .iter()
                 .filter(|entry| !self.draft.contains(&entry.id))
-                .map(|entry| (entry.id.as_str(), entry.name.as_str())),
+                .map(|entry| (entry.id.as_str(), entry.name.clone())),
         );
         if all.is_empty() {
-            list = list.child(empty("没有找到已安装的输入方案。", p));
+            list = list.child(empty(tr("schemes-empty"), p));
         }
         for (i, (id, title)) in all.into_iter().enumerate() {
             let enabled = i < self.draft.len();
             let key = id.to_owned();
-            let mut row = card(p)
-                .child(label(title.to_owned(), id.to_owned(), p))
-                .child(button(
-                    ("toggle", i),
-                    if enabled { "已启用" } else { "启用" },
-                    ButtonStyle {
-                        enabled: !self.busy,
-                        primary: enabled,
-                    },
-                    p,
-                    move |state, cx| {
-                        if let Some(index) = state.draft.iter().position(|id| id == &key) {
-                            state.draft.remove(index);
-                        } else {
-                            state.draft.push(key.clone());
-                        }
-                        cx.notify();
-                    },
-                    cx,
-                ));
+            let mut row = card(p).child(label(title, id.to_owned(), p)).child(button(
+                ("toggle", i),
+                tr(if enabled { "enabled" } else { "enable" }),
+                ButtonStyle {
+                    enabled: !self.busy,
+                    primary: enabled,
+                },
+                p,
+                move |state, cx| {
+                    if let Some(index) = state.draft.iter().position(|id| id == &key) {
+                        state.draft.remove(index);
+                    } else {
+                        state.draft.push(key.clone());
+                    }
+                    cx.notify();
+                },
+                cx,
+            ));
             if enabled {
                 let shift = |delta: isize| {
                     move |state: &mut Settings, cx: &mut Context<Self>| {
@@ -689,8 +684,9 @@ impl Settings {
                     }
                 };
                 row = row
-                    .child(button(
+                    .child(button_content(
                         ("up", i),
+                        tr("move-up").into(),
                         "↑",
                         ButtonStyle {
                             enabled: !self.busy && i > 0,
@@ -700,8 +696,9 @@ impl Settings {
                         shift(-1),
                         cx,
                     ))
-                    .child(button(
+                    .child(button_content(
                         ("down", i),
+                        tr("move-down").into(),
                         "↓",
                         ButtonStyle {
                             enabled: !self.busy && i + 1 < self.draft.len(),
@@ -724,13 +721,13 @@ impl Settings {
                 Some(
                     card(p)
                         .child(label(
-                            format!("已启用 {} 项", self.draft.len()),
-                            "应用后会重新部署输入方案。",
+                            localized!("schemes-count", "count" => self.draft.len()),
+                            tr("schemes-apply-hint"),
                             p,
                         ))
                         .child(button(
                             "apply-schemes",
-                            "应用方案",
+                            tr("apply-schemes"),
                             ButtonStyle {
                                 enabled: !self.busy
                                     && !self.draft.is_empty()
@@ -762,16 +759,19 @@ impl Settings {
                             .map_or(id, |(_, name)| name.as_str())
                     };
                     let current = match self.current_theme(slot) {
-                        Some(id) => name(id),
-                        None if slot == ThemeSlot::Dark => "跟随浅色主题",
-                        None => "未设置",
+                        Some(id) => name(id).to_owned(),
+                        None if slot == ThemeSlot::Dark => tr("theme-follow-light"),
+                        None => tr("theme-not-set"),
                     };
                     let description = self.theme_draft.get(slot).map_or_else(
-                        || current.to_owned(),
-                        |pending| format!("{current} → {}（待应用）", name(pending)),
+                        || current.clone(),
+                        |pending| localized!("theme-pending", "current" => current.as_str(), "pending" => name(pending)),
                     );
                     rows = rows.child(card(p).child(fluent_icon(slot_glyph(slot))).child(label(
-                        format!("当前{}", slot_label(slot)),
+                        tr(match slot {
+                            ThemeSlot::Light => "current-light-theme",
+                            ThemeSlot::Dark => "current-dark-theme",
+                        }),
                         description,
                         p,
                     )));
@@ -784,11 +784,11 @@ impl Settings {
 
     fn theme_page(&self, p: &Palette, cx: &Context<Self>) -> AnyElement {
         let Some(themes) = &self.themes else {
-            return empty("尚未读取主题。", p).into_any_element();
+            return empty(tr("theme-not-loaded"), p).into_any_element();
         };
         let mut body = div().flex().flex_col().gap_2();
         if themes.available.is_empty() {
-            body = body.child(empty("没有找到可用主题。", p));
+            body = body.child(empty(tr("theme-empty"), p));
         }
         for (i, (id, name)) in themes.available.iter().enumerate() {
             let mut row = card(p).child(label(name.clone(), id.clone(), p));
@@ -807,7 +807,13 @@ impl Settings {
                         },
                         i,
                     ),
-                    format!("将{name}设为{}主题", slot_label(slot)).into(),
+                    match slot {
+                        ThemeSlot::Light => {
+                            localized!("select-light-theme", "name" => name.as_str())
+                        }
+                        ThemeSlot::Dark => localized!("select-dark-theme", "name" => name.as_str()),
+                    }
+                    .into(),
                     fluent_icon(slot_glyph(slot)).flex().justify_center(),
                     ButtonStyle {
                         enabled: !self.busy,
@@ -830,14 +836,14 @@ impl Settings {
     fn dictionary_page(&self, p: &Palette, cx: &Context<Self>) -> AnyElement {
         let Some(names) = &self.dictionaries else {
             let message = if self.busy {
-                "正在读取词典列表…"
+                tr("dictionary-loading")
             } else {
-                "尚未读取到词典列表。可点击「刷新」重试。"
+                tr("dictionary-not-loaded")
             };
             return empty(message, p).into_any_element();
         };
         if names.is_empty() {
-            return empty("此用户目录没有词典。", p).into_any_element();
+            return empty(tr("dictionary-empty"), p).into_any_element();
         }
         let mut list = div().flex().flex_col().gap_2();
         for (i, name) in names.iter().enumerate() {
@@ -850,17 +856,17 @@ impl Settings {
             };
             list = list.child(
                 card(p)
-                    .child(label(name.clone(), "Rime 用户词典", p))
+                    .child(label(name.clone(), tr("dictionary-rime"), p))
                     .child(button(
                         ("backup", i),
-                        "备份",
+                        tr("dictionary-backup"),
                         style,
                         p,
                         move |state, cx| {
                             let name = backup.clone();
                             state.run(cx, move |config| {
                                 config.backup(&name).map(|path| Update::FileWritten {
-                                    message: format!("已备份：{}", path.display()),
+                                    message: localized!("dictionary-backed-up", "path" => path.to_string_lossy().into_owned()),
                                     path,
                                 })
                             });
@@ -869,7 +875,7 @@ impl Settings {
                     ))
                     .child(file_button(
                         ("export", i),
-                        "导出文本",
+                        tr("dictionary-export"),
                         style,
                         p,
                         move |state, window, cx| {
@@ -883,7 +889,7 @@ impl Settings {
                     ))
                     .child(file_button(
                         ("import", i),
-                        "导入文本",
+                        tr("dictionary-import"),
                         style,
                         p,
                         move |state, window, cx| {
@@ -1008,7 +1014,7 @@ impl Render for Settings {
         if self.page == Page::Dictionaries {
             header = header.child(file_button(
                 "merge-dictionary-snapshot",
-                "合并快照",
+                tr("dictionary-merge"),
                 ButtonStyle {
                     enabled: !self.busy,
                     primary: false,
@@ -1023,7 +1029,7 @@ impl Render for Settings {
         if self.page == Page::Themes && self.theme_draft.is_dirty() {
             header = header.child(button(
                 "apply-themes",
-                "应用",
+                tr("apply"),
                 ButtonStyle {
                     enabled: !self.busy,
                     primary: true,
@@ -1042,7 +1048,7 @@ impl Render for Settings {
         if self.page != Page::Maintenance {
             header = header.child(button(
                 "refresh",
-                "刷新",
+                tr("refresh"),
                 ButtonStyle {
                     enabled: !self.busy,
                     primary: false,
@@ -1071,11 +1077,7 @@ impl Render for Settings {
                     .child(self.page.description()),
             );
         if self.busy {
-            frame = frame.child(
-                card(&p)
-                    .text_color(p.accent_text)
-                    .child("正在处理，请稍候…"),
-            );
+            frame = frame.child(card(&p).text_color(p.accent_text).child(tr("working")));
         } else if let Some(report) = &self.report {
             let (color, message) = match report {
                 Ok(message) => (p.accent_text, message),
@@ -1101,7 +1103,7 @@ impl Render for Settings {
                     .when_some(self.output_path.clone(), |card, path| {
                         card.child(button(
                             "reveal-dictionary-output",
-                            "在资源管理器中显示",
+                            tr("reveal-output"),
                             ButtonStyle {
                                 enabled: true,
                                 primary: false,

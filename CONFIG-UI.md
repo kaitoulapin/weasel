@@ -25,6 +25,12 @@ build the experimental GPUI application.
   and exports suggest `<dictionary>_export.txt`. File pickers do not pause
   input. Successful backups and exports offer **Show in File Explorer**.
 
+The UI uses embedded Project Fluent catalogs for English, Simplified Chinese,
+and Traditional Chinese. It follows Weasel's existing language setting first,
+then the Windows display language; unsupported languages fall back to English.
+Restart Settings after changing the language. Schema and theme names come from
+the profile and are not translated by the app.
+
 Opening the window does not touch the profile. Operations run off the UI
 thread. Refreshing the dictionary list does not take maintenance locks or
 pause input. Operations that use librime share the CLI's maintenance

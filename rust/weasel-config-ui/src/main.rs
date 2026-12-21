@@ -4,6 +4,8 @@
 #[cfg(windows)]
 mod appearance;
 #[cfg(windows)]
+mod localization;
+#[cfg(windows)]
 mod scrollbar;
 #[cfg(windows)]
 mod view;
@@ -32,7 +34,7 @@ fn main() {
                     window_min_size: Some(size(px(680.), px(440.))),
                     window_background,
                     titlebar: Some(TitlebarOptions {
-                        title: Some(SharedString::from("小狼毫设置")),
+                        title: Some(SharedString::from(localization::tr("window-title"))),
                         ..Default::default()
                     }),
                     ..Default::default()
@@ -41,7 +43,9 @@ fn main() {
             );
             cx.spawn(async move |cx| {
                 if let Err(err) = window.await {
-                    eprintln!("Could not open Weasel settings: {err:#}");
+                    let mut args = fluent_bundle::FluentArgs::new();
+                    args.set("error", format!("{err:#}"));
+                    eprintln!("{}", localization::tr_args("window-open-failed", &args));
                     cx.update(|cx| cx.quit());
                 }
             })
