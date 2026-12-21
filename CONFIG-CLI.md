@@ -1,10 +1,10 @@
-# Weasel deployment CLI
+# Weasel configuration CLI
 
 Build with Xmake (this branch requires the Rust MSVC toolchain):
 
 ```powershell
-xmake build weasel-deploy
-.\output\weasel-deploy.exe --help
+xmake build weasel-config
+.\output\weasel-config.exe --help
 ```
 
 For x86 the executable is staged under `output\Win32`. For actual deployment,
@@ -14,19 +14,31 @@ directory (`RimeUserDir` from the current user's registry, or
 `%APPDATA%\Rime`).
 
 ```text
-weasel-deploy deploy
-weasel-deploy sync
-weasel-deploy dict list
-weasel-deploy dict backup <name>
-weasel-deploy dict restore <snapshot>
-weasel-deploy dict export <name> <file>
-weasel-deploy dict import <name> <file>
-weasel-deploy maintenance enter
-weasel-deploy maintenance leave
-weasel-deploy maintenance run -- <program> [arguments...]
+weasel-config deploy
+weasel-config sync
+weasel-config dict list
+weasel-config dict backup <name>
+weasel-config dict restore <snapshot>
+weasel-config dict export <name> <file>
+weasel-config dict import <name> <file>
+weasel-config schema list
+weasel-config schema selected
+weasel-config schema set <id> [id...]
+weasel-config theme list
+weasel-config theme show
+weasel-config theme set light <id>
+weasel-config theme set dark <id>
+weasel-config maintenance enter
+weasel-config maintenance leave
+weasel-config maintenance run -- <program> [arguments...]
 ```
 
-Deploy, sync, and dictionary commands hold Weasel's maintenance mutex and
+Schema selection replaces the enabled list in the given order; it does not
+select a scheme in the current input session. Theme selection changes only
+the specified global light or dark preset. Both setters apply their changes
+before the service is resumed.
+
+Configuration, deployment, sync, and dictionary commands hold Weasel's maintenance mutex and
 automatically request a resume when they finish. The manual operations require
 a running Weasel service. Keep the terminal running `maintenance enter` open:
 the existing server uses that process's mutex to stay paused. Press Ctrl+C in

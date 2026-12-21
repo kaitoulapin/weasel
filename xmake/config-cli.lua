@@ -1,6 +1,6 @@
 -- A Cargo-only executable. Unlike the Windows GUI, this target never
 -- links native Weasel objects, ATL, WTL or Boost.
-target("weasel-deploy")
+target("weasel-config")
   set_kind("phony")
   add_packages("weasel-librime-sdk")
   on_build(function(target)
@@ -19,7 +19,7 @@ target("weasel-deploy")
       "build", "--locked", "--manifest-path",
       path.join(os.projectdir(), "rust", "weasel-deployer", "Cargo.toml"),
       "--target", triple, "--target-dir", cargo_dir, "--profile", profile,
-      "--features", "deploy-cli", "--bin", "weasel-deploy"
+      "--features", "deploy-cli", "--bin", "weasel-config"
     }, {envs = table.join(target:toolchain("msvc"):runenvs(), {
       CARGO_ENCODED_RUSTFLAGS = "-Ctarget-feature=+crt-static",
       LIBRIME_SYS_SDK_DIR = sdk:installdir(),
@@ -29,7 +29,7 @@ target("weasel-deploy")
     local output = path.join(os.projectdir(), "output")
     local bindir = is_arch("x86") and path.join(output, "Win32") or output
     os.mkdir(bindir)
-    os.cp(path.join(built, "weasel-deploy.exe"), bindir)
+    os.cp(path.join(built, "weasel-config.exe"), bindir)
     os.cp(path.join(sdk:installdir(), "bin", "rime.dll"), bindir)
   end)
 target_end()

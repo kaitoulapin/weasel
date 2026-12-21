@@ -23,8 +23,8 @@ bench = false
 doc = false
 
 [[bin]]
-name = "weasel-deploy"
-path = "src/bin/weasel_deploy_cli.rs"
+name = "weasel-config"
+path = "src/bin/weasel_config.rs"
 required-features = ["deploy-cli"]
 
 [target.'cfg(windows)'.dependencies]

@@ -15,6 +15,9 @@ pub mod deployer_entry {
 #[cfg(all(windows, feature = "deploy-cli"))]
 #[doc(hidden)]
 pub mod deploy_cli {
+    pub use crate::deployer::configuration::{
+        ThemeSlot, Themes, schemas, set_schemas, set_theme, themes,
+    };
     pub use crate::deployer::maintenance::Maintenance;
     pub use crate::deployer::process::Exclusive;
     pub use crate::deployer::profile::{Profile, pipe_name, version};

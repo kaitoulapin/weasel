@@ -1,0 +1,93 @@
+use rime_api::{Deployer, SchemaSelection};
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+const GENERATOR: &str = "Weasel::Config";
+
+#[derive(Debug, Clone, Copy)]
+pub enum ThemeSlot {
+    Light,
+    Dark,
+}
+
+impl ThemeSlot {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Light => "style/color_scheme",
+            Self::Dark => "style/color_scheme_dark",
+        }
+    }
+}
+
+pub struct Themes {
+    pub available: Vec<(String, String)>,
+    pub light: Option<String>,
+    pub dark: Option<String>,
+}
+
+/// Reads deployed themes from the same merged configuration as the panel.
+pub fn themes(runtime: &mut Deployer) -> Result<Themes> {
+    let settings = runtime.user_settings("weasel", GENERATOR)?;
+    let mut available = Vec::new();
+    for id in settings.map_keys("preset_color_schemes")? {
+        // Include unnamed presets too; the ID remains a usable label.
+        let name = settings
+            .string(&format!("preset_color_schemes/{id}/name"))?
+            .unwrap_or_else(|| id.clone());
+        available.push((id, name));
+    }
+    available.sort_by(|left, right| left.0.cmp(&right.0));
+    Ok(Themes {
+        available,
+        light: settings
+            .string(ThemeSlot::Light.key())?
+            .filter(|s| !s.is_empty()),
+        dark: settings
+            .string(ThemeSlot::Dark.key())?
+            .filter(|s| !s.is_empty()),
+    })
+}
+
+pub fn set_theme(runtime: &mut Deployer, slot: ThemeSlot, id: &str) -> Result<()> {
+    {
+        let mut settings = runtime.user_settings("weasel", GENERATOR)?;
+        if !settings
+            .map_keys("preset_color_schemes")?
+            .iter()
+            .any(|preset| preset == id)
+        {
+            return Err(format!("unknown theme {id:?}; use 'theme list'").into());
+        }
+        let key = slot.key();
+        if settings.string(key)?.as_deref() == Some(id) {
+            return Ok(());
+        }
+        settings.set_string(key, id)?;
+        settings.save()?;
+    }
+    // Rebuild only the frontend configuration. Saving the light selector must
+    // not overwrite the dark selector (or vice versa).
+    // The native API also returns false for an already up-to-date file.
+    runtime.deploy_config_file("weasel.yaml", "config_version")?;
+    let settings = runtime.user_settings("weasel", GENERATOR)?;
+    if settings.string(slot.key())?.as_deref() != Some(id) {
+        return Err(
+            "could not apply the theme; check the profile and run 'deploy' to retry".into(),
+        );
+    }
+    Ok(())
+}
+
+pub fn schemas(runtime: &mut Deployer) -> Result<SchemaSelection> {
+    Ok(runtime.switcher_schemas()?)
+}
+
+pub fn set_schemas(runtime: &mut Deployer, ids: &[String]) -> Result<()> {
+    if !ids.is_empty() && ids == runtime.switcher_schemas()?.enabled {
+        return Ok(());
+    }
+    runtime.save_switcher_schemas(ids)?;
+    if !runtime.deploy_workspace()? || runtime.switcher_schemas()?.enabled != ids {
+        return Err("scheme selection may have been saved, but deployment did not apply it; run 'deploy' to retry".into());
+    }
+    Ok(())
+}

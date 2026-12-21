@@ -53,6 +53,6 @@ fn embed_cli_icon() {
         .set_version_info(VersionInfo::FILEVERSION, fixed)
         .set_version_info(VersionInfo::PRODUCTVERSION, fixed)
         // The compatibility EXE already has its own C++ resource script.
-        .compile_for("weasel-deploy")
-        .expect("could not compile the weasel-deploy icon");
+        .compile_for("weasel-config")
+        .expect("could not compile the weasel-config icon");
 }

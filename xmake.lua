@@ -36,7 +36,7 @@ add_links("atls", "shell32", "advapi32", "gdi32", "user32", "uuid", "ole32")
 includes("WeaselIPC", "WeaselUI", "WeaselTSF")
 
 if is_arch("x64") or is_arch("x86") then
-  includes("xmake/rust-style.lua", "xmake/rust-deployer.lua", "xmake/deploy-cli.lua",
+  includes("xmake/rust-style.lua", "xmake/rust-deployer.lua", "xmake/config-cli.lua",
            "test/TestRustStyle", "test/TestRustDeployer")
   includes("RimeWithWeasel", "WeaselIPCServer", "WeaselServer", "WeaselDeployer")
 end

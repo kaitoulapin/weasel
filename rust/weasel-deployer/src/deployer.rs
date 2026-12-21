@@ -1,4 +1,6 @@
 pub(crate) mod cli;
+#[cfg(all(windows, feature = "deploy-cli"))]
+pub(crate) mod configuration;
 #[cfg(all(windows, feature = "deployer-exe"))]
 pub(crate) mod ipc;
 #[cfg(all(windows, feature = "deployer-exe"))]
