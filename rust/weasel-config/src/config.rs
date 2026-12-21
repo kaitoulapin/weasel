@@ -1,5 +1,5 @@
 use std::{
-    io,
+    fs, io,
     path::{Path, PathBuf},
 };
 
@@ -9,7 +9,7 @@ use crate::deployer::{
     self, configuration,
     maintenance::Maintenance,
     process::Exclusive,
-    profile::{Profile, pipe_name},
+    profile::{Profile, pipe_name, user_dir},
 };
 
 pub use crate::deployer::configuration::{ThemeSlot, Themes};
@@ -50,10 +50,10 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 /// Synchronous, typed operations on Weasel's installed Rime profile.
 ///
-/// Constructing this handle does not open the profile. Each method acquires
-/// exclusive deployment access, pauses the running server if present, and
-/// releases the headless librime runtime before the server resumes. Call from
-/// a worker, not a GUI event loop.
+/// Constructing this handle does not open the profile. Operations that use
+/// librime pause the server, if running, until the headless runtime is released.
+/// Dictionary listing only reads the directory. Call from a worker, not a GUI
+/// event loop.
 #[derive(Clone, Copy, Default)]
 pub struct Config;
 
@@ -88,8 +88,12 @@ impl Config {
         self.run(|profile| write_theme(profile, slot, id))
     }
 
+    /// Lists user dictionary names without opening the databases or pausing Weasel.
+    ///
+    /// This is a point-in-time list. A dictionary can disappear before a later
+    /// backup or export opens it under the maintenance lock.
     pub fn dictionaries(self) -> Result<Vec<String>> {
-        self.run(|profile| Ok(deployer::user_dictionaries(profile.settings()?)?))
+        Ok(read_dictionary_names(&user_dir()?)?)
     }
 
     pub fn backup(self, name: &str) -> Result<PathBuf> {
@@ -126,6 +130,35 @@ impl Config {
         let maintenance = Maintenance::acquire(pipe_name()?)?.ok_or(Error::MaintenanceBusy)?;
         with_maintenance(maintenance, || operation(&profile))
     }
+}
+
+fn read_dictionary_names(dir: &Path) -> io::Result<Vec<String>> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    // Match the bundled librime `userdb` backend: only top-level names with
+    // this exact suffix, regardless of entry type. No database I/O is needed.
+    const SUFFIX: &str = ".userdb";
+    let mut names = Vec::new();
+    for entry in entries {
+        let name = entry?.file_name();
+        if !name.as_encoded_bytes().ends_with(SUFFIX.as_bytes()) {
+            continue;
+        }
+        let name = name.to_str().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "user dictionary name is not Unicode",
+            )
+        })?;
+        if let Some(name) = name.strip_suffix(SUFFIX) {
+            names.push(name.to_owned());
+        }
+    }
+    names.sort_unstable();
+    Ok(names)
 }
 
 fn with_maintenance<T>(

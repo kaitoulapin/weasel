@@ -10,9 +10,13 @@ use windows_sys::w;
 
 use super::Settings;
 
+fn distribution_version() -> &'static str {
+    include_str!("../../../../VERSION").trim()
+}
+
+#[cfg(feature = "deploy-cli")]
 pub fn version() -> &'static str {
-    option_env!("WEASEL_BUILD_VERSION")
-        .unwrap_or_else(|| include_str!("../../../../VERSION").trim())
+    option_env!("WEASEL_BUILD_VERSION").unwrap_or_else(distribution_version)
 }
 
 pub fn pipe_name() -> io::Result<Vec<u16>> {
@@ -30,7 +34,7 @@ pub fn pipe_name() -> io::Result<Vec<u16>> {
         .collect())
 }
 
-fn user_dir() -> io::Result<PathBuf> {
+pub(crate) fn user_dir() -> io::Result<PathBuf> {
     let mut units = [0u16; 260];
     let mut bytes = 520;
     // SAFETY: the registry names are terminated literals; the buffer and
@@ -116,7 +120,8 @@ impl Profile {
             log_dir: &self.log,
             distribution_name: self.name,
             distribution_code_name: "Weasel",
-            distribution_version: version(),
+            // Unlike the EXE identity, this governs librime's installation metadata.
+            distribution_version: distribution_version(),
             app_name: "rime.weasel",
         })
     }

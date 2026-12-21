@@ -115,3 +115,82 @@ fn operates_on_typed_configuration_in_an_isolated_profile() {
         "patch: [malformed\n"
     );
 }
+
+#[test]
+fn dictionary_listing_only_reads_top_level_names() {
+    let root = tempfile::tempdir().unwrap();
+    let user = root.path().join("user");
+    assert!(read_dictionary_names(&user).unwrap().is_empty());
+    assert!(!user.exists());
+
+    fs::create_dir(&user).unwrap();
+    fs::create_dir(user.join("词典.userdb")).unwrap();
+    fs::write(user.join("alpha.userdb"), b"not an openable database").unwrap();
+    fs::write(user.join("backup.userdb.txt"), b"").unwrap();
+    fs::write(user.join("UPPER.USERDB"), b"").unwrap();
+    fs::create_dir(user.join("sync")).unwrap();
+    fs::create_dir(user.join("sync/nested.userdb")).unwrap();
+    let installation = user.join("installation.yaml");
+    fs::write(&installation, b"distribution_version: 0.18.0.40.old").unwrap();
+    let before = fs::metadata(&installation).unwrap().modified().unwrap();
+
+    for _ in 0..3 {
+        assert_eq!(read_dictionary_names(&user).unwrap(), ["alpha", "词典"]);
+    }
+
+    assert_eq!(
+        fs::metadata(&installation).unwrap().modified().unwrap(),
+        before
+    );
+    assert_eq!(
+        fs::read(&installation).unwrap(),
+        b"distribution_version: 0.18.0.40.old"
+    );
+    assert_eq!(fs::read_dir(&user).unwrap().count(), 6);
+    assert!(read_dictionary_names(&installation).is_err());
+}
+
+#[test]
+fn installation_metadata_uses_the_release_version_and_is_not_rewritten() {
+    let root = tempfile::tempdir().unwrap();
+    let shared = root.path().join("data");
+    let user = root.path().join("user");
+    let log = root.path().join("log");
+    fs::create_dir(&shared).unwrap();
+    let profile = Profile::new(&shared, &user, &log, "Weasel test").unwrap();
+    let expected = include_str!("../../../../VERSION").trim();
+    assert_eq!(profile.settings().unwrap().distribution_version, expected);
+    assert!(
+        deployer::open(profile.settings().unwrap())
+            .unwrap()
+            .update_installation()
+    );
+    let installation = user.join("installation.yaml");
+    let original = fs::read_to_string(&installation).unwrap();
+    let line = original
+        .lines()
+        .find_map(|line| line.strip_prefix("distribution_version: "))
+        .unwrap();
+    assert_eq!(line.trim_matches(['"', '\'']), expected);
+
+    // A second process in the same release must not touch this file; contents
+    // alone are insufficient because the timestamp triggers Rime deployment.
+    let past = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&installation)
+        .unwrap()
+        .set_times(fs::FileTimes::new().set_modified(past))
+        .unwrap();
+    let before = fs::metadata(&installation).unwrap().modified().unwrap();
+    assert!(
+        deployer::open(profile.settings().unwrap())
+            .unwrap()
+            .update_installation()
+    );
+    assert_eq!(
+        fs::metadata(&installation).unwrap().modified().unwrap(),
+        before
+    );
+    assert_eq!(fs::read_to_string(installation).unwrap(), original);
+}

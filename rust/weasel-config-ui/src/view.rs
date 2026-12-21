@@ -98,7 +98,7 @@ impl Page {
             Self::Home => "配置你的小狼毫，或手动部署和同步 Rime 用户数据。",
             Self::Schemes => "勾选要启用的方案，用 ↑ ↓ 调整切换顺序，再应用更改。",
             Self::Themes => "分别为系统浅色和深色模式选择候选窗主题。",
-            Self::Dictionaries => "备份或导出用户词典。读取和操作词典时，小狼毫可能短暂暂停。",
+            Self::Dictionaries => "读取列表不会暂停小狼毫。备份或导出词典时会暂时进入维护模式。",
         }
     }
 }
@@ -245,7 +245,7 @@ impl Settings {
         match page {
             Page::Schemes if self.schemes.is_none() => self.refresh(cx),
             Page::Themes if self.themes.is_none() => self.refresh(cx),
-            // Do not pause the service just because the user opens this tab.
+            // Loading the dictionary list is an explicit refresh.
             _ => cx.notify(),
         }
     }

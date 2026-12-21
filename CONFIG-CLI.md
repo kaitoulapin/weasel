@@ -43,8 +43,9 @@ select a scheme in the current input session. Theme selection changes only
 the specified global light or dark preset. Both setters apply their changes
 before the service is resumed.
 
-Configuration, deployment, sync, and dictionary commands hold Weasel's maintenance mutex and
-automatically request a resume when they finish. The manual operations require
+`dict list` only reads directory entries; it does not open any databases or
+pause Weasel. Other dictionary commands, configuration, deployment and sync
+hold Weasel's maintenance mutex and request a resume when they finish. The manual operations require
 a running Weasel service. Keep the terminal running `maintenance enter` open:
 the existing server uses that process's mutex to stay paused. Press Ctrl+C in
 that terminal or run `maintenance leave` in another terminal to request a

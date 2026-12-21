@@ -22,9 +22,10 @@ build the experimental GPUI application.
   continue using [the CLI](CONFIG-CLI.md).
 
 Opening the window does not touch the profile. Operations run off the UI
-thread and share the same maintenance transaction as the standalone CLI.
-The library owns both locks and resumes the server after librime has
-finished. The window does not close while an operation is in progress.
+thread. Refreshing the dictionary list does not take maintenance locks or
+pause input. Operations that use librime share the CLI's maintenance
+transaction and release both locks before the server resumes. The window
+does not close while an operation is in progress.
 
 The sidebar and settings cards follow the structure of
 [Fluent's left navigation](https://learn.microsoft.com/en-us/windows/apps/design/controls/navigationview).
