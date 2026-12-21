@@ -1,4 +1,4 @@
-﻿#include "stdafx.h"
+#include "stdafx.h"
 #include "WeaselServerImpl.h"
 #include <mutex>
 #include <Windows.h>
@@ -27,6 +27,9 @@ class PipeServer : public PipeChannel<DWORD, PipeMessage> {
 using namespace weasel;
 
 extern CAppModule _Module;
+
+static std::mutex g_api_mutex;
+static constexpr UINT_PTR kColorRefreshTimer = 1;
 
 ServerImpl::ServerImpl()
     : m_pRequestHandler(NULL),
@@ -57,8 +60,22 @@ LRESULT ServerImpl::OnColorChange(UINT uMsg,
                                   WPARAM wParam,
                                   LPARAM lParam,
                                   BOOL& bHandled) {
-  if (IsUserDarkMode() != m_darkMode) {
-    m_darkMode = IsUserDarkMode();
+  if (uMsg == WM_TIMER && wParam != kColorRefreshTimer) {
+    bHandled = FALSE;
+    return 0;
+  }
+  // A pipe worker may be waiting for a window operation on this thread.
+  // Retry via a timer rather than block the message loop on its mutex.
+  std::unique_lock<std::mutex> guard(g_api_mutex, std::try_to_lock);
+  if (!guard.owns_lock()) {
+    SetTimer(kColorRefreshTimer, 30);
+    return 0;
+  }
+  KillTimer(kColorRefreshTimer);
+  const bool palette_changed = m_system_colors && m_system_colors->Refresh();
+  const BOOL dark_mode = IsUserDarkMode();
+  if (m_pRequestHandler && (dark_mode != m_darkMode || palette_changed)) {
+    m_darkMode = dark_mode;
     m_pRequestHandler->UpdateColorTheme(m_darkMode);
   }
   return 0;
@@ -70,6 +87,8 @@ LRESULT ServerImpl::OnCreate(UINT uMsg,
                              BOOL& bHandled) {
   // not neccessary...
   ::SetWindowText(m_hWnd, WEASEL_IPC_WINDOW);
+  m_system_colors = std::make_unique<system_theme::Observer>(
+      m_hWnd, WM_WEASEL_SERVICE_NOTIFY + 1);
   return 0;
 }
 
@@ -85,6 +104,8 @@ LRESULT ServerImpl::OnDestroy(UINT uMsg,
                               WPARAM wParam,
                               LPARAM lParam,
                               BOOL& bHandled) {
+  KillTimer(kColorRefreshTimer);
+  m_system_colors.reset();
   bHandled = FALSE;
   return 1;
 }
@@ -178,7 +199,7 @@ int ServerImpl::Stop() {
   return 0;
 }
 
-static std::mutex g_api_mutex;
+
 
 int ServerImpl::Run() {
   // This workaround causes a VC internal error:

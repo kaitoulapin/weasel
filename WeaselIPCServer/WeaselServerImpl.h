@@ -1,5 +1,6 @@
 #pragma once
 #include <WeaselIPC.h>
+#include <WeaselSystemTheme.h>
 #include <map>
 #include <Winnt.h>   // for security attributes constants
 #include <aclapi.h>  // for ACL
@@ -27,6 +28,9 @@ class ServerImpl : public CWindowImpl<ServerImpl, CWindow, ServerWinTraits>
   MESSAGE_HANDLER(WM_ENDSESSION, OnEndSystemSession)
   MESSAGE_HANDLER(WM_DWMCOLORIZATIONCOLORCHANGED, OnColorChange)
   MESSAGE_HANDLER(WM_SETTINGCHANGE, OnColorChange)
+  MESSAGE_HANDLER(WM_SYSCOLORCHANGE, OnColorChange)
+  MESSAGE_HANDLER(WM_WEASEL_SERVICE_NOTIFY + 1, OnColorChange)
+  MESSAGE_HANDLER(WM_TIMER, OnColorChange)
   MESSAGE_HANDLER(WM_COMMAND, OnCommand)
   MESSAGE_HANDLER(WM_WEASEL_SERVICE_NOTIFY, OnServiceNotifyMessage)
   END_MSG_MAP()
@@ -107,6 +111,7 @@ class ServerImpl : public CWindowImpl<ServerImpl, CWindow, ServerWinTraits>
   HMODULE m_hUser32Module;
   SecurityAttribute sa;
   BOOL m_darkMode;
+  std::unique_ptr<system_theme::Observer> m_system_colors;
 };
 
 }  // namespace weasel

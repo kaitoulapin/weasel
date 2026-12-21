@@ -1,4 +1,4 @@
-﻿#include "stdafx.h"
+#include "stdafx.h"
 #include <RimeWithWeasel.h>
 #include <StringAlgorithm.hpp>
 #include <WeaselConstants.h>
@@ -230,6 +230,8 @@ DWORD RimeWithWeaselHandler::RemoveSession(WeaselSessionId ipc_id) {
 }
 
 void RimeWithWeaselHandler::UpdateColorTheme(BOOL darkMode) {
+  if (m_disabled || !m_ui)
+    return;
   RimeConfig config = {NULL};
   if (rime_api->config_open("weasel", &config)) {
     if (m_ui) {
@@ -252,7 +254,9 @@ void RimeWithWeaselHandler::UpdateColorTheme(BOOL darkMode) {
   for (auto& pair : m_session_status_map) {
     RIME_STRUCT(RimeStatus, status);
     if (rime_api->get_status(to_session_id(pair.first), &status)) {
-      _LoadSchemaSpecificSettings(pair.first, std::string(status.schema_id));
+      pair.second.style = m_base_style;
+      if (status.schema_id)
+        _LoadSchemaSpecificSettings(pair.first, status.schema_id);
       _LoadAppInlinePreeditSet(pair.first, true);
       _UpdateInlinePreeditStatus(pair.first);
       pair.second.status = status;
@@ -260,7 +264,11 @@ void RimeWithWeaselHandler::UpdateColorTheme(BOOL darkMode) {
       rime_api->free_status(&status);
     }
   }
-  m_ui->style() = get_session_status(m_active_session).style;
+  const auto active = m_session_status_map.find(m_active_session);
+  m_ui->style() =
+      active == m_session_status_map.end() ? m_base_style : active->second.style;
+  if (m_ui->IsShown())
+    m_ui->Refresh();
 }
 
 BOOL RimeWithWeaselHandler::ProcessKeyEvent(KeyEvent keyEvent,
@@ -981,14 +989,15 @@ static Bool _RimeGetColor(RimeConfig* config,
                           const std::string& key,
                           int& value,
                           const ColorFormat& fmt,
-                          const unsigned int& fallback) {
+                          const unsigned int& fallback,
+                          std::optional<system_theme::Palette>& palette) {
   char color[256] = {0};
   if (!rime_api->config_get_string(config, key.c_str(), color, 256)) {
     value = fallback;
     return False;
   }
   unsigned int parsed = 0;
-  if (!ParseColorValue(std::string(color), fmt, &parsed)) {
+  if (!ResolveThemeColor(color, fmt, &parsed, palette)) {
     value = fallback;
     return False;
   }
@@ -1376,8 +1385,9 @@ static bool _UpdateUIStyleColor(RimeConfig* config,
         {{"argb", COLOR_ARGB}, {"rgba", COLOR_RGBA}, {"abgr", COLOR_ABGR}}};
     _RimeParseStringOptWithFallback(config, (prefix + "/color_format").c_str(),
                                     fmt, _colorFmt, COLOR_ABGR);
+    std::optional<system_theme::Palette> palette;
 #define COLOR(key, value, fallback) \
-  _RimeGetColor(config, (prefix + "/" + key), value, fmt, fallback)
+  _RimeGetColor(config, (prefix + "/" + key), value, fmt, fallback, palette)
     COLOR("back_color", style.back_color, 0xffffffff);
     COLOR("shadow_color", style.shadow_color, 0);
     COLOR("prevpage_color", style.prevpage_color, 0);
