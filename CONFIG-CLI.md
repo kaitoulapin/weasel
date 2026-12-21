@@ -33,6 +33,9 @@ weasel-config maintenance leave
 weasel-config maintenance run -- <program> [arguments...]
 ```
 
+Theme and scheme lists align columns in a terminal. Redirected output keeps
+one tab between the ID and display name (TSV).
+
 Schema selection replaces the enabled list in the given order; it does not
 select a scheme in the current input session. Theme selection changes only
 the specified global light or dark preset. Both setters apply their changes

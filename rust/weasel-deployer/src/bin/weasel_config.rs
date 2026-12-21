@@ -2,13 +2,14 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use std::ffi::OsString;
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::process::Command;
 use std::ptr::null;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use clap::{Parser, Subcommand, ValueEnum};
+use unicode_width::UnicodeWidthStr;
 use weasel_deployer::deploy_cli::{
     self, Exclusive, Maintenance, Profile, ThemeSlot, Transfer, pipe_name, version,
 };
@@ -163,7 +164,13 @@ fn execute(action: Action) -> Result<i32> {
         operation => {
             let profile = Profile::installed()?;
             maintenance.enter(false)?;
-            let result = run_operation(operation, &profile, &mut io::stdout().lock());
+            let stdout = io::stdout();
+            let format = if stdout.is_terminal() {
+                ListFormat::Columns
+            } else {
+                ListFormat::Tsv
+            };
+            let result = run_operation(operation, &profile, &mut stdout.lock(), format);
             let resumed = maintenance.finish();
             result?;
             resumed?;
@@ -172,7 +179,40 @@ fn execute(action: Action) -> Result<i32> {
     Ok(0)
 }
 
-fn run_operation(action: Action, profile: &Profile, out: &mut impl Write) -> Result<()> {
+#[derive(Clone, Copy)]
+enum ListFormat {
+    Columns,
+    Tsv,
+}
+
+fn write_named_list(
+    out: &mut impl Write,
+    rows: &[(String, String)],
+    format: ListFormat,
+) -> io::Result<()> {
+    if matches!(format, ListFormat::Tsv) {
+        for (id, name) in rows {
+            writeln!(out, "{id}\t{name}")?;
+        }
+        return Ok(());
+    }
+
+    // Terminal tab stops depend on the current column. Pad by displayed
+    // Unicode width so the name starts in the same column for every ID.
+    let width = rows.iter().map(|(id, _)| id.width()).max().unwrap_or(0);
+    for (id, name) in rows {
+        let padding = width - id.width() + 2;
+        writeln!(out, "{id}{:padding$}{name}", "")?;
+    }
+    Ok(())
+}
+
+fn run_operation(
+    action: Action,
+    profile: &Profile,
+    out: &mut impl Write,
+    format: ListFormat,
+) -> Result<()> {
     let settings = profile.settings()?;
     match action {
         Action::Deploy => deploy_cli::deploy_workspace(&mut deploy_cli::open(settings)?)?,
@@ -209,9 +249,11 @@ fn run_operation(action: Action, profile: &Profile, out: &mut impl Write) -> Res
                 Schemes::List => {
                     let mut available = deploy_cli::schemas(&mut runtime)?.available;
                     available.sort_by(|left, right| left.id.cmp(&right.id));
-                    for schema in available {
-                        writeln!(out, "{}\t{}", schema.id, schema.name)?;
-                    }
+                    let rows = available
+                        .into_iter()
+                        .map(|schema| (schema.id, schema.name))
+                        .collect::<Vec<_>>();
+                    write_named_list(out, &rows, format)?;
                 }
                 Schemes::Selected => {
                     for id in deploy_cli::schemas(&mut runtime)?.enabled {
@@ -225,9 +267,7 @@ fn run_operation(action: Action, profile: &Profile, out: &mut impl Write) -> Res
             let mut runtime = deploy_cli::open(settings)?;
             match command {
                 Theme::List => {
-                    for (id, name) in deploy_cli::themes(&mut runtime)?.available {
-                        writeln!(out, "{id}\t{name}")?;
-                    }
+                    write_named_list(out, &deploy_cli::themes(&mut runtime)?.available, format)?;
                 }
                 Theme::Show => {
                     let themes = deploy_cli::themes(&mut runtime)?;
@@ -389,6 +429,27 @@ mod tests {
     static PROFILE_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
+    fn named_lists_align_display_width_without_changing_tsv() {
+        let rows = [
+            ("ink".into(), "墨池".into()),
+            ("小狼".into(), "Example".into()),
+            ("win11_dark".into(), "Win11 暗色".into()),
+        ];
+        let mut columns = Vec::new();
+        write_named_list(&mut columns, &rows, ListFormat::Columns).unwrap();
+        assert_eq!(
+            String::from_utf8(columns).unwrap(),
+            "ink         墨池\n小狼        Example\nwin11_dark  Win11 暗色\n"
+        );
+        let mut tsv = Vec::new();
+        write_named_list(&mut tsv, &rows, ListFormat::Tsv).unwrap();
+        assert_eq!(
+            String::from_utf8(tsv).unwrap(),
+            "ink\t墨池\n小狼\tExample\nwin11_dark\tWin11 暗色\n"
+        );
+    }
+
+    #[test]
     fn maintenance_run_keeps_child_arguments() {
         let cli = Cli::try_parse_from([
             "weasel-config",
@@ -440,7 +501,7 @@ mod tests {
         .unwrap();
         let profile = Profile::new(&shared, &user, &log, "Weasel test").unwrap();
 
-        run_operation(Action::Deploy, &profile, &mut Vec::new()).unwrap();
+        run_operation(Action::Deploy, &profile, &mut Vec::new(), ListFormat::Tsv).unwrap();
         let built = std::fs::read_to_string(user.join("build").join("weasel.yaml")).unwrap();
         assert!(built.contains("font_point: 23"));
     }
@@ -479,7 +540,7 @@ mod tests {
             let cli =
                 Cli::try_parse_from(std::iter::once("weasel-config").chain(argv.iter().copied()))?;
             let mut out = Vec::new();
-            run_operation(cli.command, &profile, &mut out)?;
+            run_operation(cli.command, &profile, &mut out, ListFormat::Tsv)?;
             Ok(String::from_utf8(out)?)
         };
 
