@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include "WeaselDeployer.h"
 
 namespace {
@@ -89,7 +90,7 @@ auto WithDeployerTraits(Use use) {
 }
 
 #ifdef WEASEL_RUST_DEPLOYER
-int WriteDictionaryLine(void*, int kind, const char* text,
+int WriteDeployerLine(void*, int kind, const char* text,
                         size_t size) noexcept {
   try {
     const std::string value(text, size);
@@ -127,17 +128,17 @@ int RunRustDictionaryCommand(const std::vector<std::wstring>& args) {
         traits.distribution_version, traits.app_name};
     if (args.size() == 1) {
       return weasel_deployer_list_user_dictionaries(
-          &settings, nullptr, WriteDictionaryLine);
+          &settings, nullptr, WriteDeployerLine);
     }
     const auto first = wtou8(args[1]);
     if (IsDictCommand(args[0], L"backup")) {
       return weasel_deployer_backup_user_dictionary(
-          &settings, first.c_str(), nullptr, WriteDictionaryLine);
+          &settings, first.c_str(), nullptr, WriteDeployerLine);
     }
     if (IsDictCommand(args[0], L"restore")) {
       return weasel_deployer_transfer_user_dictionary(
           &settings, WeaselDictionaryTransfer::Restore, nullptr, first.c_str(),
-          nullptr, WriteDictionaryLine);
+          nullptr, WriteDeployerLine);
     }
     const auto path = wtou8(args[2]);
     const auto operation = IsDictCommand(args[0], L"export")
@@ -145,7 +146,7 @@ int RunRustDictionaryCommand(const std::vector<std::wstring>& args) {
                                : WeaselDictionaryTransfer::Import;
     return weasel_deployer_transfer_user_dictionary(
         &settings, operation, first.c_str(), path.c_str(), nullptr,
-        WriteDictionaryLine);
+        WriteDeployerLine);
   });
 }
 #endif
@@ -192,36 +193,129 @@ static bool configure_ui(RimeLeversApi* api,
   return false;
 }
 
-int Configurator::Run(bool installing) {
+static bool ConfigureWorkspace(bool installing, bool* reconfigured) {
   RimeModule* levers = rime_get_api()->find_module("levers");
   if (!levers)
-    return 1;
+    return false;
   RimeLeversApi* api = (RimeLeversApi*)levers->get_api();
   if (!api)
-    return 1;
+    return false;
 
-  bool reconfigured = false;
-
-  RimeSwitcherSettings* switcher_settings = api->switcher_settings_init();
+  std::unique_ptr<RimeCustomSettings, decltype(api->custom_settings_destroy)>
+      switcher(reinterpret_cast<RimeCustomSettings*>(
+                   api->switcher_settings_init()),
+               api->custom_settings_destroy);
+  if (!switcher)
+    return false;
   UIStyleSettings ui_style_settings;
+  if (!ui_style_settings.settings())
+    return false;
 
   bool skip_switcher_settings =
-      installing && !api->is_first_run((RimeCustomSettings*)switcher_settings);
+      installing && !api->is_first_run(switcher.get());
   bool skip_ui_style_settings =
       installing && !api->is_first_run(ui_style_settings.settings());
 
   (skip_switcher_settings ||
-   configure_switcher(api, switcher_settings, &reconfigured)) &&
+   configure_switcher(api, reinterpret_cast<RimeSwitcherSettings*>(switcher.get()),
+                      reconfigured)) &&
       (skip_ui_style_settings ||
-       configure_ui(api, &ui_style_settings, &reconfigured));
+       configure_ui(api, &ui_style_settings, reconfigured));
 
-  api->custom_settings_destroy((RimeCustomSettings*)switcher_settings);
+  return true;
+}
 
+int Configurator::Run(bool installing) {
+  bool reconfigured = false;
+  if (!ConfigureWorkspace(installing, &reconfigured))
+    return 1;
   if (installing || reconfigured) {
     return UpdateWorkspace(reconfigured);
   }
   return 0;
 }
+
+#ifdef WEASEL_RUST_DEPLOYER
+namespace {
+
+class WorkspaceMaintenance {
+ public:
+  explicit WorkspaceMaintenance(bool installing) : installing_(installing) {}
+  WorkspaceMaintenance(const WorkspaceMaintenance&) = delete;
+  WorkspaceMaintenance& operator=(const WorkspaceMaintenance&) = delete;
+
+  static int Prepare(void* context) noexcept {
+    try {
+      return static_cast<WorkspaceMaintenance*>(context)->Prepare();
+    } catch (...) {
+      return 0;  // No C++ exception may unwind through the Rust caller.
+    }
+  }
+
+  ~WorkspaceMaintenance() {
+    if (!mutex_)
+      return;
+    CloseHandle(mutex_);  // Release before resuming the Server.
+    try {
+      if (client_.Connect()) {
+        LOG(INFO) << "Resuming service.";
+        client_.EndMaintenance();
+      }
+    } catch (...) {
+      // Cleanup must not throw, even if the Server disappears.
+    }
+  }
+
+ private:
+  int Prepare() {
+    bool report_errors = false;
+    // /install retains the existing first-run dialogs. All their native
+    // handles are gone before returning to the headless Rust deployer.
+    if (installing_ && !ConfigureWorkspace(true, &report_errors))
+      return 0;
+    HANDLE mutex = CreateMutex(NULL, TRUE, L"WeaselDeployerMutex");
+    const DWORD status = GetLastError();
+    if (!mutex) {
+      LOG(ERROR) << "Error creating WeaselDeployerMutex.";
+      return 0;
+    }
+    if (status == ERROR_ALREADY_EXISTS) {
+      LOG(WARNING) << "another deployer process is running; aborting operation.";
+      CloseHandle(mutex);
+      if (report_errors) {
+        MSG_BY_IDS(IDS_STR_DEPLOYING_RESTARTREQ, IDS_STR_WEASEL,
+                   MB_OK | MB_ICONINFORMATION);
+      }
+      return 0;
+    }
+    mutex_ = mutex;
+    if (client_.Connect()) {
+      LOG(INFO) << "Turning WeaselServer into maintenance mode.";
+      client_.StartMaintenance();
+    }
+    return 1;
+  }
+
+  const bool installing_;
+  HANDLE mutex_ = nullptr;
+  weasel::Client client_;
+};
+
+}  // namespace
+
+int Configurator::RunRustWorkspace(bool installing) {
+  WorkspaceMaintenance maintenance(installing);
+  return WithDeployerTraits([&maintenance](RimeTraits& traits) {
+    const WeaselDeployerSettings settings{
+        traits.shared_data_dir, traits.user_data_dir, traits.log_dir,
+        traits.distribution_name, traits.distribution_code_name,
+        traits.distribution_version, traits.app_name};
+    return weasel_deployer_update_workspace(&settings, &maintenance,
+                                            WorkspaceMaintenance::Prepare,
+                                            WriteDeployerLine);
+  });
+}
+#endif
 
 int Configurator::UpdateWorkspace(bool report_errors) {
   HANDLE hMutex = CreateMutex(NULL, TRUE, L"WeaselDeployerMutex");

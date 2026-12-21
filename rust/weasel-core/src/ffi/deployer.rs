@@ -104,6 +104,34 @@ pub unsafe extern "C" fn weasel_deployer_transfer_user_dictionary(
     }
 }
 
+type PrepareWorkspace = unsafe extern "C" fn(*mut c_void) -> c_int;
+
+// The host prepares any installation UI and acquires maintenance after the
+// runtime is initialized. The host retains and releases its maintenance guard.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weasel_deployer_update_workspace(
+    settings: *const RawSettings,
+    context: *mut c_void,
+    prepare: Option<PrepareWorkspace>,
+    write: Option<Write>,
+) -> c_int {
+    let Some(prepare) = prepare else {
+        return 1;
+    };
+    // SAFETY: the host's context and callbacks are valid for this synchronous
+    // call. Preparation borrows the initialized runtime without managing it.
+    unsafe {
+        dispatch(settings, context, write, |settings| {
+            let mut runtime = deployer::open(settings).map_err(|error| error.to_string())?;
+            if prepare(context) == 0 {
+                return Err("Workspace deployment preparation failed.".into());
+            }
+            deployer::deploy_workspace(&mut runtime).map_err(|error| error.to_string())?;
+            Ok(Vec::new())
+        })
+    }
+}
+
 unsafe fn dispatch(
     settings: *const RawSettings,
     context: *mut c_void,

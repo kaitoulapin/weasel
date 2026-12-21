@@ -39,3 +39,13 @@ extern "C" int weasel_deployer_transfer_user_dictionary(
     const char* file,
     void* context,
     WeaselDeployerWrite write);
+
+// Runs after librime is initialized, before any deployment tasks. Return
+// nonzero to proceed. The host owns any acquired maintenance resources.
+using WeaselPrepareWorkspace = int (*)(void*);
+
+extern "C" int weasel_deployer_update_workspace(
+    const WeaselDeployerSettings* settings,
+    void* context,
+    WeaselPrepareWorkspace prepare,
+    WeaselDeployerWrite write);

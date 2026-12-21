@@ -21,5 +21,6 @@ MSBuild retains the C++ implementation. Xmake can select it explicitly with
 The Rust build currently expects the unpublished API checkout at
 ../librime-rs-xbuild relative to the Weasel repository root. Xmake supplies
 its own librime SDK to Cargo so the C++ and Rust paths use the same DLL.
-The five /dict command-line verbs use the Rust headless lifecycle. The
-interactive dictionary dialog, deployment, and sync remain native.
+The five /dict verbs and the workspace work in /deploy and /install use
+the Rust headless lifecycle. First-run dialogs, Server IPC, and /sync still
+use the native implementation.

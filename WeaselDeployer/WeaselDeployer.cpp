@@ -131,6 +131,14 @@ static int Run(int argc, wchar_t* argv[]) {
     return configurator.DictManagement(
         std::vector<std::wstring>(args.begin() + 1, args.end()));
   }
+#ifdef WEASEL_RUST_DEPLOYER
+  if (args.size() == 1 && IsOption(args.front(), L"/deploy")) {
+    return configurator.RunRustWorkspace(false);
+  }
+  if (args.size() == 1 && IsOption(args.front(), L"/install")) {
+    return configurator.RunRustWorkspace(true);
+  }
+#endif
   configurator.Initialize();
 
   if (args.empty()) {

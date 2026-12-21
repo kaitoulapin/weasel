@@ -161,8 +161,17 @@ int Bench(const std::filesystem::path& source) {
 
 int BackupParity(const std::filesystem::path& input, const std::string& name);
 int SeededBackupParity();
+int WorkspaceParity();
 
 int wmain(int argc, wchar_t** argv) {
+  if (argc == 2 && std::wstring(argv[1]) == L"--workspace-parity") {
+    try {
+      return WorkspaceParity();
+    } catch (const std::exception& error) {
+      std::cerr << error.what() << '\n';
+      return 1;
+    }
+  }
   if (argc == 2 && std::wstring(argv[1]) == L"--backup-fixture") {
     try {
       return SeededBackupParity();
