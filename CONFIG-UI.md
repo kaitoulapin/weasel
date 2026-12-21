@@ -16,7 +16,8 @@ build the experimental GPUI application.
 
 - **Maintenance:** redeploy and synchronize user data.
 - **Input schemes:** enable schemes, reorder the switcher, and apply once.
-- **Appearance:** use the sun and moon buttons next to a preset to select light and dark candidate-window themes. Apply both changes from the page header.
+  **Revert changes** appears only for unsaved selections or ordering changes and restores the last saved list without redeploying.
+- **Appearance:** use the sun and moon buttons next to a preset to select light and dark candidate-window themes. Apply both changes from the page header, or use **Revert changes** to discard both draft selections.
 - **Dictionaries:** the list loads when you open the page and can also be
   refreshed manually. Use the actions next to a dictionary to back it up,
   export a text table, or import a text table into it. Use **Merge snapshot**

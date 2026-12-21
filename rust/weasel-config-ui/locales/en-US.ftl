@@ -70,6 +70,7 @@ dictionary-export = Export text
 dictionary-import = Import text
 dictionary-merge = Merge snapshot
 apply = Apply
+revert-changes = Revert changes
 refresh = Refresh
 working = Working…
 operation-busy = Another Weasel configuration or maintenance operation is in progress. Try again shortly.

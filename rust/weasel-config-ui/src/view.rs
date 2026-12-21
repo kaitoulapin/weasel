@@ -1045,6 +1045,39 @@ impl Render for Settings {
                 cx,
             ));
         }
+        let page_has_draft = match self.page {
+            Page::Schemes => self
+                .schemes
+                .as_ref()
+                .is_some_and(|schemes| self.draft != schemes.enabled),
+            Page::Themes => self.theme_draft.is_dirty(),
+            _ => false,
+        };
+        if page_has_draft {
+            header = header.child(button(
+                "revert-changes",
+                tr("revert-changes"),
+                ButtonStyle {
+                    enabled: !self.busy,
+                    primary: false,
+                },
+                &p,
+                |state, cx| {
+                    match state.page {
+                        Page::Schemes => {
+                            if let Some(schemes) = &state.schemes {
+                                state.draft.clone_from(&schemes.enabled);
+                            }
+                        }
+                        Page::Themes => state.theme_draft = ThemeDraft::default(),
+                        _ => return,
+                    }
+                    state.report = None;
+                    cx.notify();
+                },
+                cx,
+            ));
+        }
         if self.page != Page::Maintenance {
             header = header.child(button(
                 "refresh",

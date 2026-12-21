@@ -61,6 +61,7 @@ dictionary-export = 导出文本
 dictionary-import = 导入文本
 dictionary-merge = 合并快照
 apply = 应用
+revert-changes = 还原
 refresh = 刷新
 working = 正在处理，请稍候…
 operation-busy = 另一个小狼毫配置或维护操作正在运行。请稍后重试。
