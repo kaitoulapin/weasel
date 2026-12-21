@@ -1,0 +1,3 @@
+[workspace]
+members = ["weasel-core", "weasel-deployer"]
+resolver = "3"

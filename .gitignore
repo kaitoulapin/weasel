@@ -57,4 +57,6 @@ arm64x_wrapper/*.dll
 arm64x_wrapper/*.ime
 arm64x_wrapper/*.lib
 arm64x_wrapper/*.exp
+# Cargo workspace and pre-workspace build output
+/rust/target/
 /rust/*/target/

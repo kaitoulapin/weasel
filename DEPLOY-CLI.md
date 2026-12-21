@@ -40,3 +40,13 @@ can prevent cleanup; use `maintenance leave` afterward.
 `WeaselDeployer.exe`, including `/install`, the configuration dialogs,
 and the legacy switches, remains the entry point used by the installer and
 tray. The standalone CLI has no setup wizard.
+
+
+The Rust implementation and both Rust executable entry points live in
+rust/weasel-deployer. The C++ dialogs and their resources still live in
+WeaselDeployer. rust/weasel-core contains the shared style logic; building
+that crate alone does not link librime or build either executable.
+
+Run the workspace tests (with a matching librime SDK available to Cargo):
+
+    cargo test --manifest-path rust/Cargo.toml --locked --workspace --features weasel-deployer/deploy-cli

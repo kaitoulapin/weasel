@@ -15,12 +15,3 @@ Run the legacy comparison with `xmake build TestRustStyle` and
 
 MSBuild retains the C++ implementation. Xmake can select it explicitly with
 `xmake f --rust_style=n` when Cargo or a supported Rust Windows target is unavailable.
-
-## Local Deployer experiment
-
-The Rust build currently expects the unpublished API checkout at
-../librime-rs-xbuild relative to the Weasel repository root. Xmake supplies
-its own librime SDK to Cargo so the C++ and Rust paths use the same DLL.
-The five /dict verbs and the workspace work in /deploy and /install use
-the Rust headless lifecycle. First-run dialogs, Server IPC, and /sync still
-use the native implementation.

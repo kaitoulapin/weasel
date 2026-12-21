@@ -1157,6 +1157,10 @@ dependencies = [
 [[package]]
 name = "weasel-core"
 version = "0.1.0"
+
+[[package]]
+name = "weasel-deployer"
+version = "0.1.0"
 dependencies = [
  "clap",
  "rime-api-xbuild",

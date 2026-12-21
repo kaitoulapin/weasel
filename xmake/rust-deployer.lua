@@ -1,3 +1,21 @@
+-- Native regression tests link the Deployer C ABI without building an EXE.
+target("weasel_deployer_ffi")
+  set_kind("static")
+  set_default(false)
+  add_packages("weasel-librime-sdk")
+  on_build(function(target)
+    import("rust-native", {alias = "rust_native", rootdir = path.join(os.projectdir(), "xmake")})
+    rust_native.build(target, "weasel-deployer")
+  end)
+target_end()
+
+rule("weasel.link-rust-deployer")
+  after_load(function(target)
+    import("rust-native", {alias = "rust_native", rootdir = path.join(os.projectdir(), "xmake")})
+    rust_native.link(target, "weasel_deployer_ffi")
+  end)
+rule_end()
+
 -- Xmake still owns C++, the SDK, .rc compilation and the manifest. Cargo
 -- owns the Rust entry point and final link, not a second native build.
 rule("weasel.rust-deployer-exe")
@@ -8,7 +26,8 @@ rule("weasel.rust-deployer-exe")
 
     local cargo = assert(find_tool("cargo"), "install Rust with rustup (Cargo is required)")
     local project = os.projectdir()
-    local crate = path.join(project, "rust", "weasel-core")
+    local workspace = path.join(project, "rust")
+    local crate = path.join(workspace, "weasel-deployer")
     local manifest = path.join(crate, "Cargo.toml")
     local triple = is_arch("x86") and "i686-pc-windows-msvc" or "x86_64-pc-windows-msvc"
     local profile = is_mode("debug") and "dev" or "release"
@@ -54,8 +73,8 @@ rule("weasel.rust-deployer-exe")
       end
     end
     local files = table.join(inputs, os.files(path.join(crate, "src", "**.rs")), {
-      manifest, path.join(crate, "Cargo.lock"), path.join(crate, "build.rs"),
-      path.join(crate, "fields.inc")
+      manifest, path.join(crate, "build.rs"),
+      path.join(workspace, "Cargo.toml"), path.join(workspace, "Cargo.lock")
     })
     depend.on_changed(function()
       os.mkdir(cargo_dir)

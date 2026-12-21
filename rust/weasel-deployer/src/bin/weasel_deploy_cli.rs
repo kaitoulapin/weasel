@@ -9,7 +9,7 @@ use std::ptr::null;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use clap::{Parser, Subcommand};
-use weasel_core::deploy_cli::{
+use weasel_deployer::deploy_cli::{
     self, Exclusive, Maintenance, Profile, Transfer, pipe_name, version,
 };
 use windows_sys::Win32::Foundation::{

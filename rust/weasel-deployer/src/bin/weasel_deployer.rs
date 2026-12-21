@@ -4,7 +4,7 @@
 #[cfg(all(windows, feature = "deployer-atl-probe"))]
 fn main() -> std::process::ExitCode {
     use std::process::ExitCode;
-    use weasel_core::deployer_entry::Sta;
+    use weasel_deployer::deployer_entry::Sta;
     unsafe extern "C" {
         fn weasel_deployer_atl_probe() -> i32;
     }
@@ -19,7 +19,7 @@ fn main() -> std::process::ExitCode {
 fn main() -> std::process::ExitCode {
     use std::os::windows::ffi::OsStrExt;
     use std::process::ExitCode;
-    use weasel_core::deployer_entry::{Action, Exclusive, Sta, parse_cli};
+    use weasel_deployer::deployer_entry::{Action, Exclusive, Sta, parse_cli};
 
     unsafe extern "C" {
         fn weasel_deployer_detach_console();

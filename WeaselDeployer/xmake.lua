@@ -5,7 +5,7 @@ local function configure_deployer()
   add_files("./*.cpp")
   if has_config("rust_style") then
     add_deps("weasel_core")
-    add_rules("weasel.rust-deployer-exe")
+    add_rules("weasel.rust-deployer-exe", "weasel.link-rust-style")
     add_defines("WEASEL_RUST_DEPLOYER")
   end
   add_rules("add_rcfiles", "subcmd")
