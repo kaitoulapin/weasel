@@ -2,6 +2,7 @@
 
 #include <WeaselIPCData.h>
 #include <WeaselStyleRust.h>
+#include <WeaselSystemTheme.h>
 #include <array>
 #include <string>
 
@@ -15,6 +16,20 @@ inline bool ParseColorValue(const std::string& text,
   return weasel_style_parse_color(
       reinterpret_cast<const std::uint8_t*>(text.data()), text.size(), fmt,
       out) != 0;
+}
+
+inline bool ResolveThemeColor(const std::string& text,
+                              ColorFormat format,
+                              unsigned int* out,
+                              std::optional<system_theme::Palette>& palette) {
+  if (!out)
+    return false;
+  if (!system_theme::IsReference(text))
+    return ParseColorValue(text, format, out);
+  // Use one consistent palette for the whole style, including fallback colors.
+  if (!palette)
+    palette = system_theme::Snapshot();
+  return system_theme::Resolve(*palette, text, out);
 }
 
 // The canonical list of user-editable color keys, in display order.

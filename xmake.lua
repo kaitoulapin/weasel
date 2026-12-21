@@ -37,7 +37,7 @@ includes("WeaselIPC", "WeaselUI", "WeaselTSF")
 
 if is_arch("x64") or is_arch("x86") then
   includes("xmake/rust-style.lua", "xmake/rust-deployer.lua", "xmake/config-cli.lua",
-           "test/TestRustStyle", "test/TestRustDeployer")
+           "test/TestRustStyle", "test/TestRustDeployer", "test/TestSystemTheme")
   includes("RimeWithWeasel", "WeaselIPCServer", "WeaselServer", "WeaselDeployer")
 end
 

@@ -2,6 +2,8 @@
 #include <rime_api.h>
 #include <WeaselIPCData.h>
 #include <WeaselStyleRust.h>
+#include <WeaselSystemTheme.h>
+#include <cstdio>
 
 #include <cstdint>
 #include <cstring>
@@ -38,6 +40,7 @@ struct RawConfig {
 struct ConfigContext {
   RimeApi* api;
   RimeConfig* config;
+  std::optional<weasel::system_theme::Palette> palette;
 };
 
 static_assert(sizeof(wchar_t) == sizeof(std::uint16_t));
@@ -79,7 +82,47 @@ std::intptr_t ReadText(void* context,
   if (!cfg.api->config_get_string(cfg.config, key, text, capacity))
     return -1;
   const auto* end = static_cast<const char*>(std::memchr(text, 0, capacity));
-  return end ? end - text : static_cast<std::intptr_t>(capacity);
+  if (!end)
+    return static_cast<std::intptr_t>(capacity);
+
+  // Keep WinRT and the runtime palette in C++. Only adapt dynamic color
+  // references for the existing Rust literal parser; all other keys are unchanged.
+  const std::string_view path(key);
+  const std::string_view value(text, end - text);
+  constexpr std::string_view prefix = "preset_color_schemes/";
+  constexpr std::string_view suffix = "_color";
+  using namespace weasel::system_theme;
+  if (path.size() <= prefix.size() + suffix.size() ||
+      path.substr(0, prefix.size()) != prefix ||
+      path.substr(path.size() - suffix.size()) != suffix ||
+      !IsReference(value)) {
+    return end - text;
+  }
+
+  if (!cfg.palette)
+    cfg.palette = Snapshot();
+  unsigned int color = 0;
+  if (!Resolve(*cfg.palette, value, &color))
+    return -1;
+  constexpr char format_key[] = "/color_format";
+  std::array<char, 512> format_path{};
+  const auto slash = path.rfind('/');
+  if (slash + sizeof(format_key) > format_path.size() || capacity < 11)
+    return -1;
+  std::memcpy(format_path.data(), path.data(), slash);
+  std::memcpy(format_path.data() + slash, format_key, sizeof(format_key));
+  char format[8]{};
+  if (cfg.api->config_get_string(cfg.config, format_path.data(), format,
+                                 sizeof(format) - 1) &&
+      (std::strcmp(format, "rgba") == 0 || std::strcmp(format, "argb") == 0)) {
+    // The native palette is ABGR. Encode a full literal in the requested
+    // format so the Rust parser reconstructs all four bytes, including alpha.
+    color = (color & 0xff00ff00) | ((color & 0xff) << 16) |
+            ((color >> 16) & 0xff);
+    if (std::strcmp(format, "rgba") == 0)
+      color = (color << 8) | (color >> 24);
+  }
+  return std::snprintf(text, capacity, "0x%08x", color);
 }
 
 std::uint8_t ReadInt(void* context,
@@ -164,7 +207,7 @@ bool Resolve(RimeConfig* config,
     theme = configured_theme;
   }
 
-  ConfigContext context{api, config};
+  ConfigContext context{api, config, std::nullopt};
   const RawConfig reader{&context, ReadText, ReadInt, ReadBool};
   RawValues values{
 #define STYLE_INT(name) static_cast<std::int32_t>(style.name),

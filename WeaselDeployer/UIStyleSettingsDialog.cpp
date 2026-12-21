@@ -8,7 +8,8 @@
 
 static bool IsValidColorValue(const std::string& value) {
   unsigned int parsed = 0;
-  return weasel::ParseColorValue(value, weasel::COLOR_ABGR, &parsed);
+  return weasel::system_theme::IsReference(value) ||
+         weasel::ParseColorValue(value, weasel::COLOR_ABGR, &parsed);
 }
 
 namespace {

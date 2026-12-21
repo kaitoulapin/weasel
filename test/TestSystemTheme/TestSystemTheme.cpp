@@ -1,0 +1,251 @@
+#include <windows.h>
+#include <dwmapi.h>
+
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+#include <vector>
+
+#include <RimeWithWeasel.h>
+#include <WeaselStyleColor.h>
+
+namespace {
+using namespace weasel;
+namespace fs = std::filesystem;
+
+void Check(bool condition, const char* message) {
+  if (!condition)
+    throw std::runtime_error(message);
+}
+
+class Config {
+ public:
+  explicit Config(const char* yaml) {
+    Check(api_->config_load_string(&config, yaml) != 0, "invalid test YAML");
+  }
+  ~Config() { api_->config_close(&config); }
+  RimeConfig config{};
+ private:
+  RimeApi* api_ = rime_get_api();
+};
+
+constexpr char kThemeYaml[] = R"yaml(
+style:
+  font_face: Microsoft YaHei
+  font_point: 18
+  label_font_point: 13
+  comment_font_point: 13
+  mark_text: "|"
+  label_format: "%s."
+  layout:
+    min_width: 290
+    border_width: 1
+    margin_x: 14
+    margin_y: 14
+    candidate_spacing: 7
+    hilite_padding: 4
+    hilited_corner_radius: 4
+    corner_radius: 0
+    shadow_radius: 0
+preset_color_schemes:
+  light:
+    color_format: rgba
+    back_color: 0xf9f9f9ff
+    text_color: 0x1a1a1aff
+    border_color: 0xe0e0e0ff
+    hilited_mark_color: system.accent
+    hilited_candidate_back_color: system.accent_light3
+  dark:
+    color_format: argb
+    back_color: 0xff202020
+    text_color: 0xfffafafa
+    border_color: 0xff4a4a4a
+    hilited_mark_color: system.accent
+    hilited_candidate_back_color: system.accent_dark3
+  static:
+    color_format: abgr
+    back_color: 0xf9f9f9
+    text_color: 0x1a1a1a
+    hilited_mark_color: 0x275ec4
+    hilited_candidate_back_color: system.unknown
+)yaml";
+
+void PublishTestPalette(const std::optional<system_theme::Palette>& palette) {
+  std::lock_guard<std::mutex> guard(system_theme::cache_mutex);
+  system_theme::cached_palette = palette;
+}
+
+void TestResolution(const system_theme::Palette& real_palette) {
+  system_theme::Palette fixture;
+  for (size_t i = 0; i < fixture.size(); ++i)
+    fixture[i] = 0xa0193711 + static_cast<unsigned int>(i * 0x010201);
+  std::optional<system_theme::Palette> snapshot(fixture);
+  for (size_t i = 0; i < fixture.size(); ++i) {
+    for (auto format : {COLOR_ABGR, COLOR_ARGB, COLOR_RGBA}) {
+      unsigned int actual = 0;
+      const auto name = std::string(system_theme::kColors[i].name);
+      Check(ResolveThemeColor(name, format, &actual, snapshot),
+            "known system color did not resolve");
+      Check(actual == fixture[i], "system color must keep ABGR and alpha");
+    }
+  }
+  unsigned int unchanged = 42;
+  Check(!ResolveThemeColor("system.unknown", COLOR_RGBA, &unchanged, snapshot) &&
+            unchanged == 42,
+        "unknown token should not assign a color");
+
+  Config config(kThemeYaml);
+  PublishTestPalette(fixture);
+  UIStyle light;
+  LoadWeaselUIStyle(&config.config, light, true, "light");
+  Check(static_cast<unsigned int>(light.back_color) == 0xfff9f9f9 &&
+            static_cast<unsigned int>(light.hilited_mark_color) == fixture[0] &&
+            static_cast<unsigned int>(light.hilited_candidate_back_color) ==
+                fixture[3],
+        "runtime YAML integration or RGBA literal changed");
+
+  auto changed = fixture;
+  changed[0] = 0xff114488;
+  PublishTestPalette(changed);
+  // Reuse the same parsed YAML, as when Windows sends a color change.
+  LoadWeaselUIStyle(&config.config, light, true, "light");
+  Check(static_cast<unsigned int>(light.hilited_mark_color) == changed[0],
+        "palette change requires reloading YAML");
+
+  UIStyle fixed;
+  LoadWeaselUIStyle(&config.config, fixed, true, "static");
+  Check(static_cast<unsigned int>(fixed.hilited_mark_color) == 0xff275ec4 &&
+            fixed.hilited_candidate_back_color == fixed.back_color,
+        "literal color or unknown-token fallback changed");
+  PublishTestPalette(real_palette);
+  LoadWeaselUIStyle(&config.config, fixed, true, "static");
+  Check(static_cast<unsigned int>(fixed.hilited_mark_color) == 0xff275ec4 &&
+            fixed.hilited_candidate_back_color == fixed.back_color,
+        "system palette affected a literal color");
+  std::cout << "All tokens, formats, fallbacks and cached palette refresh passed\n";
+}
+
+void Capture(HWND hwnd, const fs::path& path, unsigned int expected) {
+  RECT rect{};
+  Check(GetWindowRect(hwnd, &rect) && IsWindowVisible(hwnd),
+        "candidate window is not visible");
+  const int width = rect.right - rect.left;
+  const int height = rect.bottom - rect.top;
+  Check(width > 0 && width < 1600 && height > 0 && height < 1200,
+        "candidate frame is out of expected bounds");
+
+  BITMAPINFO info{};
+  info.bmiHeader.biSize = sizeof(info.bmiHeader);
+  info.bmiHeader.biWidth = width;
+  info.bmiHeader.biHeight = -height;
+  info.bmiHeader.biPlanes = 1;
+  info.bmiHeader.biBitCount = 32;
+
+  auto screen = GetDC(nullptr);
+  auto mem = CreateCompatibleDC(screen);
+  void* pixels = nullptr;
+  auto bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
+  Check(screen && mem && bitmap && pixels, "capture allocation failed");
+  auto old = SelectObject(mem, bitmap);
+  const BOOL copied = BitBlt(mem, 0, 0, width, height, screen, rect.left,
+                            rect.top, SRCCOPY | CAPTUREBLT);
+  GdiFlush();
+  std::vector<DWORD> frame(static_cast<size_t>(width) * height);
+  std::copy_n(static_cast<DWORD*>(pixels), frame.size(), frame.begin());
+  SelectObject(mem, old);
+  DeleteObject(bitmap);
+  DeleteDC(mem);
+  ReleaseDC(nullptr, screen);
+
+  const auto rgb = RGB(GetBValue(expected), GetGValue(expected), GetRValue(expected));
+  const auto matches = std::count_if(frame.begin(), frame.end(), [&](DWORD v) {
+    return (v & 0xffffff) == rgb;
+  });
+  // Don't retain a frame if the actual candidate panel wasn't captured.
+  Check(copied && matches > 100, "capture does not contain the expected highlight");
+  BITMAPFILEHEADER file_header{};
+  file_header.bfType = 0x4d42;
+  file_header.bfOffBits = sizeof(file_header) + sizeof(info.bmiHeader);
+  file_header.bfSize = file_header.bfOffBits + static_cast<DWORD>(frame.size() * 4);
+  std::ofstream out(path, std::ios::binary);
+  out.write(reinterpret_cast<const char*>(&file_header), sizeof(file_header));
+  out.write(reinterpret_cast<const char*>(&info.bmiHeader), sizeof(info.bmiHeader));
+  out.write(reinterpret_cast<const char*>(frame.data()), frame.size() * 4);
+  Check(out.good(), "failed to write capture");
+}
+
+void ShowAndCapture(const fs::path& directory,
+                    const system_theme::Palette& palette) {
+  // Synthetic candidates rendered by the real WeaselUI library. No live
+  // Weasel server, user profile, theme settings or clipboard are modified.
+  PublishTestPalette(palette);
+  Config config(kThemeYaml);
+  Context context;
+  context.preedit = Text(L"mo fa shao nv");
+  context.cinfo.totalPages = 1;
+  context.cinfo.is_last_page = true;
+  context.cinfo.candies = {Text(L"魔法少女"), Text(L"魔法"), Text(L"少女"),
+                           Text(L"魔法使"), Text(L"魔法少女们")};
+  for (size_t i = 0; i < context.cinfo.candies.size(); ++i) {
+    context.cinfo.labels.emplace_back(std::to_wstring(i + 1));
+    context.cinfo.comments.emplace_back(L"");
+  }
+  Status status;
+  status.composing = true;
+  status.schema_name = L"System accent smoke test";
+  status.schema_id = L"fixture";
+  UI ui;
+  LoadWeaselUIStyle(&config.config, ui.style(), true, "light");
+  Check(ui.Create(nullptr), "candidate window creation failed");
+  ui.UpdateInputPosition(RECT{80, 80, 82, 104});
+  ui.Update(context, status);
+  ui.Show();
+
+  const auto capture = [&](const wchar_t* name) {
+    ui.Refresh();
+    UpdateWindow(ui.hwnd());
+    MSG msg{};
+    while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
+      DispatchMessageW(&msg);
+    DwmFlush();
+    Sleep(100);
+    Capture(ui.hwnd(), directory / name,
+            static_cast<unsigned int>(ui.style().hilited_candidate_back_color));
+  };
+
+  capture(L"system-accent-light.bmp");
+  LoadWeaselUIStyle(&config.config, ui.style(), true, "dark");
+  capture(L"system-accent-dark.bmp");
+
+  auto alternate = palette;
+  alternate[0] = 0xff559620;
+  alternate[3] = 0xffd8f3c5;
+  PublishTestPalette(alternate);
+  LoadWeaselUIStyle(&config.config, ui.style(), true, "light");
+  capture(L"system-accent-alternate.bmp");
+  ui.Hide();
+}
+}  // namespace
+
+int wmain(int argc, wchar_t** argv) {
+  try {
+    const weasel::system_theme::RuntimeApartment apartment;
+    auto settings = weasel::system_theme::OpenSettings();
+    Check(settings.Get() != nullptr, "Windows UISettings3 unavailable");
+    const auto palette = weasel::system_theme::ReadPalette(settings.Get());
+    std::cout << "Windows runtime palette: " << std::hex << palette[0]
+              << ", " << palette[3] << ", " << palette[6] << "\n";
+    TestResolution(palette);
+    if (argc == 2) {
+      ShowAndCapture(argv[1], palette);
+      std::cout << "Three candidate frames matched the expected highlight\n";
+    }
+    PublishTestPalette(std::nullopt);
+    return 0;
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+}
