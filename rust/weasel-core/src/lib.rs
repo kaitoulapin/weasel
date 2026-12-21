@@ -9,5 +9,6 @@ mod style;
 #[doc(hidden)]
 pub mod deployer_entry {
     pub use crate::deployer::cli::Action;
+    pub use crate::deployer::process::{Exclusive, Sta};
     pub use crate::ffi::deployer_cli::weasel_deployer_parse_cli as parse_cli;
 }

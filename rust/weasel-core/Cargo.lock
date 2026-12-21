@@ -1033,6 +1033,7 @@ name = "weasel-core"
 version = "0.1.0"
 dependencies = [
  "rime-api-xbuild",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

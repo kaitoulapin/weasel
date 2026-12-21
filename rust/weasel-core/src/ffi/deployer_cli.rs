@@ -2,9 +2,12 @@ use std::ffi::{c_char, c_int};
 
 use crate::deployer::cli::{self, Action};
 
-// The Windows CRT provides argc readable pointers to NUL-terminated UTF-16
-// arguments. Only option tokens are inspected; paths and dictionary names
-// stay in their original UTF-16 storage for the synchronous native adapters.
+/// Selects a command from UTF-16 arguments, excluding the executable name.
+///
+/// # Safety
+/// A non-null `argv` must point to `argc` readable pointers. Each non-null
+/// argument must be NUL-terminated and stay readable throughout the call.
+/// Only option tokens are inspected; filenames and dictionary names are not converted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_deployer_parse_cli(argc: usize, argv: *const *const u16) -> Action {
     if argc == 0 || argv.is_null() {

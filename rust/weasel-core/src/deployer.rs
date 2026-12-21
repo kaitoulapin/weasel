@@ -1,4 +1,6 @@
 pub(crate) mod cli;
+#[cfg(all(windows, feature = "deployer-exe"))]
+pub(crate) mod process;
 
 use std::path::PathBuf;
 

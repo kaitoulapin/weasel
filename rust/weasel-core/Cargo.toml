@@ -8,7 +8,7 @@ publish = false
 crate-type = ["staticlib", "rlib"]
 
 [features]
-deployer-exe = []
+deployer-exe = ["dep:windows-sys"]
 
 [[bin]]
 name = "WeaselDeployer"
@@ -17,6 +17,11 @@ required-features = ["deployer-exe"]
 test = false
 bench = false
 doc = false
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", optional = true, features = [
+    "Win32_Foundation", "Win32_Security", "Win32_System_Com", "Win32_System_Threading"
+] }
 
 [dependencies]
 # Local until the headless API has been validated in Weasel.

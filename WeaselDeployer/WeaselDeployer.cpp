@@ -82,75 +82,88 @@ static void DetachGuiConsole() {
   FreeConsole();
 }
 
-#ifdef WEASEL_RUST_DEPLOYER
-extern "C" void weasel_deployer_detach_console() noexcept {
-  DetachGuiConsole();
-}
-
-extern "C" int weasel_deployer_run_native(
-    WeaselDeployerAction action, const wchar_t* const* argv) noexcept {
-  try {
-#else
-int wmain(int argc, wchar_t* argv[]) {
-  if (!IsDictionaryCli(argc, argv)) {
-    // GUI entry points should not retain the inherited console.
-    DetachGuiConsole();
-  }
-#endif
-
-  HINSTANCE hInstance = GetModuleHandle(NULL);
+static void ConfigureNativeProcess() {
   LoadWeaselLogLevelFromRegistry();
   SetProcessDpiAwareness(PROCESS_PER_MONITOR_DPI_AWARE);
   LANGID langId = get_language_id();
   SetThreadUILanguage(langId);
   SetThreadLocale(langId);
+}
 
-  HRESULT hRes = ::CoInitialize(NULL);
-  // If you are running on NT 4.0 or higher you can use the following call
-  // instead to make the EXE free threaded. This means that calls come in on a
-  // random RPC thread.
-  // HRESULT hRes = ::CoInitializeEx(NULL, COINIT_MULTITHREADED);
-  ATLASSERT(SUCCEEDED(hRes));
-
-  // this resolves ATL window thunking problem when Microsoft Layer for Unicode
-  // (MSLU) is used
+static HRESULT InitializeAtl() {
+  // Keep the existing WTL window thunk and common-control initialization.
   ::DefWindowProc(NULL, 0, 0, 0L);
+  AtlInitCommonControls(ICC_BAR_CLASSES);
+  return _Module.Init(NULL, GetModuleHandle(NULL));
+}
 
-  AtlInitCommonControls(
-      ICC_BAR_CLASSES);  // add flags to support other controls
-
-  hRes = _Module.Init(NULL, hInstance);
-  ATLASSERT(SUCCEEDED(hRes));
-
-  CreateDirectory(WeaselUserDataPath().c_str(), NULL);
-
-  int ret = 0;
-  HANDLE hMutex = CreateMutex(NULL, TRUE, L"WeaselDeployerExclusiveMutex");
-  if (!hMutex) {
-    ret = 1;
-  } else if (GetLastError() == ERROR_ALREADY_EXISTS) {
-    ret = 1;
-  } else {
 #ifdef WEASEL_RUST_DEPLOYER
-    ret = Run(action, argv);
-#else
-    ret = Run(argc, argv);
-#endif
-  }
+extern "C" void weasel_deployer_detach_console() noexcept {
+  DetachGuiConsole();
+}
 
-  if (hMutex) {
-    CloseHandle(hMutex);
+extern "C" int weasel_deployer_prepare_native() noexcept {
+  try {
+    ConfigureNativeProcess();
+    return 1;
+  } catch (...) {
+    return 0;
   }
+}
+
+extern "C" int weasel_deployer_init_atl() noexcept {
+  try {
+    return SUCCEEDED(InitializeAtl());
+  } catch (...) {
+    return 0;
+  }
+}
+
+extern "C" void weasel_deployer_term_atl() noexcept {
   _Module.Term();
-  ::CoUninitialize();
+}
 
-  return ret;
-#ifdef WEASEL_RUST_DEPLOYER
+extern "C" int weasel_deployer_prepare_profile() noexcept {
+  try {
+    CreateDirectory(WeaselUserDataPath().c_str(), NULL);
+    return 1;
+  } catch (...) {
+    return 0;
+  }
+}
+
+extern "C" int weasel_deployer_run_native(
+    WeaselDeployerAction action, const wchar_t* const* argv) noexcept {
+  try {
+    return Run(action, argv);
   } catch (...) {
     return 1;
   }
-#endif
 }
+#else
+int wmain(int argc, wchar_t* argv[]) {
+  if (!IsDictionaryCli(argc, argv))
+    DetachGuiConsole();
+
+  ConfigureNativeProcess();
+  HRESULT hRes = ::CoInitialize(NULL);
+  ATLASSERT(SUCCEEDED(hRes));
+  hRes = InitializeAtl();
+  ATLASSERT(SUCCEEDED(hRes));
+  CreateDirectory(WeaselUserDataPath().c_str(), NULL);
+
+  int ret = 1;
+  HANDLE hMutex = CreateMutex(NULL, TRUE, L"WeaselDeployerExclusiveMutex");
+  if (hMutex && GetLastError() != ERROR_ALREADY_EXISTS)
+    ret = Run(argc, argv);
+  if (hMutex)
+    CloseHandle(hMutex);
+
+  _Module.Term();
+  ::CoUninitialize();
+  return ret;
+}
+#endif
 
 #ifdef WEASEL_RUST_DEPLOYER
 static int Run(WeaselDeployerAction action, const wchar_t* const* argv) {
