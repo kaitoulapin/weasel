@@ -16,7 +16,7 @@ build the experimental GPUI application.
 
 - **Maintenance:** redeploy and synchronize user data.
 - **Input schemes:** enable schemes, reorder the switcher, and apply once.
-- **Appearance:** select independent light and dark candidate-window themes.
+- **Appearance:** use the sun and moon buttons next to a preset to select light and dark candidate-window themes. Apply both changes from the page header.
 - **Dictionaries:** the list loads when you open the page and can also be
   refreshed manually. Back up a dictionary or export it using the native save
   dialog. For import and restore, continue using [the CLI](CONFIG-CLI.md).
@@ -26,6 +26,9 @@ thread. Refreshing the dictionary list does not take maintenance locks or
 pause input. Operations that use librime share the CLI's maintenance
 transaction and release both locks before the server resumes. The window
 does not close while an operation is in progress.
+
+Long lists have a draggable scrollbar that appears only when content overflows.
+The sidebar and page header stay fixed while the list scrolls.
 
 The sidebar and settings cards follow the structure of
 [Fluent's left navigation](https://learn.microsoft.com/en-us/windows/apps/design/controls/navigationview).

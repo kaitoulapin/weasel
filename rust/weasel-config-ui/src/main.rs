@@ -4,6 +4,8 @@
 #[cfg(windows)]
 mod appearance;
 #[cfg(windows)]
+mod scrollbar;
+#[cfg(windows)]
 mod view;
 
 #[cfg(windows)]

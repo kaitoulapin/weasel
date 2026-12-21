@@ -1,4 +1,5 @@
 use crate::appearance::{ColorWatch, Palette, SystemColors};
+use crate::scrollbar::Scrollbar;
 use gpui::{
     AnyElement, Context, ElementId, Image, ImageFormat, Render, SharedString, Task, Window, div,
     img, prelude::*, px,
@@ -113,12 +114,47 @@ fn slot_label(slot: ThemeSlot) -> &'static str {
     }
 }
 
+fn slot_glyph(slot: ThemeSlot) -> &'static str {
+    match slot {
+        ThemeSlot::Light => "\u{e706}",
+        ThemeSlot::Dark => "\u{e708}",
+    }
+}
+
+#[derive(Clone, Default)]
+struct ThemeDraft {
+    light: Option<String>,
+    dark: Option<String>,
+}
+
+impl ThemeDraft {
+    fn get(&self, slot: ThemeSlot) -> Option<&str> {
+        match slot {
+            ThemeSlot::Light => self.light.as_deref(),
+            ThemeSlot::Dark => self.dark.as_deref(),
+        }
+    }
+
+    fn choose(&mut self, slot: ThemeSlot, id: &str, current: Option<&str>) {
+        let pending = match slot {
+            ThemeSlot::Light => &mut self.light,
+            ThemeSlot::Dark => &mut self.dark,
+        };
+        // Selecting the currently applied theme is how a user undoes a draft.
+        *pending = (current != Some(id)).then(|| id.to_owned());
+    }
+
+    fn is_dirty(&self) -> bool {
+        self.light.is_some() || self.dark.is_some()
+    }
+}
+
 enum Update {
     Schemes(SchemaSelection),
     Themes(Themes),
     Dictionaries(Vec<String>),
     SchemesApplied(Vec<String>),
-    ThemeApplied(ThemeSlot, String),
+    ThemesApplied(ThemeDraft),
     Done(String),
 }
 
@@ -127,11 +163,11 @@ pub struct Settings {
     colors: SystemColors,
     _color_updates: Option<Task<()>>,
     page: Page,
+    scrollbars: [Scrollbar; 4],
     schemes: Option<SchemaSelection>,
     draft: Vec<String>,
     themes: Option<Themes>,
-    slot: ThemeSlot,
-    pending_theme: Option<String>,
+    theme_draft: ThemeDraft,
     dictionaries: Option<Vec<String>>,
     busy: bool,
     report: Option<Result<String, String>>,
@@ -170,11 +206,11 @@ impl Settings {
             colors,
             _color_updates: color_updates,
             page: Page::Maintenance,
+            scrollbars: Default::default(),
             schemes: None,
             draft: Vec::new(),
             themes: None,
-            slot: ThemeSlot::Light,
-            pending_theme: None,
+            theme_draft: ThemeDraft::default(),
             dictionaries: None,
             busy: false,
             report: None,
@@ -208,7 +244,7 @@ impl Settings {
                     }
                     Ok(Update::Themes(themes)) => {
                         state.themes = Some(themes);
-                        state.pending_theme = None;
+                        state.theme_draft = ThemeDraft::default();
                     }
                     Ok(Update::Dictionaries(names)) => state.dictionaries = Some(names),
                     Ok(Update::SchemesApplied(ids)) => {
@@ -217,15 +253,17 @@ impl Settings {
                         }
                         state.report = Some(Ok("输入方案已应用。".into()));
                     }
-                    Ok(Update::ThemeApplied(slot, id)) => {
+                    Ok(Update::ThemesApplied(draft)) => {
                         if let Some(themes) = &mut state.themes {
-                            match slot {
-                                ThemeSlot::Light => themes.light = Some(id),
-                                ThemeSlot::Dark => themes.dark = Some(id),
+                            if let Some(light) = draft.light {
+                                themes.light = Some(light);
+                            }
+                            if let Some(dark) = draft.dark {
+                                themes.dark = Some(dark);
                             }
                         }
-                        state.pending_theme = None;
-                        state.report = Some(Ok(format!("{}主题已应用。", slot_label(slot))));
+                        state.theme_draft = ThemeDraft::default();
+                        state.report = Some(Ok("主题已应用。".into()));
                     }
                     Ok(Update::Done(message)) => state.report = Some(Ok(message)),
                     Err(Error::DeployerBusy | Error::MaintenanceBusy) => {
@@ -319,6 +357,19 @@ fn button(
     action: impl Fn(&mut Settings, &mut Context<Settings>) + 'static,
     cx: &Context<Settings>,
 ) -> impl IntoElement {
+    let label = label.into();
+    button_content(id, label.clone(), label, style, palette, action, cx)
+}
+
+fn button_content(
+    id: impl Into<ElementId>,
+    accessible_label: SharedString,
+    content: impl IntoElement,
+    style: ButtonStyle,
+    palette: &Palette,
+    action: impl Fn(&mut Settings, &mut Context<Settings>) + 'static,
+    cx: &Context<Settings>,
+) -> impl IntoElement {
     let fg = if !style.enabled {
         palette.muted
     } else if style.primary {
@@ -327,12 +378,11 @@ fn button(
         palette.fg
     };
     let id: ElementId = id.into();
-    let label: SharedString = label.into();
     div()
         .id(id.clone())
         .accessibility_id(id.to_string())
         .role(gpui::Role::Button)
-        .aria_label(label.clone())
+        .aria_label(accessible_label)
         .flex_none()
         .px_3()
         .py_1()
@@ -367,7 +417,7 @@ fn button(
                     }
                 }))
         })
-        .child(label)
+        .child(content)
 }
 
 fn fluent_icon(glyph: &'static str) -> gpui::Div {
@@ -594,67 +644,31 @@ impl Settings {
             }
             Page::Themes => {
                 let themes = self.themes.as_ref()?;
-                let current_id = self.current_theme(self.slot);
-                let current_label = match current_id {
-                    None if self.slot == ThemeSlot::Dark => "跟随浅色主题",
-                    None => "未设置",
-                    Some(id) => themes
-                        .available
-                        .iter()
-                        .find(|(key, _)| key == id)
-                        .map_or(id, |(_, name)| name.as_str()),
-                };
-
-                let mut settings = card(p).child(label(
-                    format!("当前{}", slot_label(self.slot)),
-                    current_label.to_owned(),
-                    p,
-                ));
+                let mut rows = div().flex().flex_col().gap_2();
                 for slot in [ThemeSlot::Light, ThemeSlot::Dark] {
-                    settings = settings.child(button(
-                        match slot {
-                            ThemeSlot::Light => "light-slot",
-                            ThemeSlot::Dark => "dark-slot",
-                        },
-                        slot_label(slot),
-                        ButtonStyle {
-                            enabled: !self.busy,
-                            primary: self.slot == slot,
-                        },
+                    let name = |id| {
+                        themes
+                            .available
+                            .iter()
+                            .find(|(key, _)| key == id)
+                            .map_or(id, |(_, name)| name.as_str())
+                    };
+                    let current = match self.current_theme(slot) {
+                        Some(id) => name(id),
+                        None if slot == ThemeSlot::Dark => "跟随浅色主题",
+                        None => "未设置",
+                    };
+                    let description = self.theme_draft.get(slot).map_or_else(
+                        || current.to_owned(),
+                        |pending| format!("{current} → {}（待应用）", name(pending)),
+                    );
+                    rows = rows.child(card(p).child(fluent_icon(slot_glyph(slot))).child(label(
+                        format!("当前{}", slot_label(slot)),
+                        description,
                         p,
-                        move |state, cx| {
-                            state.slot = slot;
-                            state.pending_theme = None;
-                            cx.notify();
-                        },
-                        cx,
-                    ));
+                    )));
                 }
-                Some(
-                    settings
-                        .child(button(
-                            "apply-theme",
-                            "应用主题",
-                            ButtonStyle {
-                                enabled: !self.busy
-                                    && self.pending_theme.is_some()
-                                    && self.pending_theme.as_deref() != current_id,
-                                primary: true,
-                            },
-                            p,
-                            |state, cx| {
-                                if let Some(id) = state.pending_theme.clone() {
-                                    let slot = state.slot;
-                                    state.run(cx, move |config| {
-                                        config.set_theme(slot, &id)?;
-                                        Ok(Update::ThemeApplied(slot, id))
-                                    });
-                                }
-                            },
-                            cx,
-                        ))
-                        .into_any_element(),
-                )
+                Some(rows.into_any_element())
             }
             _ => None,
         }
@@ -669,26 +683,38 @@ impl Settings {
             body = body.child(empty("没有找到可用主题。", p));
         }
         for (i, (id, name)) in themes.available.iter().enumerate() {
-            let selected = self.pending_theme.as_deref() == Some(id.as_str());
-            let id = id.clone();
-            body = body.child(
-                card(p)
-                    .child(label(name.clone(), id.clone(), p))
-                    .child(button(
-                        ("pick", i),
-                        if selected { "已选择" } else { "选择" },
-                        ButtonStyle {
-                            enabled: !self.busy,
-                            primary: selected,
+            let mut row = card(p).child(label(name.clone(), id.clone(), p));
+            for slot in [ThemeSlot::Light, ThemeSlot::Dark] {
+                let selected = self
+                    .theme_draft
+                    .get(slot)
+                    .or_else(|| self.current_theme(slot))
+                    == Some(id.as_str());
+                let key = id.clone();
+                row = row.child(button_content(
+                    (
+                        match slot {
+                            ThemeSlot::Light => "choose-light-theme",
+                            ThemeSlot::Dark => "choose-dark-theme",
                         },
-                        p,
-                        move |state, cx| {
-                            state.pending_theme = Some(id.clone());
-                            cx.notify();
-                        },
-                        cx,
-                    )),
-            );
+                        i,
+                    ),
+                    format!("将{name}设为{}主题", slot_label(slot)).into(),
+                    fluent_icon(slot_glyph(slot)).flex().justify_center(),
+                    ButtonStyle {
+                        enabled: !self.busy,
+                        primary: selected,
+                    },
+                    p,
+                    move |state, cx| {
+                        let current = state.current_theme(slot).map(str::to_owned);
+                        state.theme_draft.choose(slot, &key, current.as_deref());
+                        cx.notify();
+                    },
+                    cx,
+                ));
+            }
+            body = body.child(row);
         }
         body.into_any_element()
     }
@@ -849,6 +875,25 @@ impl Render for Settings {
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(self.page.title()),
         );
+        if self.page == Page::Themes && self.theme_draft.is_dirty() {
+            header = header.child(button(
+                "apply-themes",
+                "应用",
+                ButtonStyle {
+                    enabled: !self.busy,
+                    primary: true,
+                },
+                &p,
+                |state, cx| {
+                    let draft = state.theme_draft.clone();
+                    state.run(cx, move |config| {
+                        config.set_themes(draft.light.as_deref(), draft.dark.as_deref())?;
+                        Ok(Update::ThemesApplied(draft))
+                    });
+                },
+                cx,
+            ));
+        }
         if self.page != Page::Maintenance {
             header = header.child(button(
                 "refresh",
@@ -862,6 +907,7 @@ impl Render for Settings {
                 cx,
             ));
         }
+        let page_inset = if compact { px(16.) } else { px(24.) };
         let mut frame = div()
             .flex_1()
             .min_w_0()
@@ -869,7 +915,7 @@ impl Render for Settings {
             .flex()
             .flex_col()
             .gap_3()
-            .px(if compact { px(16.) } else { px(24.) })
+            .px(page_inset)
             .pt_4()
             .pb_3()
             .child(header)
@@ -949,23 +995,33 @@ impl Render for Settings {
                 }
             })
             .child(nav)
-            .child(
-                frame.child(
-                    div()
-                        .id(page_name)
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .pr_1()
-                        .child(content),
-                ),
-            )
+            .child(frame.child(
+                self.scrollbars[self.page as usize].view(page_name, content, &p, page_inset),
+            ))
     }
 }
 
 #[cfg(test)]
 mod icon_tests {
     use super::*;
+
+    #[test]
+    fn choosing_and_undoing_either_theme_preserves_the_other_draft() {
+        let mut draft = ThemeDraft::default();
+        assert!(!draft.is_dirty());
+        draft.choose(ThemeSlot::Light, "paper", Some("paper"));
+        assert!(!draft.is_dirty());
+        draft.choose(ThemeSlot::Light, "snow", Some("paper"));
+        draft.choose(ThemeSlot::Dark, "dusk", None);
+        assert_eq!(draft.get(ThemeSlot::Light), Some("snow"));
+        assert_eq!(draft.get(ThemeSlot::Dark), Some("dusk"));
+        draft.choose(ThemeSlot::Light, "paper", Some("paper"));
+        assert_eq!(draft.get(ThemeSlot::Light), None);
+        assert_eq!(draft.get(ThemeSlot::Dark), Some("dusk"));
+        assert!(draft.is_dirty());
+        draft.choose(ThemeSlot::Dark, "dusk", Some("dusk"));
+        assert!(!draft.is_dirty());
+    }
 
     #[test]
     fn navigation_uses_color_images_unless_high_contrast_is_enabled() {

@@ -48,30 +48,44 @@ pub fn themes(runtime: &mut Deployer) -> Result<Themes> {
     })
 }
 
-pub fn set_theme(runtime: &mut Deployer, slot: ThemeSlot, id: &str) -> Result<()> {
+pub fn set_themes(runtime: &mut Deployer, light: Option<&str>, dark: Option<&str>) -> Result<()> {
+    let selections = [(ThemeSlot::Light, light), (ThemeSlot::Dark, dark)];
+    let requested = || {
+        selections
+            .into_iter()
+            .filter_map(|(slot, id)| Some((slot.key(), id?)))
+    };
     {
         let mut settings = runtime.user_settings("weasel", GENERATOR)?;
-        if !settings
-            .map_keys("preset_color_schemes")?
-            .iter()
-            .any(|preset| preset == id)
-        {
-            return Err(format!("unknown theme {id:?}").into());
+        let available = settings.map_keys("preset_color_schemes")?;
+        // Validate every choice before staging a change to either slot.
+        for (_, id) in requested() {
+            if !available.iter().any(|preset| preset == id) {
+                return Err(format!("unknown theme {id:?}").into());
+            }
         }
-        let key = slot.key();
-        if settings.string(key)?.as_deref() == Some(id) {
+        let mut changed = false;
+        for (key, id) in requested() {
+            if settings.string(key)?.as_deref() != Some(id) {
+                settings.set_string(key, id)?;
+                changed = true;
+            }
+        }
+        if !changed {
             return Ok(());
         }
-        settings.set_string(key, id)?;
         settings.save()?;
     }
-    // Rebuild only the frontend configuration. Saving the light selector must
-    // not overwrite the dark selector (or vice versa).
-    // The native API also returns false for an already up-to-date file.
+    // Both selections share one save and one frontend deploy. Rime can return
+    // false for an already up-to-date file, so check the values afterward.
     runtime.deploy_config_file("weasel.yaml", "config_version")?;
     let settings = runtime.user_settings("weasel", GENERATOR)?;
-    if settings.string(slot.key())?.as_deref() != Some(id) {
-        return Err("could not apply the theme; check the profile and redeploy to retry".into());
+    for (key, id) in requested() {
+        if settings.string(key)?.as_deref() != Some(id) {
+            return Err(
+                "could not apply the theme; check the profile and redeploy to retry".into(),
+            );
+        }
     }
     Ok(())
 }

@@ -95,8 +95,19 @@ fn operates_on_typed_configuration_in_an_isolated_profile() {
             .contains("menu/page_size")
     );
 
-    run(&mut || write_theme(&profile, ThemeSlot::Dark, "dusk")).unwrap();
-    run(&mut || write_theme(&profile, ThemeSlot::Light, "snow")).unwrap();
+    let before = std::fs::read(&theme_file).unwrap();
+    assert!(run(&mut || write_themes(&profile, Some("snow"), Some("unknown"))).is_err());
+    assert_eq!(std::fs::read(&theme_file).unwrap(), before);
+    run(&mut || write_themes(&profile, Some("snow"), Some("dusk"))).unwrap();
+    run(&mut || write_themes(&profile, Some("paper"), None)).unwrap();
+    run(&mut || {
+        let themes = read_themes(&profile)?;
+        assert_eq!(themes.light.as_deref(), Some("paper"));
+        assert_eq!(themes.dark.as_deref(), Some("dusk"));
+        Ok(())
+    })
+    .unwrap();
+    run(&mut || write_themes(&profile, Some("snow"), None)).unwrap();
     run(&mut || {
         let themes = read_themes(&profile)?;
         assert_eq!(themes.light.as_deref(), Some("snow"));
@@ -106,10 +117,10 @@ fn operates_on_typed_configuration_in_an_isolated_profile() {
     .unwrap();
     let after = std::fs::read_to_string(&theme_file).unwrap();
     assert!(after.contains("style/font_point"));
-    assert!(run(&mut || write_theme(&profile, ThemeSlot::Dark, "unknown")).is_err());
+    assert!(run(&mut || write_themes(&profile, None, Some("unknown"))).is_err());
     assert_eq!(std::fs::read_to_string(&theme_file).unwrap(), after);
     std::fs::write(&theme_file, "patch: [malformed\n").unwrap();
-    assert!(run(&mut || write_theme(&profile, ThemeSlot::Dark, "snow")).is_err());
+    assert!(run(&mut || write_themes(&profile, None, Some("snow"))).is_err());
     assert_eq!(
         std::fs::read_to_string(&theme_file).unwrap(),
         "patch: [malformed\n"

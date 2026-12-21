@@ -85,7 +85,19 @@ impl Config {
     }
 
     pub fn set_theme(self, slot: ThemeSlot, id: &str) -> Result<()> {
-        self.run(|profile| write_theme(profile, slot, id))
+        match slot {
+            ThemeSlot::Light => self.set_themes(Some(id), None),
+            ThemeSlot::Dark => self.set_themes(None, Some(id)),
+        }
+    }
+
+    /// Applies both theme selections in one maintenance operation. A missing
+    /// selection leaves that slot unchanged.
+    pub fn set_themes(self, light: Option<&str>, dark: Option<&str>) -> Result<()> {
+        if light.is_none() && dark.is_none() {
+            return Ok(());
+        }
+        self.run(|profile| write_themes(profile, light, dark))
     }
 
     /// Lists user dictionary names without opening the databases or pausing Weasel.
@@ -210,8 +222,8 @@ fn read_themes(profile: &Profile) -> Result<Themes> {
     configuration::themes(&mut deployer::open(profile.settings()?)?).map_err(Error::Operation)
 }
 
-fn write_theme(profile: &Profile, slot: ThemeSlot, id: &str) -> Result<()> {
-    configuration::set_theme(&mut deployer::open(profile.settings()?)?, slot, id)
+fn write_themes(profile: &Profile, light: Option<&str>, dark: Option<&str>) -> Result<()> {
+    configuration::set_themes(&mut deployer::open(profile.settings()?)?, light, dark)
         .map_err(Error::Operation)
 }
 
