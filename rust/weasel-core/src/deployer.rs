@@ -1,3 +1,5 @@
+pub(crate) mod cli;
+
 use std::path::PathBuf;
 
 use rime_api::{Deployer, Traits, errors::Result};

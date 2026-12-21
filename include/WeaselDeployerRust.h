@@ -1,6 +1,36 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdint.h>
+
+enum class WeaselDeployerAction : int {
+  Configure = 0,
+  Help = 1,
+  Deploy = 2,
+  Install = 3,
+  Sync = 4,
+  DictionaryDialog = 5,
+  DictionaryHelp = 6,
+  DictionaryUsageError = 7,
+  DictionaryList = 8,
+  DictionaryBackup = 9,
+  DictionaryRestore = 10,
+  DictionaryExport = 11,
+  DictionaryImport = 12,
+};
+
+enum class WeaselDeployerHelp : int {
+  DictionarySuffix = 0,
+  Fallback = 1,
+  DictionaryUsage = 2,
+};
+
+// Arguments exclude argv[0]. The host retains ownership of its UTF-16 argv.
+extern "C" WeaselDeployerAction weasel_deployer_parse_cli(
+    size_t argc, const wchar_t* const* argv);
+
+// Static NUL-terminated UTF-8. The caller does not free it.
+extern "C" const char* weasel_deployer_help_text(WeaselDeployerHelp kind);
 
 struct WeaselDeployerSettings {
   const char* shared_data_dir;

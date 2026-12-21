@@ -24,6 +24,7 @@
 
 namespace {
 
+#ifndef WEASEL_RUST_DEPLOYER
 constexpr int kDictCliUsageError = 2;
 
 bool IsDictCommand(const std::wstring& value, const wchar_t* command) {
@@ -52,6 +53,7 @@ std::filesystem::path UserDataSyncDir(RimeApi* rime) {
   rime->get_user_data_sync_dir(dir, _countof(dir));
   return std::filesystem::path(u8tow(dir));
 }
+#endif
 
 }  // namespace
 
@@ -105,47 +107,34 @@ int WriteDeployerLine(void*, int kind, const char* text,
   }
 }
 
-bool IsRustDictionaryCommand(const std::vector<std::wstring>& args) {
-  switch (args.size()) {
-    case 1:
-      return IsDictCommand(args[0], L"list");
-    case 2:
-      return IsDictCommand(args[0], L"backup") ||
-             IsDictCommand(args[0], L"restore");
-    case 3:
-      return IsDictCommand(args[0], L"export") ||
-             IsDictCommand(args[0], L"import");
-    default:
-      return false;
-  }
-}
-
-int RunRustDictionaryCommand(const std::vector<std::wstring>& args) {
-  return WithDeployerTraits([&args](RimeTraits& traits) {
+int RunRustDictionaryCommand(WeaselDeployerAction action, const wchar_t* first,
+                             const wchar_t* second) {
+  using Action = WeaselDeployerAction;
+  return WithDeployerTraits([&](RimeTraits& traits) {
     const WeaselDeployerSettings settings{
         traits.shared_data_dir, traits.user_data_dir, traits.log_dir,
         traits.distribution_name, traits.distribution_code_name,
         traits.distribution_version, traits.app_name};
-    if (args.size() == 1) {
+    if (action == Action::DictionaryList) {
       return weasel_deployer_list_user_dictionaries(
           &settings, nullptr, WriteDeployerLine);
     }
-    const auto first = wtou8(args[1]);
-    if (IsDictCommand(args[0], L"backup")) {
+    const auto name_or_path = wtou8(first);
+    if (action == Action::DictionaryBackup) {
       return weasel_deployer_backup_user_dictionary(
-          &settings, first.c_str(), nullptr, WriteDeployerLine);
+          &settings, name_or_path.c_str(), nullptr, WriteDeployerLine);
     }
-    if (IsDictCommand(args[0], L"restore")) {
+    if (action == Action::DictionaryRestore) {
       return weasel_deployer_transfer_user_dictionary(
-          &settings, WeaselDictionaryTransfer::Restore, nullptr, first.c_str(),
-          nullptr, WriteDeployerLine);
+          &settings, WeaselDictionaryTransfer::Restore, nullptr,
+          name_or_path.c_str(), nullptr, WriteDeployerLine);
     }
-    const auto path = wtou8(args[2]);
-    const auto operation = IsDictCommand(args[0], L"export")
+    const auto path = wtou8(second);
+    const auto operation = action == Action::DictionaryExport
                                ? WeaselDictionaryTransfer::Export
                                : WeaselDictionaryTransfer::Import;
     return weasel_deployer_transfer_user_dictionary(
-        &settings, operation, first.c_str(), path.c_str(), nullptr,
+        &settings, operation, name_or_path.c_str(), path.c_str(), nullptr,
         WriteDeployerLine);
   });
 }
@@ -417,12 +406,12 @@ int Configurator::DictManagement() {
   return 0;
 }
 
-int Configurator::DictManagement(const std::vector<std::wstring>& args) {
 #ifdef WEASEL_RUST_DEPLOYER
-  const bool rust_dict_command = IsRustDictionaryCommand(args);
-  if (!rust_dict_command)
-#endif
-    Initialize();
+int Configurator::RunRustDictionary(WeaselDeployerAction action,
+                                    const wchar_t* first, const wchar_t* second) {
+#else
+int Configurator::DictManagement(const std::vector<std::wstring>& args) {
+  Initialize();
 
   if (args.empty()) {
     return DictManagement();
@@ -446,6 +435,7 @@ int Configurator::DictManagement(const std::vector<std::wstring>& args) {
     PrintDictCliUsage();
     return kDictCliUsageError;
   }
+#endif
 
   HANDLE hMutex = CreateMutex(NULL, TRUE, L"WeaselDeployerMutex");
   if (!hMutex) {
@@ -464,12 +454,10 @@ int Configurator::DictManagement(const std::vector<std::wstring>& args) {
     client.StartMaintenance();
   }
 
-  int result = 0;
 #ifdef WEASEL_RUST_DEPLOYER
-  if (rust_dict_command) {
-    result = RunRustDictionaryCommand(args);
-  } else
-#endif
+  const int result = RunRustDictionaryCommand(action, first, second);
+#else
+  int result = 0;
   {
     RimeApi* rime = rime_get_api();
     RimeLeversApi* api = GetLeversApi();
@@ -532,6 +520,7 @@ int Configurator::DictManagement(const std::vector<std::wstring>& args) {
       }
     }
   }
+#endif
 
   CloseHandle(hMutex);  // should be closed before resuming service.
 

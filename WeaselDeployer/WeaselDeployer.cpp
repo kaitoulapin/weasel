@@ -2,7 +2,7 @@
 //
 #include "stdafx.h"
 #include <WeaselUtility.h>
-#include <fstream>
+#include <iostream>
 #include <vector>
 #include "WeaselDeployer.h"
 #include "Configurator.h"
@@ -10,6 +10,34 @@
 
 CAppModule _Module;
 
+#ifdef WEASEL_RUST_DEPLOYER
+#include <WeaselDeployerRust.h>
+
+static int Run(WeaselDeployerAction action, wchar_t* argv[]);
+
+static bool IsDictionaryCli(WeaselDeployerAction action) {
+  return action == WeaselDeployerAction::DictionaryHelp ||
+         action == WeaselDeployerAction::DictionaryUsageError ||
+         action == WeaselDeployerAction::DictionaryList ||
+         action == WeaselDeployerAction::DictionaryBackup ||
+         action == WeaselDeployerAction::DictionaryRestore ||
+         action == WeaselDeployerAction::DictionaryExport ||
+         action == WeaselDeployerAction::DictionaryImport;
+}
+
+static int ShowHelp() {
+  WCHAR msg[2048] = {0};
+  std::wstring help;
+  if (LoadString(GetModuleHandle(NULL), IDS_STR_HELP, msg, _countof(msg))) {
+    help = msg;
+    help += u8tow(weasel_deployer_help_text(WeaselDeployerHelp::DictionarySuffix));
+  } else {
+    help = u8tow(weasel_deployer_help_text(WeaselDeployerHelp::Fallback));
+  }
+  MessageBox(NULL, help.c_str(), L"Weasel Deployer", MB_ICONINFORMATION | MB_OK);
+  return 0;
+}
+#else
 static int Run(int argc, wchar_t* argv[]);
 
 static bool IsOption(const std::wstring& value, const wchar_t* option) {
@@ -50,6 +78,7 @@ static int ShowHelp() {
 static bool IsDictionaryCli(int argc, wchar_t* argv[]) {
   return argc > 2 && IsOption(argv[1], L"/dict");
 }
+#endif
 
 static void DetachGuiConsole() {
   HWND console = GetConsoleWindow();
@@ -64,7 +93,13 @@ static void DetachGuiConsole() {
 }
 
 int wmain(int argc, wchar_t* argv[]) {
+#ifdef WEASEL_RUST_DEPLOYER
+  const auto action = weasel_deployer_parse_cli(argc > 0 ? argc - 1 : 0,
+                                               argc > 0 ? argv + 1 : argv);
+  if (!IsDictionaryCli(action)) {
+#else
   if (!IsDictionaryCli(argc, argv)) {
+#endif
     // The GUI entry points are launched from the tray or Explorer. Detach
     // from the inherited or newly created console so those paths stay silent.
     DetachGuiConsole();
@@ -103,7 +138,11 @@ int wmain(int argc, wchar_t* argv[]) {
   } else if (GetLastError() == ERROR_ALREADY_EXISTS) {
     ret = 1;
   } else {
+#ifdef WEASEL_RUST_DEPLOYER
+    ret = Run(action, argv);
+#else
     ret = Run(argc, argv);
+#endif
   }
 
   if (hMutex) {
@@ -115,6 +154,47 @@ int wmain(int argc, wchar_t* argv[]) {
   return ret;
 }
 
+#ifdef WEASEL_RUST_DEPLOYER
+static int Run(WeaselDeployerAction action, wchar_t* argv[]) {
+  using Action = WeaselDeployerAction;
+  if (action == Action::Help)
+    return ShowHelp();
+
+  // Rust has already validated the command and arity. This adapter only
+  // invokes the selected operation, leaving native UI and IPC in place.
+  Configurator configurator;
+  switch (action) {
+    case Action::Configure:
+      configurator.Initialize();
+      return configurator.Run(false);
+    case Action::Deploy:
+      return configurator.RunRustWorkspace(false);
+    case Action::Install:
+      return configurator.RunRustWorkspace(true);
+    case Action::Sync:
+      return configurator.RunRustSync();
+    case Action::DictionaryDialog:
+      configurator.Initialize();
+      return configurator.DictManagement();
+    case Action::DictionaryHelp:
+    case Action::DictionaryUsageError:
+      configurator.Initialize();
+      std::wcerr << u8tow(weasel_deployer_help_text(WeaselDeployerHelp::DictionaryUsage));
+      return action == Action::DictionaryHelp ? 0 : 2;
+    case Action::DictionaryList:
+      return configurator.RunRustDictionary(action, nullptr, nullptr);
+    case Action::DictionaryBackup:
+    case Action::DictionaryRestore:
+      return configurator.RunRustDictionary(action, argv[3], nullptr);
+    case Action::DictionaryExport:
+    case Action::DictionaryImport:
+      return configurator.RunRustDictionary(action, argv[3], argv[4]);
+    case Action::Help:
+      break;
+  }
+  return 1;
+}
+#else
 static int Run(int argc, wchar_t* argv[]) {
   std::vector<std::wstring> args;
   for (int i = 1; i < argc; ++i) {
@@ -131,17 +211,6 @@ static int Run(int argc, wchar_t* argv[]) {
     return configurator.DictManagement(
         std::vector<std::wstring>(args.begin() + 1, args.end()));
   }
-#ifdef WEASEL_RUST_DEPLOYER
-  if (args.size() == 1 && IsOption(args.front(), L"/deploy")) {
-    return configurator.RunRustWorkspace(false);
-  }
-  if (args.size() == 1 && IsOption(args.front(), L"/install")) {
-    return configurator.RunRustWorkspace(true);
-  }
-  if (args.size() == 1 && IsOption(args.front(), L"/sync")) {
-    return configurator.RunRustSync();
-  }
-#endif
   configurator.Initialize();
 
   if (args.empty()) {
@@ -160,3 +229,4 @@ static int Run(int argc, wchar_t* argv[]) {
   bool installing = IsOption(args.front(), L"/install") && args.size() == 1;
   return configurator.Run(installing);
 }
+#endif
