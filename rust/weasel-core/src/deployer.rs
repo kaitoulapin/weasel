@@ -37,3 +37,21 @@ pub(super) fn user_dictionaries(settings: Settings<'_>) -> Result<Vec<String>> {
 pub(super) fn backup_user_dictionary(settings: Settings<'_>, name: &str) -> Result<PathBuf> {
     open(settings)?.backup_user_dictionary(name)
 }
+
+pub(super) enum Transfer<'a> {
+    Restore(&'a str),
+    Export { name: &'a str, file: &'a str },
+    Import { name: &'a str, file: &'a str },
+}
+
+pub(super) fn transfer(settings: Settings<'_>, operation: Transfer<'_>) -> Result<Option<usize>> {
+    let mut deployer = open(settings)?;
+    match operation {
+        Transfer::Restore(file) => {
+            deployer.restore_user_dictionary(file)?;
+            Ok(None)
+        }
+        Transfer::Export { name, file } => deployer.export_user_dictionary(name, file).map(Some),
+        Transfer::Import { name, file } => deployer.import_user_dictionary(name, file).map(Some),
+    }
+}

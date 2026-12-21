@@ -124,12 +124,28 @@ int Export(const Profile& profile, const std::string& name, const fs::path& path
   return native.levers->export_user_dict(name.c_str(), path.u8string().c_str());
 }
 
-int RestoreAndExport(const Profile& profile, const std::string& name,
-                     const fs::path& snapshot, const fs::path& destination) {
+void NativeRestore(const Profile& profile, const fs::path& snapshot) {
   Native native(profile);
   Check(native.levers->restore_user_dict(snapshot.u8string().c_str()) != 0,
         "legacy restore failed");
-  return native.levers->export_user_dict(name.c_str(), destination.u8string().c_str());
+}
+
+int NativeImport(const Profile& profile, const std::string& name, const fs::path& path) {
+  Native native(profile);
+  return native.levers->import_user_dict(name.c_str(), path.u8string().c_str());
+}
+
+void RustTransfer(const Profile& profile, WeaselDictionaryTransfer operation,
+                  const std::string& name, const fs::path& file,
+                  const std::string& expected_output) {
+  const auto settings = profile.Settings();
+  Output output;
+  Check(weasel_deployer_transfer_user_dictionary(
+            &settings, operation, name.c_str(), file.u8string().c_str(),
+            &output, Capture) == 0,
+        "Rust dictionary transfer failed");
+  Check(!output.error && output.line == expected_output,
+        "Rust dictionary transfer stdout differs");
 }
 
 std::vector<std::string> Rows(const fs::path& file) {
@@ -180,46 +196,95 @@ int BackupParity(const fs::path& input, const std::string& name) {
   const auto expected = Rows(baseline_export);
   Check(expected.size() == static_cast<size_t>(rows), "source export count mismatch");
 
-  std::vector<double> old_times, new_times, deltas;
+  struct PairedTimes {
+    const char* label;
+    std::vector<double> native, rust, deltas;
+    void Add(double a, double b) {
+      native.push_back(a);
+      rust.push_back(b);
+      deltas.push_back(b - a);
+    }
+    void Print() const {
+      std::cout << label << " (ms median): C++ " << Median(native)
+                << ", Rust " << Median(rust)
+                << ", paired Rust-C++ " << Median(deltas) << '\n';
+    }
+  };
+  PairedTimes backup_times{"backup"}, restore_times{"restore"};
+  PairedTimes export_times{"export"}, import_times{"import"};
   constexpr int repeats = 9;
   for (int round = 0; round < repeats; ++round) {
     const Profile old(root / ("old-" + std::to_string(round)));
     const Profile modern(root / ("rust-" + std::to_string(round)));
     fs::copy(input, old.user / relative_db, fs::copy_options::recursive);
     fs::copy(input, modern.user / relative_db, fs::copy_options::recursive);
-    double a, b;
-    if (round % 2 == 0) {
-      a = Milliseconds([&] { NativeBackup(old, name); });
-      b = Milliseconds([&] { RustBackup(modern, name); });
-    } else {
-      b = Milliseconds([&] { RustBackup(modern, name); });
-      a = Milliseconds([&] { NativeBackup(old, name); });
-    }
-    old_times.push_back(a);
-    new_times.push_back(b);
-    deltas.push_back(b - a);
-
+    const auto pair = [&](PairedTimes& times, auto native, auto rust) {
+      double a, b;
+      if (round % 2 == 0) {
+        a = Milliseconds(native);
+        b = Milliseconds(rust);
+      } else {
+        b = Milliseconds(rust);
+        a = Milliseconds(native);
+      }
+      times.Add(a, b);
+    };
+    pair(backup_times, [&] { NativeBackup(old, name); },
+         [&] { RustBackup(modern, name); });
     Check(Rows(old.Snapshot(name)) == Rows(modern.Snapshot(name)),
           "native and Rust snapshot data differ");
-    if (round == 0) {
-      const Profile restored_old(root / "restored-old");
-      const Profile restored_rust(root / "restored-rust");
-      const auto old_export = root / "restored-old.tsv";
-      const auto rust_export = root / "restored-rust.tsv";
-      Check(RestoreAndExport(restored_old, name, old.Snapshot(name), old_export) == rows &&
-                RestoreAndExport(restored_rust, name, modern.Snapshot(name), rust_export) == rows &&
-                Rows(old_export) == expected && Rows(rust_export) == expected,
-            "restored data differs from original export");
 
-      const Profile imported(root / "reimported");
-      {
-        Native native(imported);
-        Check(native.levers->import_user_dict(name.c_str(), rust_export.u8string().c_str()) == rows,
-              "legacy reimport count differs");
-      }
-      const auto reexport = root / "reimported.tsv";
-      Check(Export(imported, name, reexport) == rows && Rows(reexport) == expected,
-            "legacy reimport changed row contents");
+    const Profile restored_old(root / ("restored-old-" + std::to_string(round)));
+    const Profile restored_rust(root / ("restored-rust-" + std::to_string(round)));
+    // Cross the producers: each implementation restores the other one's
+    // snapshot, and neither may use the source profile's sync configuration.
+    pair(restore_times, [&] { NativeRestore(restored_old, modern.Snapshot(name)); },
+         [&] { RustTransfer(restored_rust, WeaselDictionaryTransfer::Restore,
+                            "", old.Snapshot(name), ""); });
+
+    const auto old_export = root / ("restored-old-" + std::to_string(round) + ".tsv");
+    const auto rust_export = root / ("restored-rust-" + std::to_string(round) + ".tsv");
+    const auto count_text = std::to_string(rows);
+    pair(export_times, [&] { Check(Export(restored_old, name, old_export) == rows,
+                                   "native export count differs"); },
+         [&] { RustTransfer(restored_rust, WeaselDictionaryTransfer::Export,
+                            name, rust_export, count_text); });
+    Check(Rows(old_export) == expected && Rows(rust_export) == expected,
+          "restored data differs from original export");
+
+    const Profile imported_old(root / ("imported-old-" + std::to_string(round)));
+    const Profile imported_rust(root / ("imported-rust-" + std::to_string(round)));
+    pair(import_times, [&] { Check(NativeImport(imported_old, name, rust_export) == rows,
+                                   "native import count differs"); },
+         [&] { RustTransfer(imported_rust, WeaselDictionaryTransfer::Import,
+                            name, old_export, count_text); });
+    if (round == 0) {
+      const auto old_again = root / "imported-old.tsv";
+      const auto rust_again = root / "imported-rust.tsv";
+      Check(Export(imported_old, name, old_again) == rows &&
+                Export(imported_rust, name, rust_again) == rows &&
+                Rows(old_again) == expected && Rows(rust_again) == expected,
+            "cross-import changed entries or commit counts");
+
+      const Profile empty(root / "empty-transfer");
+      const auto empty_file = root / "empty.tsv";
+      std::ofstream(empty_file).close();
+      RustTransfer(empty, WeaselDictionaryTransfer::Import, "empty", empty_file, "0");
+      RustTransfer(empty, WeaselDictionaryTransfer::Export, "empty",
+                   root / "empty-export.tsv", "0");
+
+      const auto negative = [&](WeaselDictionaryTransfer operation, const char* dict,
+                                const fs::path& path) {
+        const auto empty_settings = empty.Settings();
+        Output fail;
+        Check(weasel_deployer_transfer_user_dictionary(
+                  &empty_settings, operation, dict, path.u8string().c_str(), &fail, Capture) == 1 &&
+                  fail.line.empty() && fail.error,
+              "failed transfer must return 1 and print no success output");
+      };
+      negative(WeaselDictionaryTransfer::Restore, "", root / "missing.userdb.txt");
+      negative(WeaselDictionaryTransfer::Export, "missing", root / "missing-export.tsv");
+      negative(WeaselDictionaryTransfer::Import, "", empty_file);
 
       const auto settings = modern.Settings();
       Output missing;
@@ -229,12 +294,14 @@ int BackupParity(const fs::path& input, const std::string& name) {
             "missing dictionary must fail without a snapshot path");
     }
   }
-  std::cout << "Backed up, restored, exported and reimported " << rows
-            << " entries. Payloads match.\n";
-  std::cout << std::fixed << std::setprecision(3)
-            << repeats << " paired backups (ms median): C++ " << Median(old_times)
-            << ", Rust " << Median(new_times)
-            << ", paired Rust-C++ " << Median(deltas) << "\n";
+  std::cout << "Cross-restored, exported and reimported " << rows
+            << " entries. Payloads, CLI outputs and exit statuses match.\n"
+            << repeats << " paired runs per operation:\n"
+            << std::fixed << std::setprecision(3);
+  backup_times.Print();
+  restore_times.Print();
+  export_times.Print();
+  import_times.Print();
   return 0;
 }
 

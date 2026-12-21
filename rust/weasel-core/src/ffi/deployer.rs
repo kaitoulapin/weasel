@@ -27,7 +27,12 @@ pub unsafe extern "C" fn weasel_deployer_list_user_dictionaries(
     // SAFETY: propagate this entry point's synchronous pointer contract.
     unsafe {
         dispatch(settings, context, write, |settings| {
-            deployer::user_dictionaries(settings).map_err(|error| error.to_string())
+            let names = deployer::user_dictionaries(settings).map_err(|error| error.to_string())?;
+            if names.is_empty() {
+                // Preserve the CLI's failure status for an empty native list.
+                return Err("Failed to enumerate user dictionaries.".into());
+            }
+            Ok(names)
         })
     }
 }
@@ -53,6 +58,48 @@ pub unsafe extern "C" fn weasel_deployer_backup_user_dictionary(
             deployer::backup_user_dictionary(settings, name)
                 .map(|path| vec![path.to_string_lossy().into_owned()])
                 .map_err(|error| error.to_string())
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weasel_deployer_transfer_user_dictionary(
+    settings: *const RawSettings,
+    operation: c_int,
+    name: *const c_char,
+    file: *const c_char,
+    context: *mut c_void,
+    write: Option<Write>,
+) -> c_int {
+    // SAFETY: settings and the non-null path/name are host-owned and live
+    // through this synchronous call. The callback must not unwind.
+    unsafe {
+        dispatch(settings, context, write, |settings| {
+            let text = |ptr: *const c_char, label| {
+                if ptr.is_null() {
+                    return Err(format!("missing {label}"));
+                }
+                CStr::from_ptr(ptr)
+                    .to_str()
+                    .map_err(|error| error.to_string())
+            };
+            let file = text(file, "dictionary path")?;
+            let transfer = match operation {
+                0 => deployer::Transfer::Restore(file),
+                1 => deployer::Transfer::Export {
+                    name: text(name, "dictionary name")?,
+                    file,
+                },
+                2 => deployer::Transfer::Import {
+                    name: text(name, "dictionary name")?,
+                    file,
+                },
+                _ => return Err("unknown dictionary transfer operation".into()),
+            };
+            let count =
+                deployer::transfer(settings, transfer).map_err(|error| error.to_string())?;
+            // Restore has no stdout; import/export each print exactly one count.
+            Ok(count.into_iter().map(|count| count.to_string()).collect())
         })
     }
 }
@@ -96,11 +143,6 @@ unsafe fn dispatch(
             })
         })();
         match result {
-            Ok(names) if names.is_empty() => {
-                // Preserve the native CLI's failure status for an empty list.
-                emit(1, "Failed to enumerate user dictionaries.");
-                1
-            }
             Ok(names) => {
                 for name in &names {
                     if !emit(0, name) {

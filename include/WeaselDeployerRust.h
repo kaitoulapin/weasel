@@ -25,3 +25,17 @@ extern "C" int weasel_deployer_backup_user_dictionary(
     const char* name,
     void* context,
     WeaselDeployerWrite write);
+
+enum class WeaselDictionaryTransfer : int {
+  Restore = 0,
+  Export = 1,
+  Import = 2,
+};
+
+extern "C" int weasel_deployer_transfer_user_dictionary(
+    const WeaselDeployerSettings* settings,
+    WeaselDictionaryTransfer operation,
+    const char* name,
+    const char* file,
+    void* context,
+    WeaselDeployerWrite write);

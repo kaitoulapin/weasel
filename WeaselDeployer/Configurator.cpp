@@ -104,19 +104,48 @@ int WriteDictionaryLine(void*, int kind, const char* text,
   }
 }
 
-int RunRustDictionaryCommand(const std::wstring* backup_name) {
-  return WithDeployerTraits([backup_name](RimeTraits& traits) {
+bool IsRustDictionaryCommand(const std::vector<std::wstring>& args) {
+  switch (args.size()) {
+    case 1:
+      return IsDictCommand(args[0], L"list");
+    case 2:
+      return IsDictCommand(args[0], L"backup") ||
+             IsDictCommand(args[0], L"restore");
+    case 3:
+      return IsDictCommand(args[0], L"export") ||
+             IsDictCommand(args[0], L"import");
+    default:
+      return false;
+  }
+}
+
+int RunRustDictionaryCommand(const std::vector<std::wstring>& args) {
+  return WithDeployerTraits([&args](RimeTraits& traits) {
     const WeaselDeployerSettings settings{
         traits.shared_data_dir, traits.user_data_dir, traits.log_dir,
         traits.distribution_name, traits.distribution_code_name,
         traits.distribution_version, traits.app_name};
-    if (backup_name) {
-      const auto name = wtou8(*backup_name);
-      return weasel_deployer_backup_user_dictionary(
-          &settings, name.c_str(), nullptr, WriteDictionaryLine);
+    if (args.size() == 1) {
+      return weasel_deployer_list_user_dictionaries(
+          &settings, nullptr, WriteDictionaryLine);
     }
-    return weasel_deployer_list_user_dictionaries(
-        &settings, nullptr, WriteDictionaryLine);
+    const auto first = wtou8(args[1]);
+    if (IsDictCommand(args[0], L"backup")) {
+      return weasel_deployer_backup_user_dictionary(
+          &settings, first.c_str(), nullptr, WriteDictionaryLine);
+    }
+    if (IsDictCommand(args[0], L"restore")) {
+      return weasel_deployer_transfer_user_dictionary(
+          &settings, WeaselDictionaryTransfer::Restore, nullptr, first.c_str(),
+          nullptr, WriteDictionaryLine);
+    }
+    const auto path = wtou8(args[2]);
+    const auto operation = IsDictCommand(args[0], L"export")
+                               ? WeaselDictionaryTransfer::Export
+                               : WeaselDictionaryTransfer::Import;
+    return weasel_deployer_transfer_user_dictionary(
+        &settings, operation, first.c_str(), path.c_str(), nullptr,
+        WriteDictionaryLine);
   });
 }
 #endif
@@ -278,9 +307,7 @@ int Configurator::DictManagement() {
 
 int Configurator::DictManagement(const std::vector<std::wstring>& args) {
 #ifdef WEASEL_RUST_DEPLOYER
-  const bool rust_dict_command =
-      (args.size() == 1 && IsDictCommand(args[0], L"list")) ||
-      (args.size() == 2 && IsDictCommand(args[0], L"backup"));
+  const bool rust_dict_command = IsRustDictionaryCommand(args);
   if (!rust_dict_command)
 #endif
     Initialize();
@@ -328,7 +355,7 @@ int Configurator::DictManagement(const std::vector<std::wstring>& args) {
   int result = 0;
 #ifdef WEASEL_RUST_DEPLOYER
   if (rust_dict_command) {
-    result = RunRustDictionaryCommand(backup ? &args[1] : nullptr);
+    result = RunRustDictionaryCommand(args);
   } else
 #endif
   {
