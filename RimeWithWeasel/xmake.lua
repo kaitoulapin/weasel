@@ -7,5 +7,4 @@ target("RimeWithWeasel")
     add_defines("WEASEL_RUST_STYLE", {public = true})
   end
   add_files("./*.cpp")
-  add_rules("use_weaselconstants")
 

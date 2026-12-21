@@ -7,7 +7,7 @@ target("WeaselDeployer")
     add_deps("weasel_core")
     add_rules("weasel.link-rust-style")
   end
-  add_rules("add_rcfiles", "use_weaselconstants", "subcmd")
+  add_rules("add_rcfiles", "subcmd")
   add_links("imm32", "kernel32", "d2d1", "dwrite", "Shcore")
   add_deps("WeaselIPC", "RimeWithWeasel", "WeaselUI")
   add_files("$(projectdir)/xmake/PerMonitorHighDPIAware.manifest")

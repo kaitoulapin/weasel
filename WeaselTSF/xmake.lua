@@ -1,7 +1,7 @@
 target("WeaselTSF")
   set_kind("shared")
   add_files("./*.cpp", "WeaselTSF.def")
-  add_rules("add_rcfiles", "use_weaselconstants")
+  add_rules("add_rcfiles")
   add_deps("WeaselIPC", "WeaselUI")
   add_links("oleaut32")
   add_cxflags("/GL-", {force = true})
