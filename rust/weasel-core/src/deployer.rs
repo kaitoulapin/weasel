@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use rime_api::{Deployer, Traits, errors::Result};
 
 pub(super) struct Settings<'a> {
@@ -12,7 +14,7 @@ pub(super) struct Settings<'a> {
 
 /// Mirrors the existing CLI setup, including the best-effort update of
 /// installation metadata, without starting librime's input service.
-pub(super) fn user_dictionaries(settings: Settings<'_>) -> Result<Vec<String>> {
+fn open(settings: Settings<'_>) -> Result<Deployer> {
     let mut traits = Traits::new();
     traits
         .set_shared_data_dir(settings.shared_data_dir)?
@@ -25,5 +27,13 @@ pub(super) fn user_dictionaries(settings: Settings<'_>) -> Result<Vec<String>> {
         .set_app_name(settings.app_name)?;
     let mut deployer = Deployer::new(traits)?;
     let _ = deployer.update_installation();
-    deployer.user_dictionaries()
+    Ok(deployer)
+}
+
+pub(super) fn user_dictionaries(settings: Settings<'_>) -> Result<Vec<String>> {
+    open(settings)?.user_dictionaries()
+}
+
+pub(super) fn backup_user_dictionary(settings: Settings<'_>, name: &str) -> Result<PathBuf> {
+    open(settings)?.backup_user_dictionary(name)
 }

@@ -24,6 +24,45 @@ pub unsafe extern "C" fn weasel_deployer_list_user_dictionaries(
     context: *mut c_void,
     write: Option<Write>,
 ) -> c_int {
+    // SAFETY: propagate this entry point's synchronous pointer contract.
+    unsafe {
+        dispatch(settings, context, write, |settings| {
+            deployer::user_dictionaries(settings).map_err(|error| error.to_string())
+        })
+    }
+}
+
+// Both host inputs are borrowed for this call only.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weasel_deployer_backup_user_dictionary(
+    settings: *const RawSettings,
+    name: *const c_char,
+    context: *mut c_void,
+    write: Option<Write>,
+) -> c_int {
+    // SAFETY: the host guarantees the settings and the terminated dictionary
+    // name live through the call, and the callback cannot unwind.
+    unsafe {
+        dispatch(settings, context, write, |settings| {
+            if name.is_null() {
+                return Err("missing dictionary name".into());
+            }
+            let name = CStr::from_ptr(name)
+                .to_str()
+                .map_err(|error| error.to_string())?;
+            deployer::backup_user_dictionary(settings, name)
+                .map(|path| vec![path.to_string_lossy().into_owned()])
+                .map_err(|error| error.to_string())
+        })
+    }
+}
+
+unsafe fn dispatch(
+    settings: *const RawSettings,
+    context: *mut c_void,
+    write: Option<Write>,
+    operation: impl FnOnce(Settings<'_>) -> Result<Vec<String>, String> + std::panic::UnwindSafe,
+) -> c_int {
     let Some(write) = write else {
         return 1;
     };
@@ -46,7 +85,7 @@ pub unsafe extern "C" fn weasel_deployer_list_user_dictionaries(
                     .to_str()
                     .map_err(|error| error.to_string())
             };
-            deployer::user_dictionaries(Settings {
+            operation(Settings {
                 shared_data_dir: string(raw.shared_data_dir)?,
                 user_data_dir: string(raw.user_data_dir)?,
                 log_dir: string(raw.log_dir)?,
@@ -55,7 +94,6 @@ pub unsafe extern "C" fn weasel_deployer_list_user_dictionaries(
                 distribution_version: string(raw.distribution_version)?,
                 app_name: string(raw.app_name)?,
             })
-            .map_err(|error| error.to_string())
         })();
         match result {
             Ok(names) if names.is_empty() => {

@@ -12,10 +12,16 @@ struct WeaselDeployerSettings {
   const char* app_name;
 };
 
-// kind: 0 = dictionary name, 1 = diagnostic. Text is borrowed UTF-8.
+// kind: 0 = output line, 1 = diagnostic. Text is borrowed UTF-8.
 using WeaselDeployerWrite = int (*)(void*, int, const char*, size_t);
 
 extern "C" int weasel_deployer_list_user_dictionaries(
     const WeaselDeployerSettings* settings,
+    void* context,
+    WeaselDeployerWrite write);
+
+extern "C" int weasel_deployer_backup_user_dictionary(
+    const WeaselDeployerSettings* settings,
+    const char* name,
     void* context,
     WeaselDeployerWrite write);

@@ -159,7 +159,26 @@ int Bench(const std::filesystem::path& source) {
 
 }  // namespace
 
+int BackupParity(const std::filesystem::path& input, const std::string& name);
+int SeededBackupParity();
+
 int wmain(int argc, wchar_t** argv) {
+  if (argc == 2 && std::wstring(argv[1]) == L"--backup-fixture") {
+    try {
+      return SeededBackupParity();
+    } catch (const std::exception& error) {
+      std::cerr << error.what() << '\n';
+      return 1;
+    }
+  }
+  if (argc == 4 && std::wstring(argv[1]) == L"--backup-round-trip") {
+    try {
+      return BackupParity(argv[2], std::filesystem::path(argv[3]).u8string());
+    } catch (const std::exception& error) {
+      std::cerr << error.what() << '\n';
+      return 1;
+    }
+  }
   if (argc == 3 && std::wstring(argv[1]) == L"--bench")
     return Bench(argv[2]);
   namespace fs = std::filesystem;

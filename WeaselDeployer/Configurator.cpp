@@ -89,7 +89,7 @@ auto WithDeployerTraits(Use use) {
 }
 
 #ifdef WEASEL_RUST_DEPLOYER
-int WriteDictionaryList(void*, int kind, const char* text,
+int WriteDictionaryLine(void*, int kind, const char* text,
                         size_t size) noexcept {
   try {
     const std::string value(text, size);
@@ -104,14 +104,19 @@ int WriteDictionaryList(void*, int kind, const char* text,
   }
 }
 
-int ListUserDictionaries() {
-  return WithDeployerTraits([](RimeTraits& traits) {
+int RunRustDictionaryCommand(const std::wstring* backup_name) {
+  return WithDeployerTraits([backup_name](RimeTraits& traits) {
     const WeaselDeployerSettings settings{
         traits.shared_data_dir, traits.user_data_dir, traits.log_dir,
         traits.distribution_name, traits.distribution_code_name,
         traits.distribution_version, traits.app_name};
-    return weasel_deployer_list_user_dictionaries(&settings, nullptr,
-                                                WriteDictionaryList);
+    if (backup_name) {
+      const auto name = wtou8(*backup_name);
+      return weasel_deployer_backup_user_dictionary(
+          &settings, name.c_str(), nullptr, WriteDictionaryLine);
+    }
+    return weasel_deployer_list_user_dictionaries(
+        &settings, nullptr, WriteDictionaryLine);
   });
 }
 #endif
@@ -273,8 +278,10 @@ int Configurator::DictManagement() {
 
 int Configurator::DictManagement(const std::vector<std::wstring>& args) {
 #ifdef WEASEL_RUST_DEPLOYER
-  const bool rust_list = args.size() == 1 && IsDictCommand(args[0], L"list");
-  if (!rust_list)
+  const bool rust_dict_command =
+      (args.size() == 1 && IsDictCommand(args[0], L"list")) ||
+      (args.size() == 2 && IsDictCommand(args[0], L"backup"));
+  if (!rust_dict_command)
 #endif
     Initialize();
 
@@ -320,8 +327,8 @@ int Configurator::DictManagement(const std::vector<std::wstring>& args) {
 
   int result = 0;
 #ifdef WEASEL_RUST_DEPLOYER
-  if (rust_list) {
-    result = ListUserDictionaries();
+  if (rust_dict_command) {
+    result = RunRustDictionaryCommand(backup ? &args[1] : nullptr);
   } else
 #endif
   {
