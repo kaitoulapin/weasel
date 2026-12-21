@@ -1006,9 +1006,6 @@ void RimeWithWeaselHandler::_UpdateShowNotifications(RimeConfig* config,
   }
 }
 
-#ifndef WEASEL_RUST_STYLE
-#include "WeaselStyleLegacy.inl"
-#else
 bool LoadWeaselUIStyleColors(RimeConfig* config,
                              UIStyle& style,
                              const std::string& theme);
@@ -1018,7 +1015,6 @@ static bool _UpdateUIStyleColor(RimeConfig* config,
                                  const std::string& color) {
   return LoadWeaselUIStyleColors(config, style, color);
 }
-#endif
 
 static void _UpdateUIStyle(RimeConfig* config, UI* ui, bool initialize) {
   LoadWeaselUIStyle(config, ui->style(), initialize);

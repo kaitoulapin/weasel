@@ -1,6 +1,6 @@
 # Weasel deployment CLI
 
-Build with the Rust-enabled Xmake configuration:
+Build with Xmake (this branch requires the Rust MSVC toolchain):
 
 ```powershell
 xmake build weasel-deploy

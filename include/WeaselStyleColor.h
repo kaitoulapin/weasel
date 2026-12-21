@@ -1,18 +1,14 @@
 #pragma once
 
 #include <WeaselIPCData.h>
-#ifdef WEASEL_RUST_STYLE
 #include <WeaselStyleRust.h>
-#endif
 #include <array>
-#include <stdexcept>
 #include <string>
 
 namespace weasel {
 
 enum ColorFormat { COLOR_ABGR = 0, COLOR_ARGB, COLOR_RGBA };
 
-#ifdef WEASEL_RUST_STYLE
 inline bool ParseColorValue(const std::string& text,
                             ColorFormat fmt,
                             unsigned int* out) {
@@ -20,104 +16,6 @@ inline bool ParseColorValue(const std::string& text,
       reinterpret_cast<const std::uint8_t*>(text.data()), text.size(), fmt,
       out) != 0;
 }
-#else
-inline unsigned int ARGB2ABGR(unsigned int value) {
-  return (value & 0xff000000) | ((value & 0x000000ff) << 16) |
-         (value & 0x0000ff00) | ((value & 0x00ff0000) >> 16);
-}
-
-inline unsigned int RGBA2ABGR(unsigned int value) {
-  return ((value & 0xff) << 24) | ((value & 0xff000000) >> 24) |
-         ((value & 0x00ff0000) >> 8) | ((value & 0x0000ff00) << 8);
-}
-
-// Parses a color value into a 32-bit ABGR COLORREF, honoring `fmt`.
-// Accepted forms:
-//   - "#RGB", "#ARGB", "#RRGGBB", "#AARRGGBB" (hex, case-insensitive)
-//   - "0x..." / "0X..." (same as "#...")
-//   - a plain decimal integer, e.g. "16777215"
-// Returns false when the string is not a valid color value.
-inline bool ParseColorValue(const std::string& text,
-                            ColorFormat fmt,
-                            unsigned int* out) {
-  if (!out || text.empty())
-    return false;
-  size_t start = 0;
-  if (text[0] == '#') {
-    start = 1;
-  } else if (text.size() >= 2 && text[0] == '0' &&
-             (text[1] == 'x' || text[1] == 'X')) {
-    start = 2;
-  }
-  const bool hexadecimal = start != 0;
-  const std::string digits = text.substr(start);
-  if (digits.empty())
-    return false;
-
-  unsigned int value = 0;
-  if (hexadecimal) {
-    for (char c : digits) {
-      if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
-            (c >= 'A' && c <= 'F')))
-        return false;
-    }
-    if (digits.size() != 3 && digits.size() != 4 && digits.size() != 6 &&
-        digits.size() != 8)
-      return false;
-    std::string expanded = digits;
-    if (expanded.size() == 3)
-      expanded = std::string(2, expanded[0]) + std::string(2, expanded[1]) +
-                 std::string(2, expanded[2]);
-    else if (expanded.size() == 4)
-      expanded = std::string(2, expanded[0]) + std::string(2, expanded[1]) +
-                 std::string(2, expanded[2]) + std::string(2, expanded[3]);
-    try {
-      value = static_cast<unsigned int>(std::stoul(expanded, nullptr, 16));
-    } catch (const std::invalid_argument&) {
-      return false;
-    } catch (const std::out_of_range&) {
-      return false;
-    }
-    if (expanded.size() == 6) {
-      // Short form carries no alpha channel; make it opaque.
-      if (fmt != COLOR_RGBA)
-        value |= 0xff000000;
-      else
-        value = (value << 8) | 0x000000ff;
-    }
-  } else {
-    for (char c : digits) {
-      if (c < '0' || c > '9')
-        return false;
-    }
-    if (digits.size() > 10)
-      return false;
-    try {
-      value = static_cast<unsigned int>(std::stoul(digits, nullptr, 10));
-    } catch (const std::invalid_argument&) {
-      return false;
-    } catch (const std::out_of_range&) {
-      return false;
-    }
-    if (value <= 0xffffff) {
-      // Decimal values with no alpha bits default to opaque.
-      if (fmt != COLOR_RGBA)
-        value |= 0xff000000;
-      else
-        value = (value << 8) | 0x000000ff;
-    }
-  }
-
-  if (fmt == COLOR_ARGB)
-    value = ARGB2ABGR(value);
-  else if (fmt == COLOR_RGBA)
-    value = RGBA2ABGR(value);
-  value &= 0xffffffff;
-  *out = value;
-  return true;
-}
-
-#endif
 
 // The canonical list of user-editable color keys, in display order.
 inline const std::array<const char*, 22>& GetColorKeys() {

@@ -1,4 +1,3 @@
-#ifdef WEASEL_RUST_STYLE
 #include <windows.h>
 #include <rime_api.h>
 #include <WeaselIPCData.h>
@@ -216,4 +215,3 @@ bool LoadWeaselUIStyleColors(RimeConfig* config,
                              const std::string& theme) {
   return Resolve(config, style, false, theme, true);
 }
-#endif

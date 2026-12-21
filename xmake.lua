@@ -5,11 +5,6 @@ set_project("weasel")
 set_xmakever("2.9.4")
 set_languages("c++17")
 
-option("rust_style")
-  set_default(true)
-  set_showmenu(true)
-  set_description("Build shared style parsing with the Rust MSVC toolchain")
-option_end()
 set_runtimes("MT")  -- 设置运行时库为静态链接，避免/MD与/MT冲突
 add_defines("UNICODE", "_UNICODE")
 add_defines("WINDOWS")
@@ -41,9 +36,8 @@ add_links("atls", "shell32", "advapi32", "gdi32", "user32", "uuid", "ole32")
 includes("WeaselIPC", "WeaselUI", "WeaselTSF")
 
 if is_arch("x64") or is_arch("x86") then
-  if has_config("rust_style") then
-    includes("xmake/rust-style.lua", "xmake/rust-deployer.lua", "xmake/deploy-cli.lua", "test/TestRustStyle", "test/TestRustDeployer")
-  end
+  includes("xmake/rust-style.lua", "xmake/rust-deployer.lua", "xmake/deploy-cli.lua",
+           "test/TestRustStyle", "test/TestRustDeployer")
   includes("RimeWithWeasel", "WeaselIPCServer", "WeaselServer", "WeaselDeployer")
 end
 

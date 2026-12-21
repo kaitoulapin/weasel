@@ -6,9 +6,7 @@
 #include "UIStyleSettingsDialog.h"
 #include "DictManagementDialog.h"
 #include <WeaselConstants.h>
-#ifdef WEASEL_RUST_DEPLOYER
 #include <WeaselDeployerRust.h>
-#endif
 #include <WeaselIPC.h>
 #include <WeaselIPCData.h>
 #include <WeaselUtility.h>
@@ -20,120 +18,41 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
-#include "WeaselDeployer.h"
+#include <string>
 
 namespace {
 
-// The Rust build uses the same maintenance scope as the standalone CLI.
-// A native-only build retains the original C++ pipe transport.
+// Share the maintenance scope with the standalone CLI.
 class DeployerMaintenance {
  public:
   enum class State { Error = -1, Busy = 0, Acquired = 1 };
 
   State Acquire() {
-#ifdef WEASEL_RUST_DEPLOYER
     const auto name = weasel::GetPipeName();
     int status = -1;
     guard_.reset(
         weasel_deployer_maintenance_acquire(name.data(), name.size(), &status));
     return static_cast<State>(status);
-#else
-    mutex_ = CreateMutex(NULL, TRUE, L"WeaselDeployerMutex");
-    const DWORD status = GetLastError();
-    if (!mutex_)
-      return State::Error;
-    if (status == ERROR_ALREADY_EXISTS) {
-      Abandon();
-      return State::Busy;
-    }
-    return State::Acquired;
-#endif
   }
 
   void Begin() {
-#ifdef WEASEL_RUST_DEPLOYER
     weasel_deployer_maintenance_begin(guard_.get());
-#else
-    if (client_.Connect()) {
-      LOG(INFO) << "Turning WeaselServer into maintenance mode.";
-      client_.StartMaintenance();
-    }
-#endif
   }
 
   void Finish() noexcept {
-#ifdef WEASEL_RUST_DEPLOYER
     guard_.reset();
-#else
-    if (!mutex_)
-      return;
-    Abandon();
-    try {
-      if (client_.Connect()) {
-        LOG(INFO) << "Resuming service.";
-        client_.EndMaintenance();
-      }
-    } catch (...) {
-      // Cleanup must not throw, even if the Server disappears.
-    }
-#endif
   }
 
   ~DeployerMaintenance() { Finish(); }
 
-#ifndef WEASEL_RUST_DEPLOYER
-  void Abandon() {
-    CloseHandle(mutex_);
-    mutex_ = nullptr;
-  }
-#endif
-
  private:
-#ifdef WEASEL_RUST_DEPLOYER
   std::unique_ptr<WeaselMaintenance, decltype(&weasel_deployer_maintenance_close)>
       guard_{nullptr, weasel_deployer_maintenance_close};
-#else
-  HANDLE mutex_ = nullptr;
-  weasel::Client client_;
-#endif
 };
 
-#ifdef WEASEL_RUST_DEPLOYER
 static_assert(sizeof(weasel::PipeMessage) == 12);
 static_assert(WEASEL_IPC_START_MAINTENANCE == 0x8009);
 static_assert(WEASEL_IPC_END_MAINTENANCE == 0x800a);
-#endif
-
-#ifndef WEASEL_RUST_DEPLOYER
-constexpr int kDictCliUsageError = 2;
-
-bool IsDictCommand(const std::wstring& value, const wchar_t* command) {
-  return _wcsicmp(value.c_str(), command) == 0;
-}
-
-RimeLeversApi* GetLeversApi() {
-  RimeModule* levers = rime_get_api()->find_module("levers");
-  if (!levers)
-    return nullptr;
-  return (RimeLeversApi*)levers->get_api();
-}
-
-void PrintDictCliUsage() {
-  std::wcerr << L"Usage: WeaselDeployer.exe /dict <command> [arguments]\n"
-             << L"Commands:\n"
-             << L"  list\n"
-             << L"  backup <dict-name>\n"
-             << L"  restore <snapshot-file>\n"
-             << L"  export <dict-name> <text-file>\n"
-             << L"  import <dict-name> <text-file>\n";
-}
-
-std::filesystem::path UserDataSyncDir(RimeApi* rime) {
-  char dir[MAX_PATH] = {0};
-  rime->get_user_data_sync_dir(dir, _countof(dir));
-  return std::filesystem::path(u8tow(dir));
-}
-#endif
 
 }  // namespace
 
@@ -171,7 +90,6 @@ auto WithDeployerTraits(Use use) {
   return use(weasel_traits);
 }
 
-#ifdef WEASEL_RUST_DEPLOYER
 int WriteDeployerLine(void*, int kind, const char* text,
                         size_t size) noexcept {
   try {
@@ -218,7 +136,6 @@ int RunRustDictionaryCommand(WeaselDeployerAction action, const wchar_t* first,
         WriteDeployerLine);
   });
 }
-#endif
 
 }  // namespace
 
@@ -304,7 +221,6 @@ int Configurator::Run(bool installing) {
   return 0;
 }
 
-#ifdef WEASEL_RUST_DEPLOYER
 namespace {
 
 enum class MaintenanceOperation { Deploy, Install, Sync };
@@ -381,7 +297,6 @@ int Configurator::RunRustWorkspace(bool installing) {
 int Configurator::RunRustSync() {
   return RunRustMaintenance(MaintenanceOperation::Sync);
 }
-#endif
 
 int Configurator::UpdateWorkspace(bool report_errors) {
   DeployerMaintenance maintenance;
@@ -447,36 +362,8 @@ int Configurator::DictManagement() {
   return 0;
 }
 
-#ifdef WEASEL_RUST_DEPLOYER
 int Configurator::RunRustDictionary(WeaselDeployerAction action,
                                     const wchar_t* first, const wchar_t* second) {
-#else
-int Configurator::DictManagement(const std::vector<std::wstring>& args) {
-  Initialize();
-
-  if (args.empty()) {
-    return DictManagement();
-  }
-
-  const std::wstring& command = args.front();
-  if (IsDictCommand(command, L"help")) {
-    PrintDictCliUsage();
-    return args.size() == 1 ? 0 : kDictCliUsageError;
-  }
-
-  const bool list = IsDictCommand(command, L"list");
-  const bool backup = IsDictCommand(command, L"backup");
-  const bool restore = IsDictCommand(command, L"restore");
-  const bool export_dict = IsDictCommand(command, L"export");
-  const bool import_dict = IsDictCommand(command, L"import");
-
-  const size_t expected_args =
-      list ? 1 : (backup || restore ? 2 : (export_dict || import_dict ? 3 : 0));
-  if (!expected_args || args.size() != expected_args) {
-    PrintDictCliUsage();
-    return kDictCliUsageError;
-  }
-#endif
 
   DeployerMaintenance maintenance;
   const auto status = maintenance.Acquire();
@@ -491,108 +378,8 @@ int Configurator::DictManagement(const std::vector<std::wstring>& args) {
 
   maintenance.Begin();
 
-#ifdef WEASEL_RUST_DEPLOYER
   const int result = RunRustDictionaryCommand(action, first, second);
-#else
-  int result = 0;
-  {
-    RimeApi* rime = rime_get_api();
-    RimeLeversApi* api = GetLeversApi();
-
-    if (!api) {
-      LOG(ERROR) << "Rime levers module is unavailable.";
-      result = 1;
-    } else if (RIME_API_AVAILABLE(rime, run_task)) {
-      rime->run_task("installation_update");
-    }
-
-    if (!result && list) {
-      RimeUserDictIterator iter = {0};
-      if (!api->user_dict_iterator_init(&iter)) {
-        LOG(ERROR) << "Failed to enumerate user dictionaries.";
-        result = 1;
-      } else {
-        while (const char* dict = api->next_user_dict(&iter)) {
-          std::wcout << u8tow(dict) << std::endl;
-        }
-        api->user_dict_iterator_destroy(&iter);
-      }
-    } else if (!result && backup) {
-      const std::string dict_name = wtou8(args[1]);
-      if (!api->backup_user_dict(dict_name.c_str())) {
-        LOG(ERROR) << "Failed to backup user dictionary: " << dict_name;
-        result = 1;
-      } else {
-        const std::filesystem::path snapshot =
-            UserDataSyncDir(rime) / (args[1] + L".userdb.txt");
-        std::wcout << snapshot.wstring() << std::endl;
-      }
-    } else if (!result && restore) {
-      const std::string snapshot = wtou8(args[1]);
-      if (!api->restore_user_dict(snapshot.c_str())) {
-        LOG(ERROR) << "Failed to restore user dictionary: " << snapshot;
-        result = 1;
-      }
-    } else if (!result && export_dict) {
-      const std::string dict_name = wtou8(args[1]);
-      const std::string text_file = wtou8(args[2]);
-      const int count =
-          api->export_user_dict(dict_name.c_str(), text_file.c_str());
-      if (count < 0) {
-        LOG(ERROR) << "Failed to export user dictionary: " << dict_name;
-        result = 1;
-      } else {
-        std::wcout << count << std::endl;
-      }
-    } else if (!result && import_dict) {
-      const std::string dict_name = wtou8(args[1]);
-      const std::string text_file = wtou8(args[2]);
-      const int count =
-          api->import_user_dict(dict_name.c_str(), text_file.c_str());
-      if (count < 0) {
-        LOG(ERROR) << "Failed to import user dictionary: " << dict_name;
-        result = 1;
-      } else {
-        std::wcout << count << std::endl;
-      }
-    }
-  }
-#endif
 
   maintenance.Finish();
   return result;
-}
-
-int Configurator::SyncUserData() {
-  DeployerMaintenance maintenance;
-  const auto status = maintenance.Acquire();
-  if (status == DeployerMaintenance::State::Error) {
-    LOG(ERROR) << "Error creating WeaselDeployerMutex.";
-    return 1;
-  }
-  if (status == DeployerMaintenance::State::Busy) {
-    LOG(WARNING) << "another deployer process is running; aborting operation.";
-    // MessageBox(NULL, L"正在執行另一項部署任務，請稍候再試。", L"【小狼毫】",
-    // MB_OK | MB_ICONINFORMATION);
-    MSG_BY_IDS(IDS_STR_DEPLOYING_WAIT, IDS_STR_WEASEL,
-               MB_OK | MB_ICONINFORMATION);
-    return 1;
-  }
-
-  maintenance.Begin();
-
-  {
-    RimeApi* rime = rime_get_api();
-    if (!rime->sync_user_data()) {
-      LOG(ERROR) << "Error synching user data.";
-#ifndef WEASEL_RUST_DEPLOYER
-      maintenance.Abandon();
-#endif
-      return 1;
-    }
-    rime->join_maintenance_thread();
-  }
-
-  maintenance.Finish();
-  return 0;
 }

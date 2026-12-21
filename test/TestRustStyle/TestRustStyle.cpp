@@ -1,20 +1,17 @@
-// Keep the reference parser independent of the Rust-backed header wrapper.
-#undef WEASEL_RUST_STYLE
-#define ParseColorValue LegacyParseColorValue
 #include <RimeWithWeasel.h>
 #include <WeaselStyleColor.h>
 #include <WeaselUtility.h>
 
 #include <iostream>
 #include <regex>
+#include <stdexcept>
 #include <utility>
 
 namespace legacy {
 using namespace weasel;
 static RimeApi* rime_api;
-#include "../../RimeWithWeasel/WeaselStyleLegacy.inl"
+#include "WeaselStyleLegacy.inl"
 }  // namespace legacy
-#undef ParseColorValue
 
 bool LoadWeaselUIStyleColors(RimeConfig* config,
                              weasel::UIStyle& style,

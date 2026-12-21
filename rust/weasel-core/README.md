@@ -13,5 +13,5 @@ Run the Rust unit tests with `cargo test --manifest-path rust/weasel-core/Cargo.
 Run the legacy comparison with `xmake build TestRustStyle` and
 `xmake run TestRustStyle`.
 
-MSBuild retains the C++ implementation. Xmake can select it explicitly with
-`xmake f --rust_style=n` when Cargo or a supported Rust Windows target is unavailable.
+This branch requires the Rust-backed style implementation. Native-only builds
+are maintained on other branches.

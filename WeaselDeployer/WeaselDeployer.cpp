@@ -3,14 +3,12 @@
 #include "stdafx.h"
 #include <WeaselUtility.h>
 #include <iostream>
-#include <vector>
 #include "WeaselDeployer.h"
 #include "Configurator.h"
 #include <ShellScalingApi.h>
 
 CAppModule _Module;
 
-#ifdef WEASEL_RUST_DEPLOYER
 #include <WeaselDeployerRust.h>
 
 static int Run(WeaselDeployerAction action, const wchar_t* const* argv);
@@ -27,48 +25,6 @@ static int ShowHelp() {
   MessageBox(NULL, help.c_str(), L"Weasel Deployer", MB_ICONINFORMATION | MB_OK);
   return 0;
 }
-#else
-static int Run(int argc, wchar_t* argv[]);
-
-static bool IsOption(const std::wstring& value, const wchar_t* option) {
-  return _wcsicmp(value.c_str(), option) == 0;
-}
-
-static int ShowHelp() {
-  WCHAR msg[2048] = {0};
-  if (LoadString(GetModuleHandle(NULL), IDS_STR_HELP, msg,
-                 sizeof(msg) / sizeof(TCHAR))) {
-    std::wstring help(msg);
-    help.append(
-        L"\n\n/dict list - List user dictionaries\n"
-        L"/dict backup <dict> - Backup a user dictionary\n"
-        L"/dict restore <file> - Restore a user dictionary snapshot\n"
-        L"/dict export <dict> <file> - Export a user dictionary\n"
-        L"/dict import <dict> <file> - Import a user dictionary");
-    MessageBox(NULL, help.c_str(), L"Weasel Deployer",
-               MB_ICONINFORMATION | MB_OK);
-  } else {
-    MessageBox(NULL,
-               L"Usage: WeaselDeployer.exe [options]\n"
-               L"/? or /help\t\t- Show this help message\n"
-               L"/deploy\t\t- Update Workspace\n"
-               L"/dict\t\t- Manage dictionary\n"
-               L"/dict list\t\t- List user dictionaries\n"
-               L"/dict backup <dict>\t- Backup a user dictionary\n"
-               L"/dict restore <file>\t- Restore a user dictionary snapshot\n"
-               L"/dict export <dict> <file>\t- Export a user dictionary\n"
-               L"/dict import <dict> <file>\t- Import a user dictionary\n"
-               L"/sync\t\t- Sync user data\n"
-               L"/install\t\t- Install Weasel (Initial deployment)",
-               L"Weasel Deployer", MB_ICONINFORMATION | MB_OK);
-  }
-  return 0;
-}
-
-static bool IsDictionaryCli(int argc, wchar_t* argv[]) {
-  return argc > 2 && IsOption(argv[1], L"/dict");
-}
-#endif
 
 static void DetachGuiConsole() {
   HWND console = GetConsoleWindow();
@@ -97,7 +53,6 @@ static HRESULT InitializeAtl() {
   return _Module.Init(NULL, GetModuleHandle(NULL));
 }
 
-#ifdef WEASEL_RUST_DEPLOYER
 #ifdef WEASEL_DEPLOYER_ATL_PROBE
 // Exercise real resource templates through ATL's window thunk. The probe
 // never opens a production profile or connects to the input service.
@@ -177,39 +132,14 @@ extern "C" int weasel_deployer_run_native(
     return 1;
   }
 }
-#else
-int wmain(int argc, wchar_t* argv[]) {
-  if (!IsDictionaryCli(argc, argv))
-    DetachGuiConsole();
 
-  ConfigureNativeProcess();
-  HRESULT hRes = ::CoInitialize(NULL);
-  ATLASSERT(SUCCEEDED(hRes));
-  hRes = InitializeAtl();
-  ATLASSERT(SUCCEEDED(hRes));
-  CreateDirectory(WeaselUserDataPath().c_str(), NULL);
-
-  int ret = 1;
-  HANDLE hMutex = CreateMutex(NULL, TRUE, L"WeaselDeployerExclusiveMutex");
-  if (hMutex && GetLastError() != ERROR_ALREADY_EXISTS)
-    ret = Run(argc, argv);
-  if (hMutex)
-    CloseHandle(hMutex);
-
-  _Module.Term();
-  ::CoUninitialize();
-  return ret;
-}
-#endif
-
-#ifdef WEASEL_RUST_DEPLOYER
 static int Run(WeaselDeployerAction action, const wchar_t* const* argv) {
   using Action = WeaselDeployerAction;
   if (action == Action::Help)
     return ShowHelp();
 
   // Rust has already validated the command and arity. This adapter only
-  // invokes the selected operation, leaving native UI and IPC in place.
+  // invokes the selected operation and retains the native dialogs.
   Configurator configurator;
   switch (action) {
     case Action::Configure:
@@ -242,39 +172,3 @@ static int Run(WeaselDeployerAction action, const wchar_t* const* argv) {
   }
   return 1;
 }
-#else
-static int Run(int argc, wchar_t* argv[]) {
-  std::vector<std::wstring> args;
-  for (int i = 1; i < argc; ++i) {
-    args.emplace_back(argv[i]);
-  }
-
-  if (args.size() == 1 &&
-      (IsOption(args.front(), L"/?") || IsOption(args.front(), L"/help"))) {
-    return ShowHelp();
-  }
-
-  Configurator configurator;
-  if (!args.empty() && IsOption(args.front(), L"/dict")) {
-    return configurator.DictManagement(
-        std::vector<std::wstring>(args.begin() + 1, args.end()));
-  }
-  configurator.Initialize();
-
-  if (args.empty()) {
-    return configurator.Run(false);
-  }
-
-  if (IsOption(args.front(), L"/deploy") && args.size() == 1) {
-    return configurator.UpdateWorkspace();
-  }
-
-
-  if (IsOption(args.front(), L"/sync") && args.size() == 1) {
-    return configurator.SyncUserData();
-  }
-
-  bool installing = IsOption(args.front(), L"/install") && args.size() == 1;
-  return configurator.Run(installing);
-}
-#endif
