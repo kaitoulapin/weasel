@@ -43,4 +43,10 @@ of the same accent. Contrast themes use Windows window, text, and highlight
 colors instead of Mica in the client area. System color changes refresh an
 open window without deployment or restart.
 
+All sidebar entries use embedded [Microsoft Fluent System Icons](rust/weasel-config-ui/assets/fluent/README.md).
+Action icons stay monochrome, as do all icons when a contrast
+theme is active. The navigation states use the secondary and tertiary
+[WinUI subtle fills](https://github.com/microsoft/microsoft-ui-xaml/blob/main/controls/dev/NavigationView/NavigationView_themeresources.xaml)
+over the window background rather than a solid gray.
+
 There is no new installer wiring and no x86 UI target yet.

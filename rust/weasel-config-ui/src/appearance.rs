@@ -1,4 +1,4 @@
-use gpui::{Rgba, WindowAppearance, rgb};
+use gpui::{Rgba, WindowAppearance, rgb, rgba};
 use windows::{
     Foundation::TypedEventHandler,
     UI::{
@@ -121,6 +121,9 @@ impl Drop for ColorWatch {
 pub(crate) struct Palette {
     pub(crate) background: Rgba,
     pub(crate) surface: Rgba,
+    pub(crate) card_fill: Rgba,
+    pub(crate) nav_subtle: Rgba,
+    pub(crate) nav_subtler: Rgba,
     pub(crate) hover: Rgba,
     pub(crate) outline: Rgba,
     pub(crate) fg: Rgba,
@@ -138,6 +141,9 @@ impl Palette {
             return Self {
                 background: c.background,
                 surface: c.background,
+                card_fill: c.background,
+                nav_subtle: rgba(0),
+                nav_subtler: rgba(0),
                 hover: c.background,
                 outline: c.foreground,
                 fg: c.foreground,
@@ -177,6 +183,13 @@ impl Palette {
         // Keep the Windows Settings shade if it contrasts with both cards
         // and the selected navigation row. Some user palettes need another shade.
         let candidates = if dark { system.dark } else { system.light };
+        // WinUI's NavigationView uses SubtleFillColorSecondary and
+        // SubtleFillColorTertiary over the actual backdrop, not solid greys.
+        let (nav_subtle, nav_subtler) = if dark {
+            (rgba(0xffffff0f), rgba(0xffffff0a))
+        } else {
+            (rgba(0x00000009), rgba(0x00000006))
+        };
         let selection = candidates[0].unwrap_or(default_accent);
         let accent = candidates
             .into_iter()
@@ -203,6 +216,9 @@ impl Palette {
         Self {
             background,
             surface,
+            card_fill: surface,
+            nav_subtle,
+            nav_subtler,
             hover,
             outline,
             fg,

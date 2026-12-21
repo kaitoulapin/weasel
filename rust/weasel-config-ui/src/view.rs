@@ -3,8 +3,10 @@ use crate::{
     backend::{Cli, Entry, Result, Schemes, Slot, Themes},
 };
 use gpui::{
-    AnyElement, Context, ElementId, Render, Rgba, SharedString, Task, Window, div, prelude::*, px,
+    AnyElement, Context, ElementId, Image, ImageFormat, Render, SharedString, Task, Window, div,
+    img, prelude::*, px,
 };
+use std::sync::{Arc, OnceLock};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Page {
@@ -22,6 +24,74 @@ impl Page {
             Self::Schemes => "输入方案",
             Self::Themes => "外观",
             Self::Dictionaries => "用户词典",
+        }
+    }
+
+    fn glyph(self) -> &'static str {
+        match self {
+            Self::Home => "\u{e80f}",
+            Self::Schemes => "\u{e765}",
+            Self::Themes => "\u{e771}",
+            Self::Dictionaries => "\u{e7bc}",
+        }
+    }
+
+    fn navigation_image(self, high_contrast: bool) -> Option<Arc<Image>> {
+        if high_contrast {
+            return None;
+        }
+
+        static HOME: OnceLock<Arc<Image>> = OnceLock::new();
+        static SCHEMES: OnceLock<Arc<Image>> = OnceLock::new();
+        static THEMES: OnceLock<Arc<Image>> = OnceLock::new();
+        static DICTIONARIES: OnceLock<Arc<Image>> = OnceLock::new();
+        let (cache, svg): (&OnceLock<Arc<Image>>, &[u8]) = match self {
+            Self::Home => (&HOME, include_bytes!("../assets/fluent/home.svg")),
+            Self::Schemes => (
+                &SCHEMES,
+                include_bytes!("../assets/fluent/text-edit-style.svg"),
+            ),
+            Self::Themes => (&THEMES, include_bytes!("../assets/fluent/paint-brush.svg")),
+            Self::Dictionaries => (
+                &DICTIONARIES,
+                include_bytes!("../assets/fluent/book-database.svg"),
+            ),
+        };
+        Some(
+            cache
+                .get_or_init(|| Arc::new(Image::from_bytes(ImageFormat::Svg, svg.to_vec())))
+                .clone(),
+        )
+    }
+
+    fn navigation_icon(self, high_contrast: bool) -> AnyElement {
+        let glyph = self.glyph();
+        let Some(icon) = self.navigation_image(high_contrast) else {
+            return fluent_icon(glyph).into_any_element();
+        };
+        // GPUI's image renderer keeps SVG gradients and fills. Its svg()
+        // element uses a tintable mask instead, which would lose the palette.
+        div()
+            .size(px(20.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                img(icon)
+                    .size(px(19.))
+                    .with_loading(move || fluent_icon(glyph).into_any_element())
+                    .with_fallback(move || fluent_icon(glyph).into_any_element()),
+            )
+            .into_any_element()
+    }
+
+    fn section_title(self) -> &'static str {
+        match self {
+            Self::Home => "维护",
+            Self::Schemes => "已安装的输入方案",
+            Self::Themes => "候选窗主题",
+            Self::Dictionaries => "词典列表",
         }
     }
 
@@ -282,17 +352,28 @@ fn button(
         .child(label)
 }
 
+fn fluent_icon(glyph: &'static str) -> gpui::Div {
+    // These glyphs are shared by the Windows 10 MDL2 and Fluent icon fonts.
+    div()
+        .w(px(20.))
+        .flex_none()
+        .font_family("Segoe MDL2 Assets")
+        .text_size(px(16.))
+        .child(glyph)
+}
+
 fn card(palette: &Palette) -> gpui::Div {
     div()
         .flex()
         .items_center()
         .gap_3()
+        .min_h(px(58.))
         .px_4()
-        .py_3()
+        .py_2()
         .rounded_md()
         .border_1()
         .border_color(palette.outline)
-        .bg(palette.surface)
+        .bg(palette.card_fill)
 }
 
 fn label(
@@ -321,37 +402,44 @@ fn empty(text: &'static str, palette: &Palette) -> impl IntoElement {
 
 impl Settings {
     fn home(&self, p: &Palette, cx: &Context<Self>) -> AnyElement {
-        let mut content = div().flex().flex_col().gap_3();
-        for (cmd, title, description, done) in [
+        let mut content = div().flex().flex_col().gap_1();
+        for (cmd, glyph, title, description, done) in [
             (
                 "deploy",
+                "\u{e72c}",
                 "重新部署",
                 "重建输入方案和小狼毫配置",
                 "部署完成。",
             ),
             (
                 "sync",
+                "\u{e895}",
                 "同步用户数据",
                 "生成并合并 Rime 同步快照",
                 "同步完成。",
             ),
         ] {
-            content = content.child(card(p).child(label(title, description, p)).child(button(
-                cmd,
-                title,
-                ButtonStyle {
-                    enabled: !self.busy,
-                    primary: false,
-                },
-                p,
-                move |state, cx| {
-                    state.run(cx, move |cli| {
-                        cli.maintenance_job(cmd)?;
-                        Ok(Update::Done(done.into()))
-                    })
-                },
-                cx,
-            )));
+            content = content.child(
+                card(p)
+                    .child(fluent_icon(glyph))
+                    .child(label(title, description, p))
+                    .child(button(
+                        cmd,
+                        title,
+                        ButtonStyle {
+                            enabled: !self.busy,
+                            primary: false,
+                        },
+                        p,
+                        move |state, cx| {
+                            state.run(cx, move |cli| {
+                                cli.maintenance_job(cmd)?;
+                                Ok(Update::Done(done.into()))
+                            })
+                        },
+                        cx,
+                    )),
+            );
         }
         content.into_any_element()
     }
@@ -628,23 +716,24 @@ impl Settings {
 
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = Palette::new(window.appearance(), self.colors);
+        let mut p = Palette::new(window.appearance(), self.colors);
         let contrast = self.colors.high_contrast();
         let mica = self.mica && !contrast;
+        if mica {
+            // Let the same Mica show across both columns and through the cards.
+            p.card_fill.a = 0.70;
+            p.hover.a = 0.72;
+            p.outline.a = 0.45;
+        }
+        let compact = window.viewport_size().width < px(860.);
         let mut nav = div()
             .flex()
             .flex_col()
-            .w(px(176.))
+            .w(if compact { px(164.) } else { px(252.) })
             .flex_none()
             .gap_1()
-            .p_3()
-            .child(
-                div()
-                    .px_2()
-                    .py_3()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child("小狼毫设置"),
-            );
+            .px_2()
+            .pt_3();
         for (i, page) in [Page::Home, Page::Schemes, Page::Themes, Page::Dictionaries]
             .into_iter()
             .enumerate()
@@ -657,21 +746,24 @@ impl Render for Settings {
                     .role(gpui::Role::Button)
                     .aria_label(page.title())
                     .relative()
-                    .px_4()
-                    .py_2()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .h(px(36.))
+                    .pl_3()
+                    .pr_2()
                     .rounded_md()
                     .border_1()
                     .border_color(gpui::transparent_black())
                     .when(selected, |el| {
-                        el.bg(if contrast { p.accent } else { p.hover })
+                        el.bg(if contrast { p.accent } else { p.nav_subtle })
                             .when(contrast, |el| el.text_color(p.on_accent))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
                             .child(
                                 div()
                                     .absolute()
-                                    .left_1()
-                                    .top(px(9.))
-                                    .bottom(px(9.))
+                                    .left_0()
+                                    .top(px(10.))
+                                    .bottom(px(10.))
                                     .w(px(3.))
                                     .rounded_full()
                                     .bg(if contrast { p.on_accent } else { p.selection }),
@@ -688,20 +780,36 @@ impl Render for Settings {
                                 })
                             })
                             .cursor_pointer()
-                            .when(!contrast, |el| el.hover(|s| s.bg(p.hover)))
+                            .when(!contrast, |el| {
+                                el.hover(|s| {
+                                    s.bg(if selected {
+                                        p.nav_subtler
+                                    } else {
+                                        p.nav_subtle
+                                    })
+                                })
+                                .active(|s| {
+                                    s.bg(if selected {
+                                        p.nav_subtle
+                                    } else {
+                                        p.nav_subtler
+                                    })
+                                })
+                            })
                             .on_click(cx.listener(move |state, _, _, cx| {
                                 if !state.busy {
                                     state.select_page(page, cx);
                                 }
                             }))
                     })
+                    .child(page.navigation_icon(contrast))
                     .child(page.title()),
             );
         }
         let mut header = div().flex().items_center().gap_3().child(
             div()
                 .flex_1()
-                .text_2xl()
+                .text_size(px(28.))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(self.page.title()),
         );
@@ -730,21 +838,9 @@ impl Render for Settings {
             .flex()
             .flex_col()
             .gap_3()
-            .p_5()
-            .when(mica, |el| {
-                // Tint the content pane without covering the window's Mica base.
-                el.bg(Rgba {
-                    a: 0.38,
-                    ..p.background
-                })
-                .rounded_tl_lg()
-                .border_l_1()
-                .border_t_1()
-                .border_color(Rgba {
-                    a: 0.45,
-                    ..p.outline
-                })
-            })
+            .px(if compact { px(16.) } else { px(24.) })
+            .pt_4()
+            .pb_3()
             .child(header)
             .child(
                 div()
@@ -785,6 +881,13 @@ impl Render for Settings {
         if let Some(controls) = self.page_controls(&p, cx) {
             frame = frame.child(controls);
         }
+        frame = frame.child(
+            div()
+                .flex_none()
+                .mt_4()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child(self.page.section_title()),
+        );
         let content = match self.page {
             Page::Home => self.home(&p, cx),
             Page::Schemes => self.scheme_page(&p, cx),
@@ -803,6 +906,7 @@ impl Render for Settings {
             // Leave the base clear so DWM can draw behind the sidebar.
             .when(!mica, |el| el.bg(p.background))
             .text_color(p.fg)
+            .text_size(px(14.))
             .on_key_down(|event, window, cx| {
                 if event.keystroke.key == "tab" {
                     if event.keystroke.modifiers.shift {
@@ -825,5 +929,29 @@ impl Render for Settings {
                         .child(content),
                 ),
             )
+    }
+}
+
+#[cfg(test)]
+mod icon_tests {
+    use super::*;
+
+    #[test]
+    fn navigation_uses_color_images_unless_high_contrast_is_enabled() {
+        let renderer = gpui::SvgRenderer::new(Arc::new(()));
+        for page in [Page::Home, Page::Schemes, Page::Themes, Page::Dictionaries] {
+            assert!(page.navigation_image(true).is_none());
+            let image = page.navigation_image(false).unwrap();
+            let rendered = image.to_image_data(renderer.clone()).unwrap();
+            let colors: std::collections::HashSet<_> = rendered
+                .as_bytes(0)
+                .unwrap()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|pixel| pixel[3] >= 230 && (pixel[0] != pixel[1] || pixel[1] != pixel[2]))
+                .collect();
+            assert!(colors.len() >= 4, "missing SVG colors for {}", page.title());
+        }
     }
 }
