@@ -1,8 +1,8 @@
 use crate::appearance::{ColorWatch, Palette, SystemColors};
 use crate::scrollbar::Scrollbar;
 use gpui::{
-    AnyElement, Context, ElementId, Image, ImageFormat, Render, SharedString, Task, Window, div,
-    img, prelude::*, px,
+    AnyElement, Context, ElementId, Image, ImageFormat, PathPromptOptions, Render, SharedString,
+    Task, Window, div, img, prelude::*, px,
 };
 use std::sync::{Arc, OnceLock};
 use weasel_config::{Config, Error, SchemaSelection, ThemeSlot, Themes};
@@ -102,7 +102,9 @@ impl Page {
             Self::Maintenance => "重新部署小狼毫配置，或同步 Rime 用户数据。",
             Self::Schemes => "勾选要启用的方案，用 ↑ ↓ 调整切换顺序，再应用更改。",
             Self::Themes => "分别为系统浅色和深色模式选择候选窗主题。",
-            Self::Dictionaries => "读取列表不会暂停小狼毫。备份或导出词典时会暂时进入维护模式。",
+            Self::Dictionaries => {
+                "读取列表和选择文件不会暂停小狼毫。执行词典操作时才会暂时进入维护模式。"
+            }
         }
     }
 }
@@ -153,9 +155,38 @@ enum Update {
     Schemes(SchemaSelection),
     Themes(Themes),
     Dictionaries(Vec<String>),
+    DictionaryMerged(weasel_config::Result<Vec<String>>),
     SchemesApplied(Vec<String>),
     ThemesApplied(ThemeDraft),
     Done(String),
+}
+
+enum DictionaryInput {
+    MergeSnapshot,
+    ImportTable(String),
+}
+
+impl DictionaryInput {
+    fn prompt(&self) -> SharedString {
+        match self {
+            Self::MergeSnapshot => "选择要合并的词典快照".into(),
+            Self::ImportTable(name) => format!("选择要导入「{name}」的文本词表").into(),
+        }
+    }
+
+    fn apply(self, config: Config, path: &std::path::Path) -> weasel_config::Result<Update> {
+        match self {
+            Self::MergeSnapshot => {
+                config.restore(path)?;
+                // A snapshot can create a dictionary that was not in the list.
+                Ok(Update::DictionaryMerged(config.dictionaries()))
+            }
+            Self::ImportTable(name) => {
+                let count = config.import(&name, path)?;
+                Ok(Update::Done(format!("已向「{name}」导入 {count} 条。")))
+            }
+        }
+    }
 }
 
 pub struct Settings {
@@ -247,6 +278,15 @@ impl Settings {
                         state.theme_draft = ThemeDraft::default();
                     }
                     Ok(Update::Dictionaries(names)) => state.dictionaries = Some(names),
+                    Ok(Update::DictionaryMerged(names)) => {
+                        state.report = Some(match names {
+                            Ok(names) => {
+                                state.dictionaries = Some(names);
+                                Ok("词典快照已合并。".into())
+                            }
+                            Err(error) => Err(format!("快照已合并，但无法刷新词典列表：{error}")),
+                        });
+                    }
                     Ok(Update::SchemesApplied(ids)) => {
                         if let Some(schemes) = &mut state.schemes {
                             schemes.enabled = ids;
@@ -327,6 +367,41 @@ impl Settings {
                     Ok(Ok(None)) => {}
                     Ok(Err(err)) => state.report = Some(Err(format!("无法选择文件：{err}"))),
                     Err(err) => state.report = Some(Err(format!("文件对话框已关闭：{err}"))),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn choose_dictionary_input(&mut self, input: DictionaryInput, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+
+        // The chooser is only UI state. Acquire maintenance after the user
+        // confirms a file, never while the dialog is open or on cancel.
+        let picker = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(input.prompt()),
+        });
+        self.busy = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let selected = picker.await;
+            let _ = this.update(cx, |state, cx| {
+                state.busy = false;
+                match selected {
+                    Ok(Ok(Some(paths))) => {
+                        if let Some(path) = paths.into_iter().next() {
+                            state.run(cx, move |config| input.apply(config, &path));
+                        }
+                    }
+                    Ok(Ok(None)) => {}
+                    Ok(Err(error)) => state.report = Some(Err(format!("无法选择文件：{error}"))),
+                    Err(error) => state.report = Some(Err(format!("文件对话框已关闭：{error}"))),
                 }
                 cx.notify();
             });
@@ -735,6 +810,7 @@ impl Settings {
         for (i, name) in names.iter().enumerate() {
             let backup = name.clone();
             let export = name.clone();
+            let import = name.clone();
             let style = ButtonStyle {
                 enabled: !self.busy,
                 primary: false,
@@ -763,6 +839,19 @@ impl Settings {
                         style,
                         p,
                         move |state, cx| state.choose_export(export.clone(), cx),
+                        cx,
+                    ))
+                    .child(button(
+                        ("import", i),
+                        "导入文本",
+                        style,
+                        p,
+                        move |state, cx| {
+                            state.choose_dictionary_input(
+                                DictionaryInput::ImportTable(import.clone()),
+                                cx,
+                            );
+                        },
                         cx,
                     )),
             );
@@ -875,6 +964,19 @@ impl Render for Settings {
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(self.page.title()),
         );
+        if self.page == Page::Dictionaries {
+            header = header.child(button(
+                "merge-dictionary-snapshot",
+                "合并快照",
+                ButtonStyle {
+                    enabled: !self.busy,
+                    primary: false,
+                },
+                &p,
+                |state, cx| state.choose_dictionary_input(DictionaryInput::MergeSnapshot, cx),
+                cx,
+            ));
+        }
         if self.page == Page::Themes && self.theme_draft.is_dirty() {
             header = header.child(button(
                 "apply-themes",

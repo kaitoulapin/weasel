@@ -18,8 +18,10 @@ build the experimental GPUI application.
 - **Input schemes:** enable schemes, reorder the switcher, and apply once.
 - **Appearance:** use the sun and moon buttons next to a preset to select light and dark candidate-window themes. Apply both changes from the page header.
 - **Dictionaries:** the list loads when you open the page and can also be
-  refreshed manually. Back up a dictionary or export it using the native save
-  dialog. For import and restore, continue using [the CLI](CONFIG-CLI.md).
+  refreshed manually. Use the actions next to a dictionary to back it up,
+  export a text table, or import a text table into it. Use **Merge snapshot**
+  in the header to merge into the dictionary named by the snapshot, without
+  selecting a dictionary first. File pickers do not pause input.
 
 Opening the window does not touch the profile. Operations run off the UI
 thread. Refreshing the dictionary list does not take maintenance locks or
