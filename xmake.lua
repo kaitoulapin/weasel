@@ -112,3 +112,7 @@ rule("use_weaselconstants")
       })
     end
   end)
+
+if is_arch("x64", "x86") then
+  includes("test/TestSystemTheme")
+end

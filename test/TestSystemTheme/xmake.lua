@@ -1,0 +1,7 @@
+target("TestSystemTheme")
+  set_kind("binary")
+  set_default(false)
+  add_files("TestSystemTheme.cpp")
+  add_deps("WeaselUI", "WeaselIPC", "RimeWithWeasel")
+  add_links("rime", "dwmapi")
+target_end()
