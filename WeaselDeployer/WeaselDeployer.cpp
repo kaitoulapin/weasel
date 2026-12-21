@@ -98,6 +98,43 @@ static HRESULT InitializeAtl() {
 }
 
 #ifdef WEASEL_RUST_DEPLOYER
+#ifdef WEASEL_DEPLOYER_ATL_PROBE
+// Exercise real resource templates through ATL's window thunk. The probe
+// never opens a production profile or connects to the input service.
+template <int DialogId>
+class AtlProbeDialog : public CDialogImpl<AtlProbeDialog<DialogId>> {
+ public:
+  enum { IDD = DialogId };
+  BEGIN_MSG_MAP(AtlProbeDialog)
+  MESSAGE_HANDLER(WM_INITDIALOG, OnInitDialog)
+  END_MSG_MAP()
+  LRESULT OnInitDialog(UINT, WPARAM, LPARAM, BOOL&) {
+    this->EndDialog(IDOK);
+    return TRUE;
+  }
+};
+
+extern "C" int weasel_deployer_atl_probe() noexcept {
+  if (ATL::_AtlWinModule.cbSize != sizeof(ATL::_AtlWinModule)) {
+    std::cerr << "ATL window module constructor did not run." << std::endl;
+    return 91;
+  }
+  if (FAILED(InitializeAtl()))
+    return 92;
+  AtlProbeDialog<IDD_SWITCHER_SETTING> switcher;
+  AtlProbeDialog<IDD_STYLE_SETTING> style;
+  AtlProbeDialog<IDD_DICT_MANAGEMENT> dictionary;
+  const bool opened = switcher.DoModal() == IDOK && style.DoModal() == IDOK &&
+                      dictionary.DoModal() == IDOK;
+  _Module.Term();
+  if (!opened)
+    return 93;
+  std::cout << "ATL opened and closed all three Deployer dialog templates."
+            << std::endl;
+  return 0;
+}
+#endif
+
 extern "C" void weasel_deployer_detach_console() noexcept {
   DetachGuiConsole();
 }

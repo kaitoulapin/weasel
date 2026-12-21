@@ -21,9 +21,11 @@ rule("weasel.rust-deployer-exe")
     local linker, native = target:linker():linkargv(objects, targetfile, {
       target = target, rawargs = true
     })
+    local features = target:name() == "TestDeployerAtl" and
+                     "deployer-atl-probe" or "deployer-exe"
     local args = {
       "rustc", "--locked", "--manifest-path", manifest, "--target", triple,
-      "--target-dir", cargo_dir, "--profile", profile, "--features", "deployer-exe",
+      "--target-dir", cargo_dir, "--profile", profile, "--features", features,
       "--bin", "WeaselDeployer", "--", "-Clinker=" .. linker
     }
     for _, flag in ipairs(native) do
@@ -39,6 +41,10 @@ rule("weasel.rust-deployer-exe")
       end
     end
 
+    -- rustc enables /OPT:REF, under which MSVC LTCG drops the selectany ATL
+    -- window module initializer. Preserve the native startup objects: an
+    -- uninitialized ATL critical section crashes the first WTL dialog.
+    table.insert(args, "-Clink-arg=/OPT:NOREF")
     local inputs = table.join(objects, {
       path.join(project, "xmake", "PerMonitorHighDPIAware.manifest")
     })
@@ -69,7 +75,7 @@ rule("weasel.rust-deployer-exe")
       os.mkdir(path.directory(targetfile))
       os.cp(path.join(built, "WeaselDeployer.exe"), targetfile)
       os.cp(path.join(built, "WeaselDeployer.pdb"),
-            path.join(path.directory(targetfile), "WeaselDeployer.pdb"))
+            path.join(path.directory(targetfile), path.basename(targetfile) .. ".pdb"))
     end, {dependfile = target:dependfile(), lastmtime = os.mtime(targetfile),
           changed = target:is_rebuilt(), files = files, values = args,
           dryrun = option.get("dry-run")})

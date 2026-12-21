@@ -1,7 +1,21 @@
 #![windows_subsystem = "console"]
 #![deny(unsafe_op_in_unsafe_fn)]
 
-#[cfg(windows)]
+#[cfg(all(windows, feature = "deployer-atl-probe"))]
+fn main() -> std::process::ExitCode {
+    use std::process::ExitCode;
+    use weasel_core::deployer_entry::Sta;
+    unsafe extern "C" {
+        fn weasel_deployer_atl_probe() -> i32;
+    }
+    let Ok(_com) = Sta::new() else {
+        return ExitCode::FAILURE;
+    };
+    // SAFETY: the isolated probe runs on this STA thread and does not retain data.
+    ExitCode::from(u8::try_from(unsafe { weasel_deployer_atl_probe() }).unwrap_or(1))
+}
+
+#[cfg(all(windows, not(feature = "deployer-atl-probe")))]
 fn main() -> std::process::ExitCode {
     use std::os::windows::ffi::OsStrExt;
     use std::process::ExitCode;

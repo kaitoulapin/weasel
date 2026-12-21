@@ -1,4 +1,4 @@
-target("WeaselDeployer")
+local function configure_deployer()
   add_packages("weasel-librime-sdk", {includedirs = {}, sysincludedirs = {}, linkpath = true})
   add_rules("weasel.rime-sdk")
   set_kind("binary")
@@ -20,6 +20,10 @@ target("WeaselDeployer")
     end
     target:set("targetdir", target_dir)
   end)
+end
+
+target("WeaselDeployer")
+  configure_deployer()
   after_build(function(target)
     if is_arch("x86") then
       os.cp(path.join(target:targetdir(), "WeaselDeployer.exe"), "$(projectdir)/output/Win32")
@@ -29,3 +33,18 @@ target("WeaselDeployer")
       os.cp(path.join(target:targetdir(), "WeaselDeployer.pdb"), "$(projectdir)/output")
     end
   end)
+target_end()
+
+-- Uses the same native inputs and Cargo link as the production executable,
+-- but exercises only the dialog thunk, never the real user profile.
+if has_config("rust_style") then
+  target("TestDeployerAtl")
+    set_default(false)
+    configure_deployer()
+    add_defines("WEASEL_DEPLOYER_ATL_PROBE")
+    after_build(function(target)
+      local sdk = target:pkg("weasel-librime-sdk")
+      os.cp(path.join(sdk:installdir(), "bin", "rime.dll"), target:targetdir())
+    end)
+  target_end()
+end

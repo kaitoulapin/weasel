@@ -9,6 +9,7 @@ crate-type = ["staticlib", "rlib"]
 
 [features]
 deployer-exe = ["dep:windows-sys"]
+deployer-atl-probe = ["deployer-exe"]
 
 [[bin]]
 name = "WeaselDeployer"
