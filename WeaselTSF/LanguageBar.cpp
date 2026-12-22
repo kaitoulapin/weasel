@@ -6,6 +6,7 @@
 #include "LanguageBar.h"
 #include "CandidateList.h"
 #include <WeaselUtility.h>
+#include <WeaselConfigMenu.h>
 
 static const DWORD LANGBARITEMSINK_COOKIE = 0x42424242;
 
@@ -42,6 +43,21 @@ static LPCWSTR GetWeaselRegName() {
     WEASEL_REG_NAME_ = L"Software\\Rime\\Weasel";
 
   return WEASEL_REG_NAME_;
+}
+
+static HMENU LoadLanguageBarMenu() {
+  const LANGID langid = get_language_id();
+  const UINT resource = langid == TEXTSERVICE_LANGID_HANS ? IDR_MENU_POPUP_HANS
+                        : langid == TEXTSERVICE_LANGID_HANT
+                            ? IDR_MENU_POPUP_HANT
+                            : IDR_MENU_POPUP;
+  HMENU menu = LoadMenuW(g_hInst, MAKEINTRESOURCE(resource));
+  if (!menu)
+    return nullptr;
+  std::wstring dir;
+  RegGetStringValue(HKEY_LOCAL_MACHINE, GetWeaselRegName(), L"WeaselRoot", dir);
+  weasel::PruneConfigMenu(GetSubMenu(menu, 0), dir);
+  return menu;
 }
 
 static bool open(const std::wstring& path) {
@@ -162,15 +178,9 @@ STDMETHODIMP CLangBarItemButton::OnClick(TfLBIClick click,
     /* Open menu */
     HWND hwnd = _pTextService->_GetFocusedContextWindow();
     if (hwnd != NULL) {
-      LANGID langid = get_language_id();
-      HMENU menu;
-      if (langid == TEXTSERVICE_LANGID_HANS) {
-        menu = LoadMenuW(g_hInst, MAKEINTRESOURCE(IDR_MENU_POPUP_HANS));
-      } else if (langid == TEXTSERVICE_LANGID_HANT) {
-        menu = LoadMenuW(g_hInst, MAKEINTRESOURCE(IDR_MENU_POPUP_HANT));
-      } else {
-        menu = LoadMenuW(g_hInst, MAKEINTRESOURCE(IDR_MENU_POPUP));
-      }
+      HMENU menu = LoadLanguageBarMenu();
+      if (!menu)
+        return E_FAIL;
       HMENU popupMenu = GetSubMenu(menu, 0);
       UINT wID = TrackPopupMenuEx(
           popupMenu, TPM_NONOTIFY | TPM_RETURNCMD | TPM_HORPOSANIMATION, pt.x,
@@ -183,7 +193,9 @@ STDMETHODIMP CLangBarItemButton::OnClick(TfLBIClick click,
 }
 
 STDMETHODIMP CLangBarItemButton::InitMenu(ITfMenu* pMenu) {
-  HMENU menu = LoadMenuW(g_hInst, MAKEINTRESOURCE(IDR_MENU_POPUP));
+  HMENU menu = LoadLanguageBarMenu();
+  if (!menu)
+    return E_FAIL;
   HMENU popupMenu = GetSubMenu(menu, 0);
   HMENU2ITfMenu(popupMenu, pMenu);
   DestroyMenu(menu);

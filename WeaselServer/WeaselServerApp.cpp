@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "WeaselServerApp.h"
+#include <WeaselConfigMenu.h>
 #include <filesystem>
 
 WeaselServerApp::WeaselServerApp()
@@ -72,12 +73,12 @@ void WeaselServerApp::SetupMenuHandlers() {
   m_server.AddMenuHandler(ID_WEASELTRAY_DEPLOY,
                           std::bind(execute, dir / L"WeaselDeployer.exe",
                                     std::wstring(L"/deploy")));
-  m_server.AddMenuHandler(
-      ID_WEASELTRAY_SETTINGS,
-      std::bind(execute, dir / L"WeaselDeployer.exe", std::wstring()));
-  m_server.AddMenuHandler(ID_WEASELTRAY_DICT_MANAGEMENT,
-                          std::bind(execute, dictionary_settings(),
-                                    std::wstring(L"--page dictionaries")));
+  for (const auto command : weasel::kConfigMenuCommands) {
+    m_server.AddMenuHandler(command, [dir, command] {
+      const auto launch = weasel::ResolveConfigMenuCommand(dir, command);
+      return launch && execute(launch->executable, launch->arguments);
+    });
+  }
   m_server.AddMenuHandler(
       ID_WEASELTRAY_SYNC,
       std::bind(execute, dir / L"WeaselDeployer.exe", std::wstring(L"/sync")));

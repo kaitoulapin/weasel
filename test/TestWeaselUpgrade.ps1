@@ -1,4 +1,4 @@
-param(
+﻿param(
   [Parameter(Mandatory = $true)]
   [string]$Installer
 )
@@ -87,6 +87,32 @@ try {
     if (Test-Path -LiteralPath (Join-Path $installDirectory $obsolete)) {
       throw ('The old plum runtime dependency was installed: ' + $obsolete)
     }
+  }
+  # When GPUI is present, the generic Settings shortcut must open it directly,
+  # while Dictionary Manager remains a deep link.
+  $configUI = Join-Path $installDirectory 'weasel-config-ui.exe'
+  if (Test-Path -LiteralPath $configUI) {
+    $programs = [Environment]::GetFolderPath('CommonPrograms')
+    $shell = New-Object -ComObject WScript.Shell
+    $pairs = @(
+      @('Weasel\Weasel Settings.lnk', 'Weasel\Weasel Dictionary Manager.lnk'),
+      @('小狼毫输入法\【小狼毫】输入法设定.lnk', '小狼毫输入法\【小狼毫】用户词典管理.lnk'),
+      @('小狼毫輸入法\【小狼毫】輸入法設定.lnk', '小狼毫輸入法\【小狼毫】用戶詞典管理.lnk')
+    )
+    $found = $false
+    foreach ($pair in $pairs) {
+      $settingsPath = Join-Path $programs $pair[0]
+      if (!(Test-Path -LiteralPath $settingsPath)) { continue }
+      $settings = $shell.CreateShortcut($settingsPath)
+      $dict = $shell.CreateShortcut((Join-Path $programs $pair[1]))
+      if ($settings.TargetPath -ine $configUI -or $settings.Arguments -ne '' -or
+          $dict.TargetPath -ine $configUI -or $dict.Arguments -ne '--page dictionaries') {
+        throw 'Settings and Dictionary Manager shortcuts do not target the expected GPUI routes.'
+      }
+      $found = $true
+      break
+    }
+    if (!$found) { throw 'The Start menu Settings shortcut was not installed.' }
   }
   $setup = Join-Path $installDirectory 'WeaselSetup.exe'
   # /i must replace system DLLs even though the previous TSF install remains.

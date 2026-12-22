@@ -10,10 +10,13 @@ also opens the executable directly.
 For local development, xmake build rime-install downloads the selected
 architecture. 7-Zip is only a build-time tool for debug-symbol archives
 and installer verification; it is not needed by installed Weasel.
-The tray and Start menu dictionary entries open its Dictionaries page
-without starting WeaselDeployer. `WeaselDeployer.exe /dict` also opens that
+The tray, TSF language-bar and Start menu Settings entries open the
+configuration panel directly, preserving the current page on activation.
+Input Schemes and Appearance entries in both menus open their respective
+pages. Dictionary entries open the Dictionaries page without starting
+WeaselDeployer. `WeaselDeployer.exe /dict` also opens that
 page, and other `/dict` subcommands are unchanged. Builds without Weasel
-Settings do not offer a dictionary window.
+Settings retain the original settings entry and do not offer the page-specific shortcuts.
 
 ```powershell
 xmake build weasel-config-ui
