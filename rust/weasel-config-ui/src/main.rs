@@ -66,7 +66,7 @@ fn main() {
                 let window = match window.await {
                     Ok(window) => window,
                     Err(err) => {
-                        let mut args = fluent_bundle::FluentArgs::new();
+                        let mut args = weasel_core::localization::FluentArgs::new();
                         args.set("error", format!("{err:#}"));
                         eprintln!("{}", localization::tr_args("window-open-failed", &args));
                         cx.update(|cx| cx.quit());

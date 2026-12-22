@@ -1,7 +1,6 @@
 use crate::appearance::{ColorWatch, Palette, SystemColors};
 use crate::localization::{tr, tr_args};
 use crate::scrollbar::Scrollbar;
-use fluent_bundle::FluentArgs;
 use gpui::{
     AnyElement, Context, ElementId, Image, ImageFormat, Render, SharedString, Task, Window, div,
     img, prelude::*, px,
@@ -12,6 +11,7 @@ use std::{
     sync::{Arc, OnceLock},
 };
 use weasel_config::{Config, Error, Folder, SwitcherDetails, ThemeSlot, Themes};
+use weasel_core::localization::FluentArgs;
 
 macro_rules! localized {
     ($id:literal, $($key:literal => $value:expr),+ $(,)?) => {{
