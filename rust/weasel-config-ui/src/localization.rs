@@ -7,9 +7,17 @@ type Bundle = FluentBundle<FluentResource>;
 
 fn catalog(language: UiLanguage) -> (&'static str, &'static str) {
     match language {
-        UiLanguage::English => ("en-US", include_str!("../locales/en-US.ftl")),
-        UiLanguage::SimplifiedChinese => ("zh-Hans", include_str!("../locales/zh-Hans.ftl")),
-        UiLanguage::TraditionalChinese => ("zh-Hant", include_str!("../locales/zh-Hant.ftl")),
+        UiLanguage::English => (language.locale_tag(), include_str!("../locales/en-US.ftl")),
+        UiLanguage::SimplifiedChinese => (
+            language.locale_tag(),
+            include_str!("../locales/zh-Hans.ftl"),
+        ),
+        UiLanguage::TraditionalChinese => (
+            language.locale_tag(),
+            include_str!("../locales/zh-Hant.ftl"),
+        ),
+        UiLanguage::Japanese => (language.locale_tag(), include_str!("../locales/ja-JP.ftl")),
+        UiLanguage::Korean => (language.locale_tag(), include_str!("../locales/ko-KR.ftl")),
     }
 }
 
@@ -128,6 +136,8 @@ mod tests {
             UiLanguage::English,
             UiLanguage::SimplifiedChinese,
             UiLanguage::TraditionalChinese,
+            UiLanguage::Japanese,
+            UiLanguage::Korean,
         ] {
             let (tag, source) = catalog(language);
             assert_eq!(
@@ -163,6 +173,8 @@ mod tests {
             UiLanguage::English,
             UiLanguage::SimplifiedChinese,
             UiLanguage::TraditionalChinese,
+            UiLanguage::Japanese,
+            UiLanguage::Korean,
         ] {
             let (tag, _) = catalog(language);
             let bundle = bundle(language);
@@ -207,6 +219,8 @@ mod tests {
             UiLanguage::English,
             UiLanguage::SimplifiedChinese,
             UiLanguage::TraditionalChinese,
+            UiLanguage::Japanese,
+            UiLanguage::Korean,
         ] {
             let (tag, _) = catalog(language);
             let bundle = bundle(language);

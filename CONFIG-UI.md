@@ -53,8 +53,12 @@ build the experimental GPUI application. Run the UI tests with
   input. Successful backups and exports offer **Show in File Explorer**.
 
 The UI uses embedded Project Fluent catalogs for English, Simplified Chinese,
-and Traditional Chinese. It follows Weasel's existing language setting first,
-then the Windows display language; unsupported languages fall back to English.
+Traditional Chinese, Japanese, and Korean. It follows Weasel's existing language
+setting first, then the Windows display language; unsupported languages fall
+back to English. For local testing or an explicit UI-only override, set
+WEASEL_CONFIG_UI_LANG to en-US, zh-Hans, zh-Hant, ja-JP, or ko-KR before
+starting Settings. The scheme installer follows the same locale unless
+PLUM_LANG is explicitly set.
 Restart Settings after changing the language. Schema and theme names come from
 the profile and are not translated by the app.
 

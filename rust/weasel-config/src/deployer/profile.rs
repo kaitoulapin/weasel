@@ -127,17 +127,49 @@ impl Profile {
     }
 }
 
-/// The three UI languages used by the original Windows resources.
+/// Languages supported by the Fluent configuration UI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UiLanguage {
     English,
     SimplifiedChinese,
     TraditionalChinese,
+    Japanese,
+    Korean,
 }
 
-/// Reads Weasel's existing language setting, falling back to the Windows UI
-/// language. This does not open or update the input profile.
+impl UiLanguage {
+    /// The BCP 47 locale used by the embedded catalogs and plum-rs.
+    pub fn locale_tag(self) -> &'static str {
+        match self {
+            Self::English => "en-US",
+            Self::SimplifiedChinese => "zh-Hans",
+            Self::TraditionalChinese => "zh-Hant",
+            Self::Japanese => "ja-JP",
+            Self::Korean => "ko-KR",
+        }
+    }
+
+    fn from_tag(tag: &str) -> Option<Self> {
+        match tag.trim().replace('_', "-").to_ascii_lowercase().as_str() {
+            "en" | "en-us" => Some(Self::English),
+            "zh" | "zh-cn" | "zh-sg" | "zh-hans" => Some(Self::SimplifiedChinese),
+            "zh-tw" | "zh-hk" | "zh-mo" | "zh-hant" => Some(Self::TraditionalChinese),
+            "ja" | "ja-jp" => Some(Self::Japanese),
+            "ko" | "ko-kr" => Some(Self::Korean),
+            _ => None,
+        }
+    }
+}
+
+/// Reads the optional UI locale override, then Weasel's existing language
+/// preference, then the Windows display language. Does not update the profile.
 pub fn ui_language() -> UiLanguage {
+    if let Some(language) = std::env::var("WEASEL_CONFIG_UI_LANG")
+        .ok()
+        .and_then(|tag| UiLanguage::from_tag(&tag))
+    {
+        return language;
+    }
     let mut units = [0u16; 4];
     let mut bytes = std::mem::size_of_val(&units) as u32;
     // SAFETY: the names are terminated, and the buffer and byte count cover
@@ -167,9 +199,13 @@ fn resolve_ui_language(preference: Option<&str>, windows: u16) -> UiLanguage {
         Some("chs") => UiLanguage::SimplifiedChinese,
         Some("cht") => UiLanguage::TraditionalChinese,
         Some("eng") => UiLanguage::English,
+        Some("jpn") => UiLanguage::Japanese,
+        Some("kor") => UiLanguage::Korean,
         _ => match windows {
             0x0804 | 0x1004 => UiLanguage::SimplifiedChinese, // China, Singapore
             0x0404 | 0x0c04 | 0x1404 => UiLanguage::TraditionalChinese, // Taiwan, Hong Kong, Macau
+            0x0411 => UiLanguage::Japanese,
+            0x0412 => UiLanguage::Korean,
             _ => UiLanguage::English,
         },
     }
@@ -180,7 +216,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ui_language_matches_legacy_windows_resource_selection() {
+    fn locale_override_accepts_supported_tags() {
+        for language in [
+            UiLanguage::English,
+            UiLanguage::SimplifiedChinese,
+            UiLanguage::TraditionalChinese,
+            UiLanguage::Japanese,
+            UiLanguage::Korean,
+        ] {
+            assert_eq!(UiLanguage::from_tag(language.locale_tag()), Some(language));
+        }
+        assert_eq!(UiLanguage::from_tag("ja_JP"), Some(UiLanguage::Japanese));
+        assert_eq!(UiLanguage::from_tag("ko"), Some(UiLanguage::Korean));
+        assert_eq!(UiLanguage::from_tag("fr-FR"), None);
+    }
+
+    #[test]
+    fn ui_language_preserves_legacy_preferences_and_supports_five_locales() {
         for (setting, langid, expected) in [
             (Some("chs"), 0x0409, UiLanguage::SimplifiedChinese),
             (Some("cht"), 0x0804, UiLanguage::TraditionalChinese),
@@ -190,7 +242,14 @@ mod tests {
             (None, 0x0404, UiLanguage::TraditionalChinese),
             (None, 0x0c04, UiLanguage::TraditionalChinese),
             (None, 0x1404, UiLanguage::TraditionalChinese),
-            (Some("unknown"), 0x0411, UiLanguage::English),
+            (Some("jpn"), 0x0409, UiLanguage::Japanese),
+            (Some("kor"), 0x0409, UiLanguage::Korean),
+            (Some("eng"), 0x0411, UiLanguage::English),
+            (Some("chs"), 0x0412, UiLanguage::SimplifiedChinese),
+            (Some("unknown"), 0x0411, UiLanguage::Japanese),
+            (None, 0x0411, UiLanguage::Japanese),
+            (None, 0x0412, UiLanguage::Korean),
+            (None, 0x040c, UiLanguage::English),
         ] {
             assert_eq!(resolve_ui_language(setting, langid), expected);
         }

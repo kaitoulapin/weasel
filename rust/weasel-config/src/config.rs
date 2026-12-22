@@ -295,6 +295,11 @@ fn plum_command(root: &Path, user_dir: &Path) -> io::Result<Command> {
         .args(["--select", ":all"])
         .current_dir(root)
         .creation_flags(CREATE_NEW_CONSOLE);
+    // Follow the settings language unless the caller explicitly overrides
+    // the standalone package manager's locale.
+    if std::env::var_os("PLUM_LANG").is_none_or(|value| value.is_empty()) {
+        command.env("PLUM_LANG", crate::ui_language().locale_tag());
+    }
     Ok(command)
 }
 
