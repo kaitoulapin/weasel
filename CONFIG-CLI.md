@@ -25,11 +25,16 @@ weasel-config dict export <name> <file>
 weasel-config dict import <name> <file>
 weasel-config schema list
 weasel-config schema selected
+weasel-config schema show <id>
+weasel-config schema hotkeys
 weasel-config schema set <id> [id...]
 weasel-config theme list
 weasel-config theme show
 weasel-config theme set light <id>
 weasel-config theme set dark <id>
+weasel-config theme color list <id>
+weasel-config theme color get <id> <key>
+weasel-config theme color set <id> <key> <value>
 weasel-config maintenance enter
 weasel-config maintenance leave
 weasel-config maintenance run -- <program> [arguments...]
@@ -42,6 +47,28 @@ Schema selection replaces the enabled list in the given order; it does not
 select a scheme in the current input session. Theme selection changes only
 the specified global light or dark preset. Both setters apply their changes
 before the service is resumed.
+
+`schema show` prints the installed scheme's name, enabled state, author and
+description; `schema hotkeys` displays the configured switcher shortcuts.
+Redirected scheme details use TSV with escaped newlines, tabs and backslashes.
+
+`theme color list` reports the preset's color format followed by its 22
+configured color fields; `get` prints a single field. `(inherited)` means the
+field is unset and the native renderer determines its fallback. Use the preset's
+original channel order or a dynamic system color, for example:
+
+```text
+weasel-config theme color list win11_light
+weasel-config theme color get win11_light hilited_mark_color
+weasel-config theme color set win11_light hilited_mark_color system.accent_dark1
+weasel-config theme color set win11_light back_color 0xF9F9F9
+```
+
+The last command is suitable for an ABGR preset. Each set writes just the named
+field under its existing preset in weasel.custom.yaml and deploys it; it does
+not modify global style or either selected theme slot. Queries for scheme
+details, hotkeys and preset colors do not enter maintenance. No preview window
+or rendering DLL is required by the CLI.
 
 `dict list` only reads directory entries; it does not open any databases or
 pause Weasel. Other dictionary commands, configuration, deployment and sync

@@ -1,6 +1,7 @@
 #![windows_subsystem = "console"]
 #![deny(unsafe_op_in_unsafe_fn)]
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Write};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -12,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use clap::{Parser, Subcommand, ValueEnum};
 use unicode_width::UnicodeWidthStr;
 use weasel_config::{
-    Config, ThemeSlot,
+    Config, SwitcherDetails, ThemeEdit, ThemeSlot, color_keys,
     maintenance_cli::{Exclusive, Maintenance, pipe_name, version},
 };
 use windows_sys::Win32::Foundation::{
@@ -46,7 +47,7 @@ enum Action {
         #[command(subcommand)]
         command: Schemes,
     },
-    /// Choose the global light and dark candidate-panel presets.
+    /// Inspect or configure candidate-panel color presets.
     Theme {
         #[command(subcommand)]
         command: Theme,
@@ -78,6 +79,10 @@ enum Schemes {
     List,
     /// Print enabled scheme IDs in switcher order.
     Selected,
+    /// Show an installed scheme's name, enabled state, author and description.
+    Show { id: String },
+    /// Show the configured scheme-switcher shortcuts.
+    Hotkeys,
     /// Replace the enabled list, in this order, and deploy the workspace.
     Set {
         #[arg(required = true, num_args = 1..)]
@@ -93,6 +98,38 @@ enum Theme {
     Show,
     /// Change one preset without modifying the other.
     Set { mode: ThemeMode, id: String },
+    /// Inspect or change individual color fields in an existing preset.
+    Color {
+        #[command(subcommand)]
+        command: ThemeColor,
+    },
+}
+
+#[derive(Subcommand)]
+enum ThemeColor {
+    /// List configured color values and the preset's channel order.
+    List { id: String },
+    /// Print one configured color value, or (inherited) if absent.
+    Get {
+        id: String,
+        #[arg(value_parser = parse_color_key)]
+        key: String,
+    },
+    /// Set one color using the preset's channel order or a system.* color.
+    Set {
+        id: String,
+        #[arg(value_parser = parse_color_key)]
+        key: String,
+        value: String,
+    },
+}
+
+fn parse_color_key(key: &str) -> std::result::Result<String, String> {
+    if color_keys().any(|allowed| allowed == key) {
+        Ok(key.to_owned())
+    } else {
+        Err(format!("unknown preset color field: {key}"))
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -206,6 +243,87 @@ fn write_named_list(
     Ok(())
 }
 
+fn write_scheme_details(
+    out: &mut impl Write,
+    details: &SwitcherDetails,
+    id: &str,
+    format: ListFormat,
+) -> Result<()> {
+    let entry = details
+        .available
+        .iter()
+        .find(|entry| entry.schema.id == id)
+        .ok_or_else(|| format!("unknown scheme: {id}"))?;
+    let mut rows = vec![
+        ("id".into(), entry.schema.id.clone()),
+        ("name".into(), entry.schema.name.clone()),
+        (
+            "enabled".into(),
+            details
+                .enabled
+                .iter()
+                .any(|enabled| enabled == id)
+                .to_string(),
+        ),
+        (
+            "author".into(),
+            entry
+                .author
+                .clone()
+                .unwrap_or_else(|| "(not provided)".into()),
+        ),
+        (
+            "description".into(),
+            entry
+                .description
+                .clone()
+                .unwrap_or_else(|| "(not provided)".into()),
+        ),
+    ];
+    // Metadata can contain multiple authors or paragraphs. Preserve a single
+    // record per TSV row without losing those original line breaks.
+    if matches!(format, ListFormat::Tsv) {
+        for (_, value) in &mut rows {
+            *value = value
+                .replace('\\', "\\\\")
+                .replace('\r', "\\r")
+                .replace('\n', "\\n")
+                .replace('\t', "\\t");
+        }
+    }
+    write_named_list(out, &rows, format)?;
+    Ok(())
+}
+
+fn color_value<'a>(edit: &'a ThemeEdit, key: &str) -> Result<&'a str> {
+    Ok(edit
+        .colors
+        .iter()
+        .find(|color| color.key == key)
+        .ok_or_else(|| format!("unknown preset color field: {key}"))?
+        .value
+        .as_deref()
+        .unwrap_or("(inherited)"))
+}
+
+fn write_theme_colors(
+    out: &mut impl Write,
+    edit: &ThemeEdit,
+    format: ListFormat,
+) -> io::Result<()> {
+    let mut rows = vec![(
+        "color_format".into(),
+        format!("{:?}", edit.format).to_ascii_uppercase(),
+    )];
+    rows.extend(edit.colors.iter().map(|color| {
+        (
+            color.key.clone(),
+            color.value.clone().unwrap_or_else(|| "(inherited)".into()),
+        )
+    }));
+    write_named_list(out, &rows, format)
+}
+
 fn run_operation(
     action: Action,
     config: Config,
@@ -245,6 +363,17 @@ fn run_operation(
                     writeln!(out, "{id}")?;
                 }
             }
+            Schemes::Show { id } => {
+                write_scheme_details(out, &config.switcher_details()?, &id, format)?;
+            }
+            Schemes::Hotkeys => {
+                let details = config.switcher_details()?;
+                writeln!(
+                    out,
+                    "{}",
+                    details.hotkeys.as_deref().unwrap_or("(not configured)")
+                )?;
+            }
             Schemes::Set { ids } => config.set_schemes(&ids)?,
         },
         Action::Theme { command } => match command {
@@ -269,6 +398,22 @@ fn run_operation(
                 },
                 &id,
             )?,
+            Theme::Color { command } => match command {
+                ThemeColor::List { id } => {
+                    write_theme_colors(out, &config.edit_theme(&id)?, format)?
+                }
+                ThemeColor::Get { id, key } => {
+                    let edit = config.edit_theme(&id)?;
+                    writeln!(out, "{}", color_value(&edit, &key)?)?;
+                }
+                ThemeColor::Set { id, key, value } => {
+                    let edit = config.edit_theme(&id)?;
+                    let draft = BTreeMap::from([(key, value)]);
+                    // Same validation/version checks and maintenance transaction
+                    // as the GUI. Nothing is opened for rendering.
+                    config.apply_theme_colors(&edit, &draft)?;
+                }
+            },
         },
         Action::Maintenance { .. } => unreachable!("manual maintenance is dispatched separately"),
     }
@@ -422,6 +567,148 @@ mod tests {
         assert_eq!(
             String::from_utf8(tsv).unwrap(),
             "ink\t墨池\n小狼\tExample\nwin11_dark\tWin11 暗色\n"
+        );
+    }
+
+    #[test]
+    fn scheme_info_and_hotkey_commands_parse() {
+        let cli = Cli::try_parse_from(["weasel-config", "schema", "show", "luna_pinyin"]).unwrap();
+        assert!(
+            matches!(cli.command, Action::Schema { command: Schemes::Show { id } } if id == "luna_pinyin")
+        );
+        let cli = Cli::try_parse_from(["weasel-config", "schema", "hotkeys"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Action::Schema {
+                command: Schemes::Hotkeys
+            }
+        ));
+    }
+
+    #[test]
+    fn scheme_detail_rows_preserve_multiline_metadata_in_tsv() {
+        let details = SwitcherDetails {
+            available: vec![rime_api::SchemaDetails {
+                schema: weasel_config::Schema {
+                    id: "test".into(),
+                    name: "Test".into(),
+                },
+                author: Some("Author A\nAuthor B".into()),
+                description: Some("Line 1\nLine 2\tTabbed".into()),
+            }],
+            enabled: vec!["test".into()],
+            hotkeys: Some("F4".into()),
+        };
+        let mut output = Vec::new();
+        write_scheme_details(&mut output, &details, "test", ListFormat::Tsv).unwrap();
+        let output = String::from_utf8(output).unwrap();
+        assert!(output.contains("enabled\ttrue\n"));
+        assert!(output.contains("author\tAuthor A\\nAuthor B\n"));
+        assert!(output.contains("description\tLine 1\\nLine 2\\tTabbed\n"));
+        assert!(
+            write_scheme_details(&mut Vec::new(), &details, "missing", ListFormat::Tsv).is_err()
+        );
+    }
+
+    #[test]
+    fn preset_color_commands_keep_single_field_semantics() {
+        let cli = Cli::try_parse_from([
+            "weasel-config",
+            "theme",
+            "color",
+            "set",
+            "paper",
+            "back_color",
+            "system.accent",
+        ])
+        .unwrap();
+        assert!(
+            matches!(cli.command, Action::Theme { command: Theme::Color { command: ThemeColor::Set { id, key, value } } } if id == "paper" && key == "back_color" && value == "system.accent")
+        );
+        assert!(
+            Cli::try_parse_from([
+                "weasel-config",
+                "theme",
+                "color",
+                "set",
+                "paper",
+                "style/font_point",
+                "12"
+            ])
+            .is_err()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "weasel-config",
+                "theme",
+                "color",
+                "set",
+                "paper",
+                "back_color",
+                "0x123456",
+                "text_color",
+                "0xABCDEF"
+            ])
+            .is_err()
+        );
+        let cli = Cli::try_parse_from([
+            "weasel-config",
+            "theme",
+            "color",
+            "get",
+            "paper",
+            "back_color",
+        ])
+        .unwrap();
+        assert!(matches!(
+            cli.command,
+            Action::Theme {
+                command: Theme::Color {
+                    command: ThemeColor::Get { .. }
+                }
+            }
+        ));
+        let cli =
+            Cli::try_parse_from(["weasel-config", "theme", "color", "list", "paper"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Action::Theme {
+                command: Theme::Color {
+                    command: ThemeColor::List { .. }
+                }
+            }
+        ));
+    }
+
+    #[test]
+    fn color_list_distinguishes_inherited_and_dynamic_values() {
+        let edit = ThemeEdit {
+            id: "paper".into(),
+            name: "Paper".into(),
+            format: weasel_core::ColorFormat::Rgba,
+            colors: vec![
+                weasel_config::ThemeColorValue {
+                    key: "back_color".into(),
+                    value: Some("system.background".into()),
+                },
+                weasel_config::ThemeColorValue {
+                    key: "text_color".into(),
+                    value: None,
+                },
+            ],
+            preview_yaml: String::new(),
+        };
+        assert_eq!(
+            color_value(&edit, "back_color").unwrap(),
+            "system.background"
+        );
+        assert_eq!(color_value(&edit, "text_color").unwrap(), "(inherited)");
+        assert!(color_value(&edit, "missing").is_err());
+        let mut output = Vec::new();
+        write_theme_colors(&mut output, &edit, ListFormat::Tsv).unwrap();
+        assert_eq!(
+            String::from_utf8(output).unwrap(),
+            "color_format\tRGBA\nback_color\tsystem.background\ntext_color\t(inherited)\n"
         );
     }
 
