@@ -218,10 +218,6 @@ void CCandidateList::UpdateUI(const Context& ctx, const Status& status) {
     Show(FALSE);
 }
 
-void CCandidateList::UpdateStyle(const UIStyle& sty) {
-  _ui->style() = sty;
-}
-
 void CCandidateList::UpdateInputPosition(RECT const& rc) {
   _ui->UpdateInputPosition(rc);
 }
@@ -368,14 +364,6 @@ void CCandidateList::_MakeUIWindow() {
 
 void WeaselTSF::_UpdateUI(const Context& ctx, const Status& status) {
   _cand->UpdateUI(ctx, status);
-}
-
-void WeaselTSF::_StartUI() {
-  _cand->StartUI();
-}
-
-void WeaselTSF::_EndUI() {
-  _cand->EndUI();
 }
 
 void WeaselTSF::_ShowUI() {

@@ -7,7 +7,6 @@ license are in fluent/; the original source revision is
 
 | Shortcut | Fluent asset |
 | --- | --- |
-| install | Wrench |
 | update | Arrow Sync |
 | uninstall | Delete |
 | manual | Book Open |

@@ -52,7 +52,6 @@ class UI {
   UICallbackFunc& uiCallback() { return _uiCallback; }
   // compatibility shim for existing call sites
   void SetUICallBack(const UICallbackFunc& func) { _uiCallback = func; }
-  void SetCallback(const UICallbackFunc& func) { _uiCallback = func; }
   bool& InServer() { return in_server_; }
   HWND hwnd();
 

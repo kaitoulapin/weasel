@@ -21,34 +21,6 @@ struct LocalizedLabel {
   const char* en;       // English
 };
 
-enum class UiLang { kHans, kHant, kEnglish };
-
-inline UiLang GetUiLang() {
-  const LANGID id = GetThreadUILanguage();
-  switch (PRIMARYLANGID(id)) {
-    case LANG_CHINESE:
-      if (SUBLANGID(id) == SUBLANG_CHINESE_TRADITIONAL ||
-          SUBLANGID(id) == SUBLANG_CHINESE_HONGKONG ||
-          SUBLANGID(id) == SUBLANG_CHINESE_MACAU)
-        return UiLang::kHant;
-      return UiLang::kHans;
-    default:
-      return UiLang::kEnglish;
-  }
-}
-
-inline const char* Localize(const LocalizedLabel& label) {
-  switch (GetUiLang()) {
-    case UiLang::kHant:
-      return label.zh_hant;
-    case UiLang::kEnglish:
-      return label.en;
-    case UiLang::kHans:
-    default:
-      return label.zh_hans;
-  }
-}
-
 struct StyleChoice {
   const char* value;     // canonical config value (UTF-8)
   LocalizedLabel label;  // display label

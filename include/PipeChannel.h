@@ -132,8 +132,6 @@ class PipeChannel : public PipeChannelBase {
     }
   }
 
-  char* SendBuffer() const { return _GetContext()->buffer.get() + _MsgSize; }
-
   char* ReceiveBuffer() const { return _GetContext()->buffer.get() + _ResSize; }
 
   template <typename _TyHandler>
@@ -195,10 +193,6 @@ class PipeChannel : public PipeChannelBase {
  private:
   inline size_t _SendBufferSizeW() const {
     return (buff_size - _MsgSize) * sizeof(char) / sizeof(wchar_t);
-  }
-
-  inline size_t _ReceiveBufferSizeW() const {
-    return (buff_size - _ResSize) * sizeof(char) / sizeof(wchar_t);
   }
 };
 };  // namespace weasel

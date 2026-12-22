@@ -10,15 +10,6 @@
 #include "Compartment.h"
 #include "ResponseParser.h"
 
-static void error_message(const WCHAR* msg) {
-  static DWORD next_tick = 0;
-  DWORD now = GetTickCount();
-  if (now > next_tick) {
-    next_tick = now + 10000;  // (ms)
-    MessageBox(NULL, msg, get_weasel_ime_name().c_str(), MB_ICONERROR | MB_OK);
-  }
-}
-
 WeaselTSF::WeaselTSF() {
   _cRef = 1;
 
@@ -104,7 +95,6 @@ STDMETHODIMP WeaselTSF::Deactivate() {
   _UninitThreadMgrEventSink();
 
   _UninitKeyEventSink();
-  _UninitPreservedKey();
 
   _UninitLanguageBar();
 
@@ -123,10 +113,9 @@ STDMETHODIMP WeaselTSF::Deactivate() {
 
 STDMETHODIMP WeaselTSF::ActivateEx(ITfThreadMgr* pThreadMgr,
                                    TfClientId tfClientId,
-                                   DWORD dwFlags) {
+                                   DWORD /*dwFlags*/) {
   LoadWeaselLogLevelFromRegistry();
   com_ptr<ITfDocumentMgr> pDocMgrFocus;
-  _activateFlags = dwFlags;
 
   _pThreadMgr = pThreadMgr;
   _tfClientId = tfClientId;
@@ -147,9 +136,6 @@ STDMETHODIMP WeaselTSF::ActivateEx(ITfThreadMgr* pThreadMgr,
   //	some app might init failed because it not provide DisplayAttributeInfo,
   // like some opengl stuff
   _InitDisplayAttributeGuidAtom();
-
-  if (!_InitPreservedKey())
-    goto ExitError;
 
   if (!_InitLanguageBar())
     goto ExitError;
@@ -226,7 +212,7 @@ STDMETHODIMP WeaselTSF::OnActivated(REFCLSID clsid,
 
 void WeaselTSF::_Reconnect() {
   m_client.Disconnect();
-  m_client.Connect(NULL);
+  m_client.Connect();
   m_client.StartSession();
   weasel::ResponseParser parser(NULL, NULL, &_status, NULL, &_cand->style());
   bool ok = m_client.GetResponseData(std::ref(parser));

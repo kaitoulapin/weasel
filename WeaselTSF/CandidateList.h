@@ -48,7 +48,6 @@ class CCandidateList : public ITfIntegratableCandidateListUIElement,
 
   /* Update */
   void UpdateUI(const weasel::Context& ctx, const weasel::Status& status);
-  void UpdateStyle(const weasel::UIStyle& sty);
   void UpdateInputPosition(RECT const& rc);
   void Destroy();
   void DestroyAll();
@@ -70,8 +69,7 @@ class CCandidateList : public ITfIntegratableCandidateListUIElement,
   HWND _GetActiveWnd();
   HRESULT _UpdateUIElement();
 
-  // for CCandidateList::EndUI(), after ending composition ||
-  // WeaselTSF::_EndUI()
+  // Dispose the window after composition ends.
   void _DisposeUIWindow();
   // for CCandidateList::Destroy(), when inputing app exit
   void _DisposeUIWindowAll();

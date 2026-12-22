@@ -137,8 +137,6 @@ class WeaselTSF : public ITfTextInputProcessorEx,
 
   /* UI */
   void _UpdateUI(const weasel::Context& ctx, const weasel::Status& status);
-  void _StartUI();
-  void _EndUI();
   void _ShowUI();
   void _HideUI();
   com_ptr<ITfContext> _GetUIContextDocument();
@@ -176,9 +174,6 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   void _UninitKeyEventSink();
   void _ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten);
 
-  BOOL _InitPreservedKey();
-  void _UninitPreservedKey();
-
   BOOL _InitLanguageBar();
   void _UninitLanguageBar();
   void _UpdateLanguageBar(weasel::Status stat);
@@ -195,10 +190,6 @@ class WeaselTSF : public ITfTextInputProcessorEx,
 
   void _Reconnect();
   std::wstring _GetRootDir();
-
-  bool isImmersive() const {
-    return (_activateFlags & TF_TMF_IMMERSIVEMODE) != 0;
-  }
 
   com_ptr<ITfThreadMgr> _pThreadMgr;
   TfClientId _tfClientId;
@@ -228,7 +219,6 @@ class WeaselTSF : public ITfTextInputProcessorEx,
 
   /* Weasel Related */
   weasel::Client m_client;
-  DWORD _activateFlags;
 
   /* IME status */
   weasel::Status _status;

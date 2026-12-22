@@ -33,13 +33,5 @@ static inline BOOL IsWinVersionGreaterThan(DWORD dwMajorVersion, DWORD dwMinorVe
 		return false;
 }
 
-static inline BOOL IsBlurAvailable()
-{
-	OSVERSIONINFOEXW ovi = { sizeof ovi };
-	GetVersionEx2((LPOSVERSIONINFOW)&ovi);
-	return (ovi.dwMajorVersion >= 10 && ovi.dwBuildNumber <= 22000);
-}
-
 // Use WinBlue for Windows 8.1
 #define IsWindowsBlueOrLaterEx() IsWinVersionGreaterThan(6, 3)
-#define IsWindows10OrGreaterEx() IsWinVersionGreaterThan(10, 0)

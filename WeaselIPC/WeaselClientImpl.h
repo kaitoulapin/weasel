@@ -9,7 +9,7 @@ class ClientImpl {
   ClientImpl();
   ~ClientImpl();
 
-  bool Connect(ServerLauncher const& launcher);
+  bool Connect();
   void Disconnect();
   void ShutdownServer();
   void StartSession();
@@ -35,13 +35,11 @@ class ClientImpl {
 
   LRESULT _SendMessage(WEASEL_IPC_COMMAND Msg, DWORD wParam, DWORD lParam);
 
-  bool _Connected() const { return channel.Connected(); }
   bool _Active() const { return channel.Connected() && session_id != 0; }
 
  private:
   UINT session_id;
   std::wstring app_name;
-  bool is_ime;
 
   PipeChannel<PipeMessage> channel;
 };

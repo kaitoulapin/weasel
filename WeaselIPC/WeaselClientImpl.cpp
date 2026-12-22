@@ -4,23 +4,13 @@
 
 using namespace weasel;
 
-ClientImpl::ClientImpl()
-    : session_id(0), channel(GetPipeName()), is_ime(false) {
+ClientImpl::ClientImpl() : session_id(0), channel(GetPipeName()) {
   _InitializeClientInfo();
 }
 
 ClientImpl::~ClientImpl() {
   if (channel.Connected())
     Disconnect();
-}
-
-// http://stackoverflow.com/questions/557081/how-do-i-get-the-hmodule-for-the-currently-executing-code
-HMODULE GetCurrentModule() {  // NB: XP+ solution!
-  HMODULE hModule = NULL;
-  GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-                    (LPCTSTR)GetCurrentModule, &hModule);
-
-  return hModule;
 }
 
 void ClientImpl::_InitializeClientInfo() {
@@ -34,14 +24,9 @@ void ClientImpl::_InitializeClientInfo() {
   else
     app_name = path;
   to_lower(app_name);
-  // determine client type
-  GetModuleFileName(GetCurrentModule(), exe_path, MAX_PATH);
-  path = exe_path;
-  to_lower(path);
-  is_ime = ends_with(path, L".ime");
 }
 
-bool ClientImpl::Connect(ServerLauncher const& launcher) {
+bool ClientImpl::Connect() {
   return channel.Connect();
 }
 
@@ -185,7 +170,7 @@ bool ClientImpl::GetResponseData(ResponseHandler const& handler) {
 bool ClientImpl::_WriteClientInfo() {
   channel << L"action=session\n";
   channel << L"session.client_app=" << app_name.c_str() << L"\n";
-  channel << L"session.client_type=" << (is_ime ? L"ime" : L"tsf") << L"\n";
+  channel << L"session.client_type=tsf\n";
   channel << L".\n";
   return true;
 }
@@ -208,8 +193,8 @@ Client::~Client() {
     delete m_pImpl;
 }
 
-bool Client::Connect(ServerLauncher launcher) {
-  return m_pImpl->Connect(launcher);
+bool Client::Connect() {
+  return m_pImpl->Connect();
 }
 
 void Client::Disconnect() {
