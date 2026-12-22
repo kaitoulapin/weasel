@@ -13,6 +13,8 @@ if ($env:GITHUB_ACTIONS -ne 'true') {
 $tipWeasel = '0804:{A3F4CDED-B1E9-41EE-9CA6-7B4D0DE6CB0A}{3D02CAB6-2B8E-4781-BA20-1C9267529467}'
 $tipPinyin = '0804:{81D4E9C9-1D3B-41BC-9E6C-4B40BF79E35E}{FA550B04-5AD7-411F-A5AC-CA038EC515D7}'
 $registryPath = 'HKLM:\SOFTWARE\WOW6432Node\Rime\Weasel'
+$machineEnvironment = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
+$pathOwnerKey = 'HKLM:\SOFTWARE\Rime\Weasel\Installer'
 
 function Write-SetupDiagnostics([int]$RootPid, [string]$LogPath) {
   try {
@@ -56,6 +58,26 @@ function Invoke-Setup([string]$Path, [string]$Arguments) {
     throw ('Setup failed with exit code ' + $process.ExitCode)
   }
   Write-Output 'Setup completed.'
+}
+
+function Get-MachinePath {
+  (Get-Item -LiteralPath $machineEnvironment).GetValue(
+    'Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+}
+
+function Add-PathEntry([string]$Path, [string]$Entry) {
+  if ($Path -eq '') { return $Entry }
+  return "$Path;$Entry"
+}
+
+function Assert-MachinePath([string]$Expected) {
+  $actual = Get-MachinePath
+  if ($actual -cne $Expected) {
+    throw ("System PATH differs from expected. Expected '$Expected'; actual '$actual'.")
+  }
+  if ((Get-Item -LiteralPath $machineEnvironment).GetValueKind('Path') -ne $originalPathKind) {
+    throw 'Installer changed the PATH registry value type.'
+  }
 }
 
 function Get-LanguageState($languages = (Get-WinUserLanguageList)) {
@@ -253,6 +275,9 @@ function Assert-SettingsShortcut([string]$Directory) {
   throw 'The Start menu Settings shortcut was not installed.'
 }
 
+$originalMachinePath = Get-MachinePath
+$originalPathKind = (Get-Item -LiteralPath $machineEnvironment).GetValueKind('Path')
+$pathSentinel = "$env:SystemDrive\weasel CI PATH fixture $([guid]::NewGuid())"
 $originalLanguages = Get-WinUserLanguageList
 $originalDisplayLanguage = Get-WinUILanguageOverride
 $originalInputMethod = Get-WinDefaultInputMethodOverride
@@ -271,6 +296,10 @@ try {
     throw 'The clean-install test unexpectedly has saved Weasel preferences.'
   }
   Invoke-Setup $Installer '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'
+  Assert-MachinePath $originalMachinePath
+  if (Test-Path -LiteralPath $pathOwnerKey) {
+    if ((Get-ItemProperty $pathOwnerKey -ErrorAction SilentlyContinue).OwnedPathEntry) { throw 'PATH was enabled by default.' }
+  }
   if ((Get-ItemProperty 'HKCU:\Software\Rime\Weasel').Profile -ne 'hans') {
     throw 'A clean silent install did not save the default profile.'
   }
@@ -357,13 +386,36 @@ try {
 
     $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'
     if ($tips.Count -eq 2) {
-      $arguments += ' /LANG=ja /USERDIR="' + $customUserDir + '" /DISPLAYLANGUAGE=en-US'
+      $arguments += ' /MERGETASKS=addpath /LANG=ja /USERDIR="' + $customUserDir + '" /DISPLAYLANGUAGE=en-US'
       $expectedSettings = 'Weasel 入力メソッド\Weasel 設定.lnk'
     } else {
       $arguments += ' /LANG=ko'
       $expectedSettings = 'Weasel 입력기\Weasel 설정.lnk'
     }
     Invoke-Setup $Installer $arguments
+    if ($tips.Count -eq 2) {
+      Assert-MachinePath (Add-PathEntry $originalMachinePath $installDirectory)
+      if ((Get-ItemProperty $pathOwnerKey).OwnedPathEntry -cne $installDirectory) {
+        throw 'Installer did not record ownership of the PATH entry.'
+      }
+      # A later PATH edit must survive deselection and uninstall.
+      (Get-Item -LiteralPath $machineEnvironment).SetValue('Path',
+          (Add-PathEntry (Get-MachinePath) $pathSentinel), $originalPathKind)
+      $pathWithWeasel = Add-PathEntry (Add-PathEntry $originalMachinePath $installDirectory) $pathSentinel
+      $pathWithoutWeasel = Add-PathEntry $originalMachinePath $pathSentinel
+      $oldProcessPath = $env:Path
+      try {
+        $env:Path = [Environment]::ExpandEnvironmentVariables((Get-MachinePath))
+        if ((Get-Command weasel-config.exe -ErrorAction Stop).Source -ine (Join-Path $installDirectory 'weasel-config.exe')) {
+          throw 'PATH did not expose the installed command-line tool.'
+        }
+        & weasel-config.exe --version
+        if ($LASTEXITCODE -ne 0) { throw 'PATH-resolved CLI failed.' }
+      } finally { $env:Path = $oldProcessPath }
+    } else {
+      # This upgrade does not pass a PATH task override; it must inherit it.
+      Assert-MachinePath $pathWithWeasel
+    }
     if (!(Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('CommonPrograms')) $expectedSettings))) {
       throw ('Missing localized Settings shortcut: ' + $expectedSettings)
     }
@@ -448,7 +500,15 @@ try {
       }
 
       if ($action -eq 'upgrade') {
-        Invoke-Setup $Installer '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'
+        Invoke-Setup $Installer '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /MERGETASKS=!addpath'
+        Assert-MachinePath $pathWithoutWeasel
+        if ((Get-ItemProperty $pathOwnerKey -ErrorAction SilentlyContinue).OwnedPathEntry) {
+          throw 'Deselecting PATH did not remove its ownership marker.'
+        }
+        # Select it in a subsequent upgrade again so the uninstaller exercises
+        # the same owned-entry removal with an unrelated PATH edit.
+        Invoke-Setup $Installer '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /MERGETASKS=addpath'
+        Assert-MachinePath (Add-PathEntry $pathWithoutWeasel $installDirectory)
         if ((Get-LanguageState) -ne $expected) {
           throw 'Legacy cleanup changed the existing TSF input methods.'
         }
@@ -456,6 +516,7 @@ try {
         $uninstaller = @(Get-ChildItem -LiteralPath $installDirectory -Filter 'unins*.exe' -File)
         if ($uninstaller.Count -ne 1) { throw 'The Inno Setup uninstaller was not found.' }
         Invoke-Setup $uninstaller[0].FullName '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+        Assert-MachinePath $pathWithoutWeasel
         if (!(Test-Path -LiteralPath (Join-Path $customUserDir 'build\default.yaml'))) {
           throw 'Uninstall removed the custom user data directory.'
         }
@@ -503,6 +564,7 @@ try {
   }
 
 } finally {
+  (Get-Item -LiteralPath $machineEnvironment).SetValue('Path', $originalMachinePath, $originalPathKind)
   Set-WinUserLanguageList $originalLanguages -Force
   if ($null -eq $originalDisplayLanguage) {
     Set-WinUILanguageOverride

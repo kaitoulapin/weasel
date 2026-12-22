@@ -21,6 +21,8 @@ AppSupportURL=https://rime.im/docs/
 DefaultDirName={code:DefaultInstallDir}
 DefaultGroupName={cm:GroupName}
 UsePreviousGroup=no
+UsePreviousTasks=yes
+ChangesEnvironment=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
 SetupArchitecture=x64
@@ -187,6 +189,21 @@ zhcn.StartMenu=创建开始菜单快捷方式
 zhtw.StartMenu=建立開始功能表捷徑
 ja.StartMenu=スタートメニューにショートカットを作成する
 ko.StartMenu=시작 메뉴에 바로 가기 만들기
+en.AddPath=Add Weasel to PATH (enable command-line tools)
+zhcn.AddPath=将小狼毫加入 PATH（启用命令行工具）
+zhtw.AddPath=將小狼毫加入 PATH（啟用命令列工具）
+ja.AddPath=Weasel を PATH に追加する（コマンドラインツールを有効にする）
+ko.AddPath=Weasel을 PATH에 추가(명령줄 도구 사용)
+en.UnsafePathDirectory=Adding to system PATH is only supported in the standard Program Files installation directory. Deselect the PATH task or use the standard directory.
+zhcn.UnsafePathDirectory=仅标准 Program Files 安装目录支持加入系统 PATH。请取消选择 PATH 任务或使用标准目录。
+zhtw.UnsafePathDirectory=僅標準 Program Files 安裝目錄支援加入系統 PATH。請取消選擇 PATH 任務或使用標準目錄。
+ja.UnsafePathDirectory=システム PATH への追加は標準の Program Files インストール先のみ対応しています。PATH タスクを解除するか標準のフォルダーを使用してください。
+ko.UnsafePathDirectory=시스템 PATH 추가는 표준 Program Files 설치 폴더만 지원합니다. PATH 작업을 해제하거나 표준 폴더를 사용하세요.
+en.PathOperationFailed=The system PATH could not be updated. See the installation log.
+zhcn.PathOperationFailed=无法更新系统 PATH，请检查安装日志。
+zhtw.PathOperationFailed=無法更新系統 PATH，請檢查安裝記錄。
+ja.PathOperationFailed=システム PATH を更新できませんでした。インストールログを確認してください。
+ko.PathOperationFailed=시스템 PATH를 업데이트하지 못했습니다. 설치 로그를 확인하세요.
 en.AutoUpdate=Automatically check for updates
 zhcn.AutoUpdate=自动检查版本更新
 zhtw.AutoUpdate=自動檢查版本更新
@@ -206,6 +223,7 @@ ko.OperationFailed=Weasel 작업에 실패했습니다. 설치 로그를 확인�
 [Tasks]
 Name: "startmenu"; Description: "{cm:StartMenu}"
 Name: "autoupdate"; Description: "{cm:AutoUpdate}"; Check: ShouldOfferAutoUpdate
+Name: "addpath"; Description: "{cm:AddPath}"; Flags: unchecked
 
 [Files]
 Source: "WeaselServer.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -275,6 +293,8 @@ var
   OriginalUserDir, DefaultUserDir, ForcedUserDir, ForcedDisplayLanguage: String;
   OriginalDisplayLanguage: Integer;
   ResetUserDir: Boolean;
+
+#include "install-path.iss"
 
 function GetUserDefaultUILanguage: Word;
   external 'GetUserDefaultUILanguage@kernel32.dll stdcall';
@@ -712,6 +732,12 @@ var
   Error: String;
 begin
   Result := True;
+  if (CurPageID = wpSelectTasks) and WizardIsTaskSelected('addpath') and
+     not StandardPathDirectory(WizardDirValue) then begin
+    SuppressibleMsgBox(CustomMessage('UnsafePathDirectory'), mbError, MB_OK, IDOK);
+    Result := False;
+    Exit;
+  end;
   if CurPageID = ProfilePage.ID then begin
     Error := ValidateInputSettings;
     if Error <> '' then begin
@@ -731,6 +757,10 @@ begin
   end;
   Result := ValidateInputSettings;
   if Result <> '' then Exit;
+  if WizardIsTaskSelected('addpath') and not StandardPathDirectory(WizardDirValue) then begin
+    Result := CustomMessage('UnsafePathDirectory');
+    Exit;
+  end;
   StopServer(WizardDirValue);
 end;
 
@@ -808,6 +838,14 @@ begin
     RaiseException(CustomMessage('OperationFailed'));
     Exit;
   end;
+  if WizardIsTaskSelected('addpath') then
+    SetupFailed := not AddOwnedPath(Root)
+  else
+    SetupFailed := not RemoveOwnedPath(Root);
+  if SetupFailed then begin
+    RaiseException(CustomMessage('PathOperationFailed'));
+    Exit;
+  end;
   RetireNsis(Root);
   RemoveLegacyShortcuts;
   if WizardIsTaskSelected('startmenu') then begin
@@ -849,6 +887,10 @@ begin
     StopServer(Root);
     if not RunProcess(Root, 'weasel-config.exe', 'setup uninstall') then begin
       SuppressibleMsgBox(CustomMessage('OperationFailed'), mbError, MB_OK, IDOK);
+      Abort;
+    end;
+    if not RemoveOwnedPath(Root) then begin
+      SuppressibleMsgBox(CustomMessage('PathOperationFailed'), mbError, MB_OK, IDOK);
       Abort;
     end;
   end;

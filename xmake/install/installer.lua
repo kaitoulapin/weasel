@@ -50,7 +50,7 @@ task("installer")
           os.mkdir(path.directory(dst))
           os.cp(src, dst)
         end
-        for _, file in ipairs({"install.iss",
+        for _, file in ipairs({"install.iss", "install-path.iss",
           "COPYING-WinSparkle.txt",
           "COPYING-WinSparkle-expat.txt", "data/weasel.yaml",
           "weasel.dll", "weaselx64.dll", "weasel-config-ui.exe"}) do

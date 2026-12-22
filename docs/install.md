@@ -74,6 +74,14 @@ Japanese and Korean. To select its own language explicitly use
 language.
 
 For unattended installation use /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-.
+The optional **Add Weasel to PATH** task is unchecked on a fresh installation.
+Each upgrade shows the task again and inherits its last selection; deselecting
+it removes only the path the installer previously added. It is available for
+the standard Program Files installation directory, not arbitrary custom paths.
+For unattended upgrades use `/MERGETASKS=addpath` to enable or
+`/MERGETASKS=!addpath` to disable it without changing other tasks. Start a new
+terminal to use `weasel-config.exe` and `rime-install.exe` by name.
+
 Automatic update checks are selected by default on a fresh installation;
 upgrades preserve the saved choice, including migrating the previous Inno DWORD to the REG_SZ format required by WinSparkle.
 Existing saved input-region and user-directory preferences are preserved. On a
