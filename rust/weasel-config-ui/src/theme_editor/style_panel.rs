@@ -33,6 +33,102 @@ fn choice_label(value: &str) -> String {
     tr(&format!("style-choice-{}", value.replace(['_', '+'], "-")))
 }
 
+/// Missing values remain inherited; clicking an unset switch explicitly
+/// enables it. Reverting the field restores the inherited value.
+fn boolean_state(value: &str) -> Option<bool> {
+    value.parse().ok()
+}
+
+fn next_boolean_value(value: &str) -> &'static str {
+    if boolean_state(value) == Some(true) {
+        "false"
+    } else {
+        "true"
+    }
+}
+
+fn boolean_switch(
+    field: StyleField,
+    value: &str,
+    busy: bool,
+    p: &Palette,
+    cx: &Context<ThemeEditor>,
+) -> impl IntoElement {
+    let checked = boolean_state(value);
+    let on = checked == Some(true);
+    let status = match checked {
+        Some(true) => choice_label("true"),
+        Some(false) => choice_label("false"),
+        None if value.is_empty() => tr("theme-color-inherited"),
+        None => tr("style-value-invalid"),
+    };
+    let (track, border, thumb) = if busy {
+        (p.disabled_fill, p.disabled_outline, p.disabled_text)
+    } else if on {
+        (p.accent, p.accent, p.on_accent)
+    } else {
+        (p.surface, p.muted, p.muted)
+    };
+    div()
+        .flex()
+        .items_center()
+        .flex_none()
+        .gap_3()
+        .child(
+            div()
+                .text_sm()
+                .text_color(if busy { p.disabled_text } else { p.fg })
+                .child(status.clone()),
+        )
+        .child(
+            div()
+                .id("global-style-switch")
+                .accessibility_id("global-style-switch")
+                .role(gpui::Role::Switch)
+                .aria_label(format!("{} ({status})", field_label(field.key)))
+                .aria_toggled(match checked {
+                    Some(true) => gpui::Toggled::True,
+                    Some(false) => gpui::Toggled::False,
+                    None => gpui::Toggled::Mixed,
+                })
+                .w(px(40.))
+                .h(px(20.))
+                .flex_none()
+                .flex()
+                .items_center()
+                .px(px(3.))
+                .rounded_full()
+                .border_1()
+                .border_color(border)
+                .bg(track)
+                .when(on, |el| el.justify_end())
+                .when(checked.is_none(), |el| el.justify_center())
+                .when(!busy, |el| {
+                    el.focusable()
+                        .tab_stop(true)
+                        .focus_visible(|style| style.border_color(p.fg))
+                        .cursor_pointer()
+                        .when(!on, |el| el.hover(|style| style.bg(p.hover)))
+                        .on_click(cx.listener(|state, _, _, cx| {
+                            if !state.busy
+                                && state.global_mode
+                                && state
+                                    .style
+                                    .field()
+                                    .is_some_and(|field| field.kind == StyleKind::Boolean)
+                            {
+                                let next = next_boolean_value(state.style.input.value());
+                                state.style.set_value(next.into());
+                                state.preview_pending = true;
+                                state.error = None;
+                                cx.notify();
+                            }
+                        }))
+                })
+                .child(div().size(px(12.)).rounded_full().bg(thumb)),
+        )
+}
+
 impl StyleEditor {
     pub(super) fn new(cx: &mut Context<ThemeEditor>) -> Self {
         Self {
@@ -256,31 +352,51 @@ impl StyleEditor {
             .rounded_md()
             .border_1()
             .border_color(p.outline)
-            .bg(p.card_fill)
-            .child(
+            .bg(p.card_fill);
+        let title = div()
+            .text_size(px(16.))
+            .whitespace_normal()
+            .child(field_label(field.key));
+        let key = div()
+            .text_sm()
+            .text_color(p.muted)
+            .whitespace_normal()
+            .child(field.key);
+        if field.kind == StyleKind::Boolean {
+            card = card.child(
                 div()
-                    .text_size(px(16.))
-                    .whitespace_normal()
-                    .child(field_label(field.key)),
-            )
-            .child(div().text_sm().text_color(p.muted).child(field.key))
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(p.muted)
-                    .child(tr(match field.kind {
-                        StyleKind::Boolean => "style-type-boolean",
-                        StyleKind::Integer => "style-type-integer",
-                        StyleKind::Text => "style-type-text",
-                        StyleKind::Choice(_) => "style-type-choice",
-                    })),
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap_3()
+                            .child(title)
+                            .child(key),
+                    )
+                    .child(boolean_switch(field, self.input.value(), busy, p, cx)),
             );
-        let choices = match field.kind {
-            StyleKind::Boolean => Some(&["true", "false"][..]),
-            StyleKind::Choice(values) => Some(values),
-            _ => None,
-        };
-        if let Some(choices) = choices {
+        } else {
+            card = card
+                .child(title)
+                .child(key)
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(p.muted)
+                        .child(tr(match field.kind {
+                            StyleKind::Boolean => "style-type-boolean",
+                            StyleKind::Integer => "style-type-integer",
+                            StyleKind::Text => "style-type-text",
+                            StyleKind::Choice(_) => "style-type-choice",
+                        })),
+                );
+        }
+        if let StyleKind::Choice(choices) = field.kind {
             let mut buttons = div().flex().flex_wrap().gap_2();
             for (index, value) in choices.iter().copied().enumerate() {
                 let name = choice_label(value);
@@ -310,7 +426,7 @@ impl StyleEditor {
                 ));
             }
             card = card.child(buttons);
-        } else {
+        } else if field.kind != StyleKind::Boolean {
             let focused = self.focus.is_focused(window) && window.is_window_active();
             let view = cx.weak_entity();
             card = card.child(
@@ -434,6 +550,17 @@ impl StyleEditor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn boolean_switch_preserves_unset_state_and_toggles_valid_values() {
+        assert_eq!(boolean_state("true"), Some(true));
+        assert_eq!(boolean_state("false"), Some(false));
+        assert_eq!(boolean_state(""), None);
+        assert_eq!(boolean_state("invalid"), None);
+        assert_eq!(next_boolean_value("true"), "false");
+        assert_eq!(next_boolean_value("false"), "true");
+        assert_eq!(next_boolean_value(""), "true");
+    }
 
     #[test]
     fn style_list_is_alphabetical_and_retains_all_field_definitions() {
