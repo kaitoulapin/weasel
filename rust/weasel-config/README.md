@@ -9,7 +9,7 @@ locks through librime shutdown and server resume.
 This internal crate also owns the maintenance IPC and the weasel-config.exe
 entry point. Settings links the library directly.
 
-See ../../CONFIG-CLI.md for commands and Xmake build instructions.
+See [configuration CLI](../../docs/config-cli.md) for commands and [build instructions](../../docs/install.md).
 
 The crate uses the published rime-api-xbuild package.
 Xmake supplies its librime SDK to Cargo so that the native

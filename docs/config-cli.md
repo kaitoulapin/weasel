@@ -1,6 +1,6 @@
 # Weasel configuration CLI
 
-For the experimental graphical app, see [Weasel settings UI](CONFIG-UI.md).
+For the experimental graphical app, see [Weasel settings UI](config-ui.md).
 
 Build with Xmake (this branch requires the Rust MSVC toolchain):
 

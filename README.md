@@ -23,6 +23,8 @@
 
 本分支目前支援 x64 Windows 11 或更新版本。
 
+源碼倉庫文檔：[構建與打包](docs/install.md)、[配置命令行](docs/config-cli.md)、[配置界面](docs/config-ui.md)、[系統配色](docs/system-theme-colors.md)。
+
 初次安裝時，安裝程序將顯示「安裝選項」對話框。
 
 若要將【小狼毫】註冊到繁體中文（臺灣）鍵盤佈局，請在「輸入語言」欄選擇「中文（臺灣）」，再點擊「安裝」按鈕。
