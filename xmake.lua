@@ -18,11 +18,10 @@ if boost_root and boost_root ~= "" and os.isdir(path.join(boost_root, "boost")) 
   add_includedirs(boost_root)
   add_linkdirs(path.join(boost_root, "stage", "lib"))
 else
-  add_requires("boost 1.84.0", {system = false, configs = {
-    filesystem = false, serialization = true, thread = true
+  add_requires("boost 1.92.0", {system = false, configs = {
+    cmake = true, filesystem = false, serialization = true, thread = true
   }})
   add_packages("boost")
-  add_rules("weasel.boost-wide-serialization")
 end
 
 includes("xmake/packages.lua", "xmake/version/sync-version.lua", "xmake/install/installer.lua", "xmake/lint/format.lua", "xmake/packages/plum.lua")
