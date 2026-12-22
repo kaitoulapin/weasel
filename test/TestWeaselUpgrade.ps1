@@ -54,6 +54,32 @@ function Get-LanguageState($languages = (Get-WinUserLanguageList)) {
     }) -join ';'
 }
 
+function Assert-InstalledDocs([string]$Directory) {
+  $docs = Join-Path $Directory 'docs'
+  foreach ($name in @('LICENSE.txt', 'README.txt', 'COPYING-plum-rs.txt',
+                      'COPYING-WinSparkle.txt', 'COPYING-WinSparkle-expat.txt')) {
+    if (!(Test-Path -LiteralPath (Join-Path $docs $name) -PathType Leaf) -or
+        (Test-Path -LiteralPath (Join-Path $Directory $name))) {
+      throw ('Incorrect installed documentation layout: ' + $name)
+    }
+  }
+
+  $programs = [Environment]::GetFolderPath('CommonPrograms')
+  $shell = New-Object -ComObject WScript.Shell
+  foreach ($name in @('Weasel\Weasel Manual.lnk',
+                      '小狼毫输入法\【小狼毫】说明书.lnk',
+                      '小狼毫輸入法\【小狼毫】說明書.lnk')) {
+    $shortcut = Join-Path $programs $name
+    if (Test-Path -LiteralPath $shortcut) {
+      if ($shell.CreateShortcut($shortcut).TargetPath -ine (Join-Path $docs 'README.txt')) {
+        throw 'The manual shortcut does not target docs\README.txt.'
+      }
+      return
+    }
+  }
+  throw 'The Start menu manual shortcut was not installed.'
+}
+
 $originalLanguages = Get-WinUserLanguageList
 $originalDisplayLanguage = Get-WinUILanguageOverride
 $originalInputMethod = Get-WinDefaultInputMethodOverride
@@ -73,9 +99,9 @@ try {
 
   $installDirectory = (Get-ItemProperty $registryPath).WeaselRoot
   $plum = Join-Path $installDirectory 'rime-install.exe'
-  if (!(Test-Path -LiteralPath $plum) -or
-      !(Test-Path -LiteralPath (Join-Path $installDirectory 'COPYING-plum-rs.txt'))) {
-    throw 'The independent plum-rs executable or license was not installed.'
+  Assert-InstalledDocs $installDirectory
+  if (!(Test-Path -LiteralPath $plum)) {
+    throw 'The independent plum-rs executable was not installed.'
   }
   $plumVersion = & $plum --version
   if ($LASTEXITCODE -ne 0 -or $plumVersion -notmatch '^rime-install \d+\.\d+\.\d+$') {
@@ -145,6 +171,7 @@ try {
     $inputMethod = Get-WinDefaultInputMethodOverride
 
     Invoke-Setup $Installer '/S'
+    Assert-InstalledDocs (Get-ItemProperty $registryPath).WeaselRoot
 
     if ((Get-LanguageState) -ne $expected) {
       throw ('Upgrade changed input methods. Before: ' + $expected +

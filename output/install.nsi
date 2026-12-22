@@ -112,6 +112,16 @@ LangString AUTOCHKUPDATE ${LANG_ENGLISH} "Automatically check for updates?"
 
 ;--------------------------------
 
+; Remove only the documents installed by Weasel, not arbitrary user files.
+!macro RemoveInstalledDocs ROOT
+  Delete "${ROOT}\docs\LICENSE.txt"
+  Delete "${ROOT}\docs\README.txt"
+  Delete "${ROOT}\docs\COPYING-plum-rs.txt"
+  Delete "${ROOT}\docs\COPYING-WinSparkle.txt"
+  Delete "${ROOT}\docs\COPYING-WinSparkle-expat.txt"
+  RMDir  "${ROOT}\docs"
+!macroend
+
 Function .onInit
   ; if not version >= 8.1, quit and MessageBox(if not silent)
   ${IfNot} ${AtLeastWin8.1}
@@ -179,6 +189,7 @@ call_uninstaller:
   Delete  "$R1\data\opencc\*.*"
   Delete  "$R1\data\*.*"
   Delete  "$R1\*.*"
+  !insertmacro RemoveInstalledDocs $R1
   RMDir   "$R1\data\opencc"
   RMDir   "$R1\data"
   RMDir   "$R1"
@@ -225,9 +236,13 @@ Section "Weasel"
   RMDir /r $TEMP\weasel-backup
 
 program_files:
+  SetOutPath "$INSTDIR\docs"
   File "LICENSE.txt"
   File "README.txt"
   File "COPYING-plum-rs.txt"
+  File "COPYING-WinSparkle.txt"
+  File "COPYING-WinSparkle-expat.txt"
+  SetOutPath $INSTDIR
   ${If} ${IsNativeARM64}
     File "plum-rs\arm64\rime-install.exe"
   ${ElseIf} ${IsNativeAMD64}
@@ -237,8 +252,6 @@ program_files:
   ${EndIf}
   File "start_service.bat"
   File "stop_service.bat"
-  File "COPYING-WinSparkle.txt"
-  File "COPYING-WinSparkle-expat.txt"
   File "weasel.dll"
   ${If} ${RunningX64}
     File "weaselx64.dll"
@@ -365,7 +378,7 @@ SectionEnd
 Section "Start Menu Shortcuts"
   SetShellVarContext all
   CreateDirectory "$SMPROGRAMS\$(DISPLAYNAME)"
-  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORMANUAL).lnk" "$INSTDIR\README.txt"
+  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORMANUAL).lnk" "$INSTDIR\docs\README.txt"
   ${If} ${FileExists} "$INSTDIR\weasel-config-ui.exe"
     SetOutPath $INSTDIR
     CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSETTING).lnk" "$INSTDIR\weasel-config-ui.exe" "" "$INSTDIR\weasel-config-ui.exe" 0
@@ -410,6 +423,7 @@ Section "Uninstall"
   Delete  "$INSTDIR\data\opencc\*.*"
   Delete  "$INSTDIR\data\*.*"
   Delete  "$INSTDIR\*.*"
+  !insertmacro RemoveInstalledDocs $INSTDIR
   RMDir  "$INSTDIR\data\opencc"
   RMDir  "$INSTDIR\data"
   RMDir  "$INSTDIR"
