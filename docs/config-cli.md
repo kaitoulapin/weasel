@@ -50,6 +50,8 @@ weasel-config language reset
 weasel-config update status
 weasel-config update enable
 weasel-config update disable
+weasel-config update channel get
+weasel-config update channel set <release|testing>
 weasel-config input-toggle get
 weasel-config input-toggle set <ascii|ime>
 weasel-config profile list
@@ -127,6 +129,9 @@ Automatic update checks use the existing WinSparkle per-user preference.
 `update status` prints `enabled` or `disabled`; `enable` and `disable` save
 the preference without downloading updates or entering maintenance mode.
 Restart WeaselServer to apply the new setting.
+The update channel replaces the old WeaselSetup /release and /testing
+options. It controls the feed used at the next manual check for updates,
+not whether automatic checking is enabled. Release is the default.
 
 The input-toggle command replaces the old WeaselSetup /toggleascii and
 /toggleime options. ASCII (the upstream default) toggles Rime's ASCII mode

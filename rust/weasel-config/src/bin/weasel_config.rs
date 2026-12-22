@@ -330,6 +330,37 @@ enum UpdateCommand {
     Enable,
     /// Disable automatic update checks. Restart WeaselServer to apply.
     Disable,
+    /// Inspect or choose the channel used for manual update checks.
+    Channel {
+        #[command(subcommand)]
+        command: UpdateChannelCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum UpdateChannelCommand {
+    /// Print release (the default) or testing.
+    Get,
+    /// Select the feed for the next manual update check.
+    Set {
+        #[arg(value_enum)]
+        channel: UpdateChannel,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum UpdateChannel {
+    Release,
+    Testing,
+}
+
+impl From<UpdateChannel> for preferences::UpdateChannel {
+    fn from(value: UpdateChannel) -> Self {
+        match value {
+            UpdateChannel::Release => Self::Release,
+            UpdateChannel::Testing => Self::Testing,
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -811,6 +842,14 @@ fn run_operation(
             )?,
             UpdateCommand::Enable => preferences::set_automatic_update_checks(true)?,
             UpdateCommand::Disable => preferences::set_automatic_update_checks(false)?,
+            UpdateCommand::Channel { command } => match command {
+                UpdateChannelCommand::Get => {
+                    writeln!(out, "{}", preferences::update_channel()?.name())?
+                }
+                UpdateChannelCommand::Set { channel } => {
+                    preferences::set_update_channel(channel.into())?
+                }
+            },
         },
         Action::InputToggle { command } => match command {
             InputToggleCommand::Get => {
@@ -1042,6 +1081,33 @@ mod tests {
             ));
         }
         assert!(Cli::try_parse_from(["weasel-config", "update", "toggle"]).is_err());
+    }
+
+    #[test]
+    fn update_channel_cli_accepts_only_the_two_upstream_feeds() {
+        let cli = Cli::try_parse_from(["weasel-config", "update", "channel", "get"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Action::Update {
+                command: UpdateCommand::Channel {
+                    command: UpdateChannelCommand::Get
+                }
+            }
+        ));
+        for (name, expected) in [
+            ("release", preferences::UpdateChannel::Release),
+            ("testing", preferences::UpdateChannel::Testing),
+        ] {
+            let cli =
+                Cli::try_parse_from(["weasel-config", "update", "channel", "set", name]).unwrap();
+            assert!(
+                matches!(cli.command, Action::Update { command: UpdateCommand::Channel { command: UpdateChannelCommand::Set { channel } } }
+                if preferences::UpdateChannel::from(channel) == expected)
+            );
+        }
+        assert!(
+            Cli::try_parse_from(["weasel-config", "update", "channel", "set", "beta"]).is_err()
+        );
     }
 
     #[test]

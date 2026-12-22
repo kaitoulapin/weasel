@@ -20,6 +20,7 @@ use crate::deployer::{process::Exclusive, profile};
 const USER_DIR: &str = "RimeUserDir";
 const LANGUAGE: &str = "Language";
 const CHECK_FOR_UPDATES: &str = "CheckForUpdates";
+const UPDATE_CHANNEL: &str = "UpdateChannel";
 const INPUT_TOGGLE: &str = "ToggleImeOnOpenClose";
 
 struct PreferenceKey {
@@ -263,6 +264,57 @@ pub fn set_automatic_update_checks(enabled: bool) -> io::Result<()> {
     )
 }
 
+/// Upstream manual update feed selection.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UpdateChannel {
+    /// Stable releases (the upstream default).
+    #[default]
+    Release,
+    /// Testing builds.
+    Testing,
+}
+
+impl UpdateChannel {
+    fn from_registry(value: Option<&str>) -> Self {
+        // Match WeaselServerApp::check_update: only "testing" selects the
+        // testing feed; every other value uses the release feed.
+        if value == Some("testing") {
+            Self::Testing
+        } else {
+            Self::Release
+        }
+    }
+
+    /// Stable CLI name and existing registry value.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Release => "release",
+            Self::Testing => "testing",
+        }
+    }
+}
+
+fn read_update_channel(key: &PreferenceKey) -> io::Result<UpdateChannel> {
+    match key.read(UPDATE_CHANNEL) {
+        Ok(value) => Ok(UpdateChannel::from_registry(value.as_deref())),
+        Err(error) if error.raw_os_error() == Some(ERROR_UNSUPPORTED_TYPE.cast_signed()) => {
+            Ok(UpdateChannel::Release)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Return the selected manual update channel without starting a check.
+pub fn update_channel() -> io::Result<UpdateChannel> {
+    read_update_channel(&PreferenceKey::installed())
+}
+
+/// Store the existing upstream feed preference. Server reads the value on
+/// the next manual check for updates.
+pub fn set_update_channel(channel: UpdateChannel) -> io::Result<()> {
+    PreferenceKey::installed().write(UPDATE_CHANNEL, channel.name())
+}
+
 /// Behavior on a Windows TSF keyboard open/close event (usually Ctrl+Space).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum InputToggleMode {
@@ -427,6 +479,30 @@ mod tests {
                 Some(if enabled { "1" } else { "0" })
             );
         }
+    }
+
+    #[test]
+    fn update_channel_matches_native_defaults_and_registry_values() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let fixture = Fixture(PreferenceKey::new(&format!(
+            r"Software\WeaselConfigTest-channel-{}-{nonce}",
+            std::process::id()
+        )));
+        let key = &fixture.0;
+        assert_eq!(read_update_channel(key).unwrap(), UpdateChannel::Release);
+        for channel in [UpdateChannel::Testing, UpdateChannel::Release] {
+            key.write(UPDATE_CHANNEL, channel.name()).unwrap();
+            assert_eq!(read_update_channel(key).unwrap(), channel);
+        }
+        for invalid in ["TESTING", "", "beta", "invalid"] {
+            key.write(UPDATE_CHANNEL, invalid).unwrap();
+            assert_eq!(read_update_channel(key).unwrap(), UpdateChannel::Release);
+        }
+        key.reset(UPDATE_CHANNEL).unwrap();
+        assert_eq!(read_update_channel(key).unwrap(), UpdateChannel::Release);
     }
 
     #[test]

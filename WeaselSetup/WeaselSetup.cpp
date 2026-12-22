@@ -3,10 +3,7 @@
 
 #include "stdafx.h"
 
-#include "resource.h"
 #include "WeaselUtility.h"
-
-#include "SetupUtility.h"
 
 CAppModule _Module;
 
@@ -45,15 +42,6 @@ static int Run(LPTSTR lpCmdLine) {
       return uninstall(silent);
     else
       return RestartAsAdmin(lpCmdLine);
-  }
-
-  if (!wcscmp(L"/testing", lpCmdLine)) {
-    return SetRegKeyValue(HKEY_CURRENT_USER, L"Software\\Rime\\weasel",
-                          L"UpdateChannel", L"testing", REG_SZ);
-  }
-  if (!wcscmp(L"/release", lpCmdLine)) {
-    return SetRegKeyValue(HKEY_CURRENT_USER, L"Software\\Rime\\weasel",
-                          L"UpdateChannel", L"release", REG_SZ);
   }
 
   const bool registration =
