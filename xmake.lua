@@ -49,7 +49,7 @@ if is_arch("arm64") then
 end
 
 if is_arch("x64", "x86", "arm64") then
-  includes("WeaselSetup", "xmake/rust/rust-style.lua", "xmake/rust/config-cli.lua",
+  includes("xmake/rust/rust-style.lua", "xmake/rust/config-cli.lua",
            "test/TestRustStyle", "test/TestSystemTheme", "test/TestConfigMenu")
   includes("RimeWithWeasel", "WeaselIPCServer", "WeaselServer")
 end

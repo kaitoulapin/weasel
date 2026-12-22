@@ -1,12 +1,13 @@
 -- The native bridge shares the real candidate renderer with the server.
 -- Cargo links the native archives into the application; the bridge creates
 -- windows and rendering resources only when the editor requests a preview.
-target("WeaselThemePreview")
+target("weasel-config-ui-native")
   set_kind("static")
   set_policy("build.optimization.lto", is_mode("release"))
   set_default(false)
   set_basename("weasel_theme_preview")
-  add_files("$(projectdir)/WeaselThemePreview/*.cpp")
+  add_files("$(projectdir)/rust/weasel-config-ui/native/*.cpp")
+  add_includedirs("$(projectdir)/rust/weasel-config-ui/native", {public = true})
   add_deps("WeaselUI", "RimeWithWeasel")
   add_packages("weasel-librime-sdk")
   add_rules("weasel.rime-sdk")
@@ -31,7 +32,7 @@ rule("weasel.config-ui")
     end
     -- Cargo already links weasel-core as a Rust dependency of weasel-config.
     -- Do not add the separate C++ consumer's Rust staticlib a second time.
-    local preview = assert(buildtarget:dep("WeaselThemePreview"))
+    local preview = assert(buildtarget:dep("weasel-config-ui-native"))
     local inputs = {}
     for _, dep in ipairs({preview, assert(preview:dep("WeaselUI")), assert(preview:dep("RimeWithWeasel"))}) do
       table.insert(inputs, "file=" .. path.absolute(dep:targetfile()))
@@ -86,7 +87,7 @@ rule_end()
 -- The settings UI is part of the ordinary x64 and ARM64 builds.
 target("weasel-config-ui")
   set_kind("phony")
-  add_deps("WeaselThemePreview", "rime-install")
+  add_deps("weasel-config-ui-native", "rime-install")
   add_packages("weasel-librime-sdk")
   add_rules("weasel.stage-rime-runtime", "weasel.config-ui")
 target_end()

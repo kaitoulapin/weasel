@@ -1,3 +1,12 @@
+-- Native TSF registration is private to the CLI, not a separate executable.
+target("weasel-config-native")
+  set_kind("static")
+  set_default(false)
+  add_files("$(projectdir)/rust/weasel-config/native/setup.cpp")
+  -- Rust's linker consumes ordinary COFF objects, not MSVC LTCG objects.
+  set_policy("build.optimization.lto", false)
+target_end()
+
 -- Cargo CLI with a private native archive for TSF registration.
 -- No ATL, WTL or Boost is needed by the registration code.
 rule("weasel.config-cli")
@@ -27,7 +36,7 @@ rule("weasel.config-cli")
       CARGO_ENCODED_RUSTFLAGS = "-Ctarget-feature=+crt-static",
       LIBRIME_SYS_SDK_DIR = sdk:installdir(),
       WEASEL_BUILD_VERSION = assert(product, "missing Weasel product version"),
-      WEASEL_SETUP_LIB = path.absolute(assert(buildtarget:dep("WeaselSetup")):targetfile())
+      WEASEL_SETUP_LIB = path.absolute(assert(buildtarget:dep("weasel-config-native")):targetfile())
     })})
     if testing then return end
     local built = path.join(cargo_dir, triple, profile == "dev" and "debug" or profile)
@@ -41,7 +50,7 @@ rule_end()
 
 target("weasel-config")
   set_kind("phony")
-  add_deps("WeaselSetup")
+  add_deps("weasel-config-native")
   add_packages("weasel-librime-sdk")
   add_rules("weasel.config-cli")
 target_end()
