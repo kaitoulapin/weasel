@@ -15,6 +15,7 @@ use crate::{
     view::{ButtonStyle, Settings, selection_indicator, themed_button},
 };
 
+mod native_input;
 mod style_panel;
 mod text_edit;
 mod text_field;
@@ -43,6 +44,7 @@ pub(crate) struct ThemeEditor {
     input: TextEdit,
     input_started_with_draft: bool,
     input_focus: FocusHandle,
+    input_geometry: Option<native_input::InputGeometry>,
     caret_visible: bool,
     blink_task: Task<()>,
     _focus_subscriptions: Vec<Subscription>,
@@ -152,6 +154,7 @@ impl ThemeEditor {
             input: TextEdit::default(),
             input_started_with_draft: false,
             input_focus,
+            input_geometry: None,
             caret_visible: false,
             blink_task: Task::ready(()),
             _focus_subscriptions: focus_subscriptions,
@@ -225,6 +228,7 @@ impl ThemeEditor {
             PointerAction::Up if self.input.dragging() => self.input.mouse_up(),
             _ => return false,
         }
+        window.notify_text_selection_changed(&self.input_focus);
         self.restart_blink(cx);
         true
     }
@@ -412,14 +416,17 @@ impl ThemeEditor {
         cx.notify();
     }
 
-    fn input_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn input_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
         match self.input.handle_key(event, cx, InputKind::Color) {
             KeyResult::Unhandled => return,
-            KeyResult::Handled => {}
-            KeyResult::Changed => self.change_input(false),
+            KeyResult::Handled => window.notify_text_selection_changed(&self.input_focus),
+            KeyResult::Changed => {
+                self.change_input(false);
+                window.notify_text_input_changed(&self.input_focus);
+            }
         }
         cx.stop_propagation();
         self.restart_blink(cx);
@@ -943,6 +950,8 @@ impl Render for ThemeEditor {
                     edit: &self.input,
                     focused,
                     caret_visible: self.caret_visible,
+                    focus: &self.input_focus,
+                    view: cx.entity(),
                 },
                 &p,
                 move |action, window, cx| {

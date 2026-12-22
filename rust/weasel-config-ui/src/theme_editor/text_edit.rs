@@ -49,6 +49,7 @@ pub(super) struct TextEdit {
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
     dragging: bool,
+    composition: Option<(Snapshot, Range<usize>)>,
 }
 
 impl TextEdit {
@@ -75,22 +76,26 @@ impl TextEdit {
             anchor: end,
             caret: end,
         };
+        self.composition = None;
         self.undo.clear();
         self.redo.clear();
         self.dragging = false;
     }
 
     pub fn clear_selection(&mut self) {
+        self.cancel_composition();
         self.current.anchor = self.current.caret;
         self.dragging = false;
     }
 
     pub fn set_value(&mut self, value: String) {
+        self.cancel_composition();
         let len = self.value().len();
         self.replace(0..len, &value);
     }
 
     pub fn mouse_down(&mut self, index: usize, extend: bool, clicks: usize) {
+        self.cancel_composition();
         let index = boundary(self.value(), index);
         if clicks >= 3 {
             self.current.anchor = 0;
@@ -210,6 +215,9 @@ impl TextEdit {
     }
 
     pub fn handle_key(&mut self, event: &KeyDownEvent, cx: &mut App, kind: InputKind) -> KeyResult {
+        if self.composition.is_some() {
+            return KeyResult::Unhandled;
+        }
         let k = &event.keystroke;
         let key = k.key.as_str();
         let ctrl = k.modifiers.control;
@@ -263,17 +271,119 @@ impl TextEdit {
                 KeyResult::Handled
             }
             "backspace" | "delete" => outcome(self.delete(key == "backspace", ctrl)),
-            _ if !ctrl && !k.modifiers.alt => {
-                let Some(text) = k
-                    .key_char
-                    .as_deref()
-                    .or_else(|| (key.chars().count() == 1).then_some(key))
-                else {
-                    return KeyResult::Unhandled;
-                };
-                outcome(self.insert(text, kind))
-            }
+            // Printable input is delivered exactly once by the platform input
+            // handler (WM_CHAR or an IME result), not by raw key events.
             _ => KeyResult::Unhandled,
+        }
+    }
+
+    pub fn marked_range(&self) -> Option<Range<usize>> {
+        self.composition.as_ref().map(|(_, range)| range.clone())
+    }
+
+    pub fn selection_reversed(&self) -> bool {
+        self.current.caret < self.current.anchor
+    }
+
+    pub fn range_to_utf16(&self, range: Range<usize>) -> Range<usize> {
+        let offset = |index: usize| self.value()[..index].encode_utf16().count();
+        offset(range.start)..offset(range.end)
+    }
+
+    pub fn range_from_utf16(&self, range: Range<usize>) -> Range<usize> {
+        utf8_offset(self.value(), range.start)
+            ..utf8_offset(self.value(), range.end.max(range.start))
+    }
+
+    pub fn select_utf16(&mut self, range: Range<usize>) {
+        let range = self.range_from_utf16(range);
+        self.current.anchor = range.start;
+        self.current.caret = range.end;
+    }
+
+    pub fn cancel_composition(&mut self) {
+        if let Some((original, _)) = self.composition.take() {
+            self.current = original;
+        }
+    }
+
+    pub fn finish_composition(&mut self) -> bool {
+        let Some((original, _)) = self.composition.take() else {
+            return false;
+        };
+        if self.current.text == original.text {
+            return false;
+        }
+        Self::push(&mut self.undo, original);
+        self.redo.clear();
+        true
+    }
+
+    // Preedit is visible but not added to undo history or written to a draft.
+    pub fn mark_text(
+        &mut self,
+        range: Option<Range<usize>>,
+        value: &str,
+        selection: Option<Range<usize>>,
+        kind: InputKind,
+    ) {
+        if value.is_empty() {
+            self.cancel_composition();
+            return;
+        }
+        let range = range
+            .map(|range| self.range_from_utf16(range))
+            .or_else(|| self.marked_range())
+            .unwrap_or_else(|| self.selection());
+        if !kind.accepts(value) || self.value().len() - range.len() + value.len() > kind.max_len() {
+            return;
+        }
+        let original = self
+            .composition
+            .take()
+            .map_or_else(|| self.current.clone(), |(original, _)| original);
+        self.current.text.replace_range(range.clone(), value);
+        let marked = range.start..range.start + value.len();
+        let selected = selection
+            .map(|selected| {
+                let start = utf8_offset(value, selected.start);
+                let end = utf8_offset(value, selected.end.max(selected.start));
+                marked.start + start..marked.start + end
+            })
+            .unwrap_or(marked.end..marked.end);
+        self.current.anchor = selected.start;
+        self.current.caret = selected.end;
+        self.composition = Some((original, marked));
+    }
+
+    pub fn commit_text(
+        &mut self,
+        range: Option<Range<usize>>,
+        value: &str,
+        kind: InputKind,
+    ) -> bool {
+        if range.is_none() && value.is_empty() && self.composition.is_none() {
+            return false;
+        }
+        let range = range
+            .map(|range| self.range_from_utf16(range))
+            .or_else(|| self.marked_range())
+            .unwrap_or_else(|| self.selection());
+        if !kind.accepts(value) || self.value().len() - range.len() + value.len() > kind.max_len() {
+            self.cancel_composition();
+            return false;
+        }
+        if self.composition.is_some() {
+            if value.is_empty() {
+                self.cancel_composition();
+                return false;
+            }
+            self.current.text.replace_range(range.clone(), value);
+            self.current.caret = range.start + value.len();
+            self.current.anchor = self.current.caret;
+            self.finish_composition()
+        } else {
+            self.replace(range, value)
         }
     }
 
@@ -300,6 +410,19 @@ impl TextEdit {
                 )
             })
     }
+}
+
+// Native text services count UTF-16 code units, whereas Rust strings use
+// UTF-8 bytes. Clamp out-of-range offsets and never split a surrogate pair.
+fn utf8_offset(text: &str, offset: usize) -> usize {
+    let mut units = 0;
+    for (index, ch) in text.char_indices() {
+        if units >= offset {
+            return index;
+        }
+        units += ch.len_utf16();
+    }
+    text.len()
 }
 
 fn boundary(text: &str, index: usize) -> usize {
@@ -441,5 +564,43 @@ mod tests {
         assert!(!edit.insert("invalid\ncolor", InputKind::Color));
         assert_eq!(&edit.value()[edit.selection()], "0x123456");
         assert_eq!(boundary("微软", 4), 3);
+    }
+
+    #[test]
+    fn native_composition_is_utf16_safe_and_one_undo_step() {
+        let mut edit = TextEdit::default();
+        edit.reset("A🙂Z".into());
+        edit.select_utf16(1..3);
+        edit.mark_text(None, "に", Some(1..1), InputKind::Text);
+        assert_eq!(edit.value(), "AにZ");
+        assert!(edit.is_pristine());
+        edit.mark_text(None, "日本🙂", Some(2..4), InputKind::Text);
+        assert_eq!(edit.range_to_utf16(edit.selection()), 3..5);
+        assert_eq!(edit.marked_range(), Some(1..11));
+        assert!(edit.commit_text(None, "日本語", InputKind::Text));
+        assert_eq!(edit.value(), "A日本語Z");
+        assert!(edit.undo());
+        assert_eq!(edit.value(), "A🙂Z");
+        assert_eq!(edit.range_to_utf16(edit.selection()), 1..3);
+        assert!(edit.redo());
+        assert_eq!(edit.value(), "A日本語Z");
+    }
+
+    #[test]
+    fn cancelled_composition_restores_original_selection_and_history() {
+        let mut edit = TextEdit::default();
+        edit.reset("原文".into());
+        edit.select_utf16(0..2);
+        edit.mark_text(None, "한글", None, InputKind::Text);
+        assert!(!edit.commit_text(None, "", InputKind::Text));
+        assert_eq!(edit.value(), "原文");
+        assert_eq!(edit.range_to_utf16(edit.selection()), 0..2);
+        assert!(edit.is_pristine());
+        assert!(!edit.commit_text(None, "", InputKind::Text));
+        assert_eq!(edit.value(), "原文");
+        assert!(!edit.commit_text(None, "中文", InputKind::Color));
+        assert_eq!(edit.value(), "原文");
+        assert!(edit.commit_text(None, "0x123456", InputKind::Color));
+        assert_eq!(edit.value(), "0x123456");
     }
 }

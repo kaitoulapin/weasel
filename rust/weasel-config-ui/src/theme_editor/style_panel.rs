@@ -10,7 +10,7 @@ pub(super) struct StyleEditor {
     pub(super) draft: BTreeMap<String, String>,
     fields: Vec<StyleField>,
     selected: usize,
-    input: TextEdit,
+    pub(super) input: TextEdit,
     input_started_with_draft: bool,
     focus: FocusHandle,
     list_scrollbar: Scrollbar,
@@ -146,6 +146,7 @@ impl StyleEditor {
             PointerAction::Up if self.input.dragging() => self.input.mouse_up(),
             _ => return false,
         }
+        window.notify_text_selection_changed(&self.focus);
         true
     }
     pub(super) fn dirty(&self) -> bool {
@@ -160,7 +161,7 @@ impl StyleEditor {
         self.select(self.selected);
     }
 
-    fn field(&self) -> Option<StyleField> {
+    pub(super) fn field(&self) -> Option<StyleField> {
         self.fields.get(self.selected).copied()
     }
 
@@ -180,7 +181,7 @@ impl StyleEditor {
         self.input.reset(value);
     }
 
-    fn record_value(&mut self, explicit: bool) {
+    pub(super) fn record_value(&mut self, explicit: bool) {
         let Some(field) = self.field() else { return };
         let original = self
             .snapshot
@@ -363,6 +364,8 @@ impl StyleEditor {
                         edit: &self.input,
                         focused,
                         caret_visible,
+                        focus: &self.focus,
+                        view: cx.entity(),
                     },
                     p,
                     move |action, window, cx| {
@@ -402,14 +405,17 @@ impl StyleEditor {
                         state.restart_blink(cx);
                     }
                 }))
-                .on_key_down(cx.listener(|state, event: &KeyDownEvent, _, cx| {
+                .on_key_down(cx.listener(|state, event: &KeyDownEvent, window, cx| {
                     if state.busy {
                         return;
                     }
                     match state.style.input_key(event, cx) {
                         KeyResult::Unhandled => return,
-                        KeyResult::Handled => {}
+                        KeyResult::Handled => {
+                            window.notify_text_selection_changed(&state.style.focus)
+                        }
                         KeyResult::Changed => {
+                            window.notify_text_input_changed(&state.style.focus);
                             state.preview_pending = true;
                             state.error = None;
                         }

@@ -1,6 +1,7 @@
 use gpui::{
-    App, Bounds, ContentMask, Div, HitboxBehavior, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, TextAlign, TextRun, canvas, div, fill, point, px, size,
+    App, Bounds, ContentMask, Div, ElementInputHandler, Entity, HitboxBehavior, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, TextAlign, TextRun, canvas, div, fill, point, px,
+    size,
 };
 
 use super::*;
@@ -11,6 +12,8 @@ pub(super) struct InputVisual<'a> {
     pub edit: &'a TextEdit,
     pub focused: bool,
     pub caret_visible: bool,
+    pub focus: &'a FocusHandle,
+    pub view: Entity<ThemeEditor>,
 }
 
 #[derive(Clone, Copy)]
@@ -41,7 +44,10 @@ pub(super) fn fluent_input(
     } else {
         caret..caret
     };
-    let visible = focused && selected.is_empty() && state.caret_visible;
+    let marked = state.edit.marked_range();
+    let visible = focused && selected.is_empty() && (state.caret_visible || marked.is_some());
+    let focus = state.focus.clone();
+    let view = state.view;
     let fg = palette.fg;
     let on_accent = palette.on_accent;
     let selection = palette.accent;
@@ -84,14 +90,32 @@ pub(super) fn fluent_input(
                 px(0.)
             };
             let selection_x = shaped.x_for_index(selected.start)..shaped.x_for_index(selected.end);
-            (hit, shaped, cursor_x, offset, selection_x)
+            let marked_x = marked
+                .as_ref()
+                .map(|range| shaped.x_for_index(range.start)..shaped.x_for_index(range.end));
+            (hit, shaped, cursor_x, offset, selection_x, marked_x)
         },
-        move |bounds, (hit, shaped, cursor_x, offset, selection_x), window, cx| {
+        move |bounds, (hit, shaped, cursor_x, offset, selection_x, marked_x), window, cx| {
             let line_height = px(20.);
             let origin = point(
                 bounds.left() - offset,
                 bounds.top() + (bounds.size.height - line_height) * 0.5,
             );
+            if focus.is_focused(window) {
+                let text_bounds = Bounds::new(origin, size(bounds.size.width, line_height));
+                window.handle_input(
+                    &focus,
+                    ElementInputHandler::new(text_bounds, view.clone()),
+                    cx,
+                );
+                view.update(cx, |state, _| {
+                    state.input_geometry = Some(native_input::InputGeometry {
+                        line: shaped.clone(),
+                        bounds: text_bounds,
+                        clip: bounds,
+                    });
+                });
+            }
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
                 if selection_x.end > selection_x.start {
                     window.paint_quad(fill(
@@ -104,6 +128,15 @@ pub(super) fn fluent_input(
                 }
                 if len > 0 {
                     let _ = shaped.paint(origin, line_height, TextAlign::Left, None, window, cx);
+                }
+                if let Some(range) = marked_x {
+                    window.paint_quad(fill(
+                        Bounds::new(
+                            point(origin.x + range.start, origin.y + line_height - px(1.)),
+                            size(range.end - range.start, px(1.)),
+                        ),
+                        fg,
+                    ));
                 }
                 if visible {
                     window.paint_quad(fill(
