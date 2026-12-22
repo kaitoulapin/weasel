@@ -216,3 +216,17 @@ folder-program-description = Weasel binaries and shared data.
 folder-log = Log folder
 folder-log-description = Runtime logs and crash reports.
 folder-open = Open
+
+section-preferences = General settings
+preferences-not-loaded = Settings haven't been loaded.
+preferences-directory = User data directory
+preferences-directory-description = Changing the directory does not move your data. Restart the input method afterward.
+preferences-directory-drafts = Apply or revert pending scheme and theme changes first.
+preferences-change = Change
+preferences-default = Use default
+preferences-directory-picker = Choose a user data directory
+preferences-directory-saved = User directory saved. Restart Weasel before deploying or typing.
+preferences-language = Display language
+preferences-language-description = Restart Settings to apply the display language.
+preferences-language-system = Follow system
+preferences-language-saved = Display language saved. Restart the application to apply it.

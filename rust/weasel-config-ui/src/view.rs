@@ -13,6 +13,9 @@ use std::{
 use weasel_config::{Config, Error, Folder, SwitcherDetails, ThemeSlot, Themes};
 use weasel_core::localization::FluentArgs;
 
+mod preferences;
+use preferences::{PreferenceSnapshot, PreferenceState};
+
 macro_rules! localized {
     ($id:literal, $($key:literal => $value:expr),+ $(,)?) => {{
         let mut args = FluentArgs::new();
@@ -198,6 +201,9 @@ enum Update {
     DictionaryMerged(weasel_config::Result<Vec<String>>),
     SchemesApplied(Vec<String>),
     ThemesApplied(ThemeDraft),
+    Preferences(PreferenceSnapshot),
+    UserDirectory(PathBuf),
+    DisplayLanguage(Option<weasel_config::UiLanguage>),
     Done(String),
     FileWritten { message: String, path: PathBuf },
 }
@@ -298,6 +304,7 @@ pub struct Settings {
     busy: bool,
     report: Option<Result<String, String>>,
     folder_launch: FolderLaunch,
+    preferences: PreferenceState,
     output_path: Option<PathBuf>,
 }
 
@@ -349,6 +356,7 @@ impl Settings {
             busy: false,
             report: None,
             folder_launch: FolderLaunch::default(),
+            preferences: PreferenceState::default(),
             output_path: None,
         };
         settings.refresh(cx);
@@ -421,6 +429,9 @@ impl Settings {
                         state.theme_draft = ThemeDraft::default();
                         state.report = Some(Ok(tr("themes-applied")));
                     }
+                    Ok(Update::Preferences(snapshot)) => state.preferences.snapshot = Some(snapshot),
+                    Ok(Update::UserDirectory(path)) => state.directory_changed(path),
+                    Ok(Update::DisplayLanguage(language)) => state.language_changed(language),
                     Ok(Update::Done(message)) => state.report = Some(Ok(message)),
                     Ok(Update::FileWritten { message, path }) => {
                         state.report = Some(Ok(message));
@@ -482,6 +493,7 @@ impl Settings {
         self.report = None;
         self.output_path = None;
         match page {
+            Page::Maintenance => self.refresh(cx),
             Page::Schemes if self.schemes.is_none() => self.refresh(cx),
             Page::Themes if self.themes.is_none() => self.refresh(cx),
             Page::Dictionaries => self.refresh(cx),
@@ -491,7 +503,9 @@ impl Settings {
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         match self.page {
-            Page::Maintenance => {}
+            Page::Maintenance => {
+                self.run(cx, |_| PreferenceSnapshot::read().map(Update::Preferences))
+            }
             Page::Schemes => self.run(cx, |config| config.switcher_details().map(Update::Schemes)),
             Page::Themes => self.run(cx, |config| config.themes().map(Update::Themes)),
             Page::Dictionaries => {
@@ -836,7 +850,9 @@ impl Settings {
                     )),
             );
         }
-        content.into_any_element()
+        content
+            .child(self.preferences_section(p, cx))
+            .into_any_element()
     }
 
     fn scheme_page(&self, p: &Palette, cx: &Context<Self>) -> AnyElement {

@@ -207,3 +207,17 @@ folder-program-description = 小狼毫程式與共用資料。
 folder-log = 日誌資料夾
 folder-log-description = 執行日誌與當機報告。
 folder-open = 開啟
+
+section-preferences = 一般設定
+preferences-not-loaded = 尚未讀取設定。
+preferences-directory = 使用者資料目錄
+preferences-directory-description = 變更目錄不會移動使用者資料。變更後請重新啟動輸入法。
+preferences-directory-drafts = 請先套用或還原尚未儲存的方案與主題變更。
+preferences-change = 變更
+preferences-default = 恢復預設
+preferences-directory-picker = 選擇使用者資料目錄
+preferences-directory-saved = 使用者目錄已儲存。請先重新啟動小狼毫，再進行部署或輸入。
+preferences-language = 顯示語言
+preferences-language-description = 重新啟動設定應用程式後生效。
+preferences-language-system = 跟隨系統
+preferences-language-saved = 顯示語言已儲存，重新啟動應用程式後生效。

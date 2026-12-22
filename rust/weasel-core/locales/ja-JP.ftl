@@ -207,3 +207,17 @@ folder-program-description = Weasel の実行ファイルと共有データ。
 folder-log = ログフォルダー
 folder-log-description = 実行ログとクラッシュレポート。
 folder-open = 開く
+
+section-preferences = 一般設定
+preferences-not-loaded = 設定が読み込まれていません。
+preferences-directory = ユーザーデータのフォルダー
+preferences-directory-description = フォルダーを変更してもデータは移動されません。変更後は入力メソッドを再起動してください。
+preferences-directory-drafts = 未適用の入力方式とテーマの変更を先に適用するか元に戻してください。
+preferences-change = 変更
+preferences-default = 既定に戻す
+preferences-directory-picker = ユーザーデータのフォルダーを選択
+preferences-directory-saved = ユーザーフォルダーを保存しました。再デプロイや入力の前に Weasel を再起動してください。
+preferences-language = 表示言語
+preferences-language-description = 設定アプリを再起動すると反映されます。
+preferences-language-system = システムに従う
+preferences-language-saved = 表示言語を保存しました。アプリを再起動してください。

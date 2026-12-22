@@ -33,7 +33,7 @@ No configuration CLI executable is required: the UI links the
 Settings. Run the UI tests with
 `xmake build weasel-config-ui-test`, which also builds the native preview.
 
-- **Maintenance:** redeploy and synchronize user data.
+- **Maintenance:** redeploy and synchronize user data, open folders, and change the user data directory or display language. Changing the directory never moves user data; restart Weasel before using it. Display language takes effect after restarting Settings.
 - **Input schemes:** enable schemes, reorder the switcher, and apply once.
   **Revert changes** appears only for unsaved selections or ordering changes and restores the last saved list without redeploying.
 - **Appearance:** use the sun and moon buttons next to a preset to select light and dark candidate-window themes. Apply both changes from the page header, or use **Revert changes** to discard both draft selections.
