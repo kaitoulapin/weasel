@@ -6,12 +6,20 @@ use super::*;
 pub(super) struct StyleEditor {
     pub(super) snapshot: Option<GlobalStyleEdit>,
     pub(super) draft: BTreeMap<String, String>,
+    fields: Vec<StyleField>,
     selected: usize,
     input: TextEdit,
     input_started_with_draft: bool,
     focus: FocusHandle,
     list_scrollbar: Scrollbar,
     field_scrollbar: Scrollbar,
+}
+
+/// Sort the UI by canonical YAML path, not by the localized display label.
+fn alphabetical_style_fields() -> Vec<StyleField> {
+    let mut fields = style_fields().collect::<Vec<_>>();
+    fields.sort_unstable_by_key(|field| field.key);
+    fields
 }
 
 fn field_label(key: &str) -> String {
@@ -30,6 +38,7 @@ impl StyleEditor {
         Self {
             snapshot: None,
             draft: BTreeMap::new(),
+            fields: alphabetical_style_fields(),
             selected: 0,
             input: TextEdit::default(),
             input_started_with_draft: false,
@@ -92,11 +101,11 @@ impl StyleEditor {
     }
 
     fn field(&self) -> Option<StyleField> {
-        style_fields().nth(self.selected)
+        self.fields.get(self.selected).copied()
     }
 
     fn select(&mut self, index: usize) {
-        let Some(field) = style_fields().nth(index) else {
+        let Some(field) = self.fields.get(index).copied() else {
             return;
         };
         self.selected = index;
@@ -163,7 +172,7 @@ impl StyleEditor {
             return div().flex_1().into_any_element();
         };
         let mut list = div().flex().flex_col().gap_1();
-        for (index, entry) in style_fields().enumerate() {
+        for (index, entry) in self.fields.iter().enumerate() {
             let chosen = self.selected == index;
             let colors = p.list_card(chosen);
             let value = self
@@ -419,5 +428,19 @@ impl StyleEditor {
             .child(left)
             .child(right)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn style_list_is_alphabetical_and_retains_all_field_definitions() {
+        let fields = alphabetical_style_fields();
+        assert!(fields.windows(2).all(|pair| pair[0].key < pair[1].key));
+        let original = style_fields().collect::<Vec<_>>();
+        assert_eq!(fields.len(), original.len());
+        assert!(original.iter().all(|field| fields.contains(field)));
     }
 }

@@ -4,7 +4,7 @@ use gpui::{
     Context, FocusHandle, KeyDownEvent, Render, Subscription, Task, WeakEntity, Window, div,
     prelude::*, px, rgba,
 };
-use weasel_config::{Config, SYSTEM_COLORS, ThemeEdit};
+use weasel_config::{Config, SYSTEM_COLORS, ThemeEdit, color_keys};
 
 use crate::{
     appearance::{ColorWatch, Palette, SystemColors},
@@ -22,6 +22,14 @@ use style_panel::StyleEditor;
 use text_edit::{InputKind, KeyResult, TextEdit};
 use text_field::{InputVisual, PointerAction, fluent_input};
 
+/// Display order only. Native preview output and ThemeEdit.colors share the
+/// registry's original index order, which must remain unchanged.
+fn alphabetical_color_order() -> Vec<usize> {
+    let mut fields = color_keys().enumerate().collect::<Vec<_>>();
+    fields.sort_unstable_by_key(|&(_, key)| key);
+    fields.into_iter().map(|(index, _)| index).collect()
+}
+
 pub(crate) struct ThemeEditor {
     global_mode: bool,
     style: StyleEditor,
@@ -30,6 +38,7 @@ pub(crate) struct ThemeEditor {
     name: String,
     edit: Option<ThemeEdit>,
     draft: BTreeMap<String, String>,
+    color_order: Vec<usize>,
     selected: usize,
     input: TextEdit,
     input_started_with_draft: bool,
@@ -81,7 +90,7 @@ impl ThemeEditor {
                         state.style.load(style);
                         state.edit = Some(edit);
                         state.preview_pending = true;
-                        state.select(0);
+                        state.select(state.color_order.first().copied().unwrap_or(0));
                     }
                     Err(error) => state.error = Some(error.to_string()),
                 }
@@ -138,6 +147,7 @@ impl ThemeEditor {
             name,
             edit: None,
             draft: BTreeMap::new(),
+            color_order: alphabetical_color_order(),
             selected: 0,
             input: TextEdit::default(),
             input_started_with_draft: false,
@@ -820,7 +830,8 @@ impl Render for ThemeEditor {
             );
         } else if let Some(edit) = &self.edit {
             let mut list = div().flex().flex_col().gap_1();
-            for (i, color) in edit.colors.iter().enumerate() {
+            for &i in &self.color_order {
+                let color = &edit.colors[i];
                 let value = self.draft.get(&color.key).or(color.value.as_ref());
                 let selected = self.selected == i;
                 let colors = p.list_card(selected);
@@ -1169,6 +1180,19 @@ impl Render for ThemeEditor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn color_list_is_alphabetical_without_changing_native_indices() {
+        let native_keys = color_keys().collect::<Vec<_>>();
+        let order = alphabetical_color_order();
+        let displayed = order.iter().map(|&i| native_keys[i]).collect::<Vec<_>>();
+        let mut expected = native_keys.clone();
+        expected.sort_unstable();
+        assert_eq!(displayed, expected);
+        let mut indices = order;
+        indices.sort_unstable();
+        assert_eq!(indices, (0..native_keys.len()).collect::<Vec<_>>());
+    }
 
     #[test]
     fn sliders_change_only_the_selected_channel() {
