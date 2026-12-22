@@ -1,6 +1,6 @@
 -- Build a Cargo static archive for a native C++ target. Each Xmake target
 -- owns its Cargo output directory; both crates share the workspace lockfile.
-function build(target, crate)
+function build(target, crate, features)
   import("lib.detect.find_tool")
   local cargo = assert(find_tool("cargo"), "install Rust with rustup (Cargo is required)")
   import("windows_arch", {rootdir = path.join(os.projectdir(), "xmake", "windows")})
@@ -16,10 +16,14 @@ function build(target, crate)
   if sdk then
     envs.LIBRIME_SYS_SDK_DIR = sdk:installdir()
   end
-  os.vrunv(cargo.program, {
+  local args = {
     "build", "--locked", "--lib", "--manifest-path", manifest,
     "--target", triple, "--target-dir", cargo_dir, "--profile", profile
-  }, {envs = envs})
+  }
+  if features then
+    table.join2(args, {"--features", features})
+  end
+  os.vrunv(cargo.program, args, {envs = envs})
   local built = path.join(cargo_dir, triple, profile_dir, crate:gsub("%-", "_") .. ".lib")
   local output = target:targetfile()
   if not os.isfile(output) or os.mtime(built) > os.mtime(output) then

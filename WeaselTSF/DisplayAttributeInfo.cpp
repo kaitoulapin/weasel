@@ -2,9 +2,9 @@
 
 #include "DisplayAttributeInfo.h"
 #include "Globals.h"
+#include <WeaselNativeLocalization.h>
 
 const WCHAR _daiInputName[] = L"DisplayAttributeInput";
-const WCHAR _daiDescription[] = L"Weasel Display Attribute Input";
 
 // change style only, leave color to app
 const TF_DISPLAYATTRIBUTE _daiDisplayAttribute = {
@@ -22,7 +22,6 @@ CDisplayAttributeInfoInput::CDisplayAttributeInfoInput() {
 
   _pguid = &c_guidDisplayAttributeInput;
   _pDisplayAttribute = &_daiDisplayAttribute;
-  _pDescription = _daiDescription;
   _pValueName = _daiInputName;
 }
 
@@ -88,7 +87,10 @@ STDMETHODIMP CDisplayAttributeInfoInput::GetDescription(_Out_ BSTR* pbstrDesc) {
 
   *pbstrDesc = nullptr;
 
-  if ((tempDesc = SysAllocString(_pDescription)) == nullptr) {
+  // Querying metadata is not part of composition or attribute lookup.
+  static const auto* description = weasel::NativeText(
+      weasel::NativeUiLanguage(), weasel::NativeMessage::DisplayAttribute);
+  if ((tempDesc = SysAllocString(description)) == nullptr) {
     return E_OUTOFMEMORY;
   }
 

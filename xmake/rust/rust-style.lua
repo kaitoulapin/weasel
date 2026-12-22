@@ -3,7 +3,7 @@ target("weasel_core")
   set_default(false)
   on_build(function(target)
     import("rust-native", {alias = "rust_native", rootdir = path.join(os.projectdir(), "xmake", "rust")})
-    rust_native.build(target, "weasel-core")
+    rust_native.build(target, "weasel-core", "native-localization")
   end)
 target_end()
 

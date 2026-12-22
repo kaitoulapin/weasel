@@ -12,4 +12,9 @@ fluent-bundle = { version = "0.16.0", optional = true }
 unic-langid = { version = "0.9.6", optional = true }
 
 [features]
+native-localization = ["dep:fluent-bundle", "dep:unic-langid"]
 localization = ["dep:fluent-bundle", "dep:unic-langid"]
+
+[build-dependencies]
+fluent-bundle = { version = "0.16.0", optional = true }
+unic-langid = { version = "0.9.6", optional = true }

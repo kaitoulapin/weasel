@@ -216,31 +216,6 @@ inline LONG RegGetStringValue(HKEY key,
   return lRes;
 }
 
-inline LANGID get_language_id() {
-  std::wstring lang{};
-  if (RegGetStringValue(HKEY_CURRENT_USER, L"Software\\Rime\\Weasel",
-                        L"Language", lang) == ERROR_SUCCESS) {
-    if (lang == L"chs")
-      return MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED);
-    else if (lang == L"cht")
-      return MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL);
-    else if (lang == L"eng")
-      return MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US);
-  }
-  LANGID langId = GetUserDefaultUILanguage();
-  if (langId == MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED) ||
-      langId == MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SINGAPORE)) {
-    langId = MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED);
-  } else if (langId == MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL) ||
-             langId == MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_HONGKONG) ||
-             langId == MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_MACAU)) {
-    langId = MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL);
-  } else {
-    langId = MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US);
-  }
-  return langId;
-}
-
 #define wtou8(x) wstring_to_string(x, CP_UTF8)
 #define wtoacp(x) wstring_to_string(x, CP_ACP)
 #define u8tow(x) string_to_wstring(x, CP_UTF8)

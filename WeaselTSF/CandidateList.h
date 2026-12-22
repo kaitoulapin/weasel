@@ -83,6 +83,7 @@ class CCandidateList : public ITfIntegratableCandidateListUIElement,
       STYLE_ACTIVE_SELECTION;
 
   BOOL _pbShow;
+  const wchar_t* _localized_description;
   bool _uiStarted = false;
   weasel::UIStyle _style;
   bool _ui_warmed_up = false;

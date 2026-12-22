@@ -14,7 +14,7 @@
 #include <ShellScalingApi.h>
 #include <WinUser.h>
 #include <memory>
-#include <atlstr.h>
+#include <WeaselNativeLocalization.h>
 #pragma comment(lib, "Shcore.lib")
 CAppModule _Module;
 
@@ -23,15 +23,15 @@ int WINAPI _tWinMain(HINSTANCE hInstance,
                      LPTSTR lpstrCmdLine,
                      int nCmdShow) {
   LoadWeaselLogLevelFromRegistry();
-  LANGID langId = get_language_id();
+  LANGID langId = weasel::NativeUiLanguage();
   SetThreadUILanguage(langId);
   SetThreadLocale(langId);
 
   if (!IsWindowsBlueOrLaterEx()) {
-    CString info, cap;
-    info.LoadStringW(IDS_STR_SYSTEM_VERSION_WARNING);
-    cap.LoadStringW(IDS_STR_SYSTEM_VERSION_WARNING_CAPTION);
-    MessageBoxExW(NULL, info, cap, MB_ICONERROR, langId);
+    MessageBoxExW(
+        NULL, weasel::NativeText(langId, weasel::NativeMessage::WarningBody),
+        weasel::NativeText(langId, weasel::NativeMessage::WarningCaption),
+        MB_ICONERROR, langId);
     return 0;
   }
   SetProcessDpiAwareness(PROCESS_PER_MONITOR_DPI_AWARE);

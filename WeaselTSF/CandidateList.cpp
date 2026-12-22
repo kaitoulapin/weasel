@@ -3,6 +3,7 @@
 #include "WeaselTSF.h"
 #include "CandidateList.h"
 #include <KeyEvent.h>
+#include <WeaselNativeLocalization.h>
 #include <math.h>
 
 using namespace std;
@@ -11,6 +12,8 @@ using namespace weasel;
 CCandidateList::CCandidateList(com_ptr<WeaselTSF> pTextService)
     : _ui(make_unique<UI>()), _tsf(pTextService), _pbShow(TRUE) {
   _cRef = 1;
+  _localized_description =
+      NativeText(NativeUiLanguage(), NativeMessage::CandidateList);
 }
 
 CCandidateList::~CCandidateList() {}
@@ -57,11 +60,11 @@ STDMETHODIMP_(ULONG) CCandidateList::Release(void) {
 }
 
 STDMETHODIMP CCandidateList::GetDescription(BSTR* pbstr) {
-  static auto str = SysAllocString(L"Candidate List");
-  if (pbstr) {
-    *pbstr = str;
-  }
-  return S_OK;
+  if (!pbstr)
+    return E_INVALIDARG;
+  // The COM caller owns the BSTR. Only the source string is shared.
+  *pbstr = SysAllocString(_localized_description);
+  return *pbstr ? S_OK : E_OUTOFMEMORY;
 }
 
 STDMETHODIMP CCandidateList::GetGUID(GUID* pguid) {

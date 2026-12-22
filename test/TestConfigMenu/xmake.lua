@@ -4,6 +4,8 @@ target("TestConfigMenu")
   set_default(false)
   add_files("./*.cpp")
   add_deps("WeaselServer", "WeaselTSF", {inherit = false})
+  add_deps("weasel_core")
+  add_rules("weasel.link-rust-style")
   if is_arch("x86") then
     set_runargs("$(projectdir)/output/Win32/WeaselServer.exe", "$(projectdir)/output/weasel.dll")
   elseif is_arch("arm64") then

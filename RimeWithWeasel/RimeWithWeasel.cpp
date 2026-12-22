@@ -4,6 +4,7 @@
 #include <WeaselConstants.h>
 #include <WeaselStyleColor.h>
 #include <WeaselUtility.h>
+#include <WeaselNativeLocalization.h>
 
 #include <filesystem>
 #include <map>
@@ -35,6 +36,11 @@ RimeWithWeaselHandler::RimeWithWeaselHandler(UI* ui)
       m_global_ascii_mode(false),
       m_show_notifications_time(1200),
       _UpdateUICallback(NULL) {
+  // Resolve static deploy notifications once, never while processing keys.
+  const auto language = NativeUiLanguage();
+  m_deploy_start = NativeText(language, NativeMessage::DeployStart);
+  m_deploy_success = NativeText(language, NativeMessage::DeploySuccess);
+  m_deploy_failure = NativeText(language, NativeMessage::DeployFailure);
   LOG(INFO) << "constructing RimeWithWeaselHandler";
   m_ui->InServer() = true;
   rime_api = rime_get_api();
@@ -691,27 +697,11 @@ bool RimeWithWeaselHandler::_ShowMessage(Context& ctx, Status& status) {
   bool show_icon = false;
   if (m_message_type == "deploy") {
     if (m_message_value == "start")
-      if (GetThreadUILanguage() == MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US))
-        tips = L"Deploying RIME";
-      else
-        tips = L"正在部署 RIME";
+      tips = m_deploy_start;
     else if (m_message_value == "success")
-      if (GetThreadUILanguage() == MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US))
-        tips = L"Deployed";
-      else
-        tips = L"部署完成";
-    else if (m_message_value == "failure") {
-      if (GetThreadUILanguage() ==
-          MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL))
-        tips = L"有錯誤，請查看日誌 %TEMP%\\rime.weasel\\rime.weasel.*.INFO";
-      else if (GetThreadUILanguage() ==
-               MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED))
-        tips = L"有错误，请查看日志 %TEMP%\\rime.weasel\\rime.weasel.*.INFO";
-      else
-        tips =
-            L"There is an error, please check the logs "
-            L"%TEMP%\\rime.weasel\\rime.weasel.*.INFO";
-    }
+      tips = m_deploy_success;
+    else if (m_message_value == "failure")
+      tips = m_deploy_failure;
   } else if (m_message_type == "schema") {
     tips = /*L"【" + */ status.schema_name /* + L"】"*/;
   } else if (m_message_type == "option") {

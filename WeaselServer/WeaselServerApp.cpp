@@ -31,6 +31,10 @@ int WeaselServerApp::Run() {
   else if (GetThreadUILanguage() ==
            MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED))
     win_sparkle_set_lang("zh-CN");
+  else if (GetThreadUILanguage() == MAKELANGID(LANG_JAPANESE, SUBLANG_DEFAULT))
+    win_sparkle_set_lang("ja");
+  else if (GetThreadUILanguage() == MAKELANGID(LANG_KOREAN, SUBLANG_DEFAULT))
+    win_sparkle_set_lang("ko");
   else
     win_sparkle_set_lang("en");
   win_sparkle_init();

@@ -4,6 +4,9 @@ use std::{env, fs, path::PathBuf};
 #[path = "../version.rs"]
 mod version;
 
+#[cfg(feature = "native-localization")]
+mod build_native_localization;
+
 fn main() {
     version::check();
     let source_path = "fields.inc";
@@ -40,4 +43,6 @@ fn main() {
     declaration.push_str(&lower);
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
     fs::write(out.join("style_values.rs"), declaration).expect("write ABI projection");
+    #[cfg(feature = "native-localization")]
+    build_native_localization::generate(&out);
 }

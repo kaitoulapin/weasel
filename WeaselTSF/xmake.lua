@@ -2,7 +2,8 @@ target("WeaselTSF")
   set_kind("shared")
   add_files("./*.cpp", "WeaselTSF.def")
   add_rules("add_rcfiles")
-  add_deps("WeaselIPC", "WeaselUI")
+  add_deps("WeaselIPC", "WeaselUI", "weasel_core")
+  add_rules("weasel.link-rust-style")
   add_links("oleaut32")
   local fname = ''
   if is_arch("x86") then

@@ -1,4 +1,6 @@
 #include <WeaselConfigMenu.h>
+#include <WeaselNativeLocalization.h>
+#include <chrono>
 #include <WeaselConfigCli.h>
 #include <WeaselProcess.h>
 #include <WeaselIPC.h>
@@ -19,7 +21,10 @@ void Check(bool condition, const char* message) {
     throw std::runtime_error(message);
 }
 
-void CheckMenu(HMENU menu, const std::filesystem::path& missing_root) {
+void CheckMenu(HMENU menu,
+               const std::filesystem::path& missing_root,
+               LANGID language,
+               bool tsf) {
   Check(menu != nullptr, "missing menu");
   HMENU popup = GetSubMenu(menu, 0);
   Check(popup != nullptr, "missing menu popup");
@@ -27,6 +32,19 @@ void CheckMenu(HMENU menu, const std::filesystem::path& missing_root) {
     Check(GetMenuItemID(popup, static_cast<int>(i)) ==
               weasel::kConfigMenuCommands[i],
           "configuration entries must be first, in page order");
+  }
+  weasel::LocalizeNativeMenu(popup, language, tsf);
+  for (int pos = 0; pos < GetMenuItemCount(popup); ++pos) {
+    const auto id = GetMenuItemID(popup, pos);
+    if (id == UINT(-1) || id == 0)
+      continue;
+    const auto* expected = weasel::NativeMenuText(language, id, tsf);
+    wchar_t actual[128]{};
+    Check(expected &&
+              GetMenuStringW(popup, pos, actual, _countof(actual),
+                             MF_BYPOSITION) > 0 &&
+              wcscmp(actual, expected) == 0,
+          "native menu text did not match its Fluent catalog");
   }
   weasel::PruneConfigMenu(popup, missing_root);
   for (const auto id : weasel::kConfigMenuCommands) {
@@ -39,21 +57,19 @@ void CheckMenu(HMENU menu, const std::filesystem::path& missing_root) {
 void CheckResource(const std::filesystem::path& binary,
                    UINT id,
                    WORD language,
+                   bool tsf,
                    const std::filesystem::path& missing_root) {
   HMODULE module =
       LoadLibraryExW(binary.c_str(), nullptr,
                      LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
   Check(module != nullptr, "could not load compiled binary resources");
-  HRSRC resource =
-      language
-          ? FindResourceExW(module, RT_MENU, MAKEINTRESOURCEW(id), language)
-          : FindResourceW(module, MAKEINTRESOURCEW(id), RT_MENU);
+  HRSRC resource = FindResourceW(module, MAKEINTRESOURCEW(id), RT_MENU);
   Check(resource != nullptr, "could not find compiled menu");
   HGLOBAL data = LoadResource(module, resource);
   Check(data != nullptr, "could not load menu resource");
   CheckMenu(
       LoadMenuIndirectW(static_cast<const MENUTEMPLATEW*>(LockResource(data))),
-      missing_root);
+      missing_root, language, tsf);
   FreeLibrary(module);
 }
 
@@ -164,15 +180,43 @@ int wmain(int argc, wchar_t** argv) {
     }
     Check(argc == 3, "pass WeaselServer.exe and the TSF DLL");
     TemporaryRoot root;
-    for (const auto language : {0x0804, 0x0404, 0x0409})
-      CheckResource(argv[1], IDR_MENU_POPUP, language, root.path);
-    for (const auto resource :
-         {IDR_MENU_POPUP, IDR_MENU_POPUP_HANS, IDR_MENU_POPUP_HANT})
-      CheckResource(argv[2], resource, 0, root.path);
+    for (const auto language : {0x0804, 0x0404, 0x0409, 0x0411, 0x0412}) {
+      CheckResource(argv[1], IDR_MENU_POPUP, language, false, root.path);
+      CheckResource(argv[2], IDR_MENU_POPUP, language, true, root.path);
+    }
+    using weasel::NativeMessage;
+    Check(
+        wcscmp(weasel::NativeText(0x0409, NativeMessage::LangBarTooltip),
+               L"Left-click to switch modes\n\nRight-click for more options") ==
+            0,
+        "tooltip changed");
+    Check(wcscmp(weasel::NativeText(0x0804, NativeMessage::ProgramFolder),
+                 L"程序文件夹(&P)") == 0,
+          "original tray label changed");
+    Check(wcscmp(weasel::NativeText(0x0804, NativeMessage::ProgramFolderTsf),
+                 L"程序文件夹 (&P)") == 0,
+          "original TSF label changed");
+    Check(weasel::weasel_native_language(L"jpn", 0x0409) == 0x0411 &&
+              weasel::weasel_native_language(L"kor", 0x0409) == 0x0412,
+          "language overrides failed");
+    // Include FFI dispatch in the measurement; cached UI strings do not call
+    // it.
+    constexpr int iterations = 1000000;
+    volatile size_t total = 0;
+    auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < iterations; ++i) {
+      const auto* value = weasel::NativeText(0x0409, NativeMessage::Settings);
+      total = total + value[0];
+    }
+    auto elapsed = std::chrono::duration<double, std::nano>(
+                       std::chrono::steady_clock::now() - start)
+                       .count();
+    std::cout << "Native lookup: " << elapsed / iterations
+              << " ns/call, checksum " << total << "\n";
     CheckLaunchRoutes(root.path);
     CheckMaintenanceRoutes(root.path, std::filesystem::absolute(argv[0]));
     CheckServerLaunch(root.path, std::filesystem::absolute(argv[0]));
-    std::cout << "Six compiled menus, four GUI routes and two native CLI "
+    std::cout << "Ten localized menus, four GUI routes and two native CLI "
                  "launches and one server "
                  "launch verified.\n";
     return 0;

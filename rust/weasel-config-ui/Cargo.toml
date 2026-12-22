@@ -11,7 +11,7 @@ gpui_platform = "0.3.0"
 raw-window-handle = "0.6.2"
 rfd = { version = "0.18.0", default-features = false }
 weasel-config = { path = "../weasel-config", features = ["config-api"] }
-weasel-core = { path = "../weasel-core", features = ["localization"] }
+weasel-core = { path = "../weasel-core", features = ["localization", "native-localization"] }
 windows = { version = "0.101.0", features = ["Foundation", "UI_ViewManagement"] }
 windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Threading", "Win32_System_RemoteDesktop", "Win32_UI_WindowsAndMessaging"] }
 windows-version = "0.101.0"

@@ -2,14 +2,12 @@
 #include "WeaselTrayIcon.h"
 #include "WeaselServerApp.h"
 #include <WeaselConfigMenu.h>
-#include <atlstr.h>
+#include <WeaselNativeLocalization.h>
 
 // nasty
 #include <resource.h>
 
 static UINT mode_icon[] = {IDI_ZH, IDI_ZH, IDI_EN, IDI_RELOAD};
-static const WCHAR* mode_label[] = {NULL, /*L"中文"*/ NULL, /*L"西文"*/ NULL,
-                                    L"Under maintenance"};
 
 WeaselTrayIcon::WeaselTrayIcon(weasel::UI& ui)
     : m_style(ui.style()),
@@ -17,9 +15,13 @@ WeaselTrayIcon::WeaselTrayIcon(weasel::UI& ui)
       m_mode(INITIAL),
       m_schema_zhung_icon(),
       m_schema_ascii_icon(),
-      m_disabled(false) {}
+      m_disabled(false),
+      m_maintenance_text(
+          weasel::NativeText(weasel::NativeUiLanguage(),
+                             weasel::NativeMessage::Maintenance)) {}
 
 void WeaselTrayIcon::CustomizeMenu(HMENU hMenu) {
+  weasel::LocalizeNativeMenu(hMenu, weasel::NativeUiLanguage(), false);
   weasel::PruneConfigMenu(hMenu, WeaselServerApp::install_dir());
 }
 
@@ -124,10 +126,8 @@ void WeaselTrayIcon::Refresh(const WeaselTrayIconState& state) {
     } else
       SetIcon(mode_icon[mode]);
 
-    if (mode_label[mode] && m_disabled == false) {
-      CString info;
-      info.LoadStringW(IDS_STR_UNDER_MAINTENANCE);
-      ShowBalloon(info, get_weasel_ime_name().c_str());
+    if (mode == DISABLED && !m_disabled) {
+      ShowBalloon(m_maintenance_text, get_weasel_ime_name().c_str());
       m_disabled = true;
     }
     if (m_mode != DISABLED)

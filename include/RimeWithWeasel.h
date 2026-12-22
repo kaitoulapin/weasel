@@ -125,5 +125,8 @@ class RimeWithWeaselHandler : public weasel::RequestHandler {
   bool m_current_dark_mode;
   bool m_global_ascii_mode;
   int m_show_notifications_time;
+  const wchar_t* m_deploy_start;
+  const wchar_t* m_deploy_success;
+  const wchar_t* m_deploy_failure;
   DWORD m_pid;
 };

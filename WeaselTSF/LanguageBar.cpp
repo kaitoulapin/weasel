@@ -8,6 +8,7 @@
 #include "CandidateList.h"
 #include <WeaselUtility.h>
 #include <WeaselConfigMenu.h>
+#include <WeaselNativeLocalization.h>
 
 static const DWORD LANGBARITEMSINK_COOKIE = 0x42424242;
 
@@ -47,16 +48,13 @@ static LPCWSTR GetWeaselRegName() {
 }
 
 static HMENU LoadLanguageBarMenu() {
-  const LANGID langid = get_language_id();
-  const UINT resource = langid == TEXTSERVICE_LANGID_HANS ? IDR_MENU_POPUP_HANS
-                        : langid == TEXTSERVICE_LANGID_HANT
-                            ? IDR_MENU_POPUP_HANT
-                            : IDR_MENU_POPUP;
-  HMENU menu = LoadMenuW(g_hInst, MAKEINTRESOURCE(resource));
+  HMENU menu = LoadMenuW(g_hInst, MAKEINTRESOURCE(IDR_MENU_POPUP));
   if (!menu)
     return nullptr;
   std::wstring dir;
   RegGetStringValue(HKEY_LOCAL_MACHINE, GetWeaselRegName(), L"WeaselRoot", dir);
+  weasel::LocalizeNativeMenu(GetSubMenu(menu, 0), weasel::NativeUiLanguage(),
+                             true);
   weasel::PruneConfigMenu(GetSubMenu(menu, 0), dir);
   return menu;
 }
@@ -80,6 +78,11 @@ CLangBarItemButton::CLangBarItemButton(com_ptr<WeaselTSF> pTextService,
   _pTextService = pTextService;
   _guid = guid;
   ascii_mode = false;
+  const auto language = weasel::NativeUiLanguage();
+  _localized_label =
+      weasel::NativeText(language, weasel::NativeMessage::LangBarLabel);
+  _localized_tooltip =
+      weasel::NativeText(language, weasel::NativeMessage::LangBarTooltip);
 }
 
 CLangBarItemButton::~CLangBarItemButton() {
@@ -122,7 +125,8 @@ STDMETHODIMP CLangBarItemButton::GetInfo(TF_LANGBARITEMINFO* pInfo) {
   pInfo->dwStyle = TF_LBI_STYLE_BTN_BUTTON | TF_LBI_STYLE_BTN_MENU |
                    TF_LBI_STYLE_SHOWNINTRAY;
   pInfo->ulSort = 1;
-  lstrcpyW(pInfo->szDescription, L"WeaselTSF Button");
+  wcsncpy_s(pInfo->szDescription, _countof(pInfo->szDescription),
+            _localized_label, _TRUNCATE);
   return S_OK;
 }
 
@@ -137,15 +141,7 @@ STDMETHODIMP CLangBarItemButton::Show(BOOL fShow) {
 }
 
 STDMETHODIMP CLangBarItemButton::GetTooltipString(BSTR* pbstrToolTip) {
-  LANGID langid = get_language_id();
-  if (langid == TEXTSERVICE_LANGID_HANS) {
-    *pbstrToolTip = SysAllocString(L"左键切换模式，右键打开菜单");
-  } else if (langid == TEXTSERVICE_LANGID_HANT) {
-    *pbstrToolTip = SysAllocString(L"左鍵切換模式，右鍵打開菜單");
-  } else {
-    *pbstrToolTip = SysAllocString(
-        L"Left-click to switch modes\n\nRight-click for more options");
-  }
+  *pbstrToolTip = SysAllocString(_localized_tooltip);
 
   return (*pbstrToolTip == NULL) ? E_OUTOFMEMORY : S_OK;
 }
@@ -219,7 +215,7 @@ STDMETHODIMP CLangBarItemButton::GetIcon(HICON* phIcon) {
 }
 
 STDMETHODIMP CLangBarItemButton::GetText(BSTR* pbstrText) {
-  *pbstrText = SysAllocString(L"WeaselTSF Button");
+  *pbstrText = SysAllocString(_localized_label);
   return (*pbstrText == NULL) ? E_OUTOFMEMORY : S_OK;
 }
 
@@ -317,8 +313,13 @@ void WeaselTSF::_HandleLangBarMenuSelect(UINT wID) {
       if (!dir.empty() && fs::exists(dir))
         open(dir);
       else
-        MessageBoxW(NULL, (L"Not found: " + dir).c_str(), L"RimeUserDir",
-                    MB_ICONERROR | MB_OK);
+        MessageBoxW(
+            NULL,
+            (std::wstring(weasel::NativeText(weasel::NativeUiLanguage(),
+                                             weasel::NativeMessage::NotFound)) +
+             dir)
+                .c_str(),
+            L"RimeUserDir", MB_ICONERROR | MB_OK);
       break;
     case ID_WEASELTRAY_LOGDIR:
       open(WeaselLogPath().wstring());
