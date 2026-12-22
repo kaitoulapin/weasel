@@ -77,6 +77,7 @@ scheme-description = 简介
 scheme-no-metadata = 未提供
 
 theme-edit-title = 编辑配色方案
+theme-edit-preset = 编辑配色方案：{ $name }
 theme-edit-description = 修改仅作用于此配色方案。若深浅模式共用该方案，两者将共享颜色。
 theme-edit-cancel = 取消
 theme-color-inherited = 继承

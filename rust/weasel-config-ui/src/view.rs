@@ -167,6 +167,20 @@ impl ThemeDraft {
     fn is_dirty(&self) -> bool {
         self.light.is_some() || self.dark.is_some()
     }
+
+    /// Open the selected preset, including a pending selection. With no dark
+    /// override, the dark slot follows the effective light preset.
+    fn edit_target<'a>(&self, themes: &'a Themes, slot: ThemeSlot) -> Option<&'a (String, String)> {
+        let light = self.get(ThemeSlot::Light).or(themes.light.as_deref());
+        let id = match slot {
+            ThemeSlot::Light => light,
+            ThemeSlot::Dark => self
+                .get(ThemeSlot::Dark)
+                .or(themes.dark.as_deref())
+                .or(light),
+        }?;
+        themes.available.iter().find(|(key, _)| key == id)
+    }
 }
 
 enum Update {
@@ -937,14 +951,27 @@ impl Settings {
                         || current.clone(),
                         |pending| localized!("theme-pending", "current" => current.as_str(), "pending" => name(pending)),
                     );
-                    rows = rows.child(card(p).child(fluent_icon(slot_glyph(slot))).child(label(
-                        tr(match slot {
-                            ThemeSlot::Light => "current-light-theme",
-                            ThemeSlot::Dark => "current-dark-theme",
-                        }),
-                        description,
-                        p,
-                    )));
+                    rows = rows.child(
+                        card(p)
+                            .child(fluent_icon(slot_glyph(slot)))
+                            .child(label(
+                                tr(match slot {
+                                    ThemeSlot::Light => "current-light-theme",
+                                    ThemeSlot::Dark => "current-dark-theme",
+                                }),
+                                description,
+                                p,
+                            ))
+                            .child(self.theme_edit_button(
+                                match slot {
+                                    ThemeSlot::Light => "edit-current-light-theme",
+                                    ThemeSlot::Dark => "edit-current-dark-theme",
+                                },
+                                self.theme_draft.edit_target(themes, slot),
+                                p,
+                                cx,
+                            )),
+                    );
                 }
                 Some(rows.into_any_element())
             }
@@ -1017,6 +1044,36 @@ impl Settings {
         cx.notify();
     }
 
+    fn theme_edit_button(
+        &self,
+        id: impl Into<ElementId>,
+        theme: Option<&(String, String)>,
+        p: &Palette,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        let accessible_label = theme.map_or_else(
+            || tr("theme-edit-title"),
+            |(_, name)| localized!("theme-edit-preset", "name" => name.as_str()),
+        );
+        let target = theme.cloned();
+        window_button_content(
+            id,
+            accessible_label.into(),
+            fluent_icon("\u{e70f}").flex().justify_center(),
+            ButtonStyle {
+                enabled: target.is_some() && !self.busy && !self.editor_open,
+                primary: false,
+            },
+            p,
+            move |state, window, cx| {
+                if let Some((id, name)) = &target {
+                    state.open_theme_editor(id.clone(), name.clone(), window, cx);
+                }
+            },
+            cx,
+        )
+    }
+
     fn theme_page(&self, p: &Palette, cx: &Context<Self>) -> AnyElement {
         let Some(themes) = &self.themes else {
             return empty(tr("theme-not-loaded"), p).into_any_element();
@@ -1025,7 +1082,8 @@ impl Settings {
         if themes.available.is_empty() {
             body = body.child(empty(tr("theme-empty"), p));
         }
-        for (i, (id, name)) in themes.available.iter().enumerate() {
+        for (i, theme) in themes.available.iter().enumerate() {
+            let (id, name) = theme;
             let mut row = card(p).child(label(name.clone(), id.clone(), p));
             for slot in [ThemeSlot::Light, ThemeSlot::Dark] {
                 let selected = self
@@ -1063,22 +1121,7 @@ impl Settings {
                     cx,
                 ));
             }
-            let edit_id = id.clone();
-            let edit_name = name.clone();
-            row = row.child(window_button_content(
-                ("edit-theme", i),
-                tr("theme-edit-title").into(),
-                fluent_icon("\u{e70f}").flex().justify_center(),
-                ButtonStyle {
-                    enabled: !self.busy && !self.editor_open,
-                    primary: false,
-                },
-                p,
-                move |state, window, cx| {
-                    state.open_theme_editor(edit_id.clone(), edit_name.clone(), window, cx)
-                },
-                cx,
-            ));
+            row = row.child(self.theme_edit_button(("edit-theme", i), Some(theme), p, cx));
             body = body.child(row);
         }
         body.into_any_element()
@@ -1443,6 +1486,52 @@ impl Render for Settings {
 #[cfg(test)]
 mod icon_tests {
     use super::*;
+
+    #[test]
+    fn current_theme_editor_targets_selected_presets_and_dark_fallback() {
+        let mut themes = Themes {
+            available: vec![
+                ("paper".into(), "Paper".into()),
+                ("snow".into(), "Snow".into()),
+                ("dusk".into(), "Dusk".into()),
+            ],
+            light: Some("paper".into()),
+            dark: None,
+        };
+        let mut draft = ThemeDraft::default();
+        let target = |draft: &ThemeDraft, themes: &Themes, slot| {
+            draft.edit_target(themes, slot).map(|(id, _)| id.clone())
+        };
+        assert_eq!(
+            target(&draft, &themes, ThemeSlot::Light).as_deref(),
+            Some("paper")
+        );
+        assert_eq!(
+            target(&draft, &themes, ThemeSlot::Dark).as_deref(),
+            Some("paper")
+        );
+        draft.choose(ThemeSlot::Light, "snow", Some("paper"));
+        assert_eq!(
+            target(&draft, &themes, ThemeSlot::Light).as_deref(),
+            Some("snow")
+        );
+        assert_eq!(
+            target(&draft, &themes, ThemeSlot::Dark).as_deref(),
+            Some("snow")
+        );
+        themes.dark = Some("dusk".into());
+        assert_eq!(
+            target(&draft, &themes, ThemeSlot::Dark).as_deref(),
+            Some("dusk")
+        );
+        draft.choose(ThemeSlot::Dark, "paper", Some("dusk"));
+        assert_eq!(
+            target(&draft, &themes, ThemeSlot::Dark).as_deref(),
+            Some("paper")
+        );
+        themes.available.retain(|(id, _)| id != "paper");
+        assert!(target(&draft, &themes, ThemeSlot::Dark).is_none());
+    }
 
     #[test]
     fn choosing_and_undoing_either_theme_preserves_the_other_draft() {

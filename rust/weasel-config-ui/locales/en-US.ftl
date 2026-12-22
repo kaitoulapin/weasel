@@ -86,6 +86,7 @@ scheme-description = Description
 scheme-no-metadata = Not provided
 
 theme-edit-title = Edit color scheme
+theme-edit-preset = Edit color scheme: { $name }
 theme-edit-description = Changes affect only this color scheme. If both modes use it, both share the same colors.
 theme-edit-cancel = Cancel
 theme-color-inherited = Inherited
