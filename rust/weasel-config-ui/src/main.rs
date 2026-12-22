@@ -6,6 +6,8 @@ mod appearance;
 #[cfg(windows)]
 mod color_picker;
 #[cfg(windows)]
+mod instance;
+#[cfg(windows)]
 mod localization;
 #[cfg(windows)]
 mod scrollbar;
@@ -24,7 +26,17 @@ fn main() {
         WindowBackgroundAppearance, WindowBounds, WindowOptions, px, size,
     };
 
-    let page = view::Page::from_launch_args(std::env::args_os().skip(1));
+    let requested_page = view::Page::from_launch_args(std::env::args_os().skip(1));
+    let request = requested_page.map_or(instance::Request::Activate, instance::Request::Page);
+    let (_primary, requests) = match instance::start(request) {
+        Ok(instance::Start::Forwarded) => return,
+        Ok(instance::Start::Primary(primary, requests)) => (primary, requests),
+        Err(error) => {
+            eprintln!("weasel-config-ui: single-instance activation failed: {error}");
+            std::process::exit(1);
+        }
+    };
+    let page = requested_page.unwrap_or_default();
 
     // GPUI uses DWMWA_SYSTEMBACKDROP_TYPE, available starting with Windows 11 22H2.
     let mica = windows_version::OsVersion::current().build >= 22621;
@@ -51,11 +63,28 @@ fn main() {
                 move |window, cx| cx.new(|cx| view::Settings::new(window, mica, page, cx)),
             );
             cx.spawn(async move |cx| {
-                if let Err(err) = window.await {
-                    let mut args = fluent_bundle::FluentArgs::new();
-                    args.set("error", format!("{err:#}"));
-                    eprintln!("{}", localization::tr_args("window-open-failed", &args));
-                    cx.update(|cx| cx.quit());
+                let window = match window.await {
+                    Ok(window) => window,
+                    Err(err) => {
+                        let mut args = fluent_bundle::FluentArgs::new();
+                        args.set("error", format!("{err:#}"));
+                        eprintln!("{}", localization::tr_args("window-open-failed", &args));
+                        cx.update(|cx| cx.quit());
+                        return;
+                    }
+                };
+                while let Ok(request) = requests.recv().await {
+                    if window
+                        .update(cx, |state, window, cx| {
+                            if let instance::Request::Page(page) = request {
+                                state.request_page(page, cx);
+                            }
+                            window.activate_window();
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
                 }
             })
             .detach();

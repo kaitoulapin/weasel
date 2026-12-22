@@ -31,16 +31,16 @@ pub(crate) enum Page {
 }
 
 impl Page {
-    pub(crate) fn from_launch_args(mut args: impl Iterator<Item = OsString>) -> Self {
+    pub(crate) fn from_launch_args(mut args: impl Iterator<Item = OsString>) -> Option<Self> {
         match (args.next(), args.next(), args.next()) {
             (Some(flag), Some(page), None) if flag == "--page" => match page.to_str() {
-                Some("maintenance") => Self::Maintenance,
-                Some("schemes") => Self::Schemes,
-                Some("themes") => Self::Themes,
-                Some("dictionaries") => Self::Dictionaries,
-                _ => Self::default(),
+                Some("maintenance") => Some(Self::Maintenance),
+                Some("schemes") => Some(Self::Schemes),
+                Some("themes") => Some(Self::Themes),
+                Some("dictionaries") => Some(Self::Dictionaries),
+                _ => None,
             },
-            _ => Self::default(),
+            _ => None,
         }
     }
 
@@ -238,6 +238,7 @@ pub struct Settings {
     colors: SystemColors,
     _color_updates: Option<Task<()>>,
     page: Page,
+    pending_page: Option<Page>,
     scrollbars: [Scrollbar; 4],
     schemes: Option<SwitcherDetails>,
     expanded_scheme: Option<String>,
@@ -287,6 +288,7 @@ impl Settings {
             colors,
             _color_updates: color_updates,
             page,
+            pending_page: None,
             scrollbars: Default::default(),
             schemes: None,
             expanded_scheme: None,
@@ -372,11 +374,29 @@ impl Settings {
                     }
                     Err(err) => state.report = Some(Err(localized!("operation-error", "error" => err.to_string()))),
                 }
+                state.finish_pending_page(cx);
                 cx.notify();
             });
         })
         .detach();
         cx.notify();
+    }
+
+    /// Launch requests never interrupt an operation or discard a draft.
+    pub(crate) fn request_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        if self.busy {
+            self.pending_page = Some(page);
+        } else if self.page != page {
+            self.select_page(page, cx);
+        }
+    }
+
+    fn finish_pending_page(&mut self, cx: &mut Context<Self>) {
+        if !self.busy
+            && let Some(page) = self.pending_page.take()
+        {
+            self.request_page(page, cx);
+        }
     }
 
     fn select_page(&mut self, page: Page, cx: &mut Context<Self>) {
@@ -427,6 +447,7 @@ impl Settings {
                     let path = file.path().to_owned();
                     state.run(cx, move |config| operation.apply(config, &path));
                 }
+                state.finish_pending_page(cx);
                 cx.notify();
             });
         })
@@ -1461,19 +1482,16 @@ mod icon_tests {
 #[test]
 fn launch_links_select_all_settings_pages() {
     let page = |args: &[&str]| Page::from_launch_args(args.iter().map(OsString::from));
-    assert_eq!(page(&[]), Page::Maintenance);
+    assert_eq!(page(&[]), None);
     for (name, expected) in [
         ("maintenance", Page::Maintenance),
         ("schemes", Page::Schemes),
         ("themes", Page::Themes),
         ("dictionaries", Page::Dictionaries),
     ] {
-        assert_eq!(page(&["--page", name]), expected);
+        assert_eq!(page(&["--page", name]), Some(expected));
     }
-    assert_eq!(page(&["--page"]), Page::Maintenance);
-    assert_eq!(page(&["--page", "unknown"]), Page::Maintenance);
-    assert_eq!(
-        page(&["--page", "dictionaries", "extra"]),
-        Page::Maintenance
-    );
+    assert_eq!(page(&["--page"]), None);
+    assert_eq!(page(&["--page", "unknown"]), None);
+    assert_eq!(page(&["--page", "dictionaries", "extra"]), None);
 }

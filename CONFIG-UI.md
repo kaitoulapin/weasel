@@ -83,4 +83,8 @@ weasel-config-ui.exe --page themes
 weasel-config-ui.exe --page dictionaries
 ```
 
-With no arguments, or an unrecognized page, Settings opens Maintenance.
+Settings runs as a single instance per Windows session. On the first launch,
+no arguments (or an unrecognized page) open Maintenance. Subsequent launches
+activate the existing window; valid --page arguments navigate it to that page.
+If a configuration operation is in progress, navigation waits for it to finish.
+Launching without arguments preserves the current page and unsaved edits.
