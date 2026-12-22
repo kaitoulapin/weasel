@@ -736,21 +736,21 @@ impl Settings {
         for (id, glyph, title, description, folder) in [
             (
                 "open-user-folder",
-                "\u{e8b7}",
+                "\u{e77b}",
                 "folder-user",
                 "folder-user-description",
                 Folder::User,
             ),
             (
                 "open-program-folder",
-                "\u{e8b7}",
+                "\u{e71d}",
                 "folder-program",
                 "folder-program-description",
                 Folder::Program,
             ),
             (
                 "open-log-folder",
-                "\u{e8b7}",
+                "\u{e8a5}",
                 "folder-log",
                 "folder-log-description",
                 Folder::Log,
