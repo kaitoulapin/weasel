@@ -168,6 +168,36 @@ fn operates_on_typed_configuration_in_an_isolated_profile() {
     assert!(run(&mut || crate::theme::apply(&profile, &edit, &draft)).is_err());
     assert_eq!(fs::read_to_string(&theme_file).unwrap(), patch);
 
+    // Global styling must use only top-level style paths and must not touch
+    // either selected theme or the existing preset-specific overrides.
+    let global = crate::style::read(&profile).unwrap();
+    let style_draft = std::collections::BTreeMap::from([
+        ("style/layout/type".into(), "horizontal".into()),
+        ("style/layout/border".into(), "3".into()),
+        ("style/font_face".into(), "Microsoft YaHei".into()),
+        ("style/inline_preedit".into(), "true".into()),
+        ("style/mark_text".into(), "◇".into()),
+    ]);
+    run(&mut || crate::style::apply(&profile, &global, &style_draft)).unwrap();
+    let new_style = crate::style::read(&profile).unwrap();
+    for (key, value) in &style_draft {
+        assert_eq!(new_style.values[key].as_ref(), Some(value));
+    }
+    let updated = fs::read_to_string(&theme_file).unwrap();
+    assert!(updated.contains("preset_color_schemes/paper/back_color"));
+    assert!(updated.contains("preset_color_schemes/paper/hilited_mark_color"));
+    assert_eq!(fs::read(shared.join("weasel.yaml")).unwrap(), original_yaml);
+    let invalid = std::collections::BTreeMap::from([("style/color_scheme".into(), "dusk".into())]);
+    assert!(crate::style::apply(&profile, &new_style, &invalid).is_err());
+    assert!(run(&mut || crate::style::apply(&profile, &global, &style_draft)).is_err());
+    assert_eq!(fs::read_to_string(&theme_file).unwrap(), updated);
+    run(&mut || {
+        let themes = read_themes(&profile)?;
+        assert_eq!(themes.light.as_deref(), Some("snow"));
+        assert_eq!(themes.dark.as_deref(), Some("dusk"));
+        Ok(())
+    })
+    .unwrap();
     std::fs::write(&theme_file, "patch: [malformed\n").unwrap();
     assert!(run(&mut || write_themes(&profile, None, Some("snow"))).is_err());
     assert_eq!(

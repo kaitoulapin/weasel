@@ -183,6 +183,49 @@ mod tests {
     }
 
     #[test]
+    fn all_global_style_fields_and_choices_have_localized_labels() {
+        use weasel_config::{StyleKind, style_fields};
+        let mut ids = BTreeSet::new();
+        for field in style_fields() {
+            ids.insert(format!(
+                "style-field-{}",
+                field
+                    .key
+                    .trim_start_matches("style/")
+                    .replace(['/', '_'], "-")
+            ));
+            let choices = match field.kind {
+                StyleKind::Boolean => &["true", "false"][..],
+                StyleKind::Choice(choices) => choices,
+                _ => &[],
+            };
+            for choice in choices {
+                ids.insert(format!("style-choice-{}", choice.replace(['_', '+'], "-")));
+            }
+        }
+        for language in [
+            UiLanguage::English,
+            UiLanguage::SimplifiedChinese,
+            UiLanguage::TraditionalChinese,
+        ] {
+            let (tag, _) = catalog(language);
+            let bundle = bundle(language);
+            for id in &ids {
+                let pattern = bundle
+                    .get_message(id)
+                    .unwrap_or_else(|| panic!("{tag}: missing {id}"))
+                    .value()
+                    .unwrap();
+                let mut errors = Vec::new();
+                let label = bundle.format_pattern(pattern, None, &mut errors);
+                assert!(
+                    errors.is_empty() && !label.is_empty(),
+                    "{tag}/{id}: {errors:?}"
+                );
+            }
+        }
+    }
+    #[test]
     fn english_switches_plural_and_english_is_the_catalog_fallback() {
         let english = Localizer::new(UiLanguage::English);
         let mut args = FluentArgs::new();

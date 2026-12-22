@@ -16,7 +16,12 @@ pub mod deployer_entry {
 mod config;
 
 #[cfg(all(windows, feature = "config-api"))]
+mod style;
+#[cfg(all(windows, feature = "config-api"))]
 mod theme;
+
+#[cfg(all(windows, feature = "config-api"))]
+pub use style::{GlobalStyleEdit, StyleField, StyleKind, style_fields};
 
 #[cfg(all(windows, feature = "config-api"))]
 pub use theme::{SYSTEM_COLORS, ThemeColorValue, ThemeEdit, color_keys};

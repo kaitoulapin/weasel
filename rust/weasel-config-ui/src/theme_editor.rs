@@ -1,8 +1,8 @@
 use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 
 use gpui::{
-    ClipboardItem, Context, FocusHandle, KeyDownEvent, Render, Task, WeakEntity, Window, div,
-    prelude::*, px, rgba,
+    ClipboardItem, Context, FocusHandle, KeyDownEvent, Render, Subscription, Task, WeakEntity,
+    Window, div, prelude::*, px, rgba,
 };
 use weasel_config::{Config, SYSTEM_COLORS, ThemeEdit};
 
@@ -15,7 +15,14 @@ use crate::{
     view::{ButtonStyle, Settings, themed_button},
 };
 
+mod style_panel;
+mod text_field;
+use style_panel::StyleEditor;
+use text_field::{InputVisual, fluent_input};
+
 pub(crate) struct ThemeEditor {
+    global_mode: bool,
+    style: StyleEditor,
     parent: WeakEntity<Settings>,
     owner: isize,
     name: String,
@@ -26,6 +33,9 @@ pub(crate) struct ThemeEditor {
     caret: usize,
     select_all: bool,
     input_focus: FocusHandle,
+    caret_visible: bool,
+    blink_task: Task<()>,
+    _focus_subscriptions: Vec<Subscription>,
     resolved: Vec<u32>,
     channel_drag: Rc<Cell<Option<usize>>>,
     hue: f32,
@@ -46,7 +56,7 @@ impl ThemeEditor {
         owner: isize,
         id: String,
         name: String,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let view = cx.weak_entity();
@@ -60,13 +70,14 @@ impl ThemeEditor {
         });
         let job = cx
             .background_executor()
-            .spawn(async move { Config.edit_theme(&id) });
+            .spawn(async move { Config.edit_appearance(&id) });
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |state, cx| {
                 state.busy = false;
                 match result {
-                    Ok(edit) => {
+                    Ok((edit, style)) => {
+                        state.style.load(style);
                         state.edit = Some(edit);
                         state.preview_pending = true;
                         state.select(0);
@@ -96,7 +107,31 @@ impl ThemeEditor {
                 }
             })
         });
+        let input_focus = cx.focus_handle();
+        let style = StyleEditor::new(cx);
+        let mut focus_subscriptions = Vec::new();
+        for (focus, global) in [(&input_focus, false), (style.focus_handle(), true)] {
+            focus_subscriptions
+                .push(cx.on_focus(focus, window, |state, _, cx| state.restart_blink(cx)));
+            focus_subscriptions.push(cx.on_blur(focus, window, move |state, window, cx| {
+                if global {
+                    state.style.clear_selection();
+                } else {
+                    state.select_all = false;
+                }
+                if !state.input_focus.is_focused(window)
+                    && !state.style.focus_handle().is_focused(window)
+                {
+                    state.stop_blink(cx);
+                } else {
+                    cx.notify();
+                }
+            }));
+        }
+
         Self {
+            global_mode: false,
+            style,
             parent,
             owner,
             name,
@@ -106,7 +141,10 @@ impl ThemeEditor {
             input: String::new(),
             caret: 0,
             select_all: false,
-            input_focus: cx.focus_handle(),
+            input_focus,
+            caret_visible: false,
+            blink_task: Task::ready(()),
+            _focus_subscriptions: focus_subscriptions,
             resolved: Vec::new(),
             channel_drag: Rc::new(Cell::new(None)),
             hue: 0.,
@@ -122,6 +160,53 @@ impl ThemeEditor {
         }
     }
 
+    fn restart_blink(&mut self, cx: &mut Context<Self>) {
+        self.caret_visible = true;
+        self.blink_task = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(500))
+                    .await;
+                if this
+                    .update(cx, |state, cx| {
+                        state.caret_visible = !state.caret_visible;
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        cx.notify();
+    }
+
+    fn stop_blink(&mut self, cx: &mut Context<Self>) {
+        self.caret_visible = false;
+        self.blink_task = Task::ready(());
+        cx.notify();
+    }
+
+    fn focus_color_at(
+        &mut self,
+        index: usize,
+        select_all: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy {
+            return;
+        }
+        self.input_focus.focus(window, cx);
+        self.select_all = select_all;
+        self.caret = if select_all {
+            self.input.len()
+        } else {
+            index.min(self.input.len())
+        };
+        self.restart_blink(cx);
+    }
+
     fn refresh_preview(&mut self, window: &Window) {
         if !self.preview_pending {
             return;
@@ -132,9 +217,20 @@ impl ThemeEditor {
         };
         // During partial typing keep the most recent valid rendering. Do not
         // send unvalidated values through the ABI or allow them to be applied.
-        if self.draft.values().any(|value| !edit.valid_color(value)) {
-            return;
-        }
+        let changes = if self.global_mode {
+            let Some(style) = &self.style.snapshot else {
+                return;
+            };
+            if style.changes(&self.style.draft).is_err() {
+                return;
+            }
+            &self.style.draft
+        } else {
+            if self.draft.values().any(|value| !edit.valid_color(value)) {
+                return;
+            }
+            &self.draft
+        };
         let result = (|| {
             if self.preview.is_none() {
                 self.preview = Some(Preview::new(window, self.owner)?);
@@ -142,13 +238,14 @@ impl ThemeEditor {
             self.preview
                 .as_mut()
                 .expect("preview created")
-                .update(edit, &self.draft)
+                .update(edit, changes, self.global_mode)
         })();
         match result {
             Ok(resolved) => {
                 self.resolved = resolved;
                 self.preview_error = None;
-                if edit.colors[self.selected].value.is_none()
+                if !self.global_mode
+                    && edit.colors[self.selected].value.is_none()
                     && !self.draft.contains_key(&edit.colors[self.selected].key)
                 {
                     self.select(self.selected);
@@ -261,7 +358,7 @@ impl ThemeEditor {
             .filter(|value| value.is_ascii())
             .unwrap_or_default();
         self.caret = self.input.len();
-        self.select_all = true;
+        self.select_all = false;
     }
 
     fn change_input(&mut self, value: String) {
@@ -379,7 +476,7 @@ impl ThemeEditor {
             }
         }
         cx.stop_propagation();
-        cx.notify();
+        self.restart_blink(cx);
     }
 
     fn reset_selected(&mut self, cx: &mut Context<Self>) {
@@ -407,25 +504,79 @@ impl ThemeEditor {
         let Some(edit) = self.edit.clone() else {
             return;
         };
+        let global = self.global_mode;
         if self.busy
-            || edit
-                .changes(&self.draft)
-                .map_or(true, |changes| changes.is_empty())
+            || if global {
+                !self.style.dirty()
+            } else {
+                edit.changes(&self.draft)
+                    .map_or(true, |changes| changes.is_empty())
+            }
         {
             return;
         }
+        let style = self.style.snapshot.clone();
+        let other_pending = if global {
+            !self.draft.is_empty()
+        } else {
+            !self.style.draft.is_empty()
+        };
         self.busy = true;
         self.error = None;
-        let draft = self.draft.clone();
-        let job = cx
-            .background_executor()
-            .spawn(async move { Config.apply_theme_colors(&edit, &draft) });
+        let draft = if global {
+            self.style.draft.clone()
+        } else {
+            self.draft.clone()
+        };
+        let job = cx.background_executor().spawn(async move {
+            let result = if global {
+                match style {
+                    Some(style) => Config.apply_global_style(&style, &draft),
+                    None => unreachable!("global apply requires the loaded snapshot"),
+                }
+            } else {
+                Config.apply_theme_colors(&edit, &draft)
+            };
+            // Preserve the other tab's unsaved edits. Only update the shared
+            // preview YAML after applying; keep its original baselines so an
+            // external change still causes the stale-draft check to fail.
+            let refreshed = if result.is_ok() && other_pending {
+                Some(Config.edit_appearance(&edit.id))
+            } else {
+                None
+            };
+            (result, refreshed)
+        });
         cx.spawn_in(window, async move |this, cx| {
-            let result = job.await;
+            let (result, refreshed) = job.await;
             let _ = this.update_in(cx, |state, window, cx| {
                 state.busy = false;
                 match result {
-                    Ok(()) => state.close(window, cx),
+                    Ok(()) if !other_pending => state.close(window, cx),
+                    Ok(()) => {
+                        if global {
+                            state.style.reset_all();
+                        } else {
+                            state.draft.clear();
+                        }
+                        match refreshed {
+                            Some(Ok((theme, style))) => {
+                                if global {
+                                    if let Some(edit) = &mut state.edit {
+                                        edit.preview_yaml = theme.preview_yaml;
+                                    }
+                                    state.style.load(style);
+                                } else {
+                                    state.edit = Some(theme);
+                                    state.select(state.selected);
+                                }
+                                state.preview_pending = true;
+                            }
+                            Some(Err(error)) => state.error = Some(error.to_string()),
+                            None => {}
+                        }
+                        cx.notify();
+                    }
                     Err(error) => {
                         state.error = Some(error.to_string());
                         cx.notify();
@@ -435,6 +586,62 @@ impl ThemeEditor {
         })
         .detach();
         cx.notify();
+    }
+
+    fn scope_switch(&self, p: &Palette, cx: &Context<Self>) -> impl IntoElement {
+        let mut tabs = div()
+            .flex()
+            .flex_none()
+            .gap_1()
+            .p_1()
+            .rounded_lg()
+            .bg(p.nav_subtle);
+        for (global, label, pending) in [
+            (false, "editor-colors", !self.draft.is_empty()),
+            (true, "editor-global-style", !self.style.draft.is_empty()),
+        ] {
+            let selected = self.global_mode == global;
+            let mut name = tr(label);
+            if pending {
+                name.push_str(" •");
+            }
+            tabs = tabs.child(
+                div()
+                    .id(("editor-scope", usize::from(global)))
+                    .role(gpui::Role::Button)
+                    .aria_label(name.clone())
+                    .rounded_md()
+                    .px_3()
+                    .py_1()
+                    .border_1()
+                    .border_color(if selected { p.outline } else { rgba(0) })
+                    .bg(if selected { p.surface } else { rgba(0) })
+                    .text_color(if selected { p.fg } else { p.muted })
+                    .when(!self.busy, |el| {
+                        el.cursor_pointer()
+                            .focusable()
+                            .tab_stop(true)
+                            .focus_visible(|s| s.border_color(p.accent))
+                            .hover(|s| s.bg(p.hover))
+                    })
+                    .child(name)
+                    .on_click(cx.listener(move |state, _, window, cx| {
+                        if !state.busy && state.global_mode != global {
+                            if state.input_focus.is_focused(window)
+                                || state.style.focus_handle().is_focused(window)
+                            {
+                                window.blur(cx);
+                            }
+                            state.global_mode = global;
+                            state.channel_drag.set(None);
+                            state.preview_pending = true;
+                            state.error = None;
+                            cx.notify();
+                        }
+                    })),
+            );
+        }
+        tabs
     }
 }
 
@@ -622,15 +829,43 @@ impl Render for ThemeEditor {
             })
             .child(
                 div()
-                    .text_size(px(22.))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(self.name.clone()),
+                    .flex()
+                    .items_start()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(22.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .whitespace_normal()
+                            .child(if self.global_mode {
+                                tr("editor-global-title")
+                            } else {
+                                self.name.clone()
+                            }),
+                    )
+                    .child(self.scope_switch(&p, cx)),
             )
             .child(
                 div()
                     .text_sm()
                     .text_color(p.muted)
-                    .child(tr("theme-edit-description")),
+                    .whitespace_normal()
+                    .when(self.global_mode, |el| {
+                        el.p_3()
+                            .rounded_md()
+                            .bg(p.card_fill)
+                            .border_1()
+                            .border_color(p.accent)
+                            .text_color(p.fg)
+                    })
+                    .child(tr(if self.global_mode {
+                        "editor-global-description"
+                    } else {
+                        "theme-edit-description"
+                    })),
             );
         if self.busy {
             frame = frame.child(div().text_color(p.muted).child(tr("working")));
@@ -643,7 +878,12 @@ impl Render for ThemeEditor {
                     .child(error.clone()),
             );
         }
-        if let Some(edit) = &self.edit {
+        if self.global_mode {
+            frame = frame.child(
+                self.style
+                    .render(self.busy, self.caret_visible, window, &p, cx),
+            );
+        } else if let Some(edit) = &self.edit {
             let mut list = div().flex().flex_col().gap_1();
             for (i, color) in edit.colors.iter().enumerate() {
                 let value = self.draft.get(&color.key).or(color.value.as_ref());
@@ -707,8 +947,11 @@ impl Render for ThemeEditor {
                                     ),
                             ),
                     )
-                    .on_click(cx.listener(move |state, _, _, cx| {
+                    .on_click(cx.listener(move |state, _, window, cx| {
                         if !state.busy {
+                            if state.input_focus.is_focused(window) {
+                                window.blur(cx);
+                            }
                             state.select(i);
                             cx.notify();
                         }
@@ -733,34 +976,31 @@ impl Render for ThemeEditor {
                     px(16.),
                 ));
             let color = &edit.colors[self.selected];
-            let focused = self.input_focus.is_focused(window);
-            let mut input_text = self.input.clone();
-            if focused && !self.select_all {
-                input_text.insert(self.caret.min(input_text.len()), '│');
-            }
-            let input = div()
-                .id("color-value")
-                .track_focus(&self.input_focus)
-                .tab_stop(true)
-                .flex_1()
-                .min_w_0()
-                .px_3()
-                .py_2()
-                .rounded_md()
-                .border_1()
-                .border_color(if focused { p.accent } else { p.outline })
-                .bg(p.surface)
-                .text_color(p.fg)
-                .when(focused && self.select_all, |el| {
-                    el.bg(p.accent).text_color(p.on_accent)
-                })
-                .child(input_text)
-                .on_click(cx.listener(|state, _, window, cx| {
-                    state.select_all = true;
-                    state.input_focus.focus(window, cx);
-                    cx.notify();
-                }))
-                .on_key_down(cx.listener(Self::input_key));
+            let focused = self.input_focus.is_focused(window) && window.is_window_active();
+            let view = cx.weak_entity();
+            let input = fluent_input(
+                InputVisual {
+                    text: &self.input,
+                    caret: self.caret,
+                    selected: self.select_all,
+                    focused,
+                    caret_visible: self.caret_visible,
+                },
+                &p,
+                move |index, select_all, window, cx| {
+                    let _ = view.update(cx, |state, cx| {
+                        state.focus_color_at(index, select_all, window, cx)
+                    });
+                },
+            )
+            .id("color-value")
+            .track_focus(&self.input_focus)
+            .tab_stop(true)
+            .flex_1()
+            .on_click(cx.listener(|state, _, window, cx| {
+                state.focus_color_at(state.input.len(), false, window, cx);
+            }))
+            .on_key_down(cx.listener(Self::input_key));
             let mut system = div().flex().flex_wrap().gap_1();
             for (i, token) in SYSTEM_COLORS.into_iter().enumerate() {
                 let label = tr(&theme_system_id(token));
@@ -917,10 +1157,14 @@ impl Render for ThemeEditor {
         } else {
             frame = frame.child(div().flex_1());
         }
-        let dirty = self.edit.as_ref().is_some_and(|edit| {
-            edit.changes(&self.draft)
-                .is_ok_and(|changes| !changes.is_empty())
-        });
+        let dirty = if self.global_mode {
+            self.style.dirty()
+        } else {
+            self.edit.as_ref().is_some_and(|edit| {
+                edit.changes(&self.draft)
+                    .is_ok_and(|changes| !changes.is_empty())
+            })
+        };
         frame.child(
             div()
                 .flex_none()
@@ -930,13 +1174,22 @@ impl Render for ThemeEditor {
                 .child(control(
                     "revert-theme-colors",
                     tr("revert-changes"),
-                    !self.busy && !self.draft.is_empty(),
+                    !self.busy
+                        && if self.global_mode {
+                            !self.style.draft.is_empty()
+                        } else {
+                            !self.draft.is_empty()
+                        },
                     false,
                     &p,
                     |state, _, cx| {
-                        state.draft.clear();
-                        state.input.clear();
-                        state.select(state.selected);
+                        if state.global_mode {
+                            state.style.reset_all();
+                        } else {
+                            state.draft.clear();
+                            state.input.clear();
+                            state.select(state.selected);
+                        }
                         state.preview_pending = true;
                         cx.notify();
                     },

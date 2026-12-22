@@ -101,6 +101,27 @@ impl Config {
         self.read_profile(|profile| crate::theme::read(profile, id))
     }
 
+    /// Read both editing scopes under one deployer lock without pausing input.
+    pub fn edit_appearance(self, id: &str) -> Result<(crate::ThemeEdit, crate::GlobalStyleEdit)> {
+        self.read_profile(|profile| {
+            Ok((
+                crate::theme::read(profile, id)?,
+                crate::style::read(profile)?,
+            ))
+        })
+    }
+
+    /// Apply only global style fields, never a preset color or theme selection.
+    pub fn apply_global_style(
+        self,
+        edit: &crate::GlobalStyleEdit,
+        draft: &std::collections::BTreeMap<String, String>,
+    ) -> Result<()> {
+        if edit.changes(draft)?.is_empty() {
+            return Ok(());
+        }
+        self.run(|profile| crate::style::apply(profile, edit, draft))
+    }
     /// Apply only the changed color keys under the selected preset.
     pub fn apply_theme_colors(
         self,

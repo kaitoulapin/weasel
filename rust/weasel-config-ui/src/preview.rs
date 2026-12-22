@@ -30,6 +30,7 @@ struct Bridge {
     _library: libloading::Library,
     create: Create,
     update: Update,
+    update_style: Update,
     destroy: Destroy,
     pick_color: PickColor,
 }
@@ -53,6 +54,9 @@ fn bridge() -> Result<&'static Bridge, String> {
             // SAFETY: same ABI contract; the library is retained in Bridge.
             let update = *unsafe { library.get::<Update>(b"weasel_preview_update\0") }
                 .map_err(|error| error.to_string())?;
+            // SAFETY: the style update has the same signature and accepts only global style keys.
+            let update_style = *unsafe { library.get::<Update>(b"weasel_preview_update_style\0") }
+                .map_err(|error| error.to_string())?;
             // SAFETY: the destroy symbol accepts the opaque handle from create.
             let destroy = *unsafe { library.get::<Destroy>(b"weasel_preview_destroy\0") }
                 .map_err(|error| error.to_string())?;
@@ -63,6 +67,7 @@ fn bridge() -> Result<&'static Bridge, String> {
                 _library: library,
                 create,
                 update,
+                update_style,
                 destroy,
                 pick_color,
             })
@@ -118,6 +123,7 @@ impl Preview {
         &mut self,
         edit: &ThemeEdit,
         changes: &BTreeMap<String, String>,
+        global_style: bool,
     ) -> Result<Vec<u32>, String> {
         let c_string = |value: &str| CString::new(value).map_err(|error| error.to_string());
         let yaml = c_string(&edit.preview_yaml)?;
@@ -138,8 +144,13 @@ impl Preview {
         let mut colors = vec![0; color_keys().count()];
         // SAFETY: the unique handle and all input strings/arrays stay alive
         // throughout the call. The bridge writes only the supplied color capacity.
+        let update = if global_style {
+            self.bridge.update_style
+        } else {
+            self.bridge.update
+        };
         let ok = unsafe {
-            (self.bridge.update)(
+            update(
                 self.handle.as_ptr(),
                 yaml.as_ptr(),
                 preset.as_ptr(),

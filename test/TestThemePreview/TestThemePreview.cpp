@@ -14,6 +14,15 @@ extern "C" __declspec(dllimport) int weasel_preview_update(
     size_t count,
     uint32_t* resolved,
     size_t capacity);
+extern "C" __declspec(dllimport) int weasel_preview_update_style(
+    void* handle,
+    const char* yaml,
+    const char* preset,
+    const char* const* keys,
+    const char* const* values,
+    size_t count,
+    uint32_t* resolved,
+    size_t capacity);
 extern "C" __declspec(dllimport) void weasel_preview_destroy(void* handle);
 extern "C" __declspec(dllimport) int weasel_preview_pick_color(
     uint32_t* result);
@@ -86,6 +95,27 @@ int main() {
     ok &= Check(!weasel_preview_update(preview, kConfig, "light", invalid,
                                        value, 1, colors.data(), colors.size()),
                 "invalid key accepted");
+    const char* style_keys[] = {"style/layout/type", "style/layout/border",
+                                "style/inline_preedit"};
+    const char* style_values[] = {"horizontal", "3", "true"};
+    ok &= Check(weasel_preview_update_style(
+                    preview, kConfig, "light", style_keys, style_values, 3,
+                    colors.data(), colors.size()) != 0 &&
+                    colors[0] == 0xff332211,
+                "global style preview changed the preset color or rejected a "
+                "valid style");
+    const char* forbidden[] = {"style/color_scheme"};
+    const char* other[] = {"other"};
+    ok &= Check(
+        !weasel_preview_update_style(preview, kConfig, "light", forbidden,
+                                     other, 1, colors.data(), colors.size()),
+        "global preview accepted theme selection");
+    const char* label_key[] = {"style/label_format"};
+    const char* invalid_label[] = {"%n"};
+    ok &= Check(!weasel_preview_update_style(preview, kConfig, "light",
+                                             label_key, invalid_label, 1,
+                                             colors.data(), colors.size()),
+                "global preview accepted an unsafe label format");
     weasel_preview_destroy(preview);
   }
   DestroyWindow(editor);

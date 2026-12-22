@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <RimeWithWeasel.h>
 #include <WeaselStyleColor.h>
+#include <WeaselStyleKeys.h>
+#include <charconv>
 #include <commctrl.h>
 #include <rime_api.h>
 #include <algorithm>
@@ -8,6 +10,82 @@
 #include <string>
 
 namespace {
+
+struct GlobalStyleField {
+  const char* key;
+  const char* kind;
+};
+constexpr GlobalStyleField kGlobalStyleFields[] = {
+#define STYLE_FIELD(key, kind) {key, #kind},
+#include <WeaselGlobalStyleFields.inc>
+#undef STYLE_FIELD
+};
+
+bool ApplyGlobalStyleValue(RimeApi* api,
+                           RimeConfig* config,
+                           const char* key,
+                           const char* value) {
+  const auto field = std::find_if(
+      std::begin(kGlobalStyleFields), std::end(kGlobalStyleFields),
+      [&](const auto& entry) { return std::string_view(entry.key) == key; });
+  if (field == std::end(kGlobalStyleFields))
+    return false;
+  const std::string_view kind(field->kind), text(value), path(key);
+  if (text.size() > 2000)
+    return false;
+  if (kind == "Boolean") {
+    return (text == "true" || text == "false") &&
+           api->config_set_bool(config, key, text == "true");
+  }
+  if (kind == "Integer") {
+    int number = 0;
+    const auto parsed =
+        std::from_chars(text.data() + (!text.empty() && text.front() == '+'),
+                        text.data() + text.size(), number);
+    if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() ||
+        number < -4096 || number > 4096 ||
+        ((path == "style/font_point" || path == "style/label_font_point" ||
+          path == "style/comment_font_point") &&
+         (number < 0 || number > 256)))
+      return false;
+    return api->config_set_int(config, key, number);
+  }
+  if (kind != "Text") {
+    const auto& legacy = weasel::GetStyleKeys();
+    const auto entry =
+        std::find_if(legacy.begin(), legacy.end(),
+                     [&](const auto& item) { return path == item.key; });
+    if (entry == legacy.end() || !entry->choices ||
+        std::none_of(entry->choices, entry->choices + entry->choice_count,
+                     [&](const auto& choice) { return text == choice.value; }))
+      return false;
+  }
+  if (path == "style/label_format") {
+    // Match the single-string native formatter's argument contract.
+    bool placeholder = false;
+    const auto wide_length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                                 value, -1, nullptr, 0);
+    if (wide_length <= 0 || wide_length > 65)
+      return false;
+    for (size_t i = 0; i < text.size(); ++i) {
+      if (text[i] != '%')
+        continue;
+      if (++i == text.size())
+        return false;
+      if (text[i] == '%')
+        continue;
+      if (text[i] != 's' || placeholder)
+        return false;
+      placeholder = true;
+    }
+  }
+  if (path == "style/layout/type" &&
+      (!api->config_set_bool(config, "style/fullscreen", False) ||
+       !api->config_set_bool(config, "style/vertical_text", False) ||
+       !api->config_set_string(config, "style/text_orientation", "")))
+    return false;
+  return api->config_set_string(config, key, value);
+}
 
 // A preview belongs to the GPUI event thread. Its native RimeConfig is an
 // isolated YAML document, never an engine session or a deployer handle.
@@ -61,9 +139,12 @@ class Preview {
               const char* const* values,
               size_t count,
               uint32_t* resolved,
-              size_t capacity) {
+              size_t capacity,
+              bool global_style = false) {
     if (!editor_ || !yaml || !preset || (!keys && count) ||
-        (!values && count) || count > weasel::GetColorKeys().size() ||
+        (!values && count) ||
+        count > (global_style ? std::size(kGlobalStyleFields)
+                              : weasel::GetColorKeys().size()) ||
         !resolved || capacity != weasel::GetColorKeys().size())
       return false;
 
@@ -92,6 +173,11 @@ class Preview {
     for (size_t i = 0; i < count; ++i) {
       if (!keys[i] || !values[i])
         return false;
+      if (global_style) {
+        if (!ApplyGlobalStyleValue(config.api, &config.raw, keys[i], values[i]))
+          return false;
+        continue;
+      }
       const auto& allowed = weasel::GetColorKeys();
       if (std::none_of(allowed.begin(), allowed.end(), [&](const char* key) {
             return std::string_view(key) == keys[i];
@@ -208,6 +294,24 @@ extern "C" __declspec(dllexport) int weasel_preview_update(
   try {
     return handle && static_cast<Preview*>(handle)->Update(
                          yaml, preset, keys, values, count, resolved, capacity);
+  } catch (...) {
+    return 0;
+  }
+}
+
+extern "C" __declspec(dllexport) int weasel_preview_update_style(
+    void* handle,
+    const char* yaml,
+    const char* preset,
+    const char* const* keys,
+    const char* const* values,
+    size_t count,
+    uint32_t* resolved,
+    size_t capacity) noexcept {
+  try {
+    return handle &&
+           static_cast<Preview*>(handle)->Update(
+               yaml, preset, keys, values, count, resolved, capacity, true);
   } catch (...) {
     return 0;
   }

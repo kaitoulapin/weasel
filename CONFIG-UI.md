@@ -21,6 +21,14 @@ build the experimental GPUI application.
 - **Input schemes:** enable schemes, reorder the switcher, and apply once.
   **Revert changes** appears only for unsaved selections or ordering changes and restores the last saved list without redeploying.
 - **Appearance:** use the sun and moon buttons next to a preset to select light and dark candidate-window themes. Apply both changes from the page header, or use **Revert changes** to discard both draft selections.
+  Open a preset's editor to change its color fields with native live preview. The
+  top-right segments switch between **Color scheme** and **Style settings**.
+  Color changes only patch that preset. Global style changes patch the top-level
+  style settings, affecting all presets and schemes unless a scheme overrides
+  them. Layout, fonts (editable font definitions and point sizes), labels, and
+  interaction options are available here. The selected preset is used for the
+  preview. Each tab has a separate draft, with a dot indicating pending changes;
+  Apply and Revert affect the currently selected tab only.
 - **Dictionaries:** the list loads when you open the page and can also be
   refreshed manually. Use the actions next to a dictionary to back it up,
   export a text table, or import a text table into it. Use **Merge snapshot**
