@@ -6,6 +6,8 @@ mod appearance;
 #[cfg(windows)]
 mod color_picker;
 #[cfg(windows)]
+mod dropdown;
+#[cfg(windows)]
 mod instance;
 #[cfg(windows)]
 mod localization;

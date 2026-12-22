@@ -577,6 +577,7 @@ impl ThemeEditor {
                             {
                                 window.blur(cx);
                             }
+                            state.close_style_dropdown(cx);
                             state.global_mode = global;
                             state.channel_drag.set(None);
                             state.preview_pending = true;
@@ -762,7 +763,11 @@ impl Render for ThemeEditor {
             .bg(p.background)
             .text_color(p.fg)
             .text_size(px(14.))
-            .on_key_down(|event, window, cx| {
+            .on_key_down(cx.listener(|state, event: &KeyDownEvent, window, cx| {
+                if state.style_dropdown_key(event.keystroke.key.as_str(), cx) {
+                    cx.stop_propagation();
+                    return;
+                }
                 if event.keystroke.key == "tab" {
                     if event.keystroke.modifiers.shift {
                         window.focus_prev(cx);
@@ -771,7 +776,8 @@ impl Render for ThemeEditor {
                     }
                     cx.stop_propagation();
                 }
-            })
+            }))
+            .on_scroll(cx.listener(|state, _, _, cx| state.close_style_dropdown(cx)))
             .child(
                 div()
                     .flex()
@@ -1174,7 +1180,7 @@ impl Render for ThemeEditor {
                     .is_ok_and(|changes| !changes.is_empty())
             })
         };
-        frame.child(
+        frame = frame.child(
             div()
                 .flex_none()
                 .flex()
@@ -1222,7 +1228,11 @@ impl Render for ThemeEditor {
                     |state, window, cx| state.apply(window, cx),
                     cx,
                 )),
-        )
+        );
+        if self.global_mode && !self.busy {
+            frame = frame.when_some(self.style.choice_popup(&p, cx), |el, popup| el.child(popup));
+        }
+        frame
     }
 }
 

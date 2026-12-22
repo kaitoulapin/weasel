@@ -1,4 +1,5 @@
-use gpui::{AnyElement, FocusHandle, KeyDownEvent, SharedString};
+use crate::dropdown::{Choice, Dropdown, KeyAction};
+use gpui::{AnyElement, FocusHandle, KeyDownEvent};
 use weasel_config::{GlobalStyleEdit, StyleField, StyleKind, style_fields};
 
 use super::*;
@@ -13,6 +14,7 @@ pub(super) struct StyleEditor {
     focus: FocusHandle,
     list_scrollbar: Scrollbar,
     field_scrollbar: Scrollbar,
+    dropdown: Dropdown,
 }
 
 /// Sort the UI by canonical YAML path, not by the localized display label.
@@ -141,6 +143,7 @@ impl StyleEditor {
             focus: cx.focus_handle(),
             list_scrollbar: Scrollbar::default(),
             field_scrollbar: Scrollbar::default(),
+            dropdown: Dropdown::default(),
         }
     }
 
@@ -204,6 +207,7 @@ impl StyleEditor {
         let Some(field) = self.fields.get(index).copied() else {
             return;
         };
+        self.dropdown.close();
         self.selected = index;
         self.input_started_with_draft = self.draft.contains_key(field.key);
         let value = self
@@ -252,6 +256,33 @@ impl StyleEditor {
             self.record_value(false);
         }
         result
+    }
+    pub(super) fn choice_popup(
+        &self,
+        p: &Palette,
+        cx: &Context<ThemeEditor>,
+    ) -> Option<AnyElement> {
+        let field = self.field()?;
+        let StyleKind::Choice(choices) = field.kind else {
+            return None;
+        };
+        self.dropdown.popup(
+            "global-style-choice-popup",
+            choices
+                .iter()
+                .map(|value| Choice {
+                    label: choice_label(value),
+                    detail: Some((*value).into()),
+                })
+                .collect(),
+            choices
+                .iter()
+                .position(|value| *value == self.input.value()),
+            p,
+            ThemeEditor::choose_style_dropdown,
+            ThemeEditor::close_style_dropdown,
+            cx,
+        )
     }
     pub(super) fn render(
         &self,
@@ -362,74 +393,10 @@ impl StyleEditor {
             .text_color(p.muted)
             .whitespace_normal()
             .child(field.key);
-        if field.kind == StyleKind::Boolean {
-            card = card.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap_3()
-                            .child(title)
-                            .child(key),
-                    )
-                    .child(boolean_switch(field, self.input.value(), busy, p, cx)),
-            );
-        } else {
-            card = card
-                .child(title)
-                .child(key)
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(p.muted)
-                        .child(tr(match field.kind {
-                            StyleKind::Boolean => "style-type-boolean",
-                            StyleKind::Integer => "style-type-integer",
-                            StyleKind::Text => "style-type-text",
-                            StyleKind::Choice(_) => "style-type-choice",
-                        })),
-                );
-        }
-        if let StyleKind::Choice(choices) = field.kind {
-            let mut buttons = div().flex().flex_wrap().gap_2();
-            for (index, value) in choices.iter().copied().enumerate() {
-                let name = choice_label(value);
-                buttons = buttons.child(themed_button(
-                    ("global-style-choice", index),
-                    SharedString::from(format!("{name} ({value})")),
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .child(name)
-                        .child(div().text_size(px(12.)).child(value)),
-                    ButtonStyle {
-                        enabled: !busy,
-                        primary: self.input.value() == value,
-                    },
-                    p,
-                    move |state: &mut ThemeEditor, _, cx| {
-                        if !state.busy {
-                            state.style.set_value(value.into());
-                            state.preview_pending = true;
-                            state.error = None;
-                            cx.notify();
-                        }
-                    },
-                    cx,
-                ));
-            }
-            card = card.child(buttons);
-        } else if field.kind != StyleKind::Boolean {
+        let input = if matches!(field.kind, StyleKind::Integer | StyleKind::Text) {
             let focused = self.focus.is_focused(window) && window.is_window_active();
             let view = cx.weak_entity();
-            card = card.child(
+            Some(
                 fluent_input(
                     InputVisual {
                         edit: &self.input,
@@ -454,7 +421,10 @@ impl StyleEditor {
                 .id("global-style-value")
                 .track_focus(&self.focus)
                 .tab_stop(true)
-                .w_full()
+                .when(field.kind == StyleKind::Integer, |el| {
+                    el.w(px(104.)).flex_none()
+                })
+                .when(field.kind == StyleKind::Text, |el| el.w_full())
                 .on_click(cx.listener(|state, _, window, cx| {
                     if !state.busy {
                         let index = state.style.input.value().len();
@@ -485,7 +455,73 @@ impl StyleEditor {
                     }
                     cx.stop_propagation();
                     state.restart_blink(cx);
-                })),
+                }))
+                .into_any_element(),
+            )
+        } else {
+            None
+        };
+        if field.kind == StyleKind::Text {
+            card = card
+                .child(title)
+                .child(key)
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(p.muted)
+                        .child(tr("style-type-text")),
+                )
+                .when_some(input, |el, control| el.child(control));
+        } else {
+            let control = match field.kind {
+                StyleKind::Boolean => {
+                    boolean_switch(field, self.input.value(), busy, p, cx).into_any_element()
+                }
+                StyleKind::Integer => input.expect("integer input"),
+                StyleKind::Choice(choices) => {
+                    let value = self.input.value();
+                    let selected = choices.iter().position(|entry| *entry == value);
+                    let label = selected.map_or_else(
+                        || {
+                            if value.is_empty() {
+                                tr("theme-color-inherited")
+                            } else {
+                                value.to_owned()
+                            }
+                        },
+                        |index| choice_label(choices[index]),
+                    );
+                    self.dropdown
+                        .trigger(
+                            "global-style-choice",
+                            field_label(field.key),
+                            label,
+                            px(208.),
+                            !busy,
+                            p,
+                            ThemeEditor::toggle_style_dropdown,
+                            cx,
+                        )
+                        .into_any_element()
+                }
+                StyleKind::Text => unreachable!(),
+            };
+            card = card.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(title)
+                            .child(key),
+                    )
+                    .child(control),
             );
         }
         if field.key == "style/label_format" {
@@ -547,6 +583,77 @@ impl StyleEditor {
     }
 }
 
+impl ThemeEditor {
+    fn toggle_style_dropdown(&mut self, cx: &mut Context<Self>) {
+        if self.busy || !self.global_mode {
+            return;
+        }
+        if let Some(StyleField {
+            kind: StyleKind::Choice(choices),
+            ..
+        }) = self.style.field()
+        {
+            let selected = choices
+                .iter()
+                .position(|value| *value == self.style.input.value());
+            self.style.dropdown.toggle(selected);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn close_style_dropdown(&mut self, cx: &mut Context<Self>) {
+        if self.style.dropdown.close() {
+            cx.notify();
+        }
+    }
+
+    fn choose_style_dropdown(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.close_style_dropdown(cx);
+        if self.busy || !self.global_mode {
+            return;
+        }
+        if let Some(StyleField {
+            kind: StyleKind::Choice(choices),
+            ..
+        }) = self.style.field()
+            && let Some(value) = choices.get(index)
+            && self.style.input.value() != *value
+        {
+            self.style.set_value((*value).into());
+            self.preview_pending = true;
+            self.error = None;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn style_dropdown_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        if !self.global_mode || self.busy {
+            return false;
+        }
+        let Some(StyleField {
+            kind: StyleKind::Choice(choices),
+            ..
+        }) = self.style.field()
+        else {
+            return false;
+        };
+        match self.style.dropdown.key(key, choices.len()) {
+            KeyAction::Ignored => false,
+            KeyAction::Tab => {
+                cx.notify();
+                false
+            }
+            KeyAction::Changed => {
+                cx.notify();
+                true
+            }
+            KeyAction::Selected(index) => {
+                self.choose_style_dropdown(index, cx);
+                true
+            }
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
