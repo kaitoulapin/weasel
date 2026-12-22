@@ -280,6 +280,14 @@ try {
         [void]$entry.InputMethodTips.Remove($tipPinyin)
       }
       Set-WinUserLanguageList $languageList -Force
+      # Some Windows builds discard the remaining third-party TIP when
+      # removing the Microsoft IME. Establish the intended fixture again
+      # through the real profile CLI, and still require exactly one TIP.
+      if ((Get-WinUserLanguageList)[0].InputMethodTips -inotcontains $tipWeasel) {
+        $cli = Join-Path $installDirectory 'weasel-config.exe'
+        & $cli profile enable --language hans
+        if ($LASTEXITCODE -ne 0) { throw 'Failed to enable the Weasel-only fixture.' }
+      }
     }
     $expected = Get-LanguageState
     $configured = Get-WinUserLanguageList
