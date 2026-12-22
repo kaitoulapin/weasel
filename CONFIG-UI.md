@@ -29,7 +29,7 @@ For the installed profile, place `weasel-config-ui.exe` beside the matching
 into the settings executable. Xmake stages the DLL and
 OpenCC data from its SDK and the bundled scheme installer from plum-rs.
 No configuration CLI executable is required: the UI links the
-`weasel-config` Rust library directly. Ordinary x64 `xmake build` also builds
+`weasel-config` Rust library directly. Ordinary x64 or ARM64 `xmake build` also builds
 Settings. Run the UI tests with
 `xmake build weasel-config-ui-test`, which also builds the native preview.
 

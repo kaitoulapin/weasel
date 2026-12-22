@@ -9,6 +9,9 @@ package("weasel-librime-sdk")
   if is_arch("x86") then
     add_urls(release .. "x86.7z")
     add_versions("1.19.0-xbuild.1", "3f7e77013d591327323e6e0c23b9da392a1fe5a04f6716d5be252cee9bb717b3")
+  elseif is_arch("arm64") then
+    add_urls(release .. "arm64.7z")
+    add_versions("1.19.0-xbuild.1", "ff223274fc1054c1f8e84ed4540b1f2bd44425d7c57ff45a36f96687b3df7ef0")
   else
     add_urls(release .. "x64.7z")
     add_versions("1.19.0-xbuild.1", "724150c6876509064ca4ce0fbf1f06e23c7b3adbaffc0217b31f750ae0bfcdc3")
@@ -16,7 +19,7 @@ package("weasel-librime-sdk")
 
   add_links("rime")
 
-  on_install("windows|x86", "windows|x64", function (package)
+  on_install("windows|x86", "windows|x64", "windows|arm64", function (package)
     local dist = os.isdir("dist") and "dist" or "."
     local headers = path.join(dist, "include")
     local importlib = path.join(dist, "lib", "rime.lib")
@@ -34,7 +37,7 @@ package("weasel-librime-sdk")
   end)
 package_end()
 
-if is_arch("x86", "x64") then
+if is_arch("x86", "x64", "arm64") then
   add_requires("weasel-librime-sdk 1.19.0-xbuild.1", {system = false, configs = {shared = true}})
 end
 
@@ -50,12 +53,12 @@ rule_end()
 rule("weasel.stage-rime-runtime")
   after_build(function (target)
     local sdk = target:pkg("weasel-librime-sdk")
-    local output = path.join(os.projectdir(), "output")
-    local bindir = is_arch("x86") and path.join(output, "Win32") or output
+    import("windows_arch", {rootdir = path.join(os.projectdir(), "xmake")})
+    local bindir = windows_arch.output_dir(os.projectdir(), target:arch())
     os.mkdir(bindir)
     os.cp(path.join(sdk:installdir(), "bin", "rime.dll"), bindir)
-    os.mkdir(path.join(output, "data"))
-    os.cp(path.join(sdk:installdir(), "share", "opencc"), path.join(output, "data"))
+    os.mkdir(path.join(bindir, "data"))
+    os.cp(path.join(sdk:installdir(), "share", "opencc"), path.join(bindir, "data"))
   end)
 rule_end()
 
@@ -78,9 +81,10 @@ package("weasel-winsparkle-sdk")
   add_urls("https://github.com/vslavik/winsparkle/releases/download/v$(version)/WinSparkle-$(version).zip")
   add_versions("0.9.4", "6037df37fc263bd1650a1c4949681a9d40ffe991d01f35892a406cb5d103c976")
   add_links("WinSparkle")
-  on_install("windows|x86", "windows|x64", function(package)
+  on_install("windows|x86", "windows|x64", "windows|arm64", function(package)
     local root = os.isdir("include") and "." or "WinSparkle-" .. package:version_str()
-    local binaries = path.join(root, package:is_arch("x86") and "Win32" or "x64", "Release")
+    local platform = assert(({x86 = "Win32", x64 = "x64", arm64 = "ARM64"})[package:arch()])
+    local binaries = path.join(root, platform, "Release")
     os.cp(path.join(root, "include"), package:installdir())
     os.cp(path.join(binaries, "WinSparkle.lib"), package:installdir("lib"))
     os.cp(path.join(binaries, "WinSparkle.dll"), package:installdir("bin"))
@@ -89,6 +93,6 @@ package("weasel-winsparkle-sdk")
   end)
 package_end()
 
-if is_arch("x86", "x64") then
+if is_arch("x86", "x64", "arm64") then
   add_requires("weasel-winsparkle-sdk 0.9.4", {system = false, configs = {shared = true}})
 end

@@ -18,7 +18,8 @@ rule("weasel.config-ui")
     import("lib.detect.find_tool")
     import("version", {rootdir = path.join(os.projectdir(), "xmake")})
     local cargo = assert(find_tool("cargo"), "install Rust with rustup (Cargo is required)")
-    local triple = "x86_64-pc-windows-msvc"
+    import("windows_arch", {rootdir = path.join(os.projectdir(), "xmake")})
+    local triple = windows_arch.rust_triple(target:arch())
     local profile = is_mode("debug") and "dev" or "release"
     local testing = target:name() == "weasel-config-ui-test"
     local buildtarget = testing and assert(target:dep("weasel-config-ui")) or target
@@ -68,7 +69,7 @@ rule("weasel.config-ui")
     })})
     if not testing then
       local built = path.join(cargo_dir, triple, profile == "dev" and "debug" or profile)
-      local output = path.join(os.projectdir(), "output")
+      local output = windows_arch.output_dir(os.projectdir(), target:arch())
       os.mkdir(output)
       os.cp(path.join(built, "weasel-config-ui.exe"), output)
       os.cp(path.join(built, "weasel_config_ui.pdb"), path.join(output, "weasel-config-ui.pdb"))
@@ -76,7 +77,7 @@ rule("weasel.config-ui")
   end)
 rule_end()
 
--- The settings UI is part of the ordinary x64 build.
+-- The settings UI is part of the ordinary x64 and ARM64 builds.
 target("weasel-config-ui")
   set_kind("phony")
   add_deps("WeaselThemePreview", "rime-install")

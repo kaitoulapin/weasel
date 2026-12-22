@@ -3,12 +3,15 @@
 function build(target, crate)
   import("lib.detect.find_tool")
   local cargo = assert(find_tool("cargo"), "install Rust with rustup (Cargo is required)")
-  local triple = is_arch("x86") and "i686-pc-windows-msvc" or "x86_64-pc-windows-msvc"
+  import("windows_arch", {rootdir = path.join(os.projectdir(), "xmake")})
+  local triple = windows_arch.rust_triple(target:arch())
   local profile = is_mode("debug") and "dev" or "release"
   local profile_dir = profile == "dev" and "debug" or profile
   local cargo_dir = path.join(target:objectdir(), "cargo")
   local manifest = path.join(os.projectdir(), "rust", crate, "Cargo.toml")
-  local envs = {CARGO_ENCODED_RUSTFLAGS = "-Ctarget-feature=+crt-static"}
+  local envs = table.join(target:toolchain("msvc"):runenvs(), {
+    CARGO_ENCODED_RUSTFLAGS = "-Ctarget-feature=+crt-static"
+  })
   local sdk = target:pkg("weasel-librime-sdk")
   if sdk then
     envs.LIBRIME_SYS_SDK_DIR = sdk:installdir()

@@ -3,23 +3,18 @@
 .xmake
 build
 compile_commands.json
-/output/Win32/*.exe
-/output/Win32/rime.dll
-/output/Win32/*.pdb
-/output/Win32/COPYING-plum-rs.txt
-/output/ARM64/rime-install.exe
-/output/ARM64/COPYING-plum-rs.txt
+# Architecture-specific generated runtime staging.
+/output/Win32/
+/output/ARM64/
 /lib*/rime.lib
 /lib*/*.dll
 /lib*/*.pdb
 /output/*.exp
-/output/Win32/*.exp
 /output/*.ilk
 /output/*.iobj
 /output/*.ipdb
 /output/*.pdb
 /output/*.lib
-/output/Win32/*.lib
 /output/*.exe
 /output/rime.dll
 /output/weasel*.dll
@@ -62,4 +57,3 @@ msbuild/
 /librime/
 /plum/
 /output/WinSparkle.dll
-/output/Win32/WinSparkle.dll

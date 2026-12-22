@@ -8,8 +8,9 @@ submodules or manually staged Boost/librime SDK are required.
 - Git and Xmake 3.1.3 or newer.
 - MSVC Build Tools with Desktop C++, a Windows SDK, and ATL for each target
   architecture. Xmake locates the toolchain; no Developer Command Prompt is required.
-- Stable Rust with Cargo. An optional full x86 developer build also needs
-  `rustup target add i686-pc-windows-msvc`.
+- Stable Rust with Cargo. For cross-architecture developer builds, add the
+  matching Rust target (`i686-pc-windows-msvc` or `aarch64-pc-windows-msvc`) and
+  MSVC/ATL components.
 - NSIS (only for packaging) and clang-format 18/rustfmt (only for formatting).
 
 Xmake downloads Boost, the librime SDK and WinSparkle; Cargo downloads the published
@@ -50,10 +51,10 @@ NSIS only assembles the package. This branch currently packages native x64
 Windows 11 or later; other platforms are deferred.
 
 CI additionally builds the existing x86 targets on a Windows x64 runner and
-runs their tests under WOW64. The native Windows ARM64 runner checks the
-ARM64 TSF DLL and ARM64X forwarder only; the ARM64 configuration UI and server
-are not yet supported by this branch. These jobs produce build artifacts,
-not alternative installers.
+runs their tests under WOW64. The native Windows ARM64 runner builds and tests
+Server, CLI, Settings UI, native theme preview and TSF, and builds the ARM64X
+forwarder. The ARM64 executables and matching SDK runtime DLLs are staged in
+`output/ARM64/`. These jobs produce build artifacts, not alternative installers.
 
 Change the base version in `VERSION`, then run `xmake sync-version` to update
 the Cargo workspace. Git history supplies the executable/installer build number.

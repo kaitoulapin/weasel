@@ -38,13 +38,13 @@ if is_arch("arm64") then
   includes("xmake/arm64x.lua")
 end
 
-if is_arch("x64") or is_arch("x86") then
+if is_arch("x64", "x86", "arm64") then
   includes("xmake/rust-style.lua", "xmake/config-cli.lua",
            "test/TestRustStyle", "test/TestSystemTheme", "test/TestConfigMenu")
   includes("RimeWithWeasel", "WeaselIPCServer", "WeaselServer")
 end
 
-if is_arch("x64") then
+if is_arch("x64", "arm64") then
   includes("xmake/config-ui.lua", "test/TestThemePreview")
 end
 

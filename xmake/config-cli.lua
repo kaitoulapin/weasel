@@ -5,7 +5,8 @@ rule("weasel.config-cli")
     import("lib.detect.find_tool")
     import("version", {rootdir = path.join(os.projectdir(), "xmake")})
     local cargo = assert(find_tool("cargo"), "install Rust with rustup (Cargo is required)")
-    local triple = is_arch("x86") and "i686-pc-windows-msvc" or "x86_64-pc-windows-msvc"
+    import("windows_arch", {rootdir = path.join(os.projectdir(), "xmake")})
+    local triple = windows_arch.rust_triple(target:arch())
     local profile = is_mode("debug") and "dev" or "release"
     local testing = target:name() == "weasel-config-test"
     local buildtarget = testing and assert(target:dep("weasel-config")) or target
@@ -29,8 +30,7 @@ rule("weasel.config-cli")
     })})
     if testing then return end
     local built = path.join(cargo_dir, triple, profile == "dev" and "debug" or profile)
-    local output = path.join(os.projectdir(), "output")
-    local bindir = is_arch("x86") and path.join(output, "Win32") or output
+    local bindir = windows_arch.output_dir(os.projectdir(), target:arch())
     os.mkdir(bindir)
     os.cp(path.join(built, "weasel-config.exe"), bindir)
     os.cp(path.join(built, "weasel_config.pdb"), path.join(bindir, "weasel-config.pdb"))
