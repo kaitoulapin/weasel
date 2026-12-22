@@ -205,7 +205,7 @@ ko.OperationFailed=Weasel 작업에 실패했습니다. 설치 로그를 확인�
 
 [Tasks]
 Name: "startmenu"; Description: "{cm:StartMenu}"
-Name: "autoupdate"; Description: "{cm:AutoUpdate}"; Flags: unchecked; Check: ShouldOfferAutoUpdate
+Name: "autoupdate"; Description: "{cm:AutoUpdate}"; Check: ShouldOfferAutoUpdate
 
 [Files]
 Source: "WeaselSetup.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -250,8 +250,10 @@ Name: "{group}\{cm:Uninstall}"; Filename: "{uninstallexe}"; IconFilename: "{app}
 
 [Registry]
 Root: HKLM64; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "WeaselServer"; ValueData: """{app}\WeaselServer.exe"""; Flags: uninsdeletevalue
-Root: HKCU; Subkey: "Software\Rime\Weasel\Updates"; ValueType: dword; ValueName: "CheckForUpdates"; ValueData: "1"; Tasks: autoupdate; Check: ShouldOfferAutoUpdate
-Root: HKCU; Subkey: "Software\Rime\Weasel\Updates"; ValueType: dword; ValueName: "CheckForUpdates"; ValueData: "0"; Tasks: not autoupdate; Check: ShouldOfferAutoUpdate
+Root: HKCU; Subkey: "Software\Rime\Weasel\Updates"; ValueType: string; ValueName: "CheckForUpdates"; ValueData: "1"; Tasks: autoupdate; Check: ShouldOfferAutoUpdate
+Root: HKCU; Subkey: "Software\Rime\Weasel\Updates"; ValueType: string; ValueName: "CheckForUpdates"; ValueData: "0"; Tasks: not autoupdate; Check: ShouldOfferAutoUpdate
+; WinSparkle 0.9.4 reads REG_SZ only. Migrate the previous Inno DWORD without changing its value.
+Root: HKCU; Subkey: "Software\Rime\Weasel\Updates"; ValueType: string; ValueName: "CheckForUpdates"; ValueData: "{code:LegacyAutoUpdateValue}"; Check: ShouldMigrateAutoUpdate
 
 [Code]
 const
@@ -262,6 +264,8 @@ var
   ExistingDir: String;
   WasUpgrade: Boolean;
   OfferAutoUpdate: Boolean;
+  MigrateAutoUpdate: Boolean;
+  LegacyAutoUpdate: Cardinal;
   SetupFailed: Boolean;
   ProfilePage: TWizardPage;
   ProfileCombo: TNewComboBox;
@@ -584,6 +588,8 @@ begin
   ExistingDir := FindExistingDirectory;
   WasUpgrade := ExistingDir <> '';
   OfferAutoUpdate := not RegValueExists(HKCU, WeaselKey + '\Updates', 'CheckForUpdates');
+  MigrateAutoUpdate := RegQueryDWordValue(HKCU, WeaselKey + '\Updates',
+                                         'CheckForUpdates', LegacyAutoUpdate);
   ForcedProfile := ExpandConstant('{param:PROFILE|}');
   ForcedUserDir := ExpandConstant('{param:USERDIR|}');
   ForcedDisplayLanguage := ExpandConstant('{param:DISPLAYLANGUAGE|}');
@@ -604,6 +610,16 @@ end;
 function ShouldOfferAutoUpdate: Boolean;
 begin
   Result := OfferAutoUpdate;
+end;
+
+function ShouldMigrateAutoUpdate: Boolean;
+begin
+  Result := MigrateAutoUpdate;
+end;
+
+function LegacyAutoUpdateValue(Param: String): String;
+begin
+  if LegacyAutoUpdate = 0 then Result := '0' else Result := '1';
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;

@@ -74,6 +74,8 @@ Japanese and Korean. To select its own language explicitly use
 language.
 
 For unattended installation use /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-.
+Automatic update checks are selected by default on a fresh installation;
+upgrades preserve the saved choice, including migrating the previous Inno DWORD to the REG_SZ format required by WinSparkle.
 Existing saved input-region and user-directory preferences are preserved. On a
 fresh install the region defaults to the first recognized Chinese preferred
 language, then Windows display language, regional format or configured home

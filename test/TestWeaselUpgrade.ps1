@@ -239,6 +239,15 @@ try {
       '; actual: ' + (Get-LanguageState))
   }
 
+  $updatePreferences = 'HKCU:\Software\Rime\Weasel\Updates'
+  if ((Get-ItemProperty $updatePreferences).CheckForUpdates -cne '1' -or
+      (Get-Item $updatePreferences).GetValueKind('CheckForUpdates') -ne 'String') {
+    throw 'First installation did not enable automatic update checks by default.'
+  }
+  # Simulate a prior Inno install's DWORD opt-out. WinSparkle reads REG_SZ.
+  # Upgrades must migrate the type and preserve the choice.
+  New-ItemProperty $updatePreferences -Name CheckForUpdates -PropertyType DWord -Value 0 -Force | Out-Null
+
   $installDirectory = (Get-ItemProperty $registryPath).WeaselRoot
   $plum = Join-Path $installDirectory 'rime-install.exe'
   Assert-InstalledDocs $installDirectory
@@ -337,6 +346,10 @@ try {
     Assert-InstalledServer (Get-ItemProperty $registryPath).WeaselRoot
     if ((Get-ItemProperty 'HKCU:\Software\Rime\Weasel').Profile -ne 'hans') {
       throw 'Upgrade did not preserve the saved input profile.'
+    }
+    if ((Get-ItemProperty $updatePreferences).CheckForUpdates -cne '0' -or
+        (Get-Item $updatePreferences).GetValueKind('CheckForUpdates') -ne 'String') {
+      throw 'Upgrade re-enabled automatic update checks after the user opted out.'
     }
     Assert-SettingsShortcut (Get-ItemProperty $registryPath).WeaselRoot
 
