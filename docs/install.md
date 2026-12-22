@@ -11,7 +11,7 @@ submodules or manually staged Boost/librime SDK are required.
 - Stable Rust with Cargo. For cross-architecture developer builds, add the
   matching Rust target (`i686-pc-windows-msvc` or `aarch64-pc-windows-msvc`) and
   MSVC/ATL components.
-- NSIS (only for packaging) and clang-format 18/rustfmt (only for formatting).
+- Inno Setup 7 (automatically downloaded for packaging if unavailable) and clang-format 18/rustfmt (only for formatting).
 
 Xmake downloads Boost, the librime SDK and WinSparkle; Cargo downloads the published
 `rime-api-xbuild` crate. You can optionally set `BOOST_ROOT` to an already built
@@ -57,15 +57,15 @@ Supporting scripts are grouped by responsibility under `xmake/`:
 
 ```powershell
 xmake installer
-# For a portable NSIS install (directory or executable):
-xmake installer --makensis=C:/tools/nsis
+# For a separately installed Inno Setup 7 (directory or executable):
+xmake installer --iscc=C:/tools/InnoSetup7
 ```
 
 This builds Release for x64 (including Config UI) and the x86 TSF/Setup targets, stages the pinned input
 schemes and OpenCC data, and writes the installer and PDB archive under
 `output/archives/`. It does not stop or modify the installed input method.
 The installer ignores a single-architecture BOOST_ROOT override and uses Xrepo.
-NSIS only assembles the package. This branch currently packages native x64
+Inno Setup handles packaging, install and uninstall; WeaselSetup still registers the TSF components and the CLI deploys Rime. Existing installations are upgraded in place to preserve their data and input profiles. This branch currently packages native x64
 Windows 11 or later; other platforms are deferred.
 
 CI additionally builds the existing x86 targets on a Windows x64 runner and

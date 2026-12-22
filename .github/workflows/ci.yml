@@ -36,10 +36,6 @@ jobs:
         with:
           xmake-version: '3.1.3'
           package-cache: true
-      - name: Install build tools
-        shell: pwsh
-        run: |
-          choco install nsis -y --no-progress
       - name: Build installer and debug symbols
         shell: pwsh
         run: xmake installer

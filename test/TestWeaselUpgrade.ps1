@@ -176,7 +176,7 @@ try {
   $expectedLanguages = Get-WinUserLanguageList
   [void]$expectedLanguages[0].InputMethodTips.Add($tipWeasel)
   $expected = Get-LanguageState $expectedLanguages
-  Invoke-Setup $Installer '/S'
+  Invoke-Setup $Installer '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'
   if ((Get-LanguageState) -ne $expected) {
     throw ('Installation changed other language settings. Expected: ' + $expected +
       '; actual: ' + (Get-LanguageState))
@@ -236,7 +236,7 @@ try {
     $displayLanguage = Get-WinUILanguageOverride
     $inputMethod = Get-WinDefaultInputMethodOverride
 
-    Invoke-Setup $Installer '/S'
+    Invoke-Setup $Installer '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'
     Assert-InstalledDocs (Get-ItemProperty $registryPath).WeaselRoot
     Assert-InstalledCli (Get-ItemProperty $registryPath).WeaselRoot
     Assert-InstalledServer (Get-ItemProperty $registryPath).WeaselRoot
@@ -297,12 +297,17 @@ try {
       }
 
       if ($action -eq 'upgrade') {
-        Invoke-Setup $Installer '/S'
+        Invoke-Setup $Installer '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'
         if ((Get-LanguageState) -ne $expected) {
           throw 'Legacy cleanup changed the existing TSF input methods.'
         }
       } else {
-        Invoke-Setup $setup '/u'
+        $uninstaller = @(Get-ChildItem -LiteralPath $installDirectory -Filter 'unins*.exe' -File)
+        if ($uninstaller.Count -ne 1) { throw 'The Inno Setup uninstaller was not found.' }
+        Invoke-Setup $uninstaller[0].FullName '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+        if (Test-Path -LiteralPath (Join-Path $installDirectory 'weasel-config.exe')) {
+          throw 'Uninstall did not remove the installed CLI.'
+        }
         $remainingTips = @(Get-WinUserLanguageList | ForEach-Object { $_.InputMethodTips })
         if ($remainingTips -icontains $tipWeasel) {
           throw 'Uninstall left the Weasel input method enabled.'

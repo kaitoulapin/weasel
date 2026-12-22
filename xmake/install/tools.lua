@@ -20,27 +20,53 @@ local function explicit_program(value, names, option)
   return program
 end
 
-function makensis(value)
+-- Inno Setup 7 is required for the native x64 installer. Prefer an existing
+-- compiler; otherwise use the pinned official portable compiler in build/.
+function iscc(value)
   import("lib.detect.find_tool")
-  local names = {"Bin/makensis.exe", "makensis.exe"}
+  import("net.http")
+  local names = {"ISCC.exe"}
+  local version = "7.1.1"
   local program
   if value then
-    program = explicit_program(value, names, "makensis")
+    program = explicit_program(value, names, "iscc")
   else
-    -- NSIS uses /VERSION, not --version. Refresh cached negative lookups so
-    -- a package installed since the previous build is found immediately.
-    local tool = find_tool("makensis", {force = true, check = "/VERSION"})
-    program = tool and tool.program or from_directory(os.getenv("NSISDIR"), names)
+    local tool = find_tool("iscc", {force = true, check = "/?"})
+    program = tool and tool.program
     if not program then
-      for _, key in ipairs({"ProgramFiles(x86)", "ProgramFiles"}) do
+      for _, key in ipairs({"ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"}) do
         local base = os.getenv(key)
-        program = base and from_directory(path.join(base, "NSIS"), names)
+        if base then
+          program = from_directory(path.join(base, "Inno Setup 7"), names)
+            or from_directory(path.join(base, "Programs", "Inno Setup 7"), names)
+        end
         if program then break end
       end
     end
+    if program then
+      local output = os.iorunv(program, {"/?"})
+      if not output:find("Inno Setup 7", 1, true) then program = nil end
+    end
+    if not program then
+      local cache = path.join(os.projectdir(), "build", "installer-tools")
+      local dir = path.join(cache, "innosetup-" .. version)
+      program = path.join(dir, "ISCC.exe")
+      if not os.isfile(program) then
+        local archive = path.join(cache, "innosetup-" .. version .. "-x64.exe")
+        local expected = "8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0"
+        os.mkdir(cache)
+        if not os.isfile(archive) then
+          http.download("https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe", archive)
+        end
+        assert(hash.sha256(archive):lower() == expected, "Inno Setup SHA256 mismatch: " .. archive)
+        os.vrunv(archive, {"/PORTABLE=1", "/VERYSILENT", "/SUPPRESSMSGBOXES",
+          "/NORESTART", "/SP-", "/DIR=" .. dir})
+      end
+    end
   end
-  assert(program, "NSIS not found: put makensis on PATH or pass --makensis=PATH")
-  os.iorunv(program, {"/VERSION"})
+  assert(os.isfile(program), "Inno Setup compiler not found: " .. program)
+  local output = os.iorunv(program, {"/?"})
+  assert(output:find("Inno Setup 7", 1, true), "Inno Setup 7 is required")
   return program
 end
 

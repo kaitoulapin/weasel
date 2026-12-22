@@ -8,7 +8,7 @@ task("installer")
     import("plum_release", {rootdir = path.join(root, "xmake", "packages")})
 
     import("tools", {rootdir = path.join(root, "xmake", "install")})
-    local nsis = tools.makensis(option.get("makensis"))
+    local iscc = tools.iscc(option.get("iscc"))
     -- 7-Zip is a build tool only, never a bundled runtime dependency.
     local sevenzip = tools.sevenzip(option.get("sevenzip"))
 
@@ -51,7 +51,7 @@ task("installer")
           os.mkdir(path.directory(dst))
           os.cp(src, dst)
         end
-        for _, file in ipairs({"install.nsi",
+        for _, file in ipairs({"install.iss",
           "COPYING-WinSparkle.txt",
           "COPYING-WinSparkle-expat.txt", "data/weasel.yaml", "WeaselSetup.exe",
           "weasel.dll", "weaselx64.dll", "weasel-config-ui.exe"}) do
@@ -70,17 +70,18 @@ task("installer")
         os.cp(path.join(root, "resource", "weasel.ico"), path.join(staging, "resource"))
         os.mkdir(path.join(dest, "archives"))
 
-        local args = {"/V2", "/DWEASEL_VERSION=" .. version.base(root),
-          "/DWEASEL_BUILD=" .. vars.VERSION_BUILD, "/DPRODUCT_VERSION=" .. vars.PRODUCT_VERSION}
-        table.insert(args, path.join(dest, "install.nsi"))
-        os.vrunv(nsis, args)
+        local args = {"/Qp", "/O" .. path.join(dest, "archives"), "/F" .. stem .. "-installer", "/DWEASEL_VERSION=" .. version.base(root),
+          "/DWEASEL_BUILD=" .. vars.VERSION_BUILD, "/DWEASEL_PRODUCT_VERSION=" .. vars.PRODUCT_VERSION}
+        table.insert(args, path.join(dest, "install.iss"))
+        os.vrunv(iscc, args, {curdir = dest})
 
         local pdbs = {"weasel.pdb", "weaselx64.pdb", "WeaselSetup.pdb",
           "WeaselServer.pdb", "weasel-config-ui.pdb", "weasel-config.pdb"}
         for _, file in ipairs(pdbs) do copy(file) end
         os.vrunv(sevenzip, table.join({"a", "-t7z", path.join(staging, symbols)}, pdbs),
           {curdir = dest})
-        os.vrunv(sevenzip, {"t", path.join(dest, "archives", installer)})
+        assert(os.isfile(path.join(dest, "archives", installer)), "Inno Setup did not produce the installer")
+        os.vrunv(sevenzip, {"t", path.join(staging, symbols)})
         os.cp(path.join(dest, "archives", installer), path.join(archives, installer))
         os.cp(path.join(staging, symbols), path.join(archives, symbols))
         print("Installer: " .. path.join(archives, installer))
@@ -93,7 +94,7 @@ task("installer")
     usage = "xmake installer [options]",
     description = "Build and package Weasel without touching the installed input method.",
     options = {
-      {nil, "makensis", "kv", nil, "Path to makensis.exe or the NSIS installation directory."},
+      {nil, "iscc", "kv", nil, "Path to ISCC.exe or the Inno Setup 7 directory."},
       {nil, "sevenzip", "kv", nil, "Path to 7z.exe or the 7-Zip installation directory."},
     }
   }
