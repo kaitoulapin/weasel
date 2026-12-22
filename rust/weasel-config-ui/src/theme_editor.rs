@@ -12,7 +12,7 @@ use crate::{
     localization::{theme_field_id, theme_system_id, tr},
     preview::Preview,
     scrollbar::Scrollbar,
-    view::{ButtonStyle, Settings, themed_button},
+    view::{ButtonStyle, Settings, selection_indicator, themed_button},
 };
 
 mod style_panel;
@@ -827,18 +827,20 @@ impl Render for ThemeEditor {
                     let [r, g, b, a] = abgr.to_le_bytes();
                     rgba(u32::from_be_bytes([r, g, b, a]))
                 });
-                let mut row = div()
+                let row = div()
                     .id(("color-row", i))
+                    .relative()
                     .flex()
                     .items_center()
                     .gap_3()
                     .rounded_md()
                     .border_1()
-                    .border_color(if selected { p.accent } else { p.outline })
+                    .border_color(p.outline)
                     .bg(p.card_fill)
                     .px_3()
                     .py_2()
                     .cursor_pointer()
+                    .when(selected, |el| el.child(selection_indicator(p.selection)))
                     .child(
                         div()
                             .size(px(24.))
@@ -891,9 +893,7 @@ impl Render for ThemeEditor {
                             cx.notify();
                         }
                     }));
-                if selected {
-                    row = row.child(div().w(px(3.)).h(px(16.)).rounded_full().bg(p.accent));
-                }
+
                 list = list.child(row);
             }
             // The list owns the scroll position; editing controls stay in view.

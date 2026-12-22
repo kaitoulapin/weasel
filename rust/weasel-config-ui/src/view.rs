@@ -598,6 +598,20 @@ pub(crate) fn fluent_icon(glyph: &'static str) -> gpui::Div {
         .child(glyph)
 }
 
+/// Fluent navigation selection mark. The parent must be relatively positioned.
+/// Center the fixed-size mark even when the row grows to fit multiple lines.
+pub(crate) fn selection_indicator(color: gpui::Rgba) -> gpui::Div {
+    div()
+        .absolute()
+        .left_0()
+        .top_0()
+        .bottom_0()
+        .w(px(3.))
+        .flex()
+        .items_center()
+        .child(div().w(px(3.)).h(px(16.)).rounded_full().bg(color))
+}
+
 fn card(palette: &Palette) -> gpui::Div {
     div()
         .flex()
@@ -1193,16 +1207,11 @@ impl Render for Settings {
                     .when(selected, |el| {
                         el.bg(if contrast { p.accent } else { p.nav_subtle })
                             .when(contrast, |el| el.text_color(p.on_accent))
-                            .child(
-                                div()
-                                    .absolute()
-                                    .left_0()
-                                    .top(px(10.))
-                                    .bottom(px(10.))
-                                    .w(px(3.))
-                                    .rounded_full()
-                                    .bg(if contrast { p.on_accent } else { p.selection }),
-                            )
+                            .child(selection_indicator(if contrast {
+                                p.on_accent
+                            } else {
+                                p.selection
+                            }))
                     })
                     .when(!self.busy, |el| {
                         el.focusable()
