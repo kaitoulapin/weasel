@@ -2,6 +2,7 @@
 #include <resource.h>
 #include <thread>
 #include <shellapi.h>
+#include <WeaselProcess.h>
 #include "WeaselTSF.h"
 #include "LanguageBar.h"
 #include "CandidateList.h"
@@ -313,8 +314,7 @@ void WeaselTSF::_HandleLangBarMenuSelect(UINT wID) {
                             L"WeaselRoot", dir) == ERROR_SUCCESS) {
         if (wID == ID_WEASELTRAY_RERUN_SERVICE) {
           std::thread th([dir]() {
-            ShellExecuteW(NULL, L"open", (dir + L"\\start_service.bat").c_str(),
-                          NULL, dir.c_str(), SW_HIDE);
+            weasel::LaunchLocalProgram(dir, L"WeaselServer.exe");
           });
           th.detach();
         } else

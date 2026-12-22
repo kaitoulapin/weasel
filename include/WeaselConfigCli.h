@@ -1,8 +1,6 @@
 #pragma once
 
-#include <windows.h>
-#include <filesystem>
-#include <string>
+#include <WeaselProcess.h>
 
 namespace weasel {
 
@@ -12,21 +10,9 @@ enum class ConfigMaintenance { Deploy, Sync };
 // maintenance transaction, so do not wait for it on the IPC message thread.
 inline HANDLE StartConfigMaintenance(const std::filesystem::path& root,
                                      ConfigMaintenance action) {
-  const auto executable = root / L"weasel-config.exe";
   const wchar_t* verb =
       action == ConfigMaintenance::Deploy ? L"deploy" : L"sync";
-  std::wstring arguments = L"\"" + executable.wstring() + L"\" " + verb;
-  STARTUPINFOW startup{};
-  startup.cb = sizeof(startup);
-  PROCESS_INFORMATION process{};
-  // Explicit application name, no command shell and no flashing console.
-  if (!CreateProcessW(executable.c_str(), arguments.data(), nullptr, nullptr,
-                      FALSE, CREATE_NO_WINDOW, nullptr, root.c_str(), &startup,
-                      &process)) {
-    return nullptr;
-  }
-  CloseHandle(process.hThread);
-  return process.hProcess;
+  return StartLocalProgram(root, L"weasel-config.exe", verb);
 }
 
 inline bool LaunchConfigMaintenance(const std::filesystem::path& root,

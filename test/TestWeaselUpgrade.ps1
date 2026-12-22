@@ -104,6 +104,17 @@ function Assert-InstalledCli([string]$Directory) {
   }
 }
 
+function Assert-InstalledServer([string]$Directory) {
+  if (!(Test-Path -LiteralPath (Join-Path $Directory 'WeaselServer.exe') -PathType Leaf)) {
+    throw 'WeaselServer was not installed.'
+  }
+  foreach ($obsolete in @('start_service.bat', 'stop_service.bat')) {
+    if (Test-Path -LiteralPath (Join-Path $Directory $obsolete)) {
+      throw ('Retired service script was installed: ' + $obsolete)
+    }
+  }
+}
+
 function Assert-SettingsShortcut([string]$Directory) {
   $configUI = Join-Path $Directory 'weasel-config-ui.exe'
   if (!(Test-Path -LiteralPath $configUI)) { throw 'Settings UI was not installed.' }
@@ -161,6 +172,7 @@ try {
   $plum = Join-Path $installDirectory 'rime-install.exe'
   Assert-InstalledDocs $installDirectory
   Assert-InstalledCli $installDirectory
+  Assert-InstalledServer $installDirectory
   if (!(Test-Path -LiteralPath $plum)) {
     throw 'The independent plum-rs executable was not installed.'
   }
@@ -183,6 +195,11 @@ try {
   Write-Output ('After reinstalling: ' + (Get-LanguageState))
   if ((Get-ItemProperty $registryPath).WeaselRoot -ne $installDirectory) {
     throw '/i skipped reinstalling the existing text service.'
+  }
+
+  # Simulate the retired service scripts left by an earlier installation.
+  foreach ($obsolete in @('start_service.bat', 'stop_service.bat')) {
+    Set-Content -LiteralPath (Join-Path $installDirectory $obsolete) -Value 'legacy fixture'
   }
 
   # Check existing IMEs before removing Pinyin; removal disables its TSF profile.
@@ -209,6 +226,7 @@ try {
     Invoke-Setup $Installer '/S'
     Assert-InstalledDocs (Get-ItemProperty $registryPath).WeaselRoot
     Assert-InstalledCli (Get-ItemProperty $registryPath).WeaselRoot
+    Assert-InstalledServer (Get-ItemProperty $registryPath).WeaselRoot
     Assert-SettingsShortcut (Get-ItemProperty $registryPath).WeaselRoot
 
     if ((Get-LanguageState) -ne $expected) {

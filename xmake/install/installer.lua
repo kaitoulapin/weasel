@@ -52,7 +52,7 @@ task("installer")
           os.cp(src, dst)
         end
         for _, file in ipairs({"install.nsi",
-          "start_service.bat", "stop_service.bat", "COPYING-WinSparkle.txt",
+          "COPYING-WinSparkle.txt",
           "COPYING-WinSparkle-expat.txt", "data/weasel.yaml", "WeaselSetup.exe", "WeaselLanguageProfile.ps1",
           "weasel.dll", "weaselx64.dll", "weasel-config-ui.exe"}) do
           copy(file)

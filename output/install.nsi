@@ -232,9 +232,10 @@ program_files:
   File "COPYING-WinSparkle.txt"
   File "COPYING-WinSparkle-expat.txt"
   SetOutPath $INSTDIR
+  ; Remove retired service scripts from previous installations.
+  Delete "$INSTDIR\start_service.bat"
+  Delete "$INSTDIR\stop_service.bat"
   File "rime-install.exe"
-  File "start_service.bat"
-  File "stop_service.bat"
   File "weasel.dll"
   File "weaselx64.dll"
   File "weasel-config-ui.exe"

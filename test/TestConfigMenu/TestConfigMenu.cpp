@@ -1,5 +1,6 @@
 #include <WeaselConfigMenu.h>
 #include <WeaselConfigCli.h>
+#include <WeaselProcess.h>
 #include <WeaselIPC.h>
 #include <WeaselIPCData.h>
 #include <fstream>
@@ -68,6 +69,8 @@ struct TemporaryRoot {
     std::error_code error;
     std::filesystem::remove(weasel::ConfigUIPath(path), error);
     std::filesystem::remove(path / L"weasel-config.exe", error);
+    std::filesystem::remove(path / L"WeaselServer.exe", error);
+    std::filesystem::remove(path / L"server.received", error);
     std::filesystem::remove(path / L"deploy.received", error);
     std::filesystem::remove(path / L"sync.received", error);
     std::filesystem::remove(path, error);
@@ -101,6 +104,27 @@ void CheckMaintenanceRoutes(const std::filesystem::path& root,
   }
 }
 
+void CheckServerLaunch(const std::filesystem::path& root,
+                       const std::filesystem::path& self) {
+  Check(!weasel::LaunchLocalProgram(root, L"WeaselServer.exe"),
+        "missing server should not launch");
+  Check(!weasel::LaunchLocalProgram({}, L"WeaselServer.exe"),
+        "an empty install directory should not launch a server");
+  // The fixture path contains spaces. It writes the marker only when invoked
+  // with no extra arguments; the marker must appear in the install directory.
+  std::filesystem::copy_file(self, root / L"WeaselServer.exe");
+  std::unique_ptr<void, decltype(&CloseHandle)> process(
+      weasel::StartLocalProgram(root, L"WeaselServer.exe"), CloseHandle);
+  Check(process != nullptr, "failed to launch server fixture");
+  Check(WaitForSingleObject(process.get(), 10000) == WAIT_OBJECT_0,
+        "server fixture did not exit");
+  DWORD code = 1;
+  Check(GetExitCodeProcess(process.get(), &code) && code == 0,
+        "server fixture exited unsuccessfully");
+  Check(std::filesystem::exists(root / L"server.received"),
+        "server fixture received wrong arguments or working directory");
+}
+
 void CheckLaunchRoutes(const std::filesystem::path& root) {
   for (const auto id : weasel::kConfigMenuCommands)
     Check(!weasel::ResolveConfigMenuCommand(root, id),
@@ -127,6 +151,11 @@ void CheckLaunchRoutes(const std::filesystem::path& root) {
 
 int wmain(int argc, wchar_t** argv) {
   try {
+    if (argc == 1 &&
+        std::filesystem::path(argv[0]).filename() == L"WeaselServer.exe") {
+      std::ofstream marker("server.received");
+      return marker ? 0 : 1;
+    }
     if (argc == 2 && (std::wstring(argv[1]) == L"deploy" ||
                       std::wstring(argv[1]) == L"sync")) {
       std::ofstream marker(
@@ -142,8 +171,10 @@ int wmain(int argc, wchar_t** argv) {
       CheckResource(argv[2], resource, 0, root.path);
     CheckLaunchRoutes(root.path);
     CheckMaintenanceRoutes(root.path, std::filesystem::absolute(argv[0]));
+    CheckServerLaunch(root.path, std::filesystem::absolute(argv[0]));
     std::cout << "Six compiled menus, four GUI routes and two native CLI "
-                 "launches verified.\n";
+                 "launches and one server "
+                 "launch verified.\n";
     return 0;
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
