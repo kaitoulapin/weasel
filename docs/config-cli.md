@@ -40,6 +40,13 @@ weasel-config style get <key>
 weasel-config style set <key> <value>
 weasel-config folder path <user|program|log>
 weasel-config folder open <user|program|log>
+weasel-config user-dir get
+weasel-config user-dir set <absolute-path>
+weasel-config user-dir reset
+weasel-config language get
+weasel-config language effective
+weasel-config language set <system|en-US|zh-Hans|zh-Hant|ja-JP|ko-KR>
+weasel-config language reset
 weasel-config profile list
 weasel-config profile enable [--language hans|hant|hongkong|macau|singapore]
 weasel-config profile disable [--remove-language]
@@ -97,6 +104,19 @@ redirected lists use TSV with escaped backslashes, tabs and newlines.
 `folder path` prints the resolved directory without creating or opening it.
 `folder open` opens it in File Explorer and creates a missing user or log
 directory if necessary. Neither operation enters maintenance mode.
+
+The user directory and display language are per-user Weasel preferences.
+`user-dir set` writes only the custom directory path, without copying or
+creating files. `reset` restores the default APPDATA directory. Restart
+WeaselServer before deploying or typing with the changed directory. Existing
+data stays in its original location.
+`language get` reports the saved preference (`system` when absent);
+`language effective` reports the resolved UI language. `language set system`
+and `language reset` restore automatic selection. Restart the application
+to see the new language. Japanese and Korean apply to Config UI; native
+Windows resources still only have English and Chinese translations.
+These commands do not register TSF components, elevate permissions, or
+change Windows' own display language.
 
 The experimental `profile` commands manage Windows input profiles, not Rime
 schemas. They do not start librime or enter maintenance. The CLI calls the

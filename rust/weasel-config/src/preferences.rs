@@ -1,0 +1,284 @@
+//! User preferences stored in the existing Weasel HKCU key. These operations
+//! never register a text service or change the Windows display language.
+
+use std::io;
+use std::path::{Path, PathBuf};
+use std::ptr::null_mut;
+
+use weasel_core::{UiLanguage, resolve_ui_language};
+use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS};
+use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
+use windows_sys::Win32::System::Registry::{
+    HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
+};
+
+use crate::deployer::{process::Exclusive, profile};
+
+const USER_DIR: &str = "RimeUserDir";
+const LANGUAGE: &str = "Language";
+
+struct PreferenceKey {
+    subkey: Vec<u16>,
+}
+
+impl PreferenceKey {
+    fn new(subkey: &str) -> Self {
+        Self {
+            subkey: wide(subkey),
+        }
+    }
+
+    fn installed() -> Self {
+        Self::new(r"Software\Rime\Weasel")
+    }
+
+    fn read(&self, name: &str) -> io::Result<Option<String>> {
+        let name = wide(name);
+        let mut units = [0u16; 260];
+        let mut bytes = u32::try_from(std::mem::size_of_val(&units)).expect("registry buffer size");
+        // SAFETY: all UTF-16 strings are terminated and the output buffer
+        // and byte count are valid for the call.
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                self.subkey.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_SZ,
+                null_mut(),
+                units.as_mut_ptr().cast(),
+                &mut bytes,
+            )
+        };
+        match status {
+            ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => Ok(None),
+            ERROR_SUCCESS => {
+                let len = units
+                    .iter()
+                    .position(|&unit| unit == 0)
+                    .unwrap_or(units.len());
+                String::from_utf16(&units[..len])
+                    .map(Some)
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+            }
+            error => Err(io::Error::from_raw_os_error(error.cast_signed())),
+        }
+    }
+
+    fn write(&self, name: &str, value: &str) -> io::Result<()> {
+        let name = wide(name);
+        let value = wide(value);
+        let bytes = u32::try_from(std::mem::size_of_val(value.as_slice()))
+            .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+        // SAFETY: the key and value name are terminated; REG_SZ includes the
+        // UTF-16 terminator in its byte count.
+        status_result(unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                self.subkey.as_ptr(),
+                name.as_ptr(),
+                REG_SZ,
+                value.as_ptr().cast(),
+                bytes,
+            )
+        })
+    }
+
+    fn reset(&self, name: &str) -> io::Result<()> {
+        let name = wide(name);
+        // SAFETY: both UTF-16 names are terminated and live. Delete only the
+        // named value, never the rest of the key or any user files.
+        let status =
+            unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, self.subkey.as_ptr(), name.as_ptr()) };
+        match status {
+            ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => Ok(()),
+            error => status_result(error),
+        }
+    }
+}
+
+fn wide(value: &str) -> Vec<u16> {
+    value.encode_utf16().chain([0]).collect()
+}
+
+fn status_result(status: u32) -> io::Result<()> {
+    if status == ERROR_SUCCESS {
+        Ok(())
+    } else {
+        Err(io::Error::from_raw_os_error(status.cast_signed()))
+    }
+}
+
+fn validate_user_dir(path: &Path) -> io::Result<&str> {
+    let invalid = |message| io::Error::new(io::ErrorKind::InvalidInput, message);
+    let value = path
+        .to_str()
+        .ok_or_else(|| invalid("librime requires a Unicode path"))?;
+    if !path.is_absolute() || value.contains('\0') {
+        return Err(invalid("user directory must be an absolute Windows path"));
+    }
+    // The existing native Weasel directory reader uses a MAX_PATH buffer.
+    if value.encode_utf16().count() >= 260 {
+        return Err(invalid(
+            "user directory exceeds the native Weasel path limit",
+        ));
+    }
+    match path.metadata() {
+        Ok(metadata) if !metadata.is_dir() => Err(invalid("user directory points to a file")),
+        Ok(_) => Ok(value),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(value),
+        Err(error) => Err(error),
+    }
+}
+
+fn language_code(language: UiLanguage) -> &'static str {
+    match language {
+        UiLanguage::English => "eng",
+        UiLanguage::SimplifiedChinese => "chs",
+        UiLanguage::TraditionalChinese => "cht",
+        UiLanguage::Japanese => "jpn",
+        UiLanguage::Korean => "kor",
+    }
+}
+
+fn language_from_code(value: &str) -> Option<UiLanguage> {
+    [
+        UiLanguage::English,
+        UiLanguage::SimplifiedChinese,
+        UiLanguage::TraditionalChinese,
+        UiLanguage::Japanese,
+        UiLanguage::Korean,
+    ]
+    .into_iter()
+    .find(|&language| language_code(language) == value)
+}
+
+fn exclusive() -> io::Result<Exclusive> {
+    Exclusive::acquire()?.ok_or_else(|| io::Error::other("another Weasel deployer is running"))
+}
+
+/// Returns the effective user directory, without creating it.
+pub fn user_dir() -> io::Result<PathBuf> {
+    profile::user_dir()
+}
+
+/// Store a custom user directory. Does not move, copy or create user data.
+/// Restart WeaselServer before using the changed directory.
+pub fn set_user_dir(path: &Path) -> io::Result<()> {
+    let value = validate_user_dir(path)?;
+    let _exclusive = exclusive()?;
+    PreferenceKey::installed().write(USER_DIR, value)
+}
+
+/// Restore the default APPDATA directory without deleting any files.
+/// Restart WeaselServer before using the changed directory.
+pub fn reset_user_dir() -> io::Result<()> {
+    let _exclusive = exclusive()?;
+    PreferenceKey::installed().reset(USER_DIR)
+}
+
+/// Returns the saved language, or None when following Windows.
+pub fn display_language() -> io::Result<Option<UiLanguage>> {
+    Ok(PreferenceKey::installed()
+        .read(LANGUAGE)?
+        .as_deref()
+        .and_then(language_from_code))
+}
+
+/// Store the selected display language, or reset to follow Windows.
+/// Existing native resources still only support English and both Chinese scripts.
+pub fn set_display_language(language: Option<UiLanguage>) -> io::Result<()> {
+    let key = PreferenceKey::installed();
+    match language {
+        Some(language) => key.write(LANGUAGE, language_code(language)),
+        None => key.reset(LANGUAGE),
+    }
+}
+
+/// Resolve the actual UI locale, retaining the process-only diagnostic override.
+pub fn effective_display_language() -> UiLanguage {
+    if let Some(language) = std::env::var("WEASEL_CONFIG_UI_LANG")
+        .ok()
+        .and_then(|tag| UiLanguage::from_tag(&tag))
+    {
+        return language;
+    }
+    // Preserve the previous fallback for absent, invalid or unreadable preferences.
+    display_language().ok().flatten().unwrap_or_else(|| {
+        // SAFETY: this function has no pointers or side effects.
+        resolve_ui_language(None, unsafe { GetUserDefaultUILanguage() })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows_sys::Win32::System::Registry::RegDeleteTreeW;
+
+    // A unique test-only key, never the real Weasel registry subtree.
+    struct Fixture(PreferenceKey);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            // SAFETY: this exact path was uniquely allocated by the test.
+            unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, self.0.subkey.as_ptr()) };
+        }
+    }
+
+    #[test]
+    fn registry_preferences_roundtrip_independently() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let fixture = Fixture(PreferenceKey::new(&format!(
+            r"Software\WeaselConfigTest-{}-{nonce}",
+            std::process::id()
+        )));
+        let key = &fixture.0;
+        assert_eq!(key.read(USER_DIR).unwrap(), None);
+        key.reset(USER_DIR).unwrap();
+        let directory = r"C:\测试\Rime data";
+        key.write(USER_DIR, directory).unwrap();
+        for language in [
+            UiLanguage::English,
+            UiLanguage::SimplifiedChinese,
+            UiLanguage::TraditionalChinese,
+            UiLanguage::Japanese,
+            UiLanguage::Korean,
+        ] {
+            key.write(LANGUAGE, language_code(language)).unwrap();
+            assert_eq!(
+                key.read(LANGUAGE)
+                    .unwrap()
+                    .as_deref()
+                    .and_then(language_from_code),
+                Some(language)
+            );
+            assert_eq!(key.read(USER_DIR).unwrap().as_deref(), Some(directory));
+        }
+        key.reset(USER_DIR).unwrap();
+        assert_eq!(key.read(USER_DIR).unwrap(), None);
+        assert_eq!(key.read(LANGUAGE).unwrap().as_deref(), Some("kor"));
+        key.reset(LANGUAGE).unwrap();
+        key.reset(LANGUAGE).unwrap();
+        assert_eq!(key.read(LANGUAGE).unwrap(), None);
+    }
+
+    #[test]
+    fn validates_paths_without_creating_or_moving_data() {
+        let temp = tempfile::tempdir().unwrap();
+        let missing = temp.path().join("new user data");
+        assert_eq!(
+            validate_user_dir(&missing).unwrap(),
+            missing.to_str().unwrap()
+        );
+        assert!(!missing.exists());
+        let file = temp.path().join("file");
+        std::fs::write(&file, b"fixture").unwrap();
+        assert!(validate_user_dir(&file).is_err());
+        assert!(validate_user_dir(Path::new("relative")).is_err());
+        assert!(validate_user_dir(Path::new(r"C:relative")).is_err());
+        let long = format!(r"C:\{}", "x".repeat(260));
+        assert!(validate_user_dir(Path::new(&long)).is_err());
+        assert!(validate_user_dir(Path::new("C:\\bad\0path")).is_err());
+    }
+}

@@ -10,7 +10,6 @@ use windows_sys::w;
 
 use super::Settings;
 pub use weasel_core::UiLanguage;
-use weasel_core::resolve_ui_language;
 
 fn distribution_version() -> &'static str {
     include_str!("../../../../VERSION").trim()
@@ -141,32 +140,5 @@ impl Profile {
 /// Reads the optional UI locale override, then Weasel's existing language
 /// preference, then the Windows display language. Does not update the profile.
 pub fn ui_language() -> UiLanguage {
-    if let Some(language) = std::env::var("WEASEL_CONFIG_UI_LANG")
-        .ok()
-        .and_then(|tag| UiLanguage::from_tag(&tag))
-    {
-        return language;
-    }
-    let mut units = [0u16; 4];
-    let mut bytes = std::mem::size_of_val(&units) as u32;
-    // SAFETY: the names are terminated, and the buffer and byte count cover
-    // the complete three-letter registry value plus its terminator.
-    let status = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            w!(r"Software\Rime\Weasel"),
-            w!("Language"),
-            RRF_RT_REG_SZ,
-            null_mut(),
-            units.as_mut_ptr().cast(),
-            &mut bytes,
-        )
-    };
-    let preference = if status == ERROR_SUCCESS && bytes == 8 {
-        String::from_utf16(&units[..3]).ok()
-    } else {
-        None
-    };
-    // SAFETY: this Win32 function takes no pointers and has no side effects.
-    resolve_ui_language(preference.as_deref(), unsafe { GetUserDefaultUILanguage() })
+    crate::preferences::effective_display_language()
 }

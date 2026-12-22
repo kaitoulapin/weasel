@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Write};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::ptr::null;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,10 +13,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use clap::{Parser, Subcommand, ValueEnum};
 use unicode_width::UnicodeWidthStr;
 use weasel_config::{
-    Config, Folder, SwitcherDetails, ThemeEdit, ThemeSlot, color_keys,
+    Config, Folder, SwitcherDetails, ThemeEdit, ThemeSlot, UiLanguage, color_keys,
     language_profile::{self, InputProfile, ProfileOperation},
     maintenance_cli::{Exclusive, Maintenance, pipe_name, version},
-    style_fields,
+    preferences, style_fields,
 };
 use windows_sys::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, GetLastError, WAIT_OBJECT_0, WAIT_TIMEOUT,
@@ -63,6 +63,16 @@ enum Action {
     Folder {
         #[command(subcommand)]
         command: FolderCommand,
+    },
+    /// Inspect or change the current user's Rime data directory.
+    UserDir {
+        #[command(subcommand)]
+        command: UserDirectory,
+    },
+    /// Inspect or change Weasel's display language.
+    Language {
+        #[command(subcommand)]
+        command: DisplayLanguage,
     },
     /// Inspect or manage Windows input profiles for the current user.
     Profile {
@@ -234,6 +244,59 @@ enum FolderCommand {
     Path { folder: FolderName },
     /// Open the directory in File Explorer.
     Open { folder: FolderName },
+}
+
+#[derive(Subcommand)]
+enum UserDirectory {
+    /// Print the effective user directory.
+    Get,
+    /// Set an absolute user directory. Restart WeaselServer afterward; data is not moved.
+    Set { path: PathBuf },
+    /// Use the default APPDATA directory. Restart WeaselServer afterward.
+    Reset,
+}
+
+#[derive(Subcommand)]
+enum DisplayLanguage {
+    /// Print the saved language, or system for automatic selection.
+    Get,
+    /// Print the effective locale used by the configuration UI.
+    Effective,
+    /// Set a display language or follow the system.
+    Set {
+        #[arg(value_enum, ignore_case = true)]
+        language: DisplayLocale,
+    },
+    /// Follow the Windows display language.
+    Reset,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum DisplayLocale {
+    System,
+    #[value(name = "en-US", alias = "en")]
+    English,
+    #[value(name = "zh-Hans", alias = "chs")]
+    SimplifiedChinese,
+    #[value(name = "zh-Hant", alias = "cht")]
+    TraditionalChinese,
+    #[value(name = "ja-JP", alias = "ja")]
+    Japanese,
+    #[value(name = "ko-KR", alias = "ko")]
+    Korean,
+}
+
+impl From<DisplayLocale> for Option<UiLanguage> {
+    fn from(value: DisplayLocale) -> Self {
+        match value {
+            DisplayLocale::System => None,
+            DisplayLocale::English => Some(UiLanguage::English),
+            DisplayLocale::SimplifiedChinese => Some(UiLanguage::SimplifiedChinese),
+            DisplayLocale::TraditionalChinese => Some(UiLanguage::TraditionalChinese),
+            DisplayLocale::Japanese => Some(UiLanguage::Japanese),
+            DisplayLocale::Korean => Some(UiLanguage::Korean),
+        }
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -610,6 +673,27 @@ fn run_operation(
             }
             FolderCommand::Open { folder } => config.open_folder(folder.into())?,
         },
+        Action::UserDir { command } => match command {
+            UserDirectory::Get => writeln!(out, "{}", preferences::user_dir()?.display())?,
+            UserDirectory::Set { path } => preferences::set_user_dir(&path)?,
+            UserDirectory::Reset => preferences::reset_user_dir()?,
+        },
+        Action::Language { command } => match command {
+            DisplayLanguage::Get => writeln!(
+                out,
+                "{}",
+                preferences::display_language()?.map_or("system", UiLanguage::locale_tag)
+            )?,
+            DisplayLanguage::Effective => writeln!(
+                out,
+                "{}",
+                preferences::effective_display_language().locale_tag()
+            )?,
+            DisplayLanguage::Set { language } => {
+                preferences::set_display_language(language.into())?
+            }
+            DisplayLanguage::Reset => preferences::set_display_language(None)?,
+        },
         Action::Profile { command } => {
             let operation = match command {
                 ProfileCommand::Install { .. } | ProfileCommand::Uninstall { .. } => {
@@ -779,6 +863,30 @@ mod tests {
             String::from_utf8(tsv).unwrap(),
             "ink\t墨池\n小狼\tExample\nwin11_dark\tWin11 暗色\n"
         );
+    }
+
+    #[test]
+    fn user_preference_commands_parse_without_accessing_the_registry() {
+        let args =
+            Cli::try_parse_from(["weasel-config", "user-dir", "set", r"C:\Rime data"]).unwrap();
+        assert!(
+            matches!(args.command, Action::UserDir { command: UserDirectory::Set { path } }
+            if path == Path::new(r"C:\Rime data"))
+        );
+        for (tag, expected) in [
+            ("system", None),
+            ("en-US", Some(UiLanguage::English)),
+            ("zh-Hans", Some(UiLanguage::SimplifiedChinese)),
+            ("zh-Hant", Some(UiLanguage::TraditionalChinese)),
+            ("ja-JP", Some(UiLanguage::Japanese)),
+            ("ko-KR", Some(UiLanguage::Korean)),
+        ] {
+            let args = Cli::try_parse_from(["weasel-config", "language", "set", tag]).unwrap();
+            assert!(matches!(args.command, Action::Language {
+                command: DisplayLanguage::Set { language }
+            } if Option::<UiLanguage>::from(language) == expected));
+        }
+        assert!(Cli::try_parse_from(["weasel-config", "language", "set", "fr-FR"]).is_err());
     }
 
     #[test]
