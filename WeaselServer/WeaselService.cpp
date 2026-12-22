@@ -49,7 +49,8 @@ WeaselService::~WeaselService() {
 
 BOOL WeaselService::Run(WeaselService& serv) {
   _service = &serv;
-  SERVICE_TABLE_ENTRY serviceTable[] = {{WEASEL_SERVICE_NAME, ServiceMain},
+  wchar_t serviceName[] = WEASEL_SERVICE_NAME;
+  SERVICE_TABLE_ENTRY serviceTable[] = {{serviceName, ServiceMain},
                                         {NULL, NULL}};
 
   // Connects the main thread of a service process to the service control

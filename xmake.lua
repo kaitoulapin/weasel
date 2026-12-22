@@ -1,6 +1,6 @@
 set_project("weasel")
 set_xmakever("3.1.3")
-set_languages("c++17")
+set_languages("c++23")
 set_runtimes("MT")
 set_encodings("utf-8")
 set_exceptions("cxx")
