@@ -56,9 +56,9 @@ static std::wstring install_dir() {
   return dir;
 }
 
-static int CustomInstall(bool installing) {
+static int CustomInstall(bool installing, bool force_silent) {
   std::wstring profile = L"hans";
-  bool silent = false;
+  bool silent = force_silent;
   std::wstring user_dir;
 
   const WCHAR KEY[] = L"Software\\Rime\\Weasel";
@@ -119,23 +119,23 @@ static int CustomInstall(bool installing) {
   ret = SetRegKeyValue(HKEY_CURRENT_USER, KEY, L"RimeUserDir", user_dir.c_str(),
                        REG_SZ, false);
   if (FAILED(HRESULT_FROM_WIN32(ret))) {
-    MSG_BY_IDS(IDS_STR_ERR_WRITE_USER_DIR, IDS_STR_INSTALL_FAILED,
-               MB_ICONERROR | MB_OK);
+    MSG_NOT_SILENT_BY_IDS(silent, IDS_STR_ERR_WRITE_USER_DIR,
+                          IDS_STR_INSTALL_FAILED, MB_ICONERROR | MB_OK);
     return 1;
   }
   ret = SetRegKeyValue(HKEY_CURRENT_USER, KEY, L"Profile", profile.c_str(),
                        REG_SZ, false);
   if (FAILED(HRESULT_FROM_WIN32(ret))) {
-    MSG_BY_IDS(IDS_STR_ERR_WRITE_PROFILE, IDS_STR_INSTALL_FAILED,
-               MB_ICONERROR | MB_OK);
+    MSG_NOT_SILENT_BY_IDS(silent, IDS_STR_ERR_WRITE_PROFILE,
+                          IDS_STR_INSTALL_FAILED, MB_ICONERROR | MB_OK);
     return 1;
   }
 
   ret = SetRegKeyValue(HKEY_CURRENT_USER, KEY, L"Hant",
                        (profile == L"hant" ? 1 : 0), REG_DWORD, false);
   if (FAILED(HRESULT_FROM_WIN32(ret))) {
-    MSG_BY_IDS(IDS_STR_ERR_WRITE_HANT, IDS_STR_INSTALL_FAILED,
-               MB_ICONERROR | MB_OK);
+    MSG_NOT_SILENT_BY_IDS(silent, IDS_STR_ERR_WRITE_HANT,
+                          IDS_STR_INSTALL_FAILED, MB_ICONERROR | MB_OK);
     return 1;
   }
   if (_has_installed) {
@@ -178,6 +178,7 @@ static int Run(LPTSTR lpCmdLine) {
           L"/? or /help    - Show this help message\n"
           L"/u             - Uninstall Weasel\n"
           L"/i             - Install Weasel\n"
+          L"/install-silent - Install with saved or default preferences\n"
           L"/s             - Install Weasel (Simplified Chinese)\n"
           L"/t             - Install Weasel (Traditional Chinese)\n"
           L"/hk            - Install Weasel (Traditional Chinese, Hong Kong)\n"
@@ -266,8 +267,9 @@ static int Run(LPTSTR lpCmdLine) {
   bool singapore = !wcscmp(L"/sg", lpCmdLine);
   if (singapore)
     return install(L"singapore", silent);
-  bool installing = !wcscmp(L"/i", lpCmdLine);
-  return CustomInstall(installing);
+  const bool silent_install = !wcscmp(L"/install-silent", lpCmdLine);
+  const bool installing = silent_install || !wcscmp(L"/i", lpCmdLine);
+  return CustomInstall(installing, silent_install);
 }
 
 // https://learn.microsoft.com/zh-cn/windows/win32/api/securitybaseapi/nf-securitybaseapi-checktokenmembership

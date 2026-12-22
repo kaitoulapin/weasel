@@ -14,7 +14,7 @@ $tipWeasel = '0804:{A3F4CDED-B1E9-41EE-9CA6-7B4D0DE6CB0A}{3D02CAB6-2B8E-4781-BA2
 $tipPinyin = '0804:{81D4E9C9-1D3B-41BC-9E6C-4B40BF79E35E}{FA550B04-5AD7-411F-A5AC-CA038EC515D7}'
 $registryPath = 'HKLM:\SOFTWARE\WOW6432Node\Rime\Weasel'
 
-function Write-SetupDiagnostics([int]$RootPid) {
+function Write-SetupDiagnostics([int]$RootPid, [string]$LogPath) {
   try {
     Write-Output ('PROCESS ROOT ' + $RootPid)
     Get-CimInstance Win32_Process |
@@ -29,9 +29,18 @@ function Write-SetupDiagnostics([int]$RootPid) {
     Get-Process | Where-Object { $_.MainWindowTitle } |
       ForEach-Object { Write-Output ('WINDOW ' + $_.Id + ' ' + $_.ProcessName + ' | ' + $_.MainWindowTitle) }
   } catch { Write-Output ('DIAG ERROR: ' + $_) }
+  if ($LogPath -and (Test-Path -LiteralPath $LogPath)) {
+    Write-Output "Installer log: $LogPath"
+    Get-Content -LiteralPath $LogPath -Tail 80
+  }
 }
 
 function Invoke-Setup([string]$Path, [string]$Arguments) {
+  $logPath = $null
+  if ($Path -match '(?i)(?:-installer|unins\d+)\.exe$') {
+    $logPath = Join-Path ([IO.Path]::GetTempPath()) ("weasel-ci-{0}.log" -f [guid]::NewGuid())
+    $Arguments += ' /LOG="' + $logPath + '"'
+  }
   Write-Output ('Running: ' + $Path + ' ' + $Arguments)
   # Start-Process in Windows PowerShell appends a space to the argument string.
   $process = [Diagnostics.Process]::Start($Path, $Arguments)
@@ -40,9 +49,10 @@ function Invoke-Setup([string]$Path, [string]$Arguments) {
   while (-not $process.WaitForExit(10000)) {
     $waited += 10
     Write-Output ('Still waiting after ' + $waited + 's: ' + $Path)
-    if ($waited -ge 90) { Write-SetupDiagnostics $process.Id; $process.Kill(); throw 'Setup timed out.' }
+    if ($waited -ge 90) { Write-SetupDiagnostics $process.Id $logPath; $process.Kill(); throw 'Setup timed out.' }
   }
   if ($process.ExitCode -ne 0) {
+    Write-SetupDiagnostics $process.Id $logPath
     throw ('Setup failed with exit code ' + $process.ExitCode)
   }
   Write-Output 'Setup completed.'
@@ -204,7 +214,16 @@ try {
   $expectedLanguages = Get-WinUserLanguageList
   [void]$expectedLanguages[0].InputMethodTips.Add($tipWeasel)
   $expected = Get-LanguageState $expectedLanguages
+  # A clean silent install must work without any saved setup preferences.
+  $preferences = Get-ItemProperty -Path 'HKCU:\Software\Rime\Weasel' -ErrorAction SilentlyContinue
+  if ($preferences -and ($preferences.PSObject.Properties['Profile'] -or
+                        $preferences.PSObject.Properties['Hant'])) {
+    throw 'The clean-install test unexpectedly has saved Weasel preferences.'
+  }
   Invoke-Setup $Installer '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'
+  if ((Get-ItemProperty 'HKCU:\Software\Rime\Weasel').Profile -ne 'hans') {
+    throw 'A clean silent install did not save the default profile.'
+  }
   if ((Get-LanguageState) -ne $expected) {
     throw ('Installation changed other language settings. Expected: ' + $expected +
       '; actual: ' + (Get-LanguageState))

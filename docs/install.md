@@ -68,6 +68,11 @@ The installer ignores a single-architecture BOOST_ROOT override and uses Xrepo.
 Inno Setup handles packaging, install and uninstall; WeaselSetup still registers the TSF components and the CLI deploys Rime. Existing installations are upgraded in place to preserve their data and input profiles. This branch currently packages native x64
 Windows 11 or later; other platforms are deferred.
 
+For unattended installation use /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-.
+Existing language and user-directory preferences are preserved; a clean silent
+install uses Simplified Chinese and the default user directory. Specify
+/PROFILE=hans|hant|hongkong|macau|singapore to choose a different profile.
+
 CI additionally builds the existing x86 targets on a Windows x64 runner and
 runs their tests under WOW64. The native Windows ARM64 runner builds and tests
 Server, CLI, Settings UI, native theme preview and TSF, and builds the ARM64X

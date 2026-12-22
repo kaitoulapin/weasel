@@ -262,7 +262,9 @@ var
 begin
   if CurStep <> ssPostInstall then Exit;
   Root := ExpandConstant('{app}');
-  ProfileArgs := '/i';
+  { The child Setup program does not inherit Inno's silent mode. }
+  if WizardSilent then ProfileArgs := '/install-silent'
+  else ProfileArgs := '/i';
   ForcedProfile := ExpandConstant('{param:PROFILE|}');
   if CompareText(ForcedProfile, 'hans') = 0 then ProfileArgs := '/s'
   else if CompareText(ForcedProfile, 'hant') = 0 then ProfileArgs := '/t'
