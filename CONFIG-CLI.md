@@ -106,9 +106,12 @@ returns the child's exit code. Do not invoke another Weasel deployer from the
 child: the wrapper already holds the lock. A forced termination of the wrapper
 can prevent cleanup; use `maintenance leave` afterward.
 
-`WeaselDeployer.exe`, including `/install`, the configuration dialogs,
-and the legacy switches, remains the entry point used by the installer and
-tray. The standalone CLI has no setup wizard.
+The installer bundles the CLI matching the architecture of the installed
+server and rime.dll. The tray and TSF menu deployment and synchronization
+actions, and redeployment after changing installation options, start the CLI
+directly without opening a console. Setup's first-run and silent installation
+steps still use the legacy WeaselDeployer.exe. The standalone CLI has no setup
+wizard, and the original configuration dialogs remain for packages without GPUI.
 
 
 For a release, edit VERSION at the repository root and run xmake sync-version

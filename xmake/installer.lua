@@ -96,7 +96,7 @@ task("installer")
           copy(file)
         end
         for _, prefix in ipairs({"", "Win32/"}) do
-          for _, file in ipairs({"WeaselDeployer.exe", "WeaselServer.exe", "rime.dll", "WinSparkle.dll"}) do
+          for _, file in ipairs({"WeaselDeployer.exe", "WeaselServer.exe", "weasel-config.exe", "rime.dll", "WinSparkle.dll"}) do
             copy(prefix .. file)
           end
         end
@@ -123,7 +123,8 @@ task("installer")
         os.vrunv(nsis, args)
 
         local pdbs = {"weasel.pdb", "weaselx64.pdb", "WeaselSetup.pdb",
-          "WeaselDeployer.pdb", "WeaselServer.pdb", "weasel-config-ui.pdb", "Win32/WeaselDeployer.pdb", "Win32/WeaselServer.pdb"}
+          "WeaselDeployer.pdb", "WeaselServer.pdb", "weasel-config-ui.pdb", "weasel-config.pdb",
+          "Win32/WeaselDeployer.pdb", "Win32/WeaselServer.pdb", "Win32/weasel-config.pdb"}
         if arm64 then table.insert(pdbs, "weaselARM64.pdb") end
         if arm32 then table.insert(pdbs, "weaselARM.pdb") end
         for _, file in ipairs(pdbs) do copy(file) end

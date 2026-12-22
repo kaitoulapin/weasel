@@ -269,17 +269,20 @@ program_files:
   ${If} ${AtLeastWin11} ; Windows 11 and above
     ${If} ${IsNativeARM64}
       File "WeaselDeployer.exe"
+      File "weasel-config.exe"
       File "WeaselServer.exe"
       File "rime.dll"
       File "WinSparkle.dll"
     ${ElseIf} ${IsNativeAMD64}
       File "weasel-config-ui.exe"
       File "WeaselDeployer.exe"
+      File "weasel-config.exe"
       File "WeaselServer.exe"
       File "rime.dll"
       File "WinSparkle.dll"
     ${Else}
       File "Win32\WeaselDeployer.exe"
+      File "Win32\weasel-config.exe"
       File "Win32\WeaselServer.exe"
       File "Win32\rime.dll"
       File "Win32\WinSparkle.dll"
@@ -288,11 +291,13 @@ program_files:
   ${Else} ; Windows 10 or bellow
     ${If} ${IsNativeAMD64}
       File "WeaselDeployer.exe"
+      File "weasel-config.exe"
       File "WeaselServer.exe"
       File "rime.dll"
       File "WinSparkle.dll"
     ${Else}
       File "Win32\WeaselDeployer.exe"
+      File "Win32\weasel-config.exe"
       File "Win32\WeaselServer.exe"
       File "Win32\rime.dll"
       File "Win32\WinSparkle.dll"
@@ -391,8 +396,8 @@ Section "Start Menu Shortcuts"
   ${Else}
     ; Keep direct access on systems that do not ship the new Settings UI.
     CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSETTING).lnk" "$INSTDIR\WeaselDeployer.exe" "" "$SYSDIR\shell32.dll" 21
-    CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSYNC).lnk" "$INSTDIR\WeaselDeployer.exe" "/sync" "$SYSDIR\shell32.dll" 26
-    CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORDEPLOY).lnk" "$INSTDIR\WeaselDeployer.exe" "/deploy" "$SYSDIR\shell32.dll" 144
+    CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSYNC).lnk" "$INSTDIR\weasel-config.exe" "sync" "$SYSDIR\shell32.dll" 26 SW_SHOWMINIMIZED
+    CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORDEPLOY).lnk" "$INSTDIR\weasel-config.exe" "deploy" "$SYSDIR\shell32.dll" 144 SW_SHOWMINIMIZED
     CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORUSERFOLDER).lnk" "$INSTDIR\WeaselServer.exe" "/userdir" "$SYSDIR\shell32.dll" 126
     CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORAPPFOLDER).lnk" "$INSTDIR\WeaselServer.exe" "/weaseldir" "$SYSDIR\shell32.dll" 19
   ${EndIf}

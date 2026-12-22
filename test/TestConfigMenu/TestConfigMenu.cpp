@@ -1,6 +1,8 @@
 #include <WeaselConfigMenu.h>
+#include <WeaselConfigCli.h>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 
 namespace {
@@ -54,7 +56,7 @@ void CheckResource(const std::filesystem::path& binary,
 struct TemporaryRoot {
   std::filesystem::path path =
       std::filesystem::temp_directory_path() /
-      (L"weasel-config-menu-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
+      (L"weasel config menu-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
        std::to_wstring(GetTickCount64()));
   TemporaryRoot() {
     Check(std::filesystem::create_directory(path), "temporary root exists");
@@ -62,9 +64,39 @@ struct TemporaryRoot {
   ~TemporaryRoot() {
     std::error_code error;
     std::filesystem::remove(weasel::ConfigUIPath(path), error);
+    std::filesystem::remove(path / L"weasel-config.exe", error);
+    std::filesystem::remove(path / L"deploy.received", error);
+    std::filesystem::remove(path / L"sync.received", error);
     std::filesystem::remove(path, error);
   }
 };
+
+void CheckMaintenanceRoutes(const std::filesystem::path& root,
+                            const std::filesystem::path& self) {
+  Check(
+      !weasel::LaunchConfigMaintenance(root, weasel::ConfigMaintenance::Deploy),
+      "missing CLI should fail to launch");
+  // Run this test executable as a stand-in for the packaged CLI. Verify the
+  // child gets exactly one verb and the expected working directory, with
+  // no live server or user dictionaries touched.
+  std::filesystem::copy_file(self, root / L"weasel-config.exe");
+  for (const auto action :
+       {weasel::ConfigMaintenance::Deploy, weasel::ConfigMaintenance::Sync}) {
+    std::unique_ptr<void, decltype(&CloseHandle)> process(
+        weasel::StartConfigMaintenance(root, action), CloseHandle);
+    Check(process != nullptr, "failed to launch CLI fixture");
+    Check(WaitForSingleObject(process.get(), 10000) == WAIT_OBJECT_0,
+          "CLI fixture did not exit");
+    DWORD code = 1;
+    Check(GetExitCodeProcess(process.get(), &code) && code == 0,
+          "CLI fixture exited unsuccessfully");
+    Check(std::filesystem::exists(root /
+                                  (action == weasel::ConfigMaintenance::Deploy
+                                       ? L"deploy.received"
+                                       : L"sync.received")),
+          "CLI fixture received wrong command or working directory");
+  }
+}
 
 void CheckLaunchRoutes(const std::filesystem::path& root) {
   const auto old =
@@ -96,6 +128,12 @@ void CheckLaunchRoutes(const std::filesystem::path& root) {
 
 int wmain(int argc, wchar_t** argv) {
   try {
+    if (argc == 2 && (std::wstring(argv[1]) == L"deploy" ||
+                      std::wstring(argv[1]) == L"sync")) {
+      std::ofstream marker(
+          std::filesystem::path(std::wstring(argv[1]) + L".received"));
+      return marker ? 0 : 1;
+    }
     Check(argc == 3, "pass WeaselServer.exe and the TSF DLL");
     TemporaryRoot root;
     for (const auto language : {0x0804, 0x0404, 0x0409})
@@ -104,7 +142,9 @@ int wmain(int argc, wchar_t** argv) {
          {IDR_MENU_POPUP, IDR_MENU_POPUP_HANS, IDR_MENU_POPUP_HANT})
       CheckResource(argv[2], resource, 0, root.path);
     CheckLaunchRoutes(root.path);
-    std::cout << "Six compiled menus and four launch routes verified.\n";
+    CheckMaintenanceRoutes(root.path, std::filesystem::absolute(argv[0]));
+    std::cout << "Six compiled menus, four GUI routes and two native CLI "
+                 "launches verified.\n";
     return 0;
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

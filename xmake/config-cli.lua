@@ -30,6 +30,7 @@ target("weasel-config")
     local bindir = is_arch("x86") and path.join(output, "Win32") or output
     os.mkdir(bindir)
     os.cp(path.join(built, "weasel-config.exe"), bindir)
+    os.cp(path.join(built, "weasel_config.pdb"), path.join(bindir, "weasel-config.pdb"))
     os.cp(path.join(sdk:installdir(), "bin", "rime.dll"), bindir)
   end)
 target_end()

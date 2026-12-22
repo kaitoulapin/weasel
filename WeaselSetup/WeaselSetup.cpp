@@ -5,6 +5,7 @@
 
 #include "resource.h"
 #include "WeaselUtility.h"
+#include <WeaselConfigCli.h>
 #include <thread>
 
 #include "InstallOptionsDlg.h"
@@ -146,8 +147,7 @@ static int CustomInstall(bool installing) {
       ShellExecuteW(NULL, NULL, (dir + L"\\WeaselServer.exe").c_str(), L"",
                     NULL, SW_SHOWNORMAL);
       Sleep(500);
-      ShellExecuteW(NULL, NULL, (dir + L"\\WeaselDeployer.exe").c_str(),
-                    L"/deploy", NULL, SW_HIDE);
+      weasel::LaunchConfigMaintenance(dir, weasel::ConfigMaintenance::Deploy);
     });
     th.detach();
     MSG_BY_IDS(IDS_STR_MODIFY_SUCCESS_INFO, IDS_STR_MODIFY_SUCCESS_CAP,

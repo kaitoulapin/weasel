@@ -80,6 +80,21 @@ function Assert-InstalledDocs([string]$Directory) {
   throw 'The Start menu manual shortcut was not installed.'
 }
 
+function Assert-InstalledCli([string]$Directory) {
+  $cli = Join-Path $Directory 'weasel-config.exe'
+  if (!(Test-Path -LiteralPath $cli -PathType Leaf)) {
+    throw 'The independent configuration CLI was not installed.'
+  }
+  $version = & $cli --version
+  if ($LASTEXITCODE -ne 0 -or $version -notmatch '^weasel-config \d+\.\d+\.\d+') {
+    throw ('The installed configuration CLI failed: ' + $version)
+  }
+  $program = & $cli folder path program
+  if ($LASTEXITCODE -ne 0 -or $program -ine $Directory) {
+    throw 'The CLI did not resolve the installed program directory.'
+  }
+}
+
 function Assert-SettingsShortcut([string]$Directory) {
   $configUI = Join-Path $Directory 'weasel-config-ui.exe'
   if (!(Test-Path -LiteralPath $configUI)) { return }
@@ -133,6 +148,7 @@ try {
   $installDirectory = (Get-ItemProperty $registryPath).WeaselRoot
   $plum = Join-Path $installDirectory 'rime-install.exe'
   Assert-InstalledDocs $installDirectory
+  Assert-InstalledCli $installDirectory
   if (!(Test-Path -LiteralPath $plum)) {
     throw 'The independent plum-rs executable was not installed.'
   }
@@ -180,6 +196,7 @@ try {
 
     Invoke-Setup $Installer '/S'
     Assert-InstalledDocs (Get-ItemProperty $registryPath).WeaselRoot
+    Assert-InstalledCli (Get-ItemProperty $registryPath).WeaselRoot
     Assert-SettingsShortcut (Get-ItemProperty $registryPath).WeaselRoot
 
     if ((Get-LanguageState) -ne $expected) {

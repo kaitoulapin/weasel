@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "WeaselServerApp.h"
 #include <WeaselConfigMenu.h>
+#include <WeaselConfigCli.h>
 #include <filesystem>
 
 WeaselServerApp::WeaselServerApp()
@@ -70,18 +71,20 @@ void WeaselServerApp::SetupMenuHandlers() {
   std::filesystem::path dir = install_dir();
   m_server.AddMenuHandler(ID_WEASELTRAY_QUIT,
                           [this] { return m_server.Stop() == 0; });
-  m_server.AddMenuHandler(ID_WEASELTRAY_DEPLOY,
-                          std::bind(execute, dir / L"WeaselDeployer.exe",
-                                    std::wstring(L"/deploy")));
+  m_server.AddMenuHandler(ID_WEASELTRAY_DEPLOY, [dir] {
+    return weasel::LaunchConfigMaintenance(dir,
+                                           weasel::ConfigMaintenance::Deploy);
+  });
   for (const auto command : weasel::kConfigMenuCommands) {
     m_server.AddMenuHandler(command, [dir, command] {
       const auto launch = weasel::ResolveConfigMenuCommand(dir, command);
       return launch && execute(launch->executable, launch->arguments);
     });
   }
-  m_server.AddMenuHandler(
-      ID_WEASELTRAY_SYNC,
-      std::bind(execute, dir / L"WeaselDeployer.exe", std::wstring(L"/sync")));
+  m_server.AddMenuHandler(ID_WEASELTRAY_SYNC, [dir] {
+    return weasel::LaunchConfigMaintenance(dir,
+                                           weasel::ConfigMaintenance::Sync);
+  });
   m_server.AddMenuHandler(ID_WEASELTRAY_WIKI,
                           std::bind(open, L"https://rime.im/docs/"));
   m_server.AddMenuHandler(ID_WEASELTRAY_HOMEPAGE,
