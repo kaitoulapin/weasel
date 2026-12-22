@@ -72,6 +72,22 @@ try {
   }
 
   $installDirectory = (Get-ItemProperty $registryPath).WeaselRoot
+  $plum = Join-Path $installDirectory 'rime-install.exe'
+  if (!(Test-Path -LiteralPath $plum) -or
+      !(Test-Path -LiteralPath (Join-Path $installDirectory 'COPYING-plum-rs.txt'))) {
+    throw 'The independent plum-rs executable or license was not installed.'
+  }
+  $plumVersion = & $plum --version
+  if ($LASTEXITCODE -ne 0 -or $plumVersion -notmatch '^rime-install \d+\.\d+\.\d+$') {
+    throw ('The installed plum-rs executable failed: ' + $plumVersion)
+  }
+  foreach ($obsolete in @('rime-install.bat', 'rime-install-config.bat', '7z.exe',
+                            '7z.dll', 'curl.exe', 'curl-ca-bundle.crt', 'COPYING-curl.txt',
+                            '7-zip-license.txt')) {
+    if (Test-Path -LiteralPath (Join-Path $installDirectory $obsolete)) {
+      throw ('The old plum runtime dependency was installed: ' + $obsolete)
+    }
+  }
   $setup = Join-Path $installDirectory 'WeaselSetup.exe'
   # /i must replace system DLLs even though the previous TSF install remains.
   Remove-ItemProperty $registryPath -Name WeaselRoot

@@ -6,6 +6,7 @@ task("installer")
     local root = os.projectdir()
     import("version", {rootdir = path.join(root, "xmake")})
     import("install_data", {rootdir = path.join(root, "xmake")})
+    import("plum_release", {rootdir = path.join(root, "xmake")})
 
     local nsis = option.get("makensis")
     if nsis then
@@ -25,6 +26,23 @@ task("installer")
       end
     end
     assert(nsis, "NSIS not found: put makensis on PATH or pass --makensis=PATH")
+
+    -- 7-Zip is now a build tool only; never bundle the old runtime copy.
+    local sevenzip = option.get("sevenzip")
+    if sevenzip then
+      sevenzip = path.absolute(sevenzip)
+    else
+      local tool = find_tool("7z")
+      sevenzip = tool and tool.program
+      if not sevenzip then
+        for _, key in ipairs({"ProgramFiles", "ProgramFiles(x86)"}) do
+          local base = os.getenv(key)
+          local exe = base and path.join(base, "7-Zip", "7z.exe")
+          if exe and os.isfile(exe) then sevenzip = exe; break end
+        end
+      end
+    end
+    assert(sevenzip, "7-Zip not found: put 7z on PATH or pass --sevenzip=PATH")
 
     local function xmake(args)
       -- An explicit BOOST_ROOT is valid for a single architecture only.
@@ -71,8 +89,7 @@ task("installer")
           os.mkdir(path.directory(dst))
           os.cp(src, dst)
         end
-        for _, file in ipairs({"install.nsi", "7-zip-license.txt", "7z.dll", "7z.exe",
-          "COPYING-curl.txt", "curl.exe", "curl-ca-bundle.crt", "rime-install-config.bat",
+        for _, file in ipairs({"install.nsi",
           "start_service.bat", "stop_service.bat", "COPYING-WinSparkle.txt",
           "COPYING-WinSparkle-expat.txt", "data/weasel.yaml", "WeaselSetup.exe", "WeaselLanguageProfile.ps1",
           "weasel.dll", "weaselx64.dll", "weasel-config-ui.exe"}) do
@@ -91,6 +108,7 @@ task("installer")
         os.cp(path.join(output, "data", "opencc"), path.join(dest, "data"))
         assert(os.isfile(path.join(dest, "data", "opencc", "s2t.json")), "missing OpenCC data")
         install_data.stage(path.join(root, "build", "installer-sources"), dest)
+        plum_release.stage_all(path.join(root, "build", "installer-sources"), dest)
         os.cp(path.join(root, "LICENSE.txt"), dest)
         os.cp(path.join(root, "README.md"), path.join(dest, "README.txt"))
         os.mkdir(path.join(staging, "resource"))
@@ -109,9 +127,9 @@ task("installer")
         if arm64 then table.insert(pdbs, "weaselARM64.pdb") end
         if arm32 then table.insert(pdbs, "weaselARM.pdb") end
         for _, file in ipairs(pdbs) do copy(file) end
-        os.vrunv(path.join(output, "7z.exe"), table.join({"a", "-t7z", path.join(staging, symbols)}, pdbs),
+        os.vrunv(sevenzip, table.join({"a", "-t7z", path.join(staging, symbols)}, pdbs),
           {curdir = dest})
-        os.vrunv(path.join(output, "7z.exe"), {"t", path.join(dest, "archives", installer)})
+        os.vrunv(sevenzip, {"t", path.join(dest, "archives", installer)})
         os.cp(path.join(dest, "archives", installer), path.join(archives, installer))
         os.cp(path.join(staging, symbols), path.join(archives, symbols))
         print("Installer: " .. path.join(archives, installer))
@@ -125,6 +143,7 @@ task("installer")
     description = "Build and package Weasel without touching the installed input method.",
     options = {
       {nil, "makensis", "kv", nil, "Path to makensis.exe."},
+      {nil, "sevenzip", "kv", nil, "Path to the build-time 7z.exe."},
       {nil, "arm64", "k", nil, "Include ARM64 and ARM64X TSF DLLs."},
       {nil, "arm32", "k", nil, "Also include the legacy ARM TSF DLL (requires --arm64)."}
     }

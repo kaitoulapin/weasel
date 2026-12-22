@@ -25,7 +25,7 @@ else
   add_rules("weasel.boost-wide-serialization")
 end
 
-includes("xmake/packages.lua", "xmake/sync-version.lua", "xmake/installer.lua", "xmake/lint.lua")
+includes("xmake/packages.lua", "xmake/sync-version.lua", "xmake/installer.lua", "xmake/lint.lua", "xmake/plum.lua")
 add_cxflags("/utf-8 /MP /O2 /Oi /Gm- /EHsc /MT /GS /Gy /fp:precise /Zc:wchar_t /Zc:forScope /Zc:inline /external:W3 /Gd /TP")
 add_ldflags("/TLBID:1 /DYNAMICBASE /NXCOMPAT")
 

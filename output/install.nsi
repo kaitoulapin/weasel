@@ -227,14 +227,14 @@ Section "Weasel"
 program_files:
   File "LICENSE.txt"
   File "README.txt"
-  File "7-zip-license.txt"
-  File "7z.dll"
-  File "7z.exe"
-  File "COPYING-curl.txt"
-  File "curl.exe"
-  File "curl-ca-bundle.crt"
-  File "rime-install.bat"
-  File "rime-install-config.bat"
+  File "COPYING-plum-rs.txt"
+  ${If} ${IsNativeARM64}
+    File "plum-rs\arm64\rime-install.exe"
+  ${ElseIf} ${IsNativeAMD64}
+    File "plum-rs\x64\rime-install.exe"
+  ${Else}
+    File "plum-rs\x86\rime-install.exe"
+  ${EndIf}
   File "start_service.bat"
   File "stop_service.bat"
   File "COPYING-WinSparkle.txt"

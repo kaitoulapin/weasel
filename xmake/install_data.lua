@@ -37,7 +37,4 @@ function stage(cache, dest)
       end
     end
   end
-  local plum = checkout(cache, "plum", "cab9ed35289f2022b6888503750d2dfb1851dbe0")
-  -- Runtime command for the existing “get more schemas” dialog.
-  os.cp(path.join(plum, "rime-install.bat"), dest)
 end

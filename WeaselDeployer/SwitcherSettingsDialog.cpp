@@ -112,48 +112,26 @@ LRESULT SwitcherSettingsDialog::OnClose(UINT, WPARAM, LPARAM, BOOL&) {
 }
 
 LRESULT SwitcherSettingsDialog::OnGetSchemata(WORD, WORD, HWND hWndCtl, BOOL&) {
-  HKEY hKey;
-  std::wstring hPath;
-  if (is_wow64())
-    hPath = _T("Software\\WOW6432Node\\Rime\\Weasel");
-  else
-    hPath = _T("Software\\Rime\\Weasel");
-  LSTATUS ret = RegOpenKey(HKEY_LOCAL_MACHINE, hPath.c_str(), &hKey);
-  if (ret == ERROR_SUCCESS) {
-    WCHAR value[MAX_PATH];
-    DWORD len = sizeof(value);
-    DWORD type = 0;
-    DWORD data = 0;
-    ret =
-        RegQueryValueExW(hKey, L"WeaselRoot", NULL, &type, (LPBYTE)value, &len);
-    if (ret == ERROR_SUCCESS && type == REG_SZ) {
-      WCHAR parameters[MAX_PATH + 37];
-      wcscpy_s<_countof(parameters)>(
-          parameters,
-          (std::wstring(L"/k \"") + value + L"\\rime-install.bat\"").c_str());
-      SHELLEXECUTEINFOW cmd = {sizeof(SHELLEXECUTEINFO),
-                               SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
-                               hWndCtl,
-                               L"open",
-                               L"cmd",
-                               parameters,
-                               NULL,
-                               SW_SHOW,
-                               NULL,
-                               NULL,
-                               NULL,
-                               NULL,
-                               NULL,
-                               NULL,
-                               NULL};
-      ShellExecuteExW(&cmd);
-      WaitForSingleObject(cmd.hProcess, INFINITE);
-      CloseHandle(cmd.hProcess);
-      api_->load_settings(reinterpret_cast<RimeCustomSettings*>(settings_));
-      Populate();
-    }
+  // The bundled native executable supports the registered Weasel user
+  // directory. Open its selection menu directly instead of passing a batch file
+  // to cmd.
+  const auto installer =
+      WeaselSharedDataPath().parent_path() / L"rime-install.exe";
+  const auto directory = installer.parent_path();
+  SHELLEXECUTEINFOW command = {sizeof(command)};
+  command.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+  command.hwnd = hWndCtl;
+  command.lpVerb = L"open";
+  command.lpFile = installer.c_str();
+  command.lpParameters = L"--rime-frontend weasel --select :all";
+  command.lpDirectory = directory.c_str();
+  command.nShow = SW_SHOW;
+  if (ShellExecuteExW(&command) && command.hProcess) {
+    WaitForSingleObject(command.hProcess, INFINITE);
+    CloseHandle(command.hProcess);
+    api_->load_settings(reinterpret_cast<RimeCustomSettings*>(settings_));
+    Populate();
   }
-  RegCloseKey(hKey);
   return 0;
 }
 

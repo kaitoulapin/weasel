@@ -6,6 +6,9 @@ compile_commands.json
 /output/Win32/*.exe
 /output/Win32/rime.dll
 /output/Win32/*.pdb
+/output/Win32/COPYING-plum-rs.txt
+/output/ARM64/rime-install.exe
+/output/ARM64/COPYING-plum-rs.txt
 /lib*/rime.lib
 /lib*/*.dll
 /lib*/*.pdb

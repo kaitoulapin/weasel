@@ -1,6 +1,13 @@
 # Weasel settings UI
 
 The Xmake installer bundles Weasel Settings on native x64 Windows 11.
+It also includes the verified native plum-rs release (rime-install.exe)
+for the installed Windows architecture. Run rime-install.exe --select :all
+to obtain more schemes, then deploy and enable them in Settings.
+The legacy scheme dialog opens the executable directly.
+For local development, xmake build rime-install downloads the selected
+architecture. 7-Zip is only a build-time tool for debug-symbol archives
+and installer verification; it is not needed by installed Weasel.
 The tray and Start menu dictionary entries open its Dictionaries page
 without starting WeaselDeployer. `WeaselDeployer.exe /dict` also opens that
 page, and other `/dict` subcommands are unchanged. Builds without Weasel
