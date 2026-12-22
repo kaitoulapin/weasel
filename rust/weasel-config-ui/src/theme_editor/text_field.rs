@@ -133,10 +133,11 @@ pub(super) fn fluent_input(
             el.child(
                 div()
                     .absolute()
-                    .left_0()
-                    .right_0()
-                    .bottom_0()
+                    .left(px(4.))
+                    .right(px(4.))
+                    .bottom(px(0.5))
                     .h(px(2.))
+                    .rounded_full()
                     .bg(palette.accent),
             )
         })
