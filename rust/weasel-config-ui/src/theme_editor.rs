@@ -961,48 +961,79 @@ impl Render for ThemeEditor {
                 state.input.mouse_up();
             }))
             .on_key_down(cx.listener(Self::input_key));
-            let mut system = div().flex().flex_wrap().gap_1();
+            let mut system = div().flex().flex_col().gap_1();
             for (i, token) in SYSTEM_COLORS.into_iter().enumerate() {
                 let label = tr(&theme_system_id(token));
+                let selected = self.input.value() == token;
+                let colors = p.list_card(selected);
                 let swatch = self.colors.theme_color(token);
-                system = system.child(themed_button(
-                    ("system-color", i),
-                    format!("{label} ({token})").into(),
+                system = system.child(
                     div()
+                        .id(("system-color", i))
+                        .accessibility_id(format!("system-color-{i}"))
+                        .role(gpui::Role::Button)
+                        .aria_label(format!("{label} ({token})"))
+                        .aria_selected(selected)
+                        .relative()
                         .flex()
-                        .flex_col()
                         .items_center()
+                        .gap_3()
+                        .px_3()
+                        .py_2()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(p.outline)
+                        .bg(colors.background)
+                        .text_color(colors.foreground)
+                        .when(!self.busy, |el| {
+                            el.focusable()
+                                .tab_stop(true)
+                                .focus_visible(|style| {
+                                    style.border_color(if selected {
+                                        colors.indicator
+                                    } else {
+                                        p.accent
+                                    })
+                                })
+                                .cursor_pointer()
+                                .hover(|style| style.bg(colors.pointer_over))
+                                .active(|style| style.bg(colors.pressed))
+                                .on_click(cx.listener(move |state, _, _, cx| {
+                                    if !state.busy {
+                                        state.set_value(token.to_owned(), cx);
+                                    }
+                                }))
+                        })
+                        .when(selected, |el| {
+                            el.child(selection_indicator(colors.indicator))
+                        })
                         .child(
                             div()
+                                .flex_1()
+                                .min_w_0()
                                 .flex()
-                                .items_center()
-                                .gap_1()
-                                .when_some(swatch, |row, color| {
-                                    row.child(
-                                        div()
-                                            .size(px(12.))
-                                            .flex_none()
-                                            .rounded_sm()
-                                            .border_1()
-                                            .border_color(p.outline)
-                                            .bg(color),
-                                    )
-                                })
-                                .child(label),
+                                .flex_col()
+                                .child(div().whitespace_normal().child(label))
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(colors.secondary_text)
+                                        .whitespace_normal()
+                                        .child(token),
+                                ),
                         )
-                        .child(div().text_size(px(12.)).child(token)),
-                    ButtonStyle {
-                        enabled: !self.busy,
-                        primary: self.input.value() == token,
-                    },
-                    &p,
-                    move |state: &mut ThemeEditor, _, cx| {
-                        if !state.busy {
-                            state.set_value(token.to_owned(), cx);
-                        }
-                    },
-                    cx,
-                ));
+                        .when_some(swatch, |row, color| {
+                            row.child(
+                                div()
+                                    .size(px(28.))
+                                    .flex_none()
+                                    .rounded_sm()
+                                    .border_1()
+                                    .border_color(p.outline)
+                                    .bg(color),
+                            )
+                        }),
+                );
             }
             let editor_card = div()
                 .flex_none()
