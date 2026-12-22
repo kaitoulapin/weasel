@@ -36,11 +36,6 @@ int WINAPI _tWinMain(HINSTANCE hInstance,
 }
 int install(const std::wstring& profile, bool silent);
 int uninstall(bool silent);
-LPCTSTR GetParamByPrefix(LPCTSTR lpCmdLine, LPCTSTR prefix) {
-  return (wcsncmp(lpCmdLine, prefix, wcslen(prefix)) == 0)
-             ? (lpCmdLine + wcslen(prefix))
-             : 0;
-}
 
 static int Run(LPTSTR lpCmdLine) {
   constexpr bool silent = true;
@@ -50,31 +45,6 @@ static int Run(LPTSTR lpCmdLine) {
       return uninstall(silent);
     else
       return RestartAsAdmin(lpCmdLine);
-  }
-
-  if (auto res = GetParamByPrefix(lpCmdLine, L"/userdir:")) {
-    return SetRegKeyValue(HKEY_CURRENT_USER, L"Software\\Rime\\weasel",
-                          L"RimeUserDir", res, REG_SZ);
-  }
-
-  if (!wcscmp(L"/ls", lpCmdLine)) {
-    return SetRegKeyValue(HKEY_CURRENT_USER, L"Software\\Rime\\weasel",
-                          L"Language", L"chs", REG_SZ);
-  } else if (!wcscmp(L"/lt", lpCmdLine)) {
-    return SetRegKeyValue(HKEY_CURRENT_USER, L"Software\\Rime\\weasel",
-                          L"Language", L"cht", REG_SZ);
-  } else if (!wcscmp(L"/le", lpCmdLine)) {
-    return SetRegKeyValue(HKEY_CURRENT_USER, L"Software\\Rime\\weasel",
-                          L"Language", L"eng", REG_SZ);
-  }
-
-  if (!wcscmp(L"/eu", lpCmdLine)) {
-    return SetRegKeyValue(HKEY_CURRENT_USER, L"Software\\Rime\\weasel\\Updates",
-                          L"CheckForUpdates", L"1", REG_SZ);
-  }
-  if (!wcscmp(L"/du", lpCmdLine)) {
-    return SetRegKeyValue(HKEY_CURRENT_USER, L"Software\\Rime\\weasel\\Updates",
-                          L"CheckForUpdates", L"0", REG_SZ);
   }
 
   if (!wcscmp(L"/testing", lpCmdLine)) {
