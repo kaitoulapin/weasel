@@ -68,6 +68,11 @@ The installer ignores a single-architecture BOOST_ROOT override and uses Xrepo.
 Inno Setup handles packaging, installation and uninstallation. It selects the input region and calls the configuration CLI for TSF registration and deployment; the native x86 registration helper remains behind the CLI. Existing installations are upgraded in place to preserve their data and input profiles. This branch currently packages native x64
 Windows 11 or later; other platforms are deferred.
 
+The installer supports English, Simplified Chinese, Traditional Chinese,
+Japanese and Korean. To select its own language explicitly use
+`/LANG=en|zhcn|zhtw|ja|ko`; this is independent from the application's display
+language.
+
 For unattended installation use /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-.
 Existing saved input-region and user-directory preferences are preserved. On a
 fresh install the region defaults to the first recognized Chinese preferred

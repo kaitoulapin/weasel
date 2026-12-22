@@ -79,7 +79,9 @@ function Assert-InstalledDocs([string]$Directory) {
   $shell = New-Object -ComObject WScript.Shell
   foreach ($name in @('Weasel\Weasel Manual.lnk',
                       '小狼毫输入法\【小狼毫】说明书.lnk',
-                      '小狼毫輸入法\【小狼毫】說明書.lnk')) {
+                      '小狼毫輸入法\【小狼毫】說明書.lnk',
+                      'Weasel 入力メソッド\Weasel マニュアル.lnk',
+                      'Weasel 입력기\Weasel 사용 설명서.lnk')) {
     $shortcut = Join-Path $programs $name
     if (Test-Path -LiteralPath $shortcut) {
       if ($shell.CreateShortcut($shortcut).TargetPath -ine (Join-Path $docs 'README.txt')) {
@@ -187,7 +189,9 @@ function Assert-SettingsShortcut([string]$Directory) {
     @('小狼毫输入法', '【小狼毫】输入法设定', '【小狼毫】用户词典管理', '【小狼毫】用户资料同步',
       '【小狼毫】重新部署', '【小狼毫】用户文件夹', '【小狼毫】程序文件夹', '【小狼毫】安装选项'),
     @('小狼毫輸入法', '【小狼毫】輸入法設定', '【小狼毫】用戶詞典管理', '【小狼毫】用戶資料同步',
-      '【小狼毫】重新部署', '【小狼毫】用戶文件夾', '【小狼毫】程序文件夾', '【小狼毫】安裝選項')
+      '【小狼毫】重新部署', '【小狼毫】用戶文件夾', '【小狼毫】程序文件夾', '【小狼毫】安裝選項'),
+    @('Weasel 入力メソッド', 'Weasel 設定'),
+    @('Weasel 입력기', 'Weasel 설정')
   )
   foreach ($group in $groups) {
     $folder = Join-Path $programs $group[0]
@@ -199,7 +203,7 @@ function Assert-SettingsShortcut([string]$Directory) {
       throw 'The Settings shortcut does not open GPUI directly.'
     }
     Assert-ShortcutIcons $Directory $folder $shell
-    foreach ($obsolete in $group[2..7]) {
+    foreach ($obsolete in ($group | Select-Object -Skip 2)) {
       if (Test-Path -LiteralPath (Join-Path $folder ($obsolete + '.lnk'))) {
         throw ('Redundant Start menu shortcut: ' + $obsolete)
       }
@@ -304,9 +308,19 @@ try {
 
     $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'
     if ($tips.Count -eq 2) {
-      $arguments += ' /USERDIR="' + $customUserDir + '" /DISPLAYLANGUAGE=en-US'
+      $arguments += ' /LANG=ja /USERDIR="' + $customUserDir + '" /DISPLAYLANGUAGE=en-US'
+      $expectedSettings = 'Weasel 入力メソッド\Weasel 設定.lnk'
+    } else {
+      $arguments += ' /LANG=ko'
+      $expectedSettings = 'Weasel 입력기\Weasel 설정.lnk'
     }
     Invoke-Setup $Installer $arguments
+    if (!(Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('CommonPrograms')) $expectedSettings))) {
+      throw ('Missing localized Settings shortcut: ' + $expectedSettings)
+    }
+    if ($tips.Count -eq 1 -and (Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Weasel 入力メソッド\Weasel 設定.lnk'))) {
+      throw 'Upgrade left the previous Japanese Settings shortcut.'
+    }
     $actualUserDir = & $setup user-dir get
     if ($LASTEXITCODE -ne 0 -or $actualUserDir -ine $customUserDir) {
       throw ('Upgrade did not select or preserve the user directory: ' + $actualUserDir)

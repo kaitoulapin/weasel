@@ -53,95 +53,155 @@ UninstallLogging=yes
 Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "zhcn"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 Name: "zhtw"; MessagesFile: "compiler:Languages\ChineseTraditional.isl"
+Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl"
+Name: "ko"; MessagesFile: "compiler:Languages\Korean.isl"
 
 [CustomMessages]
 en.GroupName=Weasel
 zhcn.GroupName=小狼毫输入法
 zhtw.GroupName=小狼毫輸入法
+ja.GroupName=Weasel 入力メソッド
+ko.GroupName=Weasel 입력기
 en.Manual=Weasel Manual
 zhcn.Manual=【小狼毫】说明书
 zhtw.Manual=【小狼毫】說明書
+ja.Manual=Weasel マニュアル
+ko.Manual=Weasel 사용 설명서
 en.Settings=Weasel Settings
 zhcn.Settings=【小狼毫】输入法设定
 zhtw.Settings=【小狼毫】輸入法設定
+ja.Settings=Weasel 設定
+ko.Settings=Weasel 설정
 en.Server=Weasel Server
 zhcn.Server=小狼毫算法服务
 zhtw.Server=小狼毫算法服務
+ja.Server=Weasel サーバー
+ko.Server=Weasel 서버
 en.Update=Weasel Check for Updates
 zhcn.Update=【小狼毫】检查新版本
 zhtw.Update=【小狼毫】檢查新版本
+ja.Update=Weasel の更新を確認
+ko.Update=Weasel 업데이트 확인
 en.InputSettings=Input method settings
 zhcn.InputSettings=输入法设置
 zhtw.InputSettings=輸入法設定
+ja.InputSettings=入力メソッドの設定
+ko.InputSettings=입력기 설정
 en.InputSettingsDescription=Choose your input region and personal preferences.
 zhcn.InputSettingsDescription=选择输入法注册地区和个人设置。
 zhtw.InputSettingsDescription=選擇輸入法註冊地區及個人設定。
+ja.InputSettingsDescription=入力言語の地域と個人設定を選択してください。
+ko.InputSettingsDescription=입력 언어의 지역과 개인 설정을 선택하세요.
 en.UserDirectory=User data directory
 zhcn.UserDirectory=用户数据目录
 zhtw.UserDirectory=使用者資料目錄
+ja.UserDirectory=ユーザーデータフォルダー
+ko.UserDirectory=사용자 데이터 폴더
 en.UserDirectoryHint=Changing the directory does not move your existing data.
 zhcn.UserDirectoryHint=修改目录不会迁移现有用户数据。
 zhtw.UserDirectoryHint=變更目錄不會遷移現有使用者資料。
+ja.UserDirectoryHint=フォルダーを変更しても既存のデータは移動しません。
+ko.UserDirectoryHint=폴더를 변경해도 기존 데이터는 이동하지 않습니다.
 en.UserDirectoryBrowse=Browse...
 zhcn.UserDirectoryBrowse=浏览...
 zhtw.UserDirectoryBrowse=瀏覽...
+ja.UserDirectoryBrowse=参照...
+ko.UserDirectoryBrowse=찾아보기...
 en.UserDirectoryDefault=Use default
 zhcn.UserDirectoryDefault=使用默认
 zhtw.UserDirectoryDefault=使用預設
+ja.UserDirectoryDefault=既定値に戻す
+ko.UserDirectoryDefault=기본값 사용
 en.InvalidUserDirectory=Enter an absolute Windows directory path, fewer than 260 UTF-16 characters.
 zhcn.InvalidUserDirectory=请输入少于 260 个 UTF-16 字符的 Windows 绝对目录路径。
 zhtw.InvalidUserDirectory=請輸入少於 260 個 UTF-16 字元的 Windows 絕對目錄路徑。
+ja.InvalidUserDirectory=UTF-16 で 260 文字未満の Windows の絶対パスを入力してください。
+ko.InvalidUserDirectory=UTF-16 기준 260자 미만의 Windows 절대 경로를 입력하세요.
 en.DisplayLanguage=Application display language
 zhcn.DisplayLanguage=应用显示语言
 zhtw.DisplayLanguage=應用程式顯示語言
+ja.DisplayLanguage=アプリの表示言語
+ko.DisplayLanguage=앱 표시 언어
 en.FollowSystem=Follow system
 zhcn.FollowSystem=跟随系统
 zhtw.FollowSystem=跟隨系統
+ja.FollowSystem=システムに従う
+ko.FollowSystem=시스템 설정 따르기
 en.InvalidDisplayLanguage=Invalid /DISPLAYLANGUAGE parameter. Choose system, en-US, zh-Hans, zh-Hant, ja-JP or ko-KR.
 zhcn.InvalidDisplayLanguage=/DISPLAYLANGUAGE 参数无效，请指定 system、en-US、zh-Hans、zh-Hant、ja-JP 或 ko-KR。
 zhtw.InvalidDisplayLanguage=/DISPLAYLANGUAGE 參數無效，請指定 system、en-US、zh-Hans、zh-Hant、ja-JP 或 ko-KR。
+ja.InvalidDisplayLanguage=/DISPLAYLANGUAGE の値が無効です。system、en-US、zh-Hans、zh-Hant、ja-JP、ko-KR のいずれかを指定してください。
+ko.InvalidDisplayLanguage=/DISPLAYLANGUAGE 값이 잘못되었습니다. system, en-US, zh-Hans, zh-Hant, ja-JP, ko-KR 중 하나를 지정하세요.
 en.InputProfile=Input method region
 zhcn.InputProfile=输入法注册地区
 zhtw.InputProfile=輸入法註冊地區
+ja.InputProfile=入力言語の登録地域
+ko.InputProfile=입력 언어 등록 지역
 en.InputProfileHint=This does not change your Rime schemes or Windows display language.
 zhcn.InputProfileHint=这不会更改 Rime 输入方案或 Windows 显示语言。
 zhtw.InputProfileHint=這不會變更 Rime 輸入方案或 Windows 顯示語言。
+ja.InputProfileHint=Rime の入力スキーマや Windows の表示言語は変更されません。
+ko.InputProfileHint=Rime 입력 스키마나 Windows 표시 언어는 변경되지 않습니다.
 en.ProfileConflict=Windows already contains a Chinese language of the same script. To use a different region, change the preferred language in Windows Settings first.
 zhcn.ProfileConflict=Windows 已有同一字形的其他中文语言。如需更改地区，请先在 Windows 设置中更改首选语言。
 zhtw.ProfileConflict=Windows 已有同一字形的其他中文語言。如需變更地區，請先在 Windows 設定中變更首選語言。
+ja.ProfileConflict=Windows に同じ字体の別の中国語が設定されています。地域を変更する場合は、先に Windows の設定で優先する言語を変更してください。
+ko.ProfileConflict=Windows에 같은 문자 체계의 다른 중국어가 이미 설정되어 있습니다. 지역을 변경하려면 먼저 Windows 설정에서 기본 언어 목록을 변경하세요.
 en.InvalidProfile=Invalid /PROFILE parameter. Choose hans, hant, hongkong, macau or singapore.
 zhcn.InvalidProfile=/PROFILE 参数无效，请指定 hans、hant、hongkong、macau 或 singapore。
 zhtw.InvalidProfile=/PROFILE 參數無效，請指定 hans、hant、hongkong、macau 或 singapore。
+ja.InvalidProfile=/PROFILE の値が無効です。hans、hant、hongkong、macau、singapore のいずれかを指定してください。
+ko.InvalidProfile=/PROFILE 값이 잘못되었습니다. hans, hant, hongkong, macau, singapore 중 하나를 지정하세요.
 en.ProfileHans=Chinese (Simplified, China)
 zhcn.ProfileHans=中文（简体，中国大陆）
 zhtw.ProfileHans=中文（簡體，中國大陸）
+ja.ProfileHans=中国語（簡体字、中国）
+ko.ProfileHans=중국어(간체, 중국)
 en.ProfileHant=Chinese (Traditional, Taiwan)
 zhcn.ProfileHant=中文（繁体，中国台湾）
 zhtw.ProfileHant=中文（繁體，中國臺灣）
+ja.ProfileHant=中国語（繁体字、台湾）
+ko.ProfileHant=중국어(번체, 대만)
 en.ProfileHongkong=Chinese (Traditional, Hong Kong)
 zhcn.ProfileHongkong=中文（繁体，中国香港）
 zhtw.ProfileHongkong=中文（繁體，中國香港）
+ja.ProfileHongkong=中国語（繁体字、香港）
+ko.ProfileHongkong=중국어(번체, 홍콩)
 en.ProfileMacau=Chinese (Traditional, Macao)
 zhcn.ProfileMacau=中文（繁体，中国澳门）
 zhtw.ProfileMacau=中文（繁體，中國澳門）
+ja.ProfileMacau=中国語（繁体字、マカオ）
+ko.ProfileMacau=중국어(번체, 마카오)
 en.ProfileSingapore=Chinese (Simplified, Singapore)
 zhcn.ProfileSingapore=中文（简体，新加坡）
 zhtw.ProfileSingapore=中文（簡體，新加坡）
+ja.ProfileSingapore=中国語（簡体字、シンガポール）
+ko.ProfileSingapore=중국어(간체, 싱가포르)
 en.Uninstall=Uninstall Weasel
 zhcn.Uninstall=卸载小狼毫
 zhtw.Uninstall=卸載小狼毫
+ja.Uninstall=Weasel のアンインストール
+ko.Uninstall=Weasel 제거
 en.StartMenu=Create Start menu shortcuts
 zhcn.StartMenu=创建开始菜单快捷方式
 zhtw.StartMenu=建立開始功能表捷徑
+ja.StartMenu=スタートメニューにショートカットを作成する
+ko.StartMenu=시작 메뉴에 바로 가기 만들기
 en.AutoUpdate=Automatically check for updates
 zhcn.AutoUpdate=自动检查版本更新
 zhtw.AutoUpdate=自動檢查版本更新
+ja.AutoUpdate=更新を自動的に確認する
+ko.AutoUpdate=자동으로 업데이트 확인
 en.ExistingDirectory=To preserve your input method configuration, upgrade in the existing installation directory.
 zhcn.ExistingDirectory=为保留输入法配置，请在现有安装目录中升级。
 zhtw.ExistingDirectory=為保留輸入法設定，請在現有安裝目錄中升級。
+ja.ExistingDirectory=入力メソッドの設定を保持するため、既存のインストール先にアップグレードしてください。
+ko.ExistingDirectory=입력기 설정을 유지하려면 기존 설치 폴더에서 업그레이드하세요.
 en.OperationFailed=Weasel operation failed. See the installation log.
 zhcn.OperationFailed=小狼毫操作失败，请检查安装日志。
 zhtw.OperationFailed=小狼毫操作失敗，請檢查安裝記錄。
+ja.OperationFailed=Weasel の処理に失敗しました。インストールログを確認してください。
+ko.OperationFailed=Weasel 작업에 실패했습니다. 설치 로그를 확인하세요.
 
 [Tasks]
 Name: "startmenu"; Description: "{cm:StartMenu}"
@@ -658,6 +718,22 @@ begin
   StopServer(WizardDirValue);
 end;
 
+procedure RemoveOtherLanguageShortcuts(const GroupName, Manual, Settings,
+                                       Server, Update, Uninstall: String);
+var
+  Root: String;
+begin
+  if CompareText(GroupName, CustomMessage('GroupName')) = 0 then Exit;
+  Root := AddBackslash(ExpandConstant('{commonprograms}')) + GroupName + '\';
+  DeleteFile(Root + Manual + '.lnk');
+  DeleteFile(Root + Settings + '.lnk');
+  DeleteFile(Root + Server + '.lnk');
+  DeleteFile(Root + Update + '.lnk');
+  DeleteFile(Root + Uninstall + '.lnk');
+  { Only remove an empty directory; user-created shortcuts are retained. }
+  RemoveDir(Root);
+end;
+
 procedure RemoveLegacyShortcuts;
 var
   Root: String;
@@ -718,6 +794,18 @@ begin
   end;
   RetireNsis(Root);
   RemoveLegacyShortcuts;
+  if WizardIsTaskSelected('startmenu') then begin
+    RemoveOtherLanguageShortcuts('Weasel', 'Weasel Manual', 'Weasel Settings',
+      'Weasel Server', 'Weasel Check for Updates', 'Uninstall Weasel');
+    RemoveOtherLanguageShortcuts('小狼毫输入法', '【小狼毫】说明书', '【小狼毫】输入法设定',
+      '小狼毫算法服务', '【小狼毫】检查新版本', '卸载小狼毫');
+    RemoveOtherLanguageShortcuts('小狼毫輸入法', '【小狼毫】說明書', '【小狼毫】輸入法設定',
+      '小狼毫算法服務', '【小狼毫】檢查新版本', '卸載小狼毫');
+    RemoveOtherLanguageShortcuts('Weasel 入力メソッド', 'Weasel マニュアル', 'Weasel 設定',
+      'Weasel サーバー', 'Weasel の更新を確認', 'Weasel のアンインストール');
+    RemoveOtherLanguageShortcuts('Weasel 입력기', 'Weasel 사용 설명서', 'Weasel 설정',
+      'Weasel 서버', 'Weasel 업데이트 확인', 'Weasel 제거');
+  end;
   { Run the normal server as the installing user, not an elevated background
     process. If Setup was itself explicitly elevated, the original token is
     unavailable and Inno uses the same current credentials. }
