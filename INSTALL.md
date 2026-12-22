@@ -49,6 +49,12 @@ The installer ignores a single-architecture BOOST_ROOT override and uses Xrepo.
 NSIS only assembles the package. This branch currently packages native x64
 Windows 11 or later; other platforms are deferred.
 
+CI additionally builds the existing x86 targets on a Windows x64 runner and
+runs their tests under WOW64. The native Windows ARM64 runner checks the
+ARM64 TSF DLL and ARM64X forwarder only; the ARM64 configuration UI and server
+are not yet supported by this branch. These jobs produce build artifacts,
+not alternative installers.
+
 Change the base version in `VERSION`, then run `xmake sync-version` to update
 the Cargo workspace. Git history supplies the executable/installer build number.
 Release maintainers can run ``pwsh update/bump-version.ps1 -tag <version> -updatelog``

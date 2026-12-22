@@ -83,6 +83,84 @@ jobs:
             output/archives/weasel-*-installer.exe
             output/archives/weasel-*-symbols.7z
 
+  build-x86:
+    name: Windows x86 (cross build)
+    needs: lint
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: xmake-io/github-action-setup-xmake@v1
+        with:
+          xmake-version: '3.1.3'
+          package-cache: true
+      - name: Install x86 Rust target
+        run: rustup target add i686-pc-windows-msvc --toolchain stable
+      - name: Build 32-bit targets
+        shell: pwsh
+        run: |
+          xmake f -p windows -a x86 -m release --toolchain=msvc -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake build
+      - name: Test x86 binaries under WOW64
+        shell: pwsh
+        run: |
+          xmake build weasel-config-test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($target in 'TestRustStyle','TestSystemTheme','TestConfigMenu') {
+            xmake build $target
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            xmake run $target
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: weasel-x86-build-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            output/Win32/*.exe
+            output/Win32/*.dll
+            output/Win32/*.pdb
+            output/weasel.dll
+            output/weasel.pdb
+            output/WeaselSetup.exe
+            output/WeaselSetup.pdb
+
+  build-arm64:
+    name: Windows ARM64 (TSF)
+    needs: lint
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: xmake-io/github-action-setup-xmake@v1
+        with:
+          xmake-version: '3.1.3'
+          package-cache: true
+      - name: Build ARM64 TSF and ARM64X forwarder
+        shell: pwsh
+        run: |
+          xmake f -p windows -a arm64 -m release --toolchain=msvc -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake build WeaselARM64X
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($file in 'weaselARM64.dll','weaselARM64X.dll') {
+            if (!(Test-Path -LiteralPath (Join-Path output $file) -PathType Leaf)) {
+              throw "Missing ARM64 build output: $file"
+            }
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: weasel-arm64-tsf-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            output/weaselARM64.dll
+            output/weaselARM64.pdb
+            output/weaselARM64X.dll
+
+
   release:
     needs: build
     if: github.event_name == 'push' && github.repository == 'rime/weasel' && (github.ref_type == 'tag' || github.ref == 'refs/heads/master')
