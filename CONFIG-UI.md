@@ -28,7 +28,10 @@ build the experimental GPUI application.
   them. Layout, fonts (editable font definitions and point sizes), labels, and
   interaction options are available here. The selected preset is used for the
   preview. Each tab has a separate draft, with a dot indicating pending changes;
-  Apply and Revert affect the currently selected tab only.
+  Apply and Revert affect the currently selected tab only. Both text editors
+  support mouse drag selection, Shift and Ctrl cursor navigation, standard
+  clipboard shortcuts, and Ctrl+Z/Ctrl+Y (or Ctrl+Shift+Z) for undo and redo.
+  Undo/redo affects the currently edited value, not previously applied changes.
 - **Dictionaries:** the list loads when you open the page and can also be
   refreshed manually. Use the actions next to a dictionary to back it up,
   export a text table, or import a text table into it. Use **Merge snapshot**

@@ -7,9 +7,8 @@ pub(super) struct StyleEditor {
     pub(super) snapshot: Option<GlobalStyleEdit>,
     pub(super) draft: BTreeMap<String, String>,
     selected: usize,
-    input: String,
-    caret: usize,
-    select_all: bool,
+    input: TextEdit,
+    input_started_with_draft: bool,
     focus: FocusHandle,
     list_scrollbar: Scrollbar,
     field_scrollbar: Scrollbar,
@@ -32,9 +31,8 @@ impl StyleEditor {
             snapshot: None,
             draft: BTreeMap::new(),
             selected: 0,
-            input: String::new(),
-            caret: 0,
-            select_all: false,
+            input: TextEdit::default(),
+            input_started_with_draft: false,
             focus: cx.focus_handle(),
             list_scrollbar: Scrollbar::default(),
             field_scrollbar: Scrollbar::default(),
@@ -51,25 +49,36 @@ impl StyleEditor {
     }
 
     pub(super) fn clear_selection(&mut self) {
-        self.select_all = false;
+        self.input.clear_selection();
     }
 
-    fn focus_at(
+    fn pointer(
         &mut self,
-        index: usize,
-        select_all: bool,
+        action: PointerAction,
         window: &mut Window,
         cx: &mut Context<ThemeEditor>,
-    ) {
-        self.focus.focus(window, cx);
-        self.select_all = select_all;
-        self.caret = if select_all {
-            self.input.len()
-        } else {
-            index.min(self.input.len())
-        };
+    ) -> bool {
+        match action {
+            PointerAction::Down {
+                index,
+                extend,
+                clicks,
+            } => {
+                self.focus.focus(window, cx);
+                self.input.mouse_down(index, extend, clicks);
+            }
+            PointerAction::Move { index, dragging } if self.input.dragging() => {
+                if dragging {
+                    self.input.mouse_move(index);
+                } else {
+                    self.input.mouse_up();
+                }
+            }
+            PointerAction::Up if self.input.dragging() => self.input.mouse_up(),
+            _ => return false,
+        }
+        true
     }
-
     pub(super) fn dirty(&self) -> bool {
         self.snapshot.as_ref().is_some_and(|s| {
             s.changes(&self.draft)
@@ -91,31 +100,40 @@ impl StyleEditor {
             return;
         };
         self.selected = index;
-        self.input = self
+        self.input_started_with_draft = self.draft.contains_key(field.key);
+        let value = self
             .draft
             .get(field.key)
             .cloned()
             .or_else(|| self.snapshot.as_ref()?.values.get(field.key)?.clone())
             .unwrap_or_default();
-        self.caret = self.input.len();
-        self.select_all = false;
+        self.input.reset(value);
     }
 
-    fn set_value(&mut self, value: String) {
+    fn record_value(&mut self, explicit: bool) {
         let Some(field) = self.field() else { return };
         let original = self
             .snapshot
             .as_ref()
             .and_then(|s| s.values.get(field.key))
             .and_then(Option::as_ref);
-        if original == Some(&value) {
+        let value = self.input.value();
+        if original.map(String::as_str) == Some(value)
+            || (!explicit
+                && original.is_none()
+                && !self.input_started_with_draft
+                && self.input.is_pristine())
+        {
             self.draft.remove(field.key);
         } else {
-            self.draft.insert(field.key.into(), value.clone());
+            self.draft.insert(field.key.into(), value.into());
         }
-        self.input = value;
     }
 
+    fn set_value(&mut self, value: String) {
+        self.input.set_value(value);
+        self.record_value(true);
+    }
     fn reset_selected(&mut self) {
         if let Some(field) = self.field() {
             self.draft.remove(field.key);
@@ -123,105 +141,13 @@ impl StyleEditor {
         self.select(self.selected);
     }
 
-    fn input_key(&mut self, event: &KeyDownEvent, cx: &mut Context<ThemeEditor>) -> bool {
-        let k = &event.keystroke;
-        let mut text = self.input.clone();
-        let mut changed = false;
-        let previous = |s: &str, caret: usize| {
-            s[..caret]
-                .char_indices()
-                .next_back()
-                .map_or(0, |(index, _)| index)
-        };
-        let next =
-            |s: &str, caret: usize| caret + s[caret..].chars().next().map_or(0, char::len_utf8);
-        if k.modifiers.control {
-            match k.key.as_str() {
-                "a" => {
-                    self.select_all = true;
-                    self.caret = text.len();
-                }
-                "c" => cx.write_to_clipboard(ClipboardItem::new_string(text.clone())),
-                "v" => {
-                    if let Some(value) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                        if value.len() > 2000 || value.chars().any(char::is_control) {
-                            return true;
-                        }
-                        if self.select_all {
-                            text.clear();
-                            self.caret = 0;
-                        }
-                        if text.len() + value.len() <= 2000 {
-                            text.insert_str(self.caret, &value);
-                            self.caret += value.len();
-                            self.select_all = false;
-                            changed = true;
-                        }
-                    }
-                }
-                _ => return false,
-            }
-        } else {
-            match k.key.as_str() {
-                "left" => {
-                    self.caret = previous(&text, self.caret);
-                    self.select_all = false;
-                }
-                "right" => {
-                    self.caret = next(&text, self.caret);
-                    self.select_all = false;
-                }
-                "home" => {
-                    self.caret = 0;
-                    self.select_all = false;
-                }
-                "end" => {
-                    self.caret = text.len();
-                    self.select_all = false;
-                }
-                "backspace" | "delete" => {
-                    if self.select_all {
-                        text.clear();
-                        self.caret = 0;
-                        changed = true;
-                    } else if k.key == "backspace" && self.caret > 0 {
-                        let start = previous(&text, self.caret);
-                        text.replace_range(start..self.caret, "");
-                        self.caret = start;
-                        changed = true;
-                    } else if k.key == "delete" && self.caret < text.len() {
-                        let end = next(&text, self.caret);
-                        text.replace_range(self.caret..end, "");
-                        changed = true;
-                    }
-                    self.select_all = false;
-                }
-                _ => {
-                    let Some(ch) = k.key_char.as_deref() else {
-                        return false;
-                    };
-                    if ch.is_empty() || ch.chars().any(char::is_control) {
-                        return false;
-                    }
-                    if self.select_all {
-                        text.clear();
-                        self.caret = 0;
-                    }
-                    if text.len() + ch.len() <= 2000 {
-                        text.insert_str(self.caret, ch);
-                        self.caret += ch.len();
-                        self.select_all = false;
-                        changed = true;
-                    }
-                }
-            }
+    fn input_key(&mut self, event: &KeyDownEvent, cx: &mut Context<ThemeEditor>) -> KeyResult {
+        let result = self.input.handle_key(event, cx, InputKind::Text);
+        if result == KeyResult::Changed {
+            self.record_value(false);
         }
-        if changed {
-            self.set_value(text);
-        }
-        true
+        result
     }
-
     pub(super) fn render(
         &self,
         busy: bool,
@@ -351,13 +277,12 @@ impl StyleEditor {
                         .child(div().text_size(px(12.)).child(value)),
                     ButtonStyle {
                         enabled: !busy,
-                        primary: self.input == value,
+                        primary: self.input.value() == value,
                     },
                     p,
                     move |state: &mut ThemeEditor, _, cx| {
                         if !state.busy {
                             state.style.set_value(value.into());
-                            state.style.caret = state.style.input.len();
                             state.preview_pending = true;
                             state.error = None;
                             cx.notify();
@@ -373,20 +298,23 @@ impl StyleEditor {
             card = card.child(
                 fluent_input(
                     InputVisual {
-                        text: &self.input,
-                        caret: self.caret,
-                        selected: self.select_all,
+                        edit: &self.input,
                         focused,
                         caret_visible,
                     },
                     p,
-                    move |index, select_all, window, cx| {
-                        let _ = view.update(cx, |state, cx| {
-                            if !state.busy {
-                                state.style.focus_at(index, select_all, window, cx);
+                    move |action, window, cx| {
+                        view.update(cx, |state, cx| {
+                            if state.busy || !state.global_mode {
+                                return false;
+                            }
+                            let handled = state.style.pointer(action, window, cx);
+                            if handled {
                                 state.restart_blink(cx);
                             }
-                        });
+                            handled
+                        })
+                        .unwrap_or(false)
                     },
                 )
                 .id("global-style-value")
@@ -395,19 +323,34 @@ impl StyleEditor {
                 .w_full()
                 .on_click(cx.listener(|state, _, window, cx| {
                     if !state.busy {
-                        state
-                            .style
-                            .focus_at(state.style.input.len(), false, window, cx);
+                        let index = state.style.input.value().len();
+                        state.style.pointer(
+                            PointerAction::Down {
+                                index,
+                                extend: false,
+                                clicks: 1,
+                            },
+                            window,
+                            cx,
+                        );
+                        state.style.input.mouse_up();
                         state.restart_blink(cx);
                     }
                 }))
                 .on_key_down(cx.listener(|state, event: &KeyDownEvent, _, cx| {
-                    if !state.busy && state.style.input_key(event, cx) {
-                        state.preview_pending = true;
-                        state.error = None;
-                        cx.stop_propagation();
-                        state.restart_blink(cx);
+                    if state.busy {
+                        return;
                     }
+                    match state.style.input_key(event, cx) {
+                        KeyResult::Unhandled => return,
+                        KeyResult::Handled => {}
+                        KeyResult::Changed => {
+                            state.preview_pending = true;
+                            state.error = None;
+                        }
+                    }
+                    cx.stop_propagation();
+                    state.restart_blink(cx);
                 })),
             );
         }

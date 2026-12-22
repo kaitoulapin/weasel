@@ -1,66 +1,79 @@
 use gpui::{
-    App, Bounds, ContentMask, Div, HitboxBehavior, MouseButton, MouseDownEvent, TextAlign, TextRun,
-    canvas, div, fill, point, px, size,
+    App, Bounds, ContentMask, Div, HitboxBehavior, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, TextAlign, TextRun, canvas, div, fill, point, px, size,
 };
 
 use super::*;
 
-/// A single-line Fluent field. Selection decorates text, never the field
-/// surface, and the insertion caret is painted separately from the content.
+/// A single-line Fluent field. Selection decorates only the selected glyphs;
+/// the caret is painted independently and never inserted into the value.
 pub(super) struct InputVisual<'a> {
-    pub text: &'a str,
-    pub caret: usize,
-    pub selected: bool,
+    pub edit: &'a TextEdit,
     pub focused: bool,
     pub caret_visible: bool,
 }
 
-fn boundary(text: &str, index: usize) -> usize {
-    let mut index = index.min(text.len());
-    while !text.is_char_boundary(index) {
-        index -= 1;
-    }
-    index
+#[derive(Clone, Copy)]
+pub(super) enum PointerAction {
+    Down {
+        index: usize,
+        extend: bool,
+        clicks: usize,
+    },
+    Move {
+        index: usize,
+        dragging: bool,
+    },
+    Up,
 }
 
 pub(super) fn fluent_input(
     state: InputVisual<'_>,
     palette: &Palette,
-    on_click: impl Fn(usize, bool, &mut Window, &mut App) + 'static,
+    on_pointer: impl Fn(PointerAction, &mut Window, &mut App) -> bool + 'static,
 ) -> Div {
     // Preserve byte offsets even when a pre-existing value contains newlines.
-    let text = state.text.replace(['\r', '\n'], " ");
-    let caret = boundary(&text, state.caret);
+    let text = state.edit.value().replace(['\r', '\n'], " ");
+    let caret = state.edit.caret();
     let focused = state.focused;
-    let selected = focused && state.selected;
-    let visible = focused && !selected && state.caret_visible;
-    let text_color = if selected {
-        palette.on_accent
+    let selected = if focused {
+        state.edit.selection()
     } else {
-        palette.fg
+        caret..caret
     };
+    let visible = focused && selected.is_empty() && state.caret_visible;
+    let fg = palette.fg;
+    let on_accent = palette.on_accent;
     let selection = palette.accent;
-    let caret_color = palette.fg;
     let len = text.len();
     let line = canvas(
         move |bounds, window, _| {
             let hit = window.insert_hitbox(bounds, HitboxBehavior::BlockMouseExceptScroll);
             let style = window.text_style();
-            let run = TextRun {
-                len,
-                font: style.font(),
-                color: text_color.into(),
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            };
+            let mut runs = Vec::with_capacity(3);
+            for (length, color) in [
+                (selected.start, fg),
+                (selected.len(), on_accent),
+                (len - selected.end, fg),
+            ] {
+                if length > 0 {
+                    runs.push(TextRun {
+                        len: length,
+                        font: style.font(),
+                        color: color.into(),
+                        background_color: None,
+                        underline: None,
+                        strikethrough: None,
+                    });
+                }
+            }
             let shaped = if len == 0 {
                 gpui::ShapedLine::default()
             } else {
                 window.text_system().shape_line(
                     text.into(),
                     style.font_size.to_pixels(window.rem_size()),
-                    &[run],
+                    &runs,
                     None,
                 )
             };
@@ -70,18 +83,22 @@ pub(super) fn fluent_input(
             } else {
                 px(0.)
             };
-            (hit, shaped, cursor_x, offset)
+            let selection_x = shaped.x_for_index(selected.start)..shaped.x_for_index(selected.end);
+            (hit, shaped, cursor_x, offset, selection_x)
         },
-        move |bounds, (hit, shaped, cursor_x, offset), window, cx| {
+        move |bounds, (hit, shaped, cursor_x, offset, selection_x), window, cx| {
             let line_height = px(20.);
             let origin = point(
                 bounds.left() - offset,
                 bounds.top() + (bounds.size.height - line_height) * 0.5,
             );
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                if selected && len > 0 {
+                if selection_x.end > selection_x.start {
                     window.paint_quad(fill(
-                        Bounds::new(origin, size(shaped.width(), line_height)),
+                        Bounds::new(
+                            point(origin.x + selection_x.start, origin.y),
+                            size(selection_x.end - selection_x.start, line_height),
+                        ),
                         selection,
                     ));
                 }
@@ -94,20 +111,55 @@ pub(super) fn fluent_input(
                             point(origin.x + cursor_x, origin.y + px(1.)),
                             size(px(1.5), line_height - px(2.)),
                         ),
-                        caret_color,
+                        fg,
                     ));
                 }
             });
+            // A drag is handled beyond the field's hitbox, like a native edit
+            // control, until left-button release or capture loss.
             let hit_id = hit.id;
+            let pointer = Rc::new(on_pointer);
+            let down = pointer.clone();
+            let click_line = shaped.clone();
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
                 if phase.capture() && event.button == MouseButton::Left && hit_id.is_hovered(window)
                 {
-                    let index = boundary(
-                        &shaped.text,
-                        shaped.closest_index_for_x(event.position.x - origin.x),
-                    );
-                    on_click(index, event.click_count > 1, window, cx);
-                    window.prevent_default();
+                    let index = click_line.closest_index_for_x(event.position.x - origin.x);
+                    if down(
+                        PointerAction::Down {
+                            index,
+                            extend: event.modifiers.shift,
+                            clicks: event.click_count,
+                        },
+                        window,
+                        cx,
+                    ) {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    }
+                }
+            });
+            let moving = pointer.clone();
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                if phase.capture() {
+                    let index = shaped.closest_index_for_x(event.position.x - origin.x);
+                    if moving(
+                        PointerAction::Move {
+                            index,
+                            dragging: event.dragging(),
+                        },
+                        window,
+                        cx,
+                    ) {
+                        cx.stop_propagation();
+                    }
+                }
+            });
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                if phase.capture()
+                    && event.button == MouseButton::Left
+                    && pointer(PointerAction::Up, window, cx)
+                {
                     cx.stop_propagation();
                 }
             });
@@ -141,16 +193,4 @@ pub(super) fn fluent_input(
                     .bg(palette.accent),
             )
         })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn caret_positions_stay_on_utf8_boundaries() {
-        assert_eq!(boundary("微软", 1), 0);
-        assert_eq!(boundary("微软", 4), 3);
-        assert_eq!(boundary("微软", 99), 6);
-    }
 }

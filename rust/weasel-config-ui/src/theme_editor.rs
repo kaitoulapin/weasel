@@ -1,8 +1,8 @@
 use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 
 use gpui::{
-    ClipboardItem, Context, FocusHandle, KeyDownEvent, Render, Subscription, Task, WeakEntity,
-    Window, div, prelude::*, px, rgba,
+    Context, FocusHandle, KeyDownEvent, Render, Subscription, Task, WeakEntity, Window, div,
+    prelude::*, px, rgba,
 };
 use weasel_config::{Config, SYSTEM_COLORS, ThemeEdit};
 
@@ -16,9 +16,11 @@ use crate::{
 };
 
 mod style_panel;
+mod text_edit;
 mod text_field;
 use style_panel::StyleEditor;
-use text_field::{InputVisual, fluent_input};
+use text_edit::{InputKind, KeyResult, TextEdit};
+use text_field::{InputVisual, PointerAction, fluent_input};
 
 pub(crate) struct ThemeEditor {
     global_mode: bool,
@@ -29,9 +31,8 @@ pub(crate) struct ThemeEditor {
     edit: Option<ThemeEdit>,
     draft: BTreeMap<String, String>,
     selected: usize,
-    input: String,
-    caret: usize,
-    select_all: bool,
+    input: TextEdit,
+    input_started_with_draft: bool,
     input_focus: FocusHandle,
     caret_visible: bool,
     blink_task: Task<()>,
@@ -117,7 +118,7 @@ impl ThemeEditor {
                 if global {
                     state.style.clear_selection();
                 } else {
-                    state.select_all = false;
+                    state.input.clear_selection();
                 }
                 if !state.input_focus.is_focused(window)
                     && !state.style.focus_handle().is_focused(window)
@@ -138,9 +139,8 @@ impl ThemeEditor {
             edit: None,
             draft: BTreeMap::new(),
             selected: 0,
-            input: String::new(),
-            caret: 0,
-            select_all: false,
+            input: TextEdit::default(),
+            input_started_with_draft: false,
             input_focus,
             caret_visible: false,
             blink_task: Task::ready(()),
@@ -187,26 +187,37 @@ impl ThemeEditor {
         cx.notify();
     }
 
-    fn focus_color_at(
+    fn color_pointer(
         &mut self,
-        index: usize,
-        select_all: bool,
+        action: PointerAction,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        if self.busy {
-            return;
+    ) -> bool {
+        if self.busy || self.global_mode {
+            return false;
         }
-        self.input_focus.focus(window, cx);
-        self.select_all = select_all;
-        self.caret = if select_all {
-            self.input.len()
-        } else {
-            index.min(self.input.len())
-        };
+        match action {
+            PointerAction::Down {
+                index,
+                extend,
+                clicks,
+            } => {
+                self.input_focus.focus(window, cx);
+                self.input.mouse_down(index, extend, clicks);
+            }
+            PointerAction::Move { index, dragging } if self.input.dragging() => {
+                if dragging {
+                    self.input.mouse_move(index);
+                } else {
+                    self.input.mouse_up();
+                }
+            }
+            PointerAction::Up if self.input.dragging() => self.input.mouse_up(),
+            _ => return false,
+        }
         self.restart_blink(cx);
+        true
     }
-
     fn refresh_preview(&mut self, window: &Window) {
         if !self.preview_pending {
             return;
@@ -247,6 +258,10 @@ impl ThemeEditor {
                 if !self.global_mode
                     && edit.colors[self.selected].value.is_none()
                     && !self.draft.contains_key(&edit.colors[self.selected].key)
+                    && self
+                        .resolved
+                        .get(self.selected)
+                        .is_some_and(|value| edit.encode_color(*value) != self.input.value())
                 {
                     self.select(self.selected);
                 }
@@ -258,7 +273,7 @@ impl ThemeEditor {
     fn selected_abgr(&self) -> Option<u32> {
         self.edit
             .as_ref()?
-            .literal_abgr(&self.input)
+            .literal_abgr(self.input.value())
             .or_else(|| self.resolved.get(self.selected).copied())
     }
 
@@ -273,7 +288,7 @@ impl ThemeEditor {
             return;
         };
         let updated = replace_channel(value, index, level);
-        if value == updated && edit.literal_abgr(&self.input).is_some() {
+        if value == updated && edit.literal_abgr(self.input.value()).is_some() {
             return;
         }
         self.set_value(edit.encode_color(updated), cx);
@@ -295,7 +310,7 @@ impl ThemeEditor {
         }
         self.hue = hsv.h;
         let next = hsv.abgr(abgr.to_le_bytes()[3]);
-        if abgr != next || edit.literal_abgr(&self.input).is_none() {
+        if abgr != next || edit.literal_abgr(self.input.value()).is_none() {
             self.set_value(edit.encode_color(next), cx);
         } else {
             cx.notify();
@@ -345,7 +360,8 @@ impl ThemeEditor {
             return;
         };
         self.selected = index;
-        self.input = self
+        self.input_started_with_draft = self.draft.contains_key(&color.key);
+        let value = self
             .draft
             .get(&color.key)
             .cloned()
@@ -357,133 +373,52 @@ impl ThemeEditor {
             })
             .filter(|value| value.is_ascii())
             .unwrap_or_default();
-        self.caret = self.input.len();
-        self.select_all = false;
+        self.input.reset(value);
     }
 
-    fn change_input(&mut self, value: String) {
+    fn change_input(&mut self, explicit: bool) {
         let Some(edit) = &self.edit else {
             return;
         };
         let color = &edit.colors[self.selected];
-        if color.value.as_deref() == Some(&value) {
+        let value = self.input.value();
+        if color.value.as_deref() == Some(value)
+            || (!explicit
+                && color.value.is_none()
+                && !self.input_started_with_draft
+                && self.input.is_pristine())
+        {
             self.draft.remove(&color.key);
         } else {
-            self.draft.insert(color.key.clone(), value.clone());
+            self.draft.insert(color.key.clone(), value.into());
         }
-        self.input = value;
         self.error = None;
         self.preview_pending = true;
     }
 
     fn set_value(&mut self, value: String, cx: &mut Context<Self>) {
-        self.caret = value.len();
-        self.select_all = false;
-        self.change_input(value);
+        self.input.set_value(value);
+        self.change_input(true);
         cx.notify();
     }
 
-    // Color literals and system tokens are intentionally ASCII. A compact
-    // single-line editor supports typing, cursor movement, select-all and paste.
-    // No IME composition or native input-field dependency is necessary.
     fn input_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
-        let k = &event.keystroke;
-        let mut text = self.input.clone();
-        self.caret = self.caret.min(text.len());
-        if k.modifiers.control {
-            match k.key.as_str() {
-                "a" => {
-                    self.select_all = true;
-                    self.caret = text.len();
-                }
-                "c" => cx.write_to_clipboard(ClipboardItem::new_string(text)),
-                "v" => {
-                    if let Some(value) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                        let value = value.trim();
-                        if value.is_ascii()
-                            && value.len() <= 128
-                            && !value.contains(['\r', '\n', '\0'])
-                        {
-                            if self.select_all {
-                                text.clear();
-                                self.caret = 0;
-                            }
-                            if text.len() + value.len() <= 128 {
-                                text.insert_str(self.caret, value);
-                                self.caret += value.len();
-                                self.select_all = false;
-                                self.change_input(text);
-                            }
-                        }
-                    }
-                }
-                _ => return,
-            }
-        } else {
-            match k.key.as_str() {
-                "left" => {
-                    self.caret = self.caret.saturating_sub(1);
-                    self.select_all = false;
-                }
-                "right" => {
-                    self.caret = (self.caret + 1).min(text.len());
-                    self.select_all = false;
-                }
-                "home" => {
-                    self.caret = 0;
-                    self.select_all = false;
-                }
-                "end" => {
-                    self.caret = text.len();
-                    self.select_all = false;
-                }
-                "backspace" | "delete" => {
-                    if self.select_all {
-                        text.clear();
-                        self.caret = 0;
-                    } else if k.key == "backspace" && self.caret > 0 {
-                        self.caret -= 1;
-                        text.remove(self.caret);
-                    } else if k.key == "delete" && self.caret < text.len() {
-                        text.remove(self.caret);
-                    }
-                    self.select_all = false;
-                    self.change_input(text);
-                }
-                _ => {
-                    let ch = k.key_char.as_deref().unwrap_or(&k.key);
-                    if ch.len() != 1
-                        || !ch
-                            .bytes()
-                            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'#'))
-                    {
-                        return;
-                    }
-                    if self.select_all {
-                        text.clear();
-                        self.caret = 0;
-                    }
-                    if text.len() < 128 {
-                        text.insert_str(self.caret, ch);
-                        self.caret += 1;
-                        self.select_all = false;
-                        self.change_input(text);
-                    }
-                }
-            }
+        match self.input.handle_key(event, cx, InputKind::Color) {
+            KeyResult::Unhandled => return,
+            KeyResult::Handled => {}
+            KeyResult::Changed => self.change_input(false),
         }
         cx.stop_propagation();
         self.restart_blink(cx);
     }
-
     fn reset_selected(&mut self, cx: &mut Context<Self>) {
         if let Some(edit) = &self.edit {
             self.draft.remove(&edit.colors[self.selected].key);
         }
-        self.input.clear();
+        self.input.reset(String::new());
         self.select(self.selected);
         self.preview_pending = true;
         cx.notify();
@@ -980,17 +915,14 @@ impl Render for ThemeEditor {
             let view = cx.weak_entity();
             let input = fluent_input(
                 InputVisual {
-                    text: &self.input,
-                    caret: self.caret,
-                    selected: self.select_all,
+                    edit: &self.input,
                     focused,
                     caret_visible: self.caret_visible,
                 },
                 &p,
-                move |index, select_all, window, cx| {
-                    let _ = view.update(cx, |state, cx| {
-                        state.focus_color_at(index, select_all, window, cx)
-                    });
+                move |action, window, cx| {
+                    view.update(cx, |state, cx| state.color_pointer(action, window, cx))
+                        .unwrap_or(false)
                 },
             )
             .id("color-value")
@@ -998,7 +930,16 @@ impl Render for ThemeEditor {
             .tab_stop(true)
             .flex_1()
             .on_click(cx.listener(|state, _, window, cx| {
-                state.focus_color_at(state.input.len(), false, window, cx);
+                let _ = state.color_pointer(
+                    PointerAction::Down {
+                        index: state.input.value().len(),
+                        extend: false,
+                        clicks: 1,
+                    },
+                    window,
+                    cx,
+                );
+                state.input.mouse_up();
             }))
             .on_key_down(cx.listener(Self::input_key));
             let mut system = div().flex().flex_wrap().gap_1();
@@ -1015,7 +956,7 @@ impl Render for ThemeEditor {
                         .child(div().text_size(px(12.)).child(token)),
                     ButtonStyle {
                         enabled: !self.busy,
-                        primary: self.input == token,
+                        primary: self.input.value() == token,
                     },
                     &p,
                     move |state: &mut ThemeEditor, _, cx| {
@@ -1114,7 +1055,7 @@ impl Render for ThemeEditor {
                     el
                 })
                 .when(
-                    !self.input.is_empty() && !edit.valid_color(&self.input),
+                    !self.input.value().is_empty() && !edit.valid_color(self.input.value()),
                     |el| {
                         el.child(
                             div()
@@ -1187,7 +1128,7 @@ impl Render for ThemeEditor {
                             state.style.reset_all();
                         } else {
                             state.draft.clear();
-                            state.input.clear();
+                            state.input.reset(String::new());
                             state.select(state.selected);
                         }
                         state.preview_pending = true;
