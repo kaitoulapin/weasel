@@ -13,8 +13,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use clap::{Parser, Subcommand, ValueEnum};
 use unicode_width::UnicodeWidthStr;
 use weasel_config::{
-    Config, SwitcherDetails, ThemeEdit, ThemeSlot, color_keys,
+    Config, Folder, SwitcherDetails, ThemeEdit, ThemeSlot, color_keys,
     maintenance_cli::{Exclusive, Maintenance, pipe_name, version},
+    style_fields,
 };
 use windows_sys::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, GetLastError, WAIT_OBJECT_0, WAIT_TIMEOUT,
@@ -51,6 +52,16 @@ enum Action {
     Theme {
         #[command(subcommand)]
         command: Theme,
+    },
+    /// Inspect or change the global candidate-window style.
+    Style {
+        #[command(subcommand)]
+        command: Style,
+    },
+    /// Resolve or open Weasel's user, program and log directories.
+    Folder {
+        #[command(subcommand)]
+        command: FolderCommand,
     },
     /// Send maintenance requests to the running Weasel service.
     Maintenance {
@@ -129,6 +140,57 @@ fn parse_color_key(key: &str) -> std::result::Result<String, String> {
         Ok(key.to_owned())
     } else {
         Err(format!("unknown preset color field: {key}"))
+    }
+}
+
+#[derive(Subcommand)]
+enum Style {
+    /// List all supported global style fields and configured values.
+    List,
+    /// Print a single global style field.
+    Get {
+        #[arg(value_parser = parse_style_key)]
+        key: String,
+    },
+    /// Set one global style field and redeploy.
+    Set {
+        #[arg(value_parser = parse_style_key)]
+        key: String,
+        #[arg(allow_hyphen_values = true)]
+        value: String,
+    },
+}
+
+fn parse_style_key(key: &str) -> std::result::Result<String, String> {
+    if style_fields().any(|field| field.key == key) {
+        Ok(key.to_owned())
+    } else {
+        Err(format!("unknown global style field: {key}"))
+    }
+}
+
+#[derive(Subcommand)]
+enum FolderCommand {
+    /// Print the resolved directory path without opening or creating it.
+    Path { folder: FolderName },
+    /// Open the directory in File Explorer.
+    Open { folder: FolderName },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum FolderName {
+    User,
+    Program,
+    Log,
+}
+
+impl From<FolderName> for Folder {
+    fn from(folder: FolderName) -> Self {
+        match folder {
+            FolderName::User => Self::User,
+            FolderName::Program => Self::Program,
+            FolderName::Log => Self::Log,
+        }
     }
 }
 
@@ -243,6 +305,14 @@ fn write_named_list(
     Ok(())
 }
 
+fn escape_tsv_value(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace('\r', "\\r")
+        .replace('\n', "\\n")
+        .replace('\t', "\\t")
+}
+
 fn write_scheme_details(
     out: &mut impl Write,
     details: &SwitcherDetails,
@@ -284,11 +354,7 @@ fn write_scheme_details(
     // record per TSV row without losing those original line breaks.
     if matches!(format, ListFormat::Tsv) {
         for (_, value) in &mut rows {
-            *value = value
-                .replace('\\', "\\\\")
-                .replace('\r', "\\r")
-                .replace('\n', "\\n")
-                .replace('\t', "\\t");
+            *value = escape_tsv_value(value);
         }
     }
     write_named_list(out, &rows, format)?;
@@ -322,6 +388,44 @@ fn write_theme_colors(
         )
     }));
     write_named_list(out, &rows, format)
+}
+
+fn style_value<'a>(values: &'a BTreeMap<String, Option<String>>, key: &str) -> Result<&'a str> {
+    Ok(values
+        .get(key)
+        .ok_or_else(|| format!("unknown global style field: {key}"))?
+        .as_deref()
+        .unwrap_or("(inherited)"))
+}
+
+fn write_style_values(
+    out: &mut impl Write,
+    values: &BTreeMap<String, Option<String>>,
+    format: ListFormat,
+) -> io::Result<()> {
+    let rows = values
+        .iter()
+        .map(|(key, value)| {
+            let value = value.as_deref().unwrap_or("(inherited)");
+            let value = if matches!(format, ListFormat::Tsv) {
+                escape_tsv_value(value)
+            } else {
+                value.to_owned()
+            };
+            (key.clone(), value)
+        })
+        .collect::<Vec<_>>();
+    write_named_list(out, &rows, format)
+}
+
+fn style_patch(key: String, value: String) -> Result<BTreeMap<String, String>> {
+    let field = style_fields()
+        .find(|field| field.key == key)
+        .ok_or_else(|| format!("unknown global style field: {key}"))?;
+    if !field.valid(&value) {
+        return Err(format!("invalid value for {key}").into());
+    }
+    Ok(BTreeMap::from([(key, value)]))
 }
 
 fn run_operation(
@@ -414,6 +518,25 @@ fn run_operation(
                     config.apply_theme_colors(&edit, &draft)?;
                 }
             },
+        },
+        Action::Style { command } => match command {
+            Style::List => write_style_values(out, &config.edit_global_style()?.values, format)?,
+            Style::Get { key } => {
+                let edit = config.edit_global_style()?;
+                writeln!(out, "{}", style_value(&edit.values, &key)?)?;
+            }
+            Style::Set { key, value } => {
+                // Validate before reading the profile or acquiring its locks.
+                let draft = style_patch(key, value)?;
+                let edit = config.edit_global_style()?;
+                config.apply_global_style(&edit, &draft)?;
+            }
+        },
+        Action::Folder { command } => match command {
+            FolderCommand::Path { folder } => {
+                writeln!(out, "{}", Folder::from(folder).path()?.display())?;
+            }
+            FolderCommand::Open { folder } => config.open_folder(folder.into())?,
         },
         Action::Maintenance { .. } => unreachable!("manual maintenance is dispatched separately"),
     }
@@ -709,6 +832,95 @@ mod tests {
         assert_eq!(
             String::from_utf8(output).unwrap(),
             "color_format\tRGBA\nback_color\tsystem.background\ntext_color\t(inherited)\n"
+        );
+    }
+
+    #[test]
+    fn style_commands_accept_only_one_supported_field() {
+        let cli =
+            Cli::try_parse_from(["weasel-config", "style", "set", "style/layout/border", "-1"])
+                .unwrap();
+        assert!(matches!(cli.command,
+            Action::Style { command: Style::Set { key, value } }
+                if key == "style/layout/border" && value == "-1"));
+        assert!(
+            Cli::try_parse_from(["weasel-config", "style", "get", "style/color_scheme"]).is_err()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "weasel-config",
+                "style",
+                "set",
+                "style/font_point",
+                "12",
+                "style/mark_text",
+                "x"
+            ])
+            .is_err()
+        );
+        assert!(Cli::try_parse_from(["weasel-config", "style", "list"]).is_ok());
+        assert!(Cli::try_parse_from(["weasel-config", "style", "get", "style/font_point"]).is_ok());
+        assert!(style_patch("style/inline_preedit".into(), "true".into()).is_ok());
+        assert!(style_patch("style/inline_preedit".into(), "yes".into()).is_err());
+        assert!(style_patch("style/font_point".into(), "257".into()).is_err());
+        assert!(style_patch("style/label_format".into(), "%n".into()).is_err());
+        assert!(style_patch("style/color_scheme".into(), "paper".into()).is_err());
+    }
+
+    #[test]
+    fn style_output_is_sorted_and_preserves_values() {
+        let values = BTreeMap::from([
+            ("style/mark_text".into(), Some("a\tb\nc\\d".into())),
+            ("style/font_point".into(), None),
+            ("style/font_face".into(), Some("Microsoft YaHei".into())),
+        ]);
+        assert_eq!(
+            style_value(&values, "style/font_point").unwrap(),
+            "(inherited)"
+        );
+        assert_eq!(
+            style_value(&values, "style/font_face").unwrap(),
+            "Microsoft YaHei"
+        );
+        assert!(style_value(&values, "missing").is_err());
+        let mut output = Vec::new();
+        write_style_values(&mut output, &values, ListFormat::Tsv).unwrap();
+        assert_eq!(
+            String::from_utf8(output).unwrap(),
+            "style/font_face\tMicrosoft YaHei\nstyle/font_point\t(inherited)\nstyle/mark_text\ta\\tb\\nc\\\\d\n"
+        );
+    }
+
+    #[test]
+    fn folder_commands_use_the_three_shared_folder_kinds() {
+        for (name, expected) in [
+            ("user", Folder::User),
+            ("program", Folder::Program),
+            ("log", Folder::Log),
+        ] {
+            for action in ["path", "open"] {
+                let cli = Cli::try_parse_from(["weasel-config", "folder", action, name]).unwrap();
+                match cli.command {
+                    Action::Folder {
+                        command: FolderCommand::Path { folder },
+                    } if action == "path" => assert_eq!(Folder::from(folder), expected),
+                    Action::Folder {
+                        command: FolderCommand::Open { folder },
+                    } if action == "open" => assert_eq!(Folder::from(folder), expected),
+                    _ => panic!("unexpected folder command"),
+                }
+            }
+        }
+        assert!(Cli::try_parse_from(["weasel-config", "folder", "path", "other"]).is_err());
+        assert!(Cli::try_parse_from(["weasel-config", "folder", "open", "user", "log"]).is_err());
+        let mut output = Vec::new();
+        let action = Cli::try_parse_from(["weasel-config", "folder", "path", "program"])
+            .unwrap()
+            .command;
+        run_operation(action, Config, &mut output, ListFormat::Tsv).unwrap();
+        assert_eq!(
+            String::from_utf8(output).unwrap(),
+            format!("{}\n", Folder::Program.path().unwrap().display())
         );
     }
 

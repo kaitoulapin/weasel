@@ -118,6 +118,11 @@ impl Config {
         self.read_profile(|profile| crate::theme::read(profile, id))
     }
 
+    /// Read global style fields without loading a theme or pausing input.
+    pub fn edit_global_style(self) -> Result<crate::GlobalStyleEdit> {
+        self.read_profile(crate::style::read)
+    }
+
     /// Read both editing scopes under one deployer lock without pausing input.
     pub fn edit_appearance(self, id: &str) -> Result<(crate::ThemeEdit, crate::GlobalStyleEdit)> {
         self.read_profile(|profile| {

@@ -35,6 +35,11 @@ weasel-config theme set dark <id>
 weasel-config theme color list <id>
 weasel-config theme color get <id> <key>
 weasel-config theme color set <id> <key> <value>
+weasel-config style list
+weasel-config style get <key>
+weasel-config style set <key> <value>
+weasel-config folder path <user|program|log>
+weasel-config folder open <user|program|log>
 weasel-config maintenance enter
 weasel-config maintenance leave
 weasel-config maintenance run -- <program> [arguments...]
@@ -69,6 +74,25 @@ field under its existing preset in weasel.custom.yaml and deploys it; it does
 not modify global style or either selected theme slot. Queries for scheme
 details, hotkeys and preset colors do not enter maintenance. No preview window
 or rendering DLL is required by the CLI.
+
+Global style is separate from presets. Use the full YAML key exactly as
+displayed by `style list`, for example:
+
+```text
+weasel-config style get style/font_point
+weasel-config style set style/font_point 16
+weasel-config style set style/layout/type horizontal
+weasel-config style set style/font_face "Microsoft YaHei"
+```
+
+The 44 supported fields use the same validation and maintenance transaction
+as the GUI. A set patches one field, not the preset colors or theme selection.
+Queries do not pause input. An unset field is reported as `(inherited)`;
+redirected lists use TSV with escaped backslashes, tabs and newlines.
+
+`folder path` prints the resolved directory without creating or opening it.
+`folder open` opens it in File Explorer and creates a missing user or log
+directory if necessary. Neither operation enters maintenance mode.
 
 `dict list` only reads directory entries; it does not open any databases or
 pause Weasel. Other dictionary commands, configuration, deployment and sync
