@@ -68,6 +68,14 @@ task("installer")
         os.cp(path.join(root, "README.md"), path.join(dest, "README.txt"))
         os.mkdir(path.join(staging, "resource"))
         os.cp(path.join(root, "resource", "weasel.ico"), path.join(staging, "resource"))
+        -- Use pre-rendered shortcut icons, without adding an image tool dependency.
+        local icon_src = path.join(root, "resource", "shortcut-icons")
+        local icon_dst = path.join(staging, "resource", "shortcut-icons")
+        os.mkdir(path.join(icon_dst, "fluent"))
+        for _, name in ipairs({"install", "update", "uninstall", "manual", "settings"}) do
+          os.cp(path.join(icon_src, name .. ".ico"), icon_dst)
+        end
+        os.cp(path.join(icon_src, "fluent", "LICENSE"), path.join(icon_dst, "fluent"))
         os.mkdir(path.join(dest, "archives"))
 
         local args = {"/Qp", "/O" .. path.join(dest, "archives"), "/F" .. stem .. "-installer", "/DWEASEL_VERSION=" .. version.base(root),

@@ -108,6 +108,8 @@ Source: "README.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "COPYING-plum-rs.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "COPYING-WinSparkle.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "COPYING-WinSparkle-expat.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\resource\shortcut-icons\*.ico"; DestDir: "{app}\icons"; Flags: ignoreversion
+Source: "..\resource\shortcut-icons\fluent\LICENSE"; DestDir: "{app}\docs"; DestName: "COPYING-FluentSystemIcons.txt"; Flags: ignoreversion
 Source: "data\*"; DestDir: "{app}\data"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [InstallDelete]
@@ -125,12 +127,12 @@ Type: files; Name: "{app}\COPYING-curl.txt"
 Type: files; Name: "{app}\7-zip-license.txt"
 
 [Icons]
-Name: "{group}\{cm:Manual}"; Filename: "{app}\docs\README.txt"; Tasks: startmenu
-Name: "{group}\{cm:Settings}"; Filename: "{app}\weasel-config-ui.exe"; WorkingDir: "{app}"; Tasks: startmenu
+Name: "{group}\{cm:Manual}"; Filename: "{app}\docs\README.txt"; IconFilename: "{app}\icons\manual.ico"; Tasks: startmenu
+Name: "{group}\{cm:Settings}"; Filename: "{app}\weasel-config-ui.exe"; WorkingDir: "{app}"; IconFilename: "{app}\icons\settings.ico"; Tasks: startmenu
 Name: "{group}\{cm:Server}"; Filename: "{app}\WeaselServer.exe"; WorkingDir: "{app}"; Tasks: startmenu
-Name: "{group}\{cm:Update}"; Filename: "{app}\WeaselServer.exe"; Parameters: "/update"; WorkingDir: "{app}"; Tasks: startmenu
-Name: "{group}\{cm:InstallPreferences}"; Filename: "{app}\WeaselSetup.exe"; WorkingDir: "{app}"; Tasks: startmenu
-Name: "{group}\{cm:Uninstall}"; Filename: "{uninstallexe}"; Tasks: startmenu
+Name: "{group}\{cm:Update}"; Filename: "{app}\WeaselServer.exe"; Parameters: "/update"; WorkingDir: "{app}"; IconFilename: "{app}\icons\update.ico"; Tasks: startmenu
+Name: "{group}\{cm:InstallPreferences}"; Filename: "{app}\WeaselSetup.exe"; WorkingDir: "{app}"; IconFilename: "{app}\icons\install.ico"; Tasks: startmenu
+Name: "{group}\{cm:Uninstall}"; Filename: "{uninstallexe}"; IconFilename: "{app}\icons\uninstall.ico"; Tasks: startmenu
 
 [Registry]
 Root: HKLM64; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "WeaselServer"; ValueData: """{app}\WeaselServer.exe"""; Flags: uninsdeletevalue

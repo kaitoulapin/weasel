@@ -57,7 +57,8 @@ function Get-LanguageState($languages = (Get-WinUserLanguageList)) {
 function Assert-InstalledDocs([string]$Directory) {
   $docs = Join-Path $Directory 'docs'
   foreach ($name in @('LICENSE.txt', 'README.txt', 'COPYING-plum-rs.txt',
-                      'COPYING-WinSparkle.txt', 'COPYING-WinSparkle-expat.txt')) {
+                      'COPYING-WinSparkle.txt', 'COPYING-WinSparkle-expat.txt',
+                      'COPYING-FluentSystemIcons.txt')) {
     if (!(Test-Path -LiteralPath (Join-Path $docs $name) -PathType Leaf) -or
         (Test-Path -LiteralPath (Join-Path $Directory $name))) {
       throw ('Incorrect installed documentation layout: ' + $name)
@@ -129,6 +130,32 @@ function Assert-InstalledServer([string]$Directory) {
   }
 }
 
+function Assert-ShortcutIcons([string]$Directory, [string]$Folder, $Shell) {
+  $links = @(Get-ChildItem -LiteralPath $Folder -Filter '*.lnk' |
+    ForEach-Object { $Shell.CreateShortcut($_.FullName) })
+  $expected = @{
+    'install.ico' = @('WeaselSetup.exe', '')
+    'update.ico' = @('WeaselServer.exe', '/update')
+    'uninstall.ico' = @('unins*.exe', '')
+    'manual.ico' = @('README.txt', '')
+    'settings.ico' = @('weasel-config-ui.exe', '')
+  }
+  foreach ($name in $expected.Keys) {
+    $icon = Join-Path (Join-Path $Directory 'icons') $name
+    if (!(Test-Path -LiteralPath $icon -PathType Leaf)) {
+      throw ('Missing shortcut icon: ' + $name)
+    }
+    $matching = @($links | Where-Object {
+      ($_.IconLocation -replace ',\s*0$', '') -ieq $icon
+    })
+    if ($matching.Count -ne 1 -or
+        (Split-Path $matching[0].TargetPath -Leaf) -inotlike $expected[$name][0] -or
+        $matching[0].Arguments -ne $expected[$name][1]) {
+      throw ('Incorrect shortcut icon or target: ' + $name)
+    }
+  }
+}
+
 function Assert-SettingsShortcut([string]$Directory) {
   $configUI = Join-Path $Directory 'weasel-config-ui.exe'
   if (!(Test-Path -LiteralPath $configUI)) { throw 'Settings UI was not installed.' }
@@ -155,6 +182,7 @@ function Assert-SettingsShortcut([string]$Directory) {
     if ($settings.TargetPath -ine $configUI -or $settings.Arguments -ne '') {
       throw 'The Settings shortcut does not open GPUI directly.'
     }
+    Assert-ShortcutIcons $Directory $folder $shell
     foreach ($obsolete in $group[2..6]) {
       if (Test-Path -LiteralPath (Join-Path $folder ($obsolete + '.lnk'))) {
         throw ('Redundant Start menu shortcut: ' + $obsolete)
