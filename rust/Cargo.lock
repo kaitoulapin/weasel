@@ -4271,6 +4271,8 @@ dependencies = [
 [[package]]
 name = "rime-api-xbuild"
 version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1115b523b3a7acca2701894bb575aa93f8a2d522a65413db8e5fe8fc830b8987"
 dependencies = [
  "librime-sys-xbuild",
  "thiserror",
