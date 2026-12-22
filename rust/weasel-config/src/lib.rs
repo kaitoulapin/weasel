@@ -7,6 +7,9 @@ mod deployer;
 mod config;
 
 #[cfg(all(windows, feature = "config-api"))]
+pub mod language_profile;
+
+#[cfg(all(windows, feature = "config-api"))]
 mod style;
 #[cfg(all(windows, feature = "config-api"))]
 mod theme;

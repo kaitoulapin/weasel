@@ -7,7 +7,7 @@ publish = false
 [features]
 config-api = ["dep:windows-sys", "dep:thiserror", "dep:weasel-core", "windows-sys/Win32_Globalization",
     "windows-sys/Win32_System_Registry", "windows-sys/Win32_System_WindowsProgramming",
-    "windows-sys/Win32_System_Com", "windows-sys/Win32_UI_Shell", "windows-sys/Win32_UI_WindowsAndMessaging"]
+    "windows-sys/Win32_System_Com", "windows-sys/Win32_System_SystemInformation", "windows-sys/Win32_UI_Shell", "windows-sys/Win32_UI_WindowsAndMessaging"]
 deploy-cli = ["config-api", "dep:clap", "dep:unicode-width", "dep:winresource",
     "windows-sys/Win32_System_Console"]
 

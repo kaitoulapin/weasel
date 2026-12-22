@@ -40,6 +40,10 @@ weasel-config style get <key>
 weasel-config style set <key> <value>
 weasel-config folder path <user|program|log>
 weasel-config folder open <user|program|log>
+weasel-config profile list
+weasel-config profile enable [--language hans|hant|hongkong|macau|singapore]
+weasel-config profile disable [--remove-language]
+weasel-config profile migrate [--dry-run]
 weasel-config maintenance enter
 weasel-config maintenance leave
 weasel-config maintenance run -- <program> [arguments...]
@@ -93,6 +97,31 @@ redirected lists use TSV with escaped backslashes, tabs and newlines.
 `folder path` prints the resolved directory without creating or opening it.
 `folder open` opens it in File Explorer and creates a missing user or log
 directory if necessary. Neither operation enters maintenance mode.
+
+The experimental `profile` commands manage Windows input profiles, not Rime
+schemas. They do not start librime or enter maintenance. The CLI calls the
+system Windows PowerShell International module using an embedded command, not
+an external script. This is required to preserve exact preferred-language
+tags (for example `zh-Hans-SG` and `zh-Hant-TW`) rather than the grouping
+chosen by the older InstallLayoutOrTip API. The installer path is unchanged.
+
+`profile list` prints the configured language tags, TIPs in their existing
+order, and explicit default override. `enable` defaults to the installer
+profile. With an explicit `--language` it can add that exact preferred language
+if missing. Windows may merge multiple Chinese regional variants of the same
+script into the existing preferred language. If the requested tag is absent
+but a conflicting Chinese language is already present, the command refuses
+before writing. Change the preferred language in Windows Settings first.
+The matching TSF component must already be registered.
+`disable` removes current-user Weasel TIPs; if Weasel is the last method in
+a language, it refuses unless `--remove-language` is specified. It never
+removes all languages.
+
+`profile migrate --dry-run` shows proposed legacy IMM replacements without
+writing. The actual migration replaces enabled tips in the same language
+entry and preserves their order. Machine-wide registration and installer
+cleanup are unchanged. Mutations verify the resulting language list, TIP
+order and default override, and report mismatches.
 
 `dict list` only reads directory entries; it does not open any databases or
 pause Weasel. Other dictionary commands, configuration, deployment and sync

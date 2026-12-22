@@ -14,6 +14,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use unicode_width::UnicodeWidthStr;
 use weasel_config::{
     Config, Folder, SwitcherDetails, ThemeEdit, ThemeSlot, color_keys,
+    language_profile::{self, InputProfile, ProfileOperation},
     maintenance_cli::{Exclusive, Maintenance, pipe_name, version},
     style_fields,
 };
@@ -62,6 +63,11 @@ enum Action {
     Folder {
         #[command(subcommand)]
         command: FolderCommand,
+    },
+    /// Inspect or manage Windows input profiles for the current user.
+    Profile {
+        #[command(subcommand)]
+        command: ProfileCommand,
     },
     /// Send maintenance requests to the running Weasel service.
     Maintenance {
@@ -167,6 +173,49 @@ fn parse_style_key(key: &str) -> std::result::Result<String, String> {
     } else {
         Err(format!("unknown global style field: {key}"))
     }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ProfileLanguage {
+    Hans,
+    Hant,
+    Hongkong,
+    Macau,
+    Singapore,
+}
+impl From<ProfileLanguage> for InputProfile {
+    fn from(value: ProfileLanguage) -> Self {
+        match value {
+            ProfileLanguage::Hans => Self::Hans,
+            ProfileLanguage::Hant => Self::Hant,
+            ProfileLanguage::Hongkong => Self::Hongkong,
+            ProfileLanguage::Macau => Self::Macau,
+            ProfileLanguage::Singapore => Self::Singapore,
+        }
+    }
+}
+
+#[derive(Subcommand)]
+enum ProfileCommand {
+    /// List configured Windows input methods and the default override.
+    List,
+    /// Enable Weasel TSF. An explicit --language may also add that language.
+    Enable {
+        #[arg(long, value_enum)]
+        language: Option<ProfileLanguage>,
+    },
+    /// Disable Weasel TSF profiles for the current user.
+    Disable {
+        /// Allow Windows to remove a language whose last input method is Weasel.
+        #[arg(long)]
+        remove_language: bool,
+    },
+    /// Replace enabled legacy Weasel IMM profiles with TSF.
+    Migrate {
+        /// Print the migration plan without changing Windows settings.
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -538,6 +587,19 @@ fn run_operation(
             }
             FolderCommand::Open { folder } => config.open_folder(folder.into())?,
         },
+        Action::Profile { command } => {
+            let operation = match command {
+                ProfileCommand::List => ProfileOperation::List,
+                ProfileCommand::Enable { language } => {
+                    ProfileOperation::Enable(language.map(Into::into))
+                }
+                ProfileCommand::Disable { remove_language } => {
+                    ProfileOperation::Disable { remove_language }
+                }
+                ProfileCommand::Migrate { dry_run } => ProfileOperation::Migrate { dry_run },
+            };
+            out.write_all(language_profile::execute(operation)?.as_bytes())?;
+        }
         Action::Maintenance { .. } => unreachable!("manual maintenance is dispatched separately"),
     }
     Ok(())
