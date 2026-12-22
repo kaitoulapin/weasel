@@ -86,24 +86,9 @@ function Get-LanguageState($languages = (Get-WinUserLanguageList)) {
     }) -join ';'
 }
 
-# WScript.Shell may expand an 8.3 target into a long path (or return the
-# short spelling). Compare existing paths in the same Win32 representation.
-Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-using System.Text;
-public static class WeaselPath {
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern uint GetLongPathName(string shortPath, StringBuilder longPath, uint size);
-    public static string LongPath(string path) {
-        var buffer = new StringBuilder(32768);
-        uint length = GetLongPathName(path, buffer, (uint)buffer.Capacity);
-        if (length == 0 || length >= buffer.Capacity)
-            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
-        return buffer.ToString();
-    }
-}
-"@
+# Use the Unicode Shell Link interface directly. WScript.Shell can silently
+# return an empty shortcut for localized filenames on a non-matching ACP.
+Add-Type -Path (Join-Path $PSScriptRoot 'WindowsShortcut.cs')
 
 function Test-SameInstalledPath([string]$Actual, [string]$Expected) {
   if (!$Actual -or !(Test-Path -LiteralPath $Actual -PathType Leaf) -or
@@ -123,7 +108,6 @@ function Assert-InstalledDocs([string]$Directory) {
   }
 
   $programs = [Environment]::GetFolderPath('CommonPrograms')
-  $shell = New-Object -ComObject WScript.Shell
   $found = 0
   foreach ($name in @('Weasel\Weasel Manual.lnk',
                       '小狼毫输入法\【小狼毫】说明书.lnk',
@@ -132,7 +116,7 @@ function Assert-InstalledDocs([string]$Directory) {
                       'Weasel 입력기\Weasel 사용 설명서.lnk')) {
     $shortcut = Join-Path $programs $name
     if (Test-Path -LiteralPath $shortcut) {
-      $target = $shell.CreateShortcut($shortcut).TargetPath
+      $target = [WeaselShortcut]::Read($shortcut).TargetPath
       $expectedTarget = Join-Path $docs 'README.txt'
       Write-Output ("Manual shortcut: '$shortcut' -> '$target' (expected '$expectedTarget')")
       if (!(Test-SameInstalledPath $target $expectedTarget)) {
@@ -211,9 +195,9 @@ function Assert-InstalledServer([string]$Directory) {
   }
 }
 
-function Assert-ShortcutIcons([string]$Directory, [string]$Folder, $Shell) {
+function Assert-ShortcutIcons([string]$Directory, [string]$Folder) {
   $links = @(Get-ChildItem -LiteralPath $Folder -Filter '*.lnk' |
-    ForEach-Object { $Shell.CreateShortcut($_.FullName) })
+    ForEach-Object { [WeaselShortcut]::Read($_.FullName) })
   $expected = @{
     'update.ico' = @('WeaselServer.exe', '/update')
     'uninstall.ico' = @('unins*.exe', '')
@@ -226,12 +210,12 @@ function Assert-ShortcutIcons([string]$Directory, [string]$Folder, $Shell) {
       throw ('Missing shortcut icon: ' + $name)
     }
     $matching = @($links | Where-Object {
-      Test-SameInstalledPath ($_.IconLocation -replace ',\s*0$', '') $icon
+      ($_.IconIndex -eq 0) -and (Test-SameInstalledPath $_.IconLocation $icon)
     })
     if ($matching.Count -ne 1 -or
         (Split-Path $matching[0].TargetPath -Leaf) -inotlike $expected[$name][0] -or
         $matching[0].Arguments -ne $expected[$name][1]) {
-      throw ('Incorrect shortcut icon or target: ' + $name)
+      throw ('Incorrect shortcut icon or target: ' + $name + '; actual: ' + ($links | ConvertTo-Json -Compress))
     }
   }
 }
@@ -244,7 +228,6 @@ function Assert-SettingsShortcut([string]$Directory) {
   }
 
   $programs = [Environment]::GetFolderPath('CommonPrograms')
-  $shell = New-Object -ComObject WScript.Shell
   $groups = @(
     @('Weasel', 'Weasel Settings', 'Weasel Dictionary Manager', 'Weasel Sync User Profile',
       'Weasel Deploy', 'Weasel User Folder', 'Weasel App Folder', 'Weasel Installation Preference'),
@@ -260,11 +243,11 @@ function Assert-SettingsShortcut([string]$Directory) {
     $settingsPath = Join-Path $folder ($group[1] + '.lnk')
     if (!(Test-Path -LiteralPath $settingsPath)) { continue }
 
-    $settings = $shell.CreateShortcut($settingsPath)
+    $settings = [WeaselShortcut]::Read($settingsPath)
     if (!(Test-SameInstalledPath $settings.TargetPath $configUI) -or $settings.Arguments -ne '') {
       throw ("The Settings shortcut does not open GPUI directly: '$($settings.TargetPath)' (expected '$configUI'), arguments '$($settings.Arguments)'")
     }
-    Assert-ShortcutIcons $Directory $folder $shell
+    Assert-ShortcutIcons $Directory $folder
     foreach ($obsolete in ($group | Select-Object -Skip 2)) {
       if (Test-Path -LiteralPath (Join-Path $folder ($obsolete + '.lnk'))) {
         throw ('Redundant Start menu shortcut: ' + $obsolete)
