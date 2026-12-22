@@ -57,8 +57,8 @@ Supporting scripts are grouped by responsibility under `xmake/`:
 
 ```powershell
 xmake installer
-# For a portable NSIS install:
-xmake installer --makensis=C:/tools/nsis/makensis.exe
+# For a portable NSIS install (directory or executable):
+xmake installer --makensis=C:/tools/nsis
 ```
 
 This builds Release for x64 (including Config UI) and the x86 TSF/Setup targets, stages the pinned input

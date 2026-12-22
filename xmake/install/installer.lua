@@ -2,47 +2,15 @@ task("installer")
   set_category("plugin")
   on_run(function()
     import("core.base.option")
-    import("lib.detect.find_tool")
     local root = os.projectdir()
     import("version", {rootdir = path.join(root, "xmake", "version")})
     import("install_data", {rootdir = path.join(root, "xmake", "install")})
     import("plum_release", {rootdir = path.join(root, "xmake", "packages")})
 
-    local nsis = option.get("makensis")
-    if nsis then
-      nsis = path.absolute(nsis)
-    else
-      local tool = find_tool("makensis")
-      nsis = tool and tool.program
-      if not nsis then
-        for _, key in ipairs({"ProgramFiles(x86)", "ProgramFiles"}) do
-          for _, name in ipairs({"NSIS/makensis.exe", "NSIS/Bin/makensis.exe"}) do
-            local base = os.getenv(key)
-            local exe = base and path.join(base, name)
-            if exe and os.isfile(exe) then nsis = exe; break end
-          end
-          if nsis then break end
-        end
-      end
-    end
-    assert(nsis, "NSIS not found: put makensis on PATH or pass --makensis=PATH")
-
-    -- 7-Zip is now a build tool only; never bundle the old runtime copy.
-    local sevenzip = option.get("sevenzip")
-    if sevenzip then
-      sevenzip = path.absolute(sevenzip)
-    else
-      local tool = find_tool("7z")
-      sevenzip = tool and tool.program
-      if not sevenzip then
-        for _, key in ipairs({"ProgramFiles", "ProgramFiles(x86)"}) do
-          local base = os.getenv(key)
-          local exe = base and path.join(base, "7-Zip", "7z.exe")
-          if exe and os.isfile(exe) then sevenzip = exe; break end
-        end
-      end
-    end
-    assert(sevenzip, "7-Zip not found: put 7z on PATH or pass --sevenzip=PATH")
+    import("tools", {rootdir = path.join(root, "xmake", "install")})
+    local nsis = tools.makensis(option.get("makensis"))
+    -- 7-Zip is a build tool only, never a bundled runtime dependency.
+    local sevenzip = tools.sevenzip(option.get("sevenzip"))
 
     local function xmake(args)
       -- An explicit BOOST_ROOT is valid for a single architecture only.
@@ -125,8 +93,8 @@ task("installer")
     usage = "xmake installer [options]",
     description = "Build and package Weasel without touching the installed input method.",
     options = {
-      {nil, "makensis", "kv", nil, "Path to makensis.exe."},
-      {nil, "sevenzip", "kv", nil, "Path to the build-time 7z.exe."},
+      {nil, "makensis", "kv", nil, "Path to makensis.exe or the NSIS installation directory."},
+      {nil, "sevenzip", "kv", nil, "Path to 7z.exe or the 7-Zip installation directory."},
     }
   }
 task_end()
