@@ -103,16 +103,23 @@ function Assert-InstalledCli([string]$Directory) {
   $profileRows = & $cli profile list
   if ($LASTEXITCODE -ne 0) { throw 'The installed profile CLI failed.' }
   $expectedProfileRows = @(
-    Get-WinUserLanguageList | ForEach-Object {
-      $entry = $_
-      $entry.InputMethodTips | ForEach-Object { "$($entry.LanguageTag)`t$_" }
+    # The International cmdlet returns the entire generic list as one pipeline
+    # object. Enumerate explicitly to associate each TIP with its own language.
+    foreach ($entry in (Get-WinUserLanguageList)) {
+      if ($entry.InputMethodTips.Count -eq 0) {
+        "$($entry.LanguageTag)`t( none )"
+      } else {
+        foreach ($tip in $entry.InputMethodTips) { "$($entry.LanguageTag)`t$tip" }
+      }
     }
   )
   $defaultTip = (Get-WinDefaultInputMethodOverride).InputMethodTip
   if (-not $defaultTip) { $defaultTip = '(automatic)' }
   $expectedProfileRows += "default override`t$defaultTip"
   if (($profileRows -join "`n") -ine ($expectedProfileRows -join "`n")) {
-    throw 'The installed profile CLI did not report the Windows language list.'
+    throw ("The installed profile CLI did not report the Windows language list." +
+      "`nExpected:`n" + ($expectedProfileRows -join "`n") +
+      "`nActual:`n" + ($profileRows -join "`n"))
   }
   $program = & $cli folder path program
   if ($LASTEXITCODE -ne 0 -or $program -ine $Directory) {
@@ -355,7 +362,11 @@ try {
         if (Test-Path -LiteralPath (Join-Path $installDirectory 'weasel-config.exe')) {
           throw 'Uninstall did not remove the installed CLI.'
         }
-        $remainingTips = @(Get-WinUserLanguageList | ForEach-Object { $_.InputMethodTips })
+        $remainingTips = @(
+          foreach ($entry in (Get-WinUserLanguageList)) {
+            foreach ($tip in $entry.InputMethodTips) { $tip }
+          }
+        )
         if ($remainingTips -icontains $tipWeasel) {
           throw 'Uninstall left the Weasel input method enabled.'
         }
