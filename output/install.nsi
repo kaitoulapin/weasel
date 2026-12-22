@@ -237,15 +237,21 @@ program_files:
   File "rime-install-config.bat"
   File "start_service.bat"
   File "stop_service.bat"
+  File "COPYING-WinSparkle.txt"
+  File "COPYING-WinSparkle-expat.txt"
   File "weasel.dll"
   ${If} ${RunningX64}
     File "weaselx64.dll"
   ${EndIf}
+!ifdef WEASEL_ARM64
   ${If} ${IsNativeARM64}
-    File /nonfatal "weaselARM.dll"
-    File /nonfatal "weaselARM64.dll"
-    File /nonfatal "weaselARM64X.dll"
+!ifdef WEASEL_ARM32
+    File "weaselARM.dll"
+!endif
+    File "weaselARM64.dll"
+    File "weaselARM64X.dll"
   ${EndIf}
+!endif
   ; install x64 build for NativeARM64_WINDOWS11 and NativeAMD64_WINDOWS11
   ${If} ${AtLeastWin11} ; Windows 11 and above
     ${If} ${IsNativeARM64}
@@ -254,9 +260,7 @@ program_files:
       File "rime.dll"
       File "WinSparkle.dll"
     ${ElseIf} ${IsNativeAMD64}
-!ifdef WEASEL_CONFIG_UI
       File "weasel-config-ui.exe"
-!endif
       File "WeaselDeployer.exe"
       File "WeaselServer.exe"
       File "rime.dll"

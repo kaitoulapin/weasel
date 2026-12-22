@@ -44,10 +44,6 @@ rule("weasel.rime-sdk")
     -- The targets suppress the package's default include flags so Xmake
     -- does not append a duplicate SDK path after legacy staged headers.
     target:set("includedirs", table.join({path.join(sdk:installdir(), "include")}, table.wrap(target:get("includedirs"))))
-    if target:name() == "WeaselServer" then
-      -- WinSparkle's vendored import library shares the legacy lib directory.
-      target:add("linkdirs", path.join(os.projectdir(), is_arch("x86") and "lib" or "lib64"))
-    end
   end)
 rule_end()
 
@@ -73,3 +69,26 @@ rule("weasel.boost-wide-serialization")
     target:add("links", path.basename(libs[1]))
   end)
 rule_end()
+
+package("weasel-winsparkle-sdk")
+  set_description("Official WinSparkle SDK for Weasel")
+  set_homepage("https://winsparkle.org/")
+  set_license("MIT")
+  set_kind("library")
+  add_urls("https://github.com/vslavik/winsparkle/releases/download/v$(version)/WinSparkle-$(version).zip")
+  add_versions("0.9.4", "6037df37fc263bd1650a1c4949681a9d40ffe991d01f35892a406cb5d103c976")
+  add_links("WinSparkle")
+  on_install("windows|x86", "windows|x64", function(package)
+    local root = os.isdir("include") and "." or "WinSparkle-" .. package:version_str()
+    local binaries = path.join(root, package:is_arch("x86") and "Win32" or "x64", "Release")
+    os.cp(path.join(root, "include"), package:installdir())
+    os.cp(path.join(binaries, "WinSparkle.lib"), package:installdir("lib"))
+    os.cp(path.join(binaries, "WinSparkle.dll"), package:installdir("bin"))
+    os.cp(path.join(root, "COPYING"), path.join(package:installdir("share"), "COPYING-WinSparkle.txt"))
+    os.cp(path.join(root, "COPYING.expat"), path.join(package:installdir("share"), "COPYING-WinSparkle-expat.txt"))
+  end)
+package_end()
+
+if is_arch("x86", "x64") then
+  add_requires("weasel-winsparkle-sdk 0.9.4", {system = false, configs = {shared = true}})
+end

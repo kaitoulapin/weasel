@@ -1,4 +1,5 @@
 target("WeaselServer")
+  add_packages("weasel-winsparkle-sdk")
   add_packages("weasel-librime-sdk", {includedirs = {}, sysincludedirs = {}, linkpath = true})
   add_rules("weasel.rime-sdk")
   set_kind("binary")
@@ -20,6 +21,14 @@ target("WeaselServer")
     target:set("targetdir", target_dir)
   end)
   after_build(function(target)
+    local output = path.join(os.projectdir(), "output")
+    local bindir = is_arch("x86") and path.join(output, "Win32") or output
+    local sparkle = target:pkg("weasel-winsparkle-sdk")
+    os.mkdir(bindir)
+    os.cp(path.join(sparkle:installdir(), "bin", "WinSparkle.dll"), bindir)
+    if is_arch("x64") then
+      os.cp(path.join(sparkle:installdir(), "share", "COPYING-WinSparkle*.txt"), output)
+    end
     if is_arch("x86") then
       os.cp(path.join(target:targetdir(), "WeaselServer.exe"), "$(projectdir)/output/Win32")
       os.cp(path.join(target:targetdir(), "WeaselServer.pdb"), "$(projectdir)/output/Win32")

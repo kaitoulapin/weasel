@@ -1,52 +1,11 @@
 #!/usr/bin/env pwsh
-param( [string]$tag, [string]$basetag, [switch]$updatelog, [switch]$h)
-# -tag [new_tag], new tag shall be in format of ^\d+\.\d+\.\d+$ and greater than
-#     the current one or $basetag
-# -basetag [basetag name], specify the base tag(which shall be in format of ^\d+\.\d+\.\d+$),
-#     default to be the latest number format tag name
-# -updatelog, update CHANGELOG.md if this switch used
-# -h, show help info
-function faild_exit {
-  Write-Host 
-  Write-Host "Orz :( bump version failed!"
-  Write-Host "we will revert the modification by command git checkout . "
-  Write-Host 
-  & git checkout .
-  exit 1
-}
-# get old version info from file, esp from build.bat
-function get_old_version{
-  param ([string]$filePath)
-  $fileContent = Get-Content -Path $filePath;
-  $version = @{};
-  foreach ($line in $fileContent) {
-    if ($version["major"] -eq $null -and $line -match 'VERSION_MAJOR=(\d+)') {
-      $version["major"] = $matches[1];
-    }
-    if ($version["minor"] -eq $null -and $line -match 'VERSION_MINOR=(\d+)') {
-      $version["minor"] = $matches[1];
-    }
-    if ($version["patch"] -eq $null -and $line -match 'VERSION_PATCH=(\d+)') {
-      $version["patch"] = $matches[1];
-    }
-    if ($version["major"] -ne $null -and $version["minor"] -ne $null -and $version["patch"] -ne $null) {
-      break;
-    }
-  }
-  $version['str'] = $version["major"] + "." + $version["minor"] + "." + $version["patch"];
-  return $version;
-}
-# parse new version info
-function parse_new_version {
-  param([string]$new_version)
-  $version = @{};
-  if ($new_version -match "^(\d+)\.(\d+)\.(\d+)$") {
-    $version['major'] = $matches[1];
-    $version['minor'] = $matches[2];
-    $version['patch'] = $matches[3];
-  }
-  return $version;
-}
+param(
+  [Parameter(Mandatory = $true)] [string]$tag,
+  [string]$basetag,
+  [switch]$updatelog
+)
+
+$ErrorActionPreference = 'Stop'
 # update change log, work like clog-cli
 function update_changelog {
   param( [string]$new_tag, [string]$old_tag)
@@ -123,85 +82,31 @@ function update_xml {
     -pat_orig "(?<=<pubDate>).*?(?=</pubDate>)" -pat_replace "$currentDateTime"
   Write-Host "$filePath updated"
 }
-# update bat file
-function update_bat {
-  param([string]$filePath, [string]$tag)
-  $new_version = parse_new_version -new_version $tag
-  replace_str -filePath $filePath -pat_orig "(?<=VERSION_MAJOR=)\d+" $new_version['major']
-  replace_str -filePath $filePath -pat_orig "(?<=VERSION_MINOR=)\d+" $new_version['minor']
-  replace_str -filePath $filePath -pat_orig "(?<=VERSION_PATCH=)\d+" $new_version['patch']
-  Write-Host "$filePath updated"
-}
-# test if cwd is weasel root
-function is_weasel_root() {
-  return (Test-Path -Path "weasel.sln") -and (Test-Path -Path ".git")
-}
-###############################################################################
-# program now started
-if ($h -or (-not $tag)) {
-  $info = @(
- "-tag [new_tag]`n`tnew tag shall be in format of ^\d+\.\d+\.\d+$ and greater than the current one or `$basetag",
- "-basetag [basetag name]`n`tspecify the base tag(which shall be in format of ^\d+\.\d+\.\d+$), default to be the latest number format tag name",
- "-updatelog`n`tupdate CHANGELOG.md if this switch used",
- "-h`n`tshow help info"
- )
- Write-Host ($info -join "`n");
- exit 0;
-}
-if (-not (is_weasel_root)) {
-  Write-Host "Current directory is: $(Get-Location), it's not the weasel root directory"
-  Write-Host "please run ``update/bump_version.ps1`` with parameters under the weasel root in Powershell";
-  Write-Host "or run ``pwsh update/bump_version.ps1`` with parameters under weasel root in shell if yor're running Mac OS or Linux"
-  exit 1;
-}
-# tag name not match rule, exit
-if (-not ($tag -match '^\d+\.\d+\.\d+$')) {
-  Write-Host "tag name not match rule '^\d+\.\d+\.\d+$'";
-  Write-Host "please recheck it";
-  exit 1;
-}
-# get old version
-$old_version = get_old_version -filePath "build.bat";
-# get new version
-$new_version = parse_new_version -new_version $tag
-if ($basetag -eq "") {
-  $basetag = $old_version["str"]
-}
-if ($basetag -notmatch "^\d+\.\d+\.\d+$") {
-  Write-Host "basetag format is not correct, it shall be in format of '^\d+\.\d+\.\d+$'"
-  Write-Host "please recheck it";
-  exit 1;
-}
 
-# check new version is greater than the current one
-if ($tag -eq $old_version["str"]) {
-  Write-Host "the new tag: $tag is the same with the old one:" $old_version["str"];
-  exit 1;
-} elseif ($tag -lt $old_version["str"]) {
-  Write-Host "$tag is older version than " $old_version['str']", please recheck your target version.";
-  exit 1;
+# Prepare release metadata without committing or tagging the user's work.
+Push-Location (Join-Path $PSScriptRoot '..')
+try {
+  $oldVersion = (Get-Content VERSION -Raw).Trim()
+  if ($tag -notmatch '^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$' -or
+      ($tag.Split('.') | Where-Object { [int]$_ -gt 65535 }) -or
+      [version]$tag -le [version]$oldVersion) {
+    throw "Expected a version greater than $oldVersion with three unsigned 16-bit components."
+  }
+  if (-not $basetag) { $basetag = $oldVersion }
+  if ($updatelog) {
+    git rev-parse --verify "refs/tags/$basetag" | Out-Null
+    if ($LASTEXITCODE) { throw "Unknown base tag: $basetag" }
+  }
+  Set-Content VERSION $tag
+  xmake sync-version
+  if ($LASTEXITCODE) {
+    Set-Content VERSION $oldVersion
+    throw 'Could not sync the Cargo workspace version.'
+  }
+  update_xml -filePath 'update/appcast.xml' -tag $tag
+  update_xml -filePath 'update/testing-appcast.xml' -tag $tag
+  if ($updatelog) { update_changelog -new_tag $tag -old_tag $basetag }
 }
-Write-Host "Bumping version from $($old_version['str']) to $tag ..."
-# update xml files
-update_xml -filePath "update/appcast.xml" -tag "$tag";
-if ($?) { } else { faild_exit }
-update_xml -filePath "update/testing-appcast.xml" -tag "$tag";
-if ($?) { } else { faild_exit }
-# update bat files
-update_bat -filePath "build.bat" -tag "$tag";
-if ($?) { } else { faild_exit }
-update_bat -filePath "xbuild.bat" -tag "$tag";
-if ($?) { } else { faild_exit }
-#update CHANGELOG.md
-if ($updatelog) {
-  update_changelog -new_tag $tag -old_tag $basetag;
-  if ($?) { } else { faild_exit }
-  & git add CHANGELOG.md
-  Write-Host "CHANGELOG.md updated"
+finally {
+  Pop-Location
 }
-#commit changes and make a new tag
-$release_message = "chore(release): $tag :tada:"
-$release_tag = $tag
-& git add update/*.xml build.bat xbuild.bat
-& git commit --message $release_message
-& git tag --annotate $release_tag --message $release_message

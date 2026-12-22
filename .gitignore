@@ -2,7 +2,6 @@
 .clangd
 .xmake
 build
-msbuild
 compile_commands.json
 /output/Win32/*.exe
 /output/Win32/rime.dll
@@ -32,8 +31,6 @@ compile_commands.json
 /include/glog
 /include/rime*.h
 /ipch
-env.bat
-weasel.props
 *.log
 *.user
 *.suo
@@ -50,13 +47,16 @@ Thumbs.db
 *.VC.db
 release-notes.html
 *.7z
-RELEASE_CHANGELOG.md
 deps/
-arm64x_wrapper/*.o
-arm64x_wrapper/*.dll
-arm64x_wrapper/*.ime
-arm64x_wrapper/*.lib
-arm64x_wrapper/*.exp
 # Cargo workspace and pre-workspace build output
 /rust/target/
 /rust/*/target/
+
+# Local remnants of retired build paths and submodules.
+msbuild/
+/env.bat
+/weasel.props
+/librime/
+/plum/
+/output/WinSparkle.dll
+/output/Win32/WinSparkle.dll
