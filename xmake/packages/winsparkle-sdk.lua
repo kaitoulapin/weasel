@@ -1,0 +1,23 @@
+package("weasel-winsparkle-sdk")
+  set_description("Official WinSparkle SDK for Weasel")
+  set_homepage("https://winsparkle.org/")
+  set_license("MIT")
+  set_kind("library")
+  add_urls("https://github.com/vslavik/winsparkle/releases/download/v$(version)/WinSparkle-$(version).zip")
+  add_versions("0.9.4", "6037df37fc263bd1650a1c4949681a9d40ffe991d01f35892a406cb5d103c976")
+  add_links("WinSparkle")
+  on_install("windows|x86", "windows|x64", "windows|arm64", function(package)
+    local root = os.isdir("include") and "." or "WinSparkle-" .. package:version_str()
+    local platform = assert(({x86 = "Win32", x64 = "x64", arm64 = "ARM64"})[package:arch()])
+    local binaries = path.join(root, platform, "Release")
+    os.cp(path.join(root, "include"), package:installdir())
+    os.cp(path.join(binaries, "WinSparkle.lib"), package:installdir("lib"))
+    os.cp(path.join(binaries, "WinSparkle.dll"), package:installdir("bin"))
+    os.cp(path.join(root, "COPYING"), path.join(package:installdir("share"), "COPYING-WinSparkle.txt"))
+    os.cp(path.join(root, "COPYING.expat"), path.join(package:installdir("share"), "COPYING-WinSparkle-expat.txt"))
+  end)
+package_end()
+
+if is_arch("x86", "x64", "arm64") then
+  add_requires("weasel-winsparkle-sdk 0.9.4", {system = false, configs = {shared = true}})
+end

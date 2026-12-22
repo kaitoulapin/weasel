@@ -3,7 +3,7 @@
 function build(target, crate)
   import("lib.detect.find_tool")
   local cargo = assert(find_tool("cargo"), "install Rust with rustup (Cargo is required)")
-  import("windows_arch", {rootdir = path.join(os.projectdir(), "xmake")})
+  import("windows_arch", {rootdir = path.join(os.projectdir(), "xmake", "windows")})
   local triple = windows_arch.rust_triple(target:arch())
   local profile = is_mode("debug") and "dev" or "release"
   local profile_dir = profile == "dev" and "debug" or profile

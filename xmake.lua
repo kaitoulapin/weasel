@@ -25,7 +25,7 @@ else
   add_rules("weasel.boost-wide-serialization")
 end
 
-includes("xmake/packages.lua", "xmake/sync-version.lua", "xmake/installer.lua", "xmake/lint.lua", "xmake/plum.lua")
+includes("xmake/packages.lua", "xmake/version/sync-version.lua", "xmake/install/installer.lua", "xmake/lint/format.lua", "xmake/packages/plum.lua")
 add_cxflags("/utf-8 /MP /O2 /Oi /Gm- /EHsc /MT /GS /Gy /fp:precise /Zc:wchar_t /Zc:forScope /Zc:inline /external:W3 /Gd /TP")
 add_ldflags("/TLBID:1 /DYNAMICBASE /NXCOMPAT")
 
@@ -35,17 +35,17 @@ add_links("atls", "shell32", "advapi32", "gdi32", "user32", "uuid", "ole32")
 
 includes("WeaselIPC", "WeaselUI", "WeaselTSF")
 if is_arch("arm64") then
-  includes("xmake/arm64x.lua")
+  includes("xmake/windows/arm64x.lua")
 end
 
 if is_arch("x64", "x86", "arm64") then
-  includes("xmake/rust-style.lua", "xmake/config-cli.lua",
+  includes("xmake/rust/rust-style.lua", "xmake/rust/config-cli.lua",
            "test/TestRustStyle", "test/TestSystemTheme", "test/TestConfigMenu")
   includes("RimeWithWeasel", "WeaselIPCServer", "WeaselServer")
 end
 
 if is_arch("x64", "arm64") then
-  includes("xmake/config-ui.lua", "test/TestThemePreview")
+  includes("xmake/rust/config-ui.lua", "test/TestThemePreview")
 end
 
 if is_arch("x86") then
@@ -71,7 +71,7 @@ rule("subwin")
 
 rule("weasel.version")
   on_load(function(target)
-    local version = import("version", {rootdir = path.join(os.projectdir(), "xmake")})
+    local version = import("version", {rootdir = path.join(os.projectdir(), "xmake", "version")})
     target:add("defines", version.defines(os.projectdir()))
   end)
 rule_end()

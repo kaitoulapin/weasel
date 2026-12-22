@@ -35,6 +35,19 @@ xmake build weasel-config-test
 xmake build weasel-config-ui-test
 ```
 
+## Build script layout
+
+The root `xmake.lua` defines the project and includes the component targets.
+Supporting scripts are grouped by responsibility under `xmake/`:
+
+- `packages.lua` and `packages/`: dependency registration, SDK packages and
+  pinned Plum releases.
+- `install/`: installer orchestration and bundled input data.
+- `lint/`: formatting checks and fixes.
+- `rust/`: Cargo targets and native Rust linkage.
+- `version/`: project version and Cargo workspace version synchronization.
+- `windows/`: architecture handling, ARM64X forwarder and DPI manifest.
+
 ## Installer
 
 ```powershell

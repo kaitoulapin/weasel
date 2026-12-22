@@ -4,9 +4,9 @@ task("installer")
     import("core.base.option")
     import("lib.detect.find_tool")
     local root = os.projectdir()
-    import("version", {rootdir = path.join(root, "xmake")})
-    import("install_data", {rootdir = path.join(root, "xmake")})
-    import("plum_release", {rootdir = path.join(root, "xmake")})
+    import("version", {rootdir = path.join(root, "xmake", "version")})
+    import("install_data", {rootdir = path.join(root, "xmake", "install")})
+    import("plum_release", {rootdir = path.join(root, "xmake", "packages")})
 
     local nsis = option.get("makensis")
     if nsis then

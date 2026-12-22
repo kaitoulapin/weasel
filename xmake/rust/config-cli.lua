@@ -3,9 +3,9 @@
 rule("weasel.config-cli")
   on_build(function(target)
     import("lib.detect.find_tool")
-    import("version", {rootdir = path.join(os.projectdir(), "xmake")})
+    import("version", {rootdir = path.join(os.projectdir(), "xmake", "version")})
     local cargo = assert(find_tool("cargo"), "install Rust with rustup (Cargo is required)")
-    import("windows_arch", {rootdir = path.join(os.projectdir(), "xmake")})
+    import("windows_arch", {rootdir = path.join(os.projectdir(), "xmake", "windows")})
     local triple = windows_arch.rust_triple(target:arch())
     local profile = is_mode("debug") and "dev" or "release"
     local testing = target:name() == "weasel-config-test"
