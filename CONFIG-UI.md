@@ -8,18 +8,16 @@ It also includes the verified native plum-rs release (rime-install.exe)
 for the installed Windows architecture. **Get more schemes** opens its
 interactive package selection in a separate terminal. When it exits,
 Settings refreshes the scheme list without discarding unsaved selections.
-Enable new schemes and apply to deploy them. The legacy scheme dialog
-also opens the executable directly.
+Enable new schemes and apply to deploy them.
 For local development, xmake build rime-install downloads the selected
 architecture. 7-Zip is only a build-time tool for debug-symbol archives
 and installer verification; it is not needed by installed Weasel.
 The tray, TSF language-bar and Start menu Settings entries open the
 configuration panel directly, preserving the current page on activation.
 Input Schemes and Appearance entries in both menus open their respective
-pages. Dictionary entries open the Dictionaries page without starting
-WeaselDeployer. `WeaselDeployer.exe /dict` also opens that
-page, and other `/dict` subcommands are unchanged. Builds without Weasel
-Settings retain the original settings entry and do not offer the page-specific shortcuts.
+pages. Dictionary entries open the Dictionaries page directly. The old Deployer
+and its dialogs are retired. Local builds without Settings hide the unavailable
+settings entries.
 
 ```powershell
 xmake build weasel-config-ui
@@ -31,8 +29,8 @@ For the installed profile, place `weasel-config-ui.exe` beside the matching
 into the settings executable. Xmake stages the DLL and
 OpenCC data from its SDK and the bundled scheme installer from plum-rs.
 No configuration CLI executable is required: the UI links the
-`weasel-config` Rust library directly. An ordinary `xmake build` does not
-build the experimental GPUI application. Run the UI tests with
+`weasel-config` Rust library directly. Ordinary x64 `xmake build` also builds
+Settings. Run the UI tests with
 `xmake build weasel-config-ui-test`, which also builds the native preview.
 
 - **Maintenance:** redeploy and synchronize user data.

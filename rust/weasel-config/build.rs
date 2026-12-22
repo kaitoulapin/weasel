@@ -1,22 +1,11 @@
-use std::{env, fs, path::PathBuf};
+#[cfg(feature = "deploy-cli")]
+use std::env;
 
 #[path = "../version.rs"]
 mod version;
 
 fn main() {
     version::check();
-    // Native object contents are not fingerprinted by cargo rustc's
-    // -Clink-arg values. Xmake supplies the files that can change in place.
-    const LINK_INPUTS: &str = "WEASEL_DEPLOYER_LINK_INPUTS";
-    println!("cargo:rerun-if-env-changed={LINK_INPUTS}");
-    if let Some(manifest) = env::var_os(LINK_INPUTS) {
-        let manifest = PathBuf::from(manifest);
-        println!("cargo:rerun-if-changed={}", manifest.display());
-        let contents = fs::read_to_string(manifest).expect("read Deployer native link inputs");
-        for input in contents.lines() {
-            println!("cargo:rerun-if-changed={input}");
-        }
-    }
     #[cfg(feature = "deploy-cli")]
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         embed_cli_icon();
@@ -52,7 +41,6 @@ fn embed_cli_icon() {
         .set("ProductVersion", &version)
         .set_version_info(VersionInfo::FILEVERSION, fixed)
         .set_version_info(VersionInfo::PRODUCTVERSION, fixed)
-        // The compatibility EXE already has its own C++ resource script.
         .compile_for("weasel-config")
         .expect("could not compile the weasel-config icon");
 }

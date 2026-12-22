@@ -1,13 +1,7 @@
-pub(crate) mod cli;
-#[cfg(all(windows, feature = "config-api"))]
 pub(crate) mod configuration;
-#[cfg(all(windows, feature = "windows-ipc"))]
 pub(crate) mod ipc;
-#[cfg(all(windows, feature = "windows-ipc"))]
 pub(crate) mod maintenance;
-#[cfg(all(windows, feature = "windows-ipc"))]
 pub(crate) mod process;
-#[cfg(all(windows, feature = "config-api"))]
 pub(crate) mod profile;
 
 use std::path::PathBuf;
@@ -59,28 +53,6 @@ pub fn sync_user_data(runtime: &mut Deployer) -> Result<bool> {
     runtime.sync_user_data()
 }
 
-pub fn user_dictionaries(settings: Settings<'_>) -> Result<Vec<String>> {
-    open_for_dictionary(settings)?.user_dictionaries()
-}
-
 pub fn backup_user_dictionary(settings: Settings<'_>, name: &str) -> Result<PathBuf> {
     open_for_dictionary(settings)?.backup_user_dictionary(name)
-}
-
-pub enum Transfer<'a> {
-    Restore(&'a str),
-    Export { name: &'a str, file: &'a str },
-    Import { name: &'a str, file: &'a str },
-}
-
-pub fn transfer(settings: Settings<'_>, operation: Transfer<'_>) -> Result<Option<usize>> {
-    let mut deployer = open_for_dictionary(settings)?;
-    match operation {
-        Transfer::Restore(file) => {
-            deployer.restore_user_dictionary(file)?;
-            Ok(None)
-        }
-        Transfer::Export { name, file } => deployer.export_user_dictionary(name, file).map(Some),
-        Transfer::Import { name, file } => deployer.import_user_dictionary(name, file).map(Some),
-    }
 }

@@ -106,7 +106,10 @@ function Assert-InstalledCli([string]$Directory) {
 
 function Assert-SettingsShortcut([string]$Directory) {
   $configUI = Join-Path $Directory 'weasel-config-ui.exe'
-  if (!(Test-Path -LiteralPath $configUI)) { return }
+  if (!(Test-Path -LiteralPath $configUI)) { throw 'Settings UI was not installed.' }
+  if (Test-Path -LiteralPath (Join-Path $Directory 'WeaselDeployer.exe')) {
+    throw 'Retired Deployer was installed.'
+  }
 
   $programs = [Environment]::GetFolderPath('CommonPrograms')
   $shell = New-Object -ComObject WScript.Shell

@@ -33,13 +33,8 @@ struct ConfigMenuLaunch {
 inline std::optional<ConfigMenuLaunch> ResolveConfigMenuCommand(
     const std::filesystem::path& root,
     UINT command) {
-  if (!HasConfigUI(root)) {
-    // Keep settings available on packages without GPUI. Page-specific
-    // shortcuts are deliberately unavailable there.
-    if (command == ID_WEASELTRAY_SETTINGS)
-      return ConfigMenuLaunch{root / L"WeaselDeployer.exe", L""};
+  if (!HasConfigUI(root))
     return std::nullopt;
-  }
 
   const auto ui = ConfigUIPath(root);
   switch (command) {
@@ -56,14 +51,12 @@ inline std::optional<ConfigMenuLaunch> ResolveConfigMenuCommand(
   }
 }
 
-// The installer currently includes GPUI only on supported Windows systems.
-// Do not offer direct page shortcuts when the configuration panel is absent.
+// Local builds may omit the settings application; hide unusable entries.
 inline void PruneConfigMenu(HMENU menu, const std::filesystem::path& root) {
   if (HasConfigUI(root))
     return;
-  DeleteMenu(menu, ID_WEASELTRAY_INPUT_SCHEMES, MF_BYCOMMAND);
-  DeleteMenu(menu, ID_WEASELTRAY_APPEARANCE, MF_BYCOMMAND);
-  DeleteMenu(menu, ID_WEASELTRAY_DICT_MANAGEMENT, MF_BYCOMMAND);
+  for (const auto command : kConfigMenuCommands)
+    DeleteMenu(menu, command, MF_BYCOMMAND);
 }
 
 }  // namespace weasel

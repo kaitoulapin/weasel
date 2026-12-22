@@ -73,7 +73,7 @@ LangString LNKFORUPDATER ${LANG_TRADCHINESE} "【小狼毫】檢查新版本"
 LangString LNKFORSETUP ${LANG_TRADCHINESE} "【小狼毫】安裝選項"
 LangString LNKFORUNINSTALL ${LANG_TRADCHINESE} "卸載小狼毫"
 LangString CONFIRMATION ${LANG_TRADCHINESE} "安裝前，請先卸載舊版本的小狼毫。$\n$\n按下「確定」移除舊版本，按下「取消」放棄本次安裝。"
-LangString SYSTEMVERSIONNOTOK ${LANG_TRADCHINESE} "您的系统不被支持，最低系統要求:Windows 8.1!"
+LangString SYSTEMVERSIONNOTOK ${LANG_TRADCHINESE} "此版本僅支援 x64 Windows 11 或更新版本。"
 LangString AUTOCHKUPDATE ${LANG_TRADCHINESE} "自動檢查版本更新？"
 LangString DEPLOYFAILED ${LANG_TRADCHINESE} "部署失敗，請檢查安裝記錄並重試。"
 
@@ -91,7 +91,7 @@ LangString LNKFORUPDATER ${LANG_SIMPCHINESE} "【小狼毫】检查新版本"
 LangString LNKFORSETUP ${LANG_SIMPCHINESE} "【小狼毫】安装选项"
 LangString LNKFORUNINSTALL ${LANG_SIMPCHINESE} "卸载小狼毫"
 LangString CONFIRMATION ${LANG_SIMPCHINESE} '安装前，请先卸载旧版本的小狼毫。$\n$\n点击 "确定" 移除旧版本，或点击 "取消" 放弃本次安装。'
-LangString SYSTEMVERSIONNOTOK ${LANG_SIMPCHINESE} "您的系統不被支持，最低系统要求:Windows 8.1!"
+LangString SYSTEMVERSIONNOTOK ${LANG_SIMPCHINESE} "此版本仅支持 x64 Windows 11 或更新版本。"
 LangString AUTOCHKUPDATE ${LANG_SIMPCHINESE} "自动检查版本更新？"
 LangString DEPLOYFAILED ${LANG_SIMPCHINESE} "部署失败，请检查安装日志并重试。"
 
@@ -109,7 +109,7 @@ LangString LNKFORUPDATER ${LANG_ENGLISH} "Weasel Check for Updates"
 LangString LNKFORSETUP ${LANG_ENGLISH} "Weasel Installation Preference"
 LangString LNKFORUNINSTALL ${LANG_ENGLISH} "Uninstall Weasel"
 LangString CONFIRMATION ${LANG_ENGLISH} "Before installation, please uninstall the old version of Weasel.$\n$\nPress 'OK' to remove the old version, or 'Cancel' to abort installation."
-LangString SYSTEMVERSIONNOTOK ${LANG_ENGLISH} "Your system not supported, minimium system required: Windows 8.1!"
+LangString SYSTEMVERSIONNOTOK ${LANG_ENGLISH} "This release requires native x64 Windows 11 or later."
 LangString AUTOCHKUPDATE ${LANG_ENGLISH} "Automatically check for updates?"
 LangString DEPLOYFAILED ${LANG_ENGLISH} "Deployment failed. Check the installer log and retry."
 
@@ -126,8 +126,10 @@ LangString DEPLOYFAILED ${LANG_ENGLISH} "Deployment failed. Check the installer 
 !macroend
 
 Function .onInit
-  ; if not version >= 8.1, quit and MessageBox(if not silent)
-  ${IfNot} ${AtLeastWin8.1}
+  ; This branch ships only the new native x64 configuration interface.
+  ${IfNot} ${AtLeastWin11}
+  ${OrIfNot} ${IsNativeAMD64}
+    SetErrorLevel 1
     IfSilent toquit
     MessageBox MB_OK '$(SYSTEMVERSIONNOTOK)'
 toquit:
@@ -137,23 +139,7 @@ toquit:
   ReadRegStr $R0 HKLM "Software\Rime\Weasel" "InstallDir"
   StrCmp $R0 "" 0 skip
   ; The default installation directory
-  ; install x64 build for NativeARM64_WINDOWS11 and NativeAMD64_WINDOWS11
-  ${If} ${AtLeastWin11} ; Windows 11 and above
-    ${If} ${IsNativeARM64}
-      StrCpy $INSTDIR "$PROGRAMFILES64\Rime"
-    ${ElseIf} ${IsNativeAMD64}
-      StrCpy $INSTDIR "$PROGRAMFILES64\Rime"
-    ${Else}
-      StrCpy $INSTDIR "$PROGRAMFILES\Rime"
-    ${Endif}
-  ; install x64 build for NativeAMD64_BELLOW_WINDOWS11
-  ${Else} ; Windows 10 or bellow
-    ${If} ${IsNativeAMD64}
-      StrCpy $INSTDIR "$PROGRAMFILES64\Rime"
-    ${Else}
-      StrCpy $INSTDIR "$PROGRAMFILES\Rime"
-    ${Endif}
-  ${Endif}
+  StrCpy $INSTDIR "$PROGRAMFILES64\Rime"
 skip:
   ReadRegStr $R0 HKLM \
   "Software\Microsoft\Windows\CurrentVersion\Uninstall\Weasel" \
@@ -246,66 +232,16 @@ program_files:
   File "COPYING-WinSparkle.txt"
   File "COPYING-WinSparkle-expat.txt"
   SetOutPath $INSTDIR
-  ${If} ${IsNativeARM64}
-    File "plum-rs\arm64\rime-install.exe"
-  ${ElseIf} ${IsNativeAMD64}
-    File "plum-rs\x64\rime-install.exe"
-  ${Else}
-    File "plum-rs\x86\rime-install.exe"
-  ${EndIf}
+  File "rime-install.exe"
   File "start_service.bat"
   File "stop_service.bat"
   File "weasel.dll"
-  ${If} ${RunningX64}
-    File "weaselx64.dll"
-  ${EndIf}
-!ifdef WEASEL_ARM64
-  ${If} ${IsNativeARM64}
-!ifdef WEASEL_ARM32
-    File "weaselARM.dll"
-!endif
-    File "weaselARM64.dll"
-    File "weaselARM64X.dll"
-  ${EndIf}
-!endif
-  ; install x64 build for NativeARM64_WINDOWS11 and NativeAMD64_WINDOWS11
-  ${If} ${AtLeastWin11} ; Windows 11 and above
-    ${If} ${IsNativeARM64}
-      File "WeaselDeployer.exe"
-      File "weasel-config.exe"
-      File "WeaselServer.exe"
-      File "rime.dll"
-      File "WinSparkle.dll"
-    ${ElseIf} ${IsNativeAMD64}
-      File "weasel-config-ui.exe"
-      File "WeaselDeployer.exe"
-      File "weasel-config.exe"
-      File "WeaselServer.exe"
-      File "rime.dll"
-      File "WinSparkle.dll"
-    ${Else}
-      File "Win32\WeaselDeployer.exe"
-      File "Win32\weasel-config.exe"
-      File "Win32\WeaselServer.exe"
-      File "Win32\rime.dll"
-      File "Win32\WinSparkle.dll"
-    ${Endif}
-  ; install x64 build for NativeAMD64_BELLOW_WINDOWS11
-  ${Else} ; Windows 10 or bellow
-    ${If} ${IsNativeAMD64}
-      File "WeaselDeployer.exe"
-      File "weasel-config.exe"
-      File "WeaselServer.exe"
-      File "rime.dll"
-      File "WinSparkle.dll"
-    ${Else}
-      File "Win32\WeaselDeployer.exe"
-      File "Win32\weasel-config.exe"
-      File "Win32\WeaselServer.exe"
-      File "Win32\rime.dll"
-      File "Win32\WinSparkle.dll"
-    ${Endif}
-  ${Endif}
+  File "weaselx64.dll"
+  File "weasel-config-ui.exe"
+  File "weasel-config.exe"
+  File "WeaselServer.exe"
+  File "rime.dll"
+  File "WinSparkle.dll"
 
   File "WeaselSetup.exe"
   File "WeaselLanguageProfile.ps1"
@@ -388,23 +324,14 @@ Section "Start Menu Shortcuts"
   SetShellVarContext all
   CreateDirectory "$SMPROGRAMS\$(DISPLAYNAME)"
   CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORMANUAL).lnk" "$INSTDIR\docs\README.txt"
-  ${If} ${FileExists} "$INSTDIR\weasel-config-ui.exe"
-    SetOutPath $INSTDIR
-    CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSETTING).lnk" "$INSTDIR\weasel-config-ui.exe" "" "$INSTDIR\weasel-config-ui.exe" 0
-    ; All five actions are provided by Settings. Remove shortcuts from older installations.
-    Delete "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORDICT).lnk"
-    Delete "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSYNC).lnk"
-    Delete "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORDEPLOY).lnk"
-    Delete "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORUSERFOLDER).lnk"
-    Delete "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORAPPFOLDER).lnk"
-  ${Else}
-    ; Keep direct access on systems that do not ship the new Settings UI.
-    CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSETTING).lnk" "$INSTDIR\WeaselDeployer.exe" "" "$SYSDIR\shell32.dll" 21
-    CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSYNC).lnk" "$INSTDIR\weasel-config.exe" "sync" "$SYSDIR\shell32.dll" 26 SW_SHOWMINIMIZED
-    CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORDEPLOY).lnk" "$INSTDIR\weasel-config.exe" "deploy" "$SYSDIR\shell32.dll" 144 SW_SHOWMINIMIZED
-    CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORUSERFOLDER).lnk" "$INSTDIR\WeaselServer.exe" "/userdir" "$SYSDIR\shell32.dll" 126
-    CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORAPPFOLDER).lnk" "$INSTDIR\WeaselServer.exe" "/weaseldir" "$SYSDIR\shell32.dll" 19
-  ${EndIf}
+  SetOutPath $INSTDIR
+  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSETTING).lnk" "$INSTDIR\weasel-config-ui.exe" "" "$INSTDIR\weasel-config-ui.exe" 0
+  ; Remove obsolete shortcuts from earlier installations.
+  Delete "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORDICT).lnk"
+  Delete "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSYNC).lnk"
+  Delete "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORDEPLOY).lnk"
+  Delete "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORUSERFOLDER).lnk"
+  Delete "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORAPPFOLDER).lnk"
   CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSERVER).lnk" "$INSTDIR\WeaselServer.exe" "" "$INSTDIR\WeaselServer.exe" 0
   CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORUPDATER).lnk" "$INSTDIR\WeaselServer.exe" "/update" "$SYSDIR\shell32.dll" 13
   CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSETUP).lnk" "$INSTDIR\WeaselSetup.exe" "" "$SYSDIR\shell32.dll" 162

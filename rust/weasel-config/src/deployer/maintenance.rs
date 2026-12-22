@@ -2,13 +2,13 @@ use std::io;
 
 use super::{ipc::MaintenanceClient, process::Exclusive};
 
-// The two command IDs are pinned by the assertions against WeaselIPC.h.
+// Command IDs shared with the native server (see WeaselIPC.h).
 const ENTER: u32 = 0x8009;
 const LEAVE: u32 = 0x800a;
 const LOCK: windows_sys::core::PCWSTR = windows_sys::w!("WeaselDeployerMutex");
 
-// The C++ GUI and CLI share the legacy mutex so the existing server can
-// detect active maintenance before opening the user's databases.
+// Keep the server's maintenance mutex name: the server checks it before
+// opening the user's databases.
 pub struct Maintenance {
     lock: Option<Exclusive>,
     name: Vec<u16>,

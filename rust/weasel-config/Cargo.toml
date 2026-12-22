@@ -4,26 +4,12 @@ version.workspace = true
 edition = "2024"
 publish = false
 
-[lib]
-crate-type = ["staticlib", "rlib"]
-
 [features]
-windows-ipc = ["dep:windows-sys"]
-deployer-exe = ["windows-ipc", "windows-sys/Win32_System_Com"]
-deployer-atl-probe = ["deployer-exe"]
-config-api = ["windows-ipc", "dep:thiserror", "dep:weasel-core", "windows-sys/Win32_Globalization",
+config-api = ["dep:windows-sys", "dep:thiserror", "dep:weasel-core", "windows-sys/Win32_Globalization",
     "windows-sys/Win32_System_Registry", "windows-sys/Win32_System_WindowsProgramming",
     "windows-sys/Win32_System_Com", "windows-sys/Win32_UI_Shell", "windows-sys/Win32_UI_WindowsAndMessaging"]
 deploy-cli = ["config-api", "dep:clap", "dep:unicode-width", "dep:winresource",
     "windows-sys/Win32_System_Console"]
-
-[[bin]]
-name = "WeaselDeployer"
-path = "src/bin/weasel_deployer.rs"
-required-features = ["deployer-exe"]
-test = false
-bench = false
-doc = false
 
 [[bin]]
 name = "weasel-config"

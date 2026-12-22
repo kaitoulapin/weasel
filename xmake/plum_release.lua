@@ -36,14 +36,3 @@ function stage_one(cache, dest, arch)
         path.join(dest, "rime-install.exe"))
   os.cp(fetch(cache, license), path.join(dest, "COPYING-plum-rs.txt"))
 end
-
-function stage_all(cache, dest)
-  -- NSIS selects the corresponding native program at installation time.
-  local payload = path.join(dest, "plum-rs")
-  for _, arch in ipairs({"x86", "x64", "arm64"}) do
-    local dir = path.join(payload, arch)
-    os.mkdir(dir)
-    os.cp(fetch(cache, binaries[arch]), path.join(dir, "rime-install.exe"))
-  end
-  os.cp(fetch(cache, license), path.join(dest, "COPYING-plum-rs.txt"))
-end

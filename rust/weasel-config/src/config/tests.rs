@@ -4,6 +4,96 @@ use super::*;
 static RUNTIME_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[test]
+fn dictionary_roundtrip_and_sync_use_real_isolated_databases() {
+    let _runtime = RUNTIME_TEST.lock().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let shared = root.path().join("shared");
+    fs::create_dir(&shared).unwrap();
+    let sync = root.path().join("sync");
+    let make_profile = |id: &str| {
+        let user = root.path().join(id);
+        fs::create_dir(&user).unwrap();
+        let profile =
+            Profile::new(&shared, &user, &root.path().join("log"), "Weasel test").unwrap();
+        // Each installation has an independent user database, sharing only
+        // this disposable sync directory.
+        fs::write(
+            user.join("installation.yaml"),
+            format!(
+                "installation_id: {id}\nsync_dir: '{}'\nbackup_config_files: true\n",
+                sync.to_str().unwrap().replace('\\', "/")
+            ),
+        )
+        .unwrap();
+        (profile, user)
+    };
+    let (local, local_dir) = make_profile("local");
+    let (peer, _) = make_profile("peer");
+    let (restored, restored_dir) = make_profile("restored");
+    let name = "fixture";
+    let source = root.path().join("local.tsv");
+    let exported = root.path().join("exported.tsv");
+    let peer_file = root.path().join("peer.tsv");
+    let mut text = String::new();
+    for i in 0..20_000 {
+        use std::fmt::Write;
+        writeln!(text, "詞{i}\tcode{i}\t{}", i % 100 + 1).unwrap();
+    }
+    fs::write(&source, text).unwrap();
+    fs::write(&peer_file, "peer\tpeer\t1\n").unwrap();
+    assert_eq!(
+        import_dictionary(&local, name, source.to_str().unwrap()).unwrap(),
+        20_000
+    );
+    assert_eq!(read_dictionary_names(&local_dir).unwrap(), [name]);
+    assert_eq!(
+        export_dictionary(&local, name, exported.to_str().unwrap()).unwrap(),
+        20_000
+    );
+    let rows = |path: &Path| {
+        let value = fs::read_to_string(path).unwrap();
+        let mut rows = value
+            .lines()
+            .filter(|line| !line.starts_with('#') && !line.is_empty())
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        rows.sort_unstable();
+        rows
+    };
+    assert_eq!(rows(&source), rows(&exported));
+    let snapshot = backup_dictionary(&local, name).unwrap();
+    assert!(snapshot.is_file());
+    assert_eq!(snapshot, sync.join("local").join("fixture.userdb.txt"));
+    restore_dictionary(&restored, snapshot.to_str().unwrap()).unwrap();
+    assert_eq!(read_dictionary_names(&restored_dir).unwrap(), [name]);
+    assert_eq!(
+        export_dictionary(&restored, name, exported.to_str().unwrap()).unwrap(),
+        20_000
+    );
+    assert_eq!(rows(&source), rows(&exported));
+
+    assert_eq!(
+        import_dictionary(&peer, name, peer_file.to_str().unwrap()).unwrap(),
+        1
+    );
+    assert!(backup_dictionary(&peer, name).unwrap().is_file());
+    fs::write(local_dir.join("weasel.custom.yaml"), "patch: {}\n").unwrap();
+    sync_profile(&local).unwrap();
+    assert_eq!(
+        export_dictionary(&local, name, exported.to_str().unwrap()).unwrap(),
+        20_001
+    );
+    let mut expected = rows(&source);
+    expected.extend(rows(&peer_file));
+    expected.sort_unstable();
+    assert_eq!(rows(&exported), expected);
+    assert_eq!(
+        fs::read_to_string(sync.join("local/weasel.custom.yaml")).unwrap(),
+        "patch: {}\n"
+    );
+}
+
+#[test]
 fn operates_on_typed_configuration_in_an_isolated_profile() {
     let _runtime = RUNTIME_TEST.lock().unwrap();
     // Use unique local IPC names. The test never contacts the running Weasel.

@@ -76,10 +76,9 @@ rule("weasel.config-ui")
   end)
 rule_end()
 
--- Keep GPUI out of ordinary Weasel builds.
+-- The settings UI is part of the ordinary x64 build.
 target("weasel-config-ui")
   set_kind("phony")
-  set_default(false)
   add_deps("WeaselThemePreview", "rime-install")
   add_packages("weasel-librime-sdk")
   add_rules("weasel.stage-rime-runtime", "weasel.config-ui")

@@ -6,13 +6,12 @@ spawn programs or interpret command output. Call it off the UI thread. The
 library resolves the installed profile on demand and holds the maintenance
 locks through librime shutdown and server resume.
 
-This internal crate also owns the maintenance IPC and Rust
-entry points for WeaselDeployer.exe and weasel-config.exe. The legacy dialogs
-and Win32 resources remain in the top-level WeaselDeployer directory.
+This internal crate also owns the maintenance IPC and the weasel-config.exe
+entry point. Settings links the library directly.
 
 See ../../CONFIG-CLI.md for commands and Xmake build instructions.
 
-The crate currently expects the local librime-rs-xbuild checkout beside the
-Weasel repository. Xmake supplies its librime SDK to Cargo so that the native
+The crate uses the published rime-api-xbuild package.
+Xmake supplies its librime SDK to Cargo so that the native
 and Rust targets use the same DLL. The separate weasel-core crate owns style
 resolution and does not depend on librime.

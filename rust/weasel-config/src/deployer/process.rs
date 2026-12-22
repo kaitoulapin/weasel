@@ -1,13 +1,10 @@
 use std::io;
-#[cfg(any(feature = "deployer-exe", feature = "config-api"))]
 use std::marker::PhantomData;
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::ptr::null;
-#[cfg(any(feature = "deployer-exe", feature = "config-api"))]
 use std::rc::Rc;
 
 use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
-#[cfg(any(feature = "deployer-exe", feature = "config-api"))]
 use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::core::PCWSTR;
@@ -15,10 +12,8 @@ use windows_sys::core::PCWSTR;
 const INSTANCE_NAME: PCWSTR = windows_sys::w!("WeaselDeployerExclusiveMutex");
 
 /// One successful COM initialization on this thread, including S_FALSE.
-#[cfg(any(feature = "deployer-exe", feature = "config-api"))]
 pub struct Sta(PhantomData<Rc<()>>);
 
-#[cfg(any(feature = "deployer-exe", feature = "config-api"))]
 impl Sta {
     pub fn new() -> Result<Self, i32> {
         // SAFETY: the first argument is reserved and must be null.
@@ -30,7 +25,6 @@ impl Sta {
     }
 }
 
-#[cfg(any(feature = "deployer-exe", feature = "config-api"))]
 impl Drop for Sta {
     fn drop(&mut self) {
         // SAFETY: construction succeeded, and the guard cannot move threads.
@@ -38,7 +32,7 @@ impl Drop for Sta {
     }
 }
 
-/// Presence of the legacy single-instance object for this process.
+/// Exclusive configuration operation lock shared by the CLI and UI.
 pub struct Exclusive {
     _handle: OwnedHandle,
 }
@@ -72,11 +66,9 @@ impl Exclusive {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(any(feature = "deployer-exe", feature = "config-api"))]
     use windows_sys::Win32::System::Com::COINIT_MULTITHREADED;
 
     #[test]
-    #[cfg(any(feature = "deployer-exe", feature = "config-api"))]
     fn successful_sta_calls_balance_including_s_false() {
         std::thread::spawn(|| {
             let first = Sta::new().expect("initialize STA");

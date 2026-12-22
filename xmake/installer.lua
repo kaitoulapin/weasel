@@ -54,16 +54,10 @@ task("installer")
       xmake(target and {"build", target} or {"build"})
     end
 
-    local arm64 = option.get("arm64")
-    local arm32 = option.get("arm32")
-    assert(not arm32 or arm64, "--arm32 requires --arm64")
-    if arm32 then build("arm", "WeaselTSF") end
-    if arm64 then
-      build("arm64", "WeaselARM64X")
-    end
-    build("x86")
+    -- x86 TSF is still needed by 32-bit applications; Setup is also x86.
+    build("x86", "WeaselTSF")
+    xmake({"build", "WeaselSetup"})
     build("x64")
-    xmake({"build", "weasel-config-ui"})
 
     local vars = {}
     for _, define in ipairs(version.defines(root)) do
@@ -95,20 +89,13 @@ task("installer")
           "weasel.dll", "weaselx64.dll", "weasel-config-ui.exe"}) do
           copy(file)
         end
-        for _, prefix in ipairs({"", "Win32/"}) do
-          for _, file in ipairs({"WeaselDeployer.exe", "WeaselServer.exe", "weasel-config.exe", "rime.dll", "WinSparkle.dll"}) do
-            copy(prefix .. file)
-          end
+        for _, file in ipairs({"WeaselServer.exe", "weasel-config.exe", "rime.dll", "WinSparkle.dll"}) do
+          copy(file)
         end
-        if arm64 then
-          copy("weaselARM64.dll")
-          copy("weaselARM64X.dll")
-        end
-        if arm32 then copy("weaselARM.dll") end
         os.cp(path.join(output, "data", "opencc"), path.join(dest, "data"))
         assert(os.isfile(path.join(dest, "data", "opencc", "s2t.json")), "missing OpenCC data")
         install_data.stage(path.join(root, "build", "installer-sources"), dest)
-        plum_release.stage_all(path.join(root, "build", "installer-sources"), dest)
+        plum_release.stage_one(path.join(root, "build", "installer-sources"), dest, "x64")
         os.cp(path.join(root, "LICENSE.txt"), dest)
         os.cp(path.join(root, "README.md"), path.join(dest, "README.txt"))
         os.mkdir(path.join(staging, "resource"))
@@ -117,16 +104,11 @@ task("installer")
 
         local args = {"/V2", "/DWEASEL_VERSION=" .. version.base(root),
           "/DWEASEL_BUILD=" .. vars.VERSION_BUILD, "/DPRODUCT_VERSION=" .. vars.PRODUCT_VERSION}
-        if arm64 then table.insert(args, "/DWEASEL_ARM64") end
-        if arm32 then table.insert(args, "/DWEASEL_ARM32") end
         table.insert(args, path.join(dest, "install.nsi"))
         os.vrunv(nsis, args)
 
         local pdbs = {"weasel.pdb", "weaselx64.pdb", "WeaselSetup.pdb",
-          "WeaselDeployer.pdb", "WeaselServer.pdb", "weasel-config-ui.pdb", "weasel-config.pdb",
-          "Win32/WeaselDeployer.pdb", "Win32/WeaselServer.pdb", "Win32/weasel-config.pdb"}
-        if arm64 then table.insert(pdbs, "weaselARM64.pdb") end
-        if arm32 then table.insert(pdbs, "weaselARM.pdb") end
+          "WeaselServer.pdb", "weasel-config-ui.pdb", "weasel-config.pdb"}
         for _, file in ipairs(pdbs) do copy(file) end
         os.vrunv(sevenzip, table.join({"a", "-t7z", path.join(staging, symbols)}, pdbs),
           {curdir = dest})
@@ -145,8 +127,6 @@ task("installer")
     options = {
       {nil, "makensis", "kv", nil, "Path to makensis.exe."},
       {nil, "sevenzip", "kv", nil, "Path to the build-time 7z.exe."},
-      {nil, "arm64", "k", nil, "Include ARM64 and ARM64X TSF DLLs."},
-      {nil, "arm32", "k", nil, "Also include the legacy ARM TSF DLL (requires --arm64)."}
     }
   }
 task_end()

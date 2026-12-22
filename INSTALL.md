@@ -8,7 +8,7 @@ submodules or manually staged Boost/librime SDK are required.
 - Git and Xmake 3.1.3 or newer.
 - MSVC Build Tools with Desktop C++, a Windows SDK, and ATL for each target
   architecture. Xmake locates the toolchain; no Developer Command Prompt is required.
-- Stable Rust with Cargo. For the x86 build or installer, run:
+- Stable Rust with Cargo. An optional full x86 developer build also needs
   `rustup target add i686-pc-windows-msvc`.
 - NSIS (only for packaging) and clang-format 18/rustfmt (only for formatting).
 
@@ -21,7 +21,6 @@ Boost tree for the configured architecture.
 ```powershell
 xmake f -p windows -a x64 --toolchain=msvc -m release -y
 xmake build
-xmake build weasel-config-ui
 ```
 
 Targets stage the executables in `output/` (x86 applications in `output/Win32/`).
@@ -31,8 +30,8 @@ with `xmake project -k compile_commands`; use `xmake clean` to clean build outpu
 ```powershell
 xmake lint
 xmake lint --fix
-xmake build TestRustDeployer
-xmake run TestRustDeployer
+xmake build weasel-config-test
+xmake build weasel-config-ui-test
 ```
 
 ## Installer
@@ -43,12 +42,12 @@ xmake installer
 xmake installer --makensis=C:/tools/nsis/makensis.exe
 ```
 
-This builds Release for x86 and x64, builds Config UI, stages the pinned input
+This builds Release for x64 (including Config UI) and the x86 TSF/Setup targets, stages the pinned input
 schemes and OpenCC data, and writes the installer and PDB archive under
 `output/archives/`. It does not stop or modify the installed input method.
-The installer ignores a single-architecture BOOST_ROOT override and uses Xrepo. NSIS only assembles the package. On ARM64 Windows, use an installer built with
-`xmake installer --arm64`; that option also requires ARM64/ARM64EC C++ tools
-and ARM64 ATL. Use `--arm32` as well if the legacy ARM TSF DLL is needed.
+The installer ignores a single-architecture BOOST_ROOT override and uses Xrepo.
+NSIS only assembles the package. This branch currently packages native x64
+Windows 11 or later; other platforms are deferred.
 
 Change the base version in `VERSION`, then run `xmake sync-version` to update
 the Cargo workspace. Git history supplies the executable/installer build number.

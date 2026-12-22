@@ -111,9 +111,8 @@ server and rime.dll. The tray and TSF menu deployment and synchronization
 actions, and redeployment after changing installation options, start the CLI
 directly without opening a console. All installations, including upgrades and
 silent installs, deploy directly with the same CLI. No scheme or theme wizard
-runs; users can configure them separately in Settings. The old /install
-command also performs deployment only. The original configuration dialogs
-remain available on explicit request for packages without GPUI.
+runs; users can configure them separately in Settings. The former Deployer
+and its legacy slash commands have been retired.
 
 
 For a release, edit VERSION at the repository root and run xmake sync-version
@@ -121,10 +120,9 @@ to update the internal Cargo packages and rust/Cargo.lock. Normal builds
 reject version drift and do not rewrite the manifest. Xmake adds the Git
 build count and revision to the EXE version, not to the Cargo package version.
 
-The Rust implementation and both Rust executable entry points live in
-rust/weasel-config. The C++ dialogs and their resources still live in
-WeaselDeployer. rust/weasel-core contains the shared style logic; building
-that crate alone does not link librime or build either executable.
+The Rust configuration library and CLI entry point live in rust/weasel-config.
+The Settings UI uses the same library directly. rust/weasel-core contains the
+shared style logic; building that crate alone does not link librime.
 
 Run the workspace tests (with a matching librime SDK available to Cargo):
 

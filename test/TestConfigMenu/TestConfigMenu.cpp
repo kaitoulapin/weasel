@@ -1,11 +1,17 @@
 #include <WeaselConfigMenu.h>
 #include <WeaselConfigCli.h>
+#include <WeaselIPC.h>
+#include <WeaselIPCData.h>
 #include <fstream>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
 
 namespace {
+
+static_assert(sizeof(weasel::PipeMessage) == 12);
+static_assert(WEASEL_IPC_START_MAINTENANCE == 0x8009);
+static_assert(WEASEL_IPC_END_MAINTENANCE == 0x800a);
 
 void Check(bool condition, const char* message) {
   if (!condition)
@@ -22,10 +28,7 @@ void CheckMenu(HMENU menu, const std::filesystem::path& missing_root) {
           "configuration entries must be first, in page order");
   }
   weasel::PruneConfigMenu(popup, missing_root);
-  Check(GetMenuItemID(popup, 0) == ID_WEASELTRAY_SETTINGS,
-        "settings must remain available without GPUI");
-  for (const auto id : {ID_WEASELTRAY_INPUT_SCHEMES, ID_WEASELTRAY_APPEARANCE,
-                        ID_WEASELTRAY_DICT_MANAGEMENT}) {
+  for (const auto id : weasel::kConfigMenuCommands) {
     Check(GetMenuState(popup, id, MF_BYCOMMAND) == UINT(-1),
           "unavailable GPUI page shortcut was not removed");
   }
@@ -99,13 +102,9 @@ void CheckMaintenanceRoutes(const std::filesystem::path& root,
 }
 
 void CheckLaunchRoutes(const std::filesystem::path& root) {
-  const auto old =
-      weasel::ResolveConfigMenuCommand(root, ID_WEASELTRAY_SETTINGS);
-  Check(old && old->executable == root / L"WeaselDeployer.exe" &&
-            old->arguments.empty(),
-        "legacy settings route missing without GPUI");
-  Check(!weasel::ResolveConfigMenuCommand(root, ID_WEASELTRAY_INPUT_SCHEMES),
-        "input schemes must be unavailable without GPUI");
+  for (const auto id : weasel::kConfigMenuCommands)
+    Check(!weasel::ResolveConfigMenuCommand(root, id),
+          "configuration entry must be unavailable without GPUI");
   std::ofstream(weasel::ConfigUIPath(root)) << "fixture, never executed";
   const std::array<const wchar_t*, 4> arguments{
       L"", L"--page schemes", L"--page themes", L"--page dictionaries"};

@@ -73,13 +73,7 @@ impl Config {
     }
 
     pub fn sync(self) -> Result<()> {
-        self.run(|profile| {
-            let mut runtime = deployer::open(profile.settings()?)?;
-            if !deployer::sync_user_data(&mut runtime)? {
-                return Err(Error::SyncNotStarted);
-            }
-            Ok(())
-        })
+        self.run(sync_profile)
     }
 
     pub fn schemes(self) -> Result<SchemaSelection> {
@@ -181,31 +175,22 @@ impl Config {
     }
 
     pub fn backup(self, name: &str) -> Result<PathBuf> {
-        self.run(|profile| Ok(deployer::backup_user_dictionary(profile.settings()?, name)?))
+        self.run(|profile| backup_dictionary(profile, name))
     }
 
     pub fn restore(self, path: &Path) -> Result<()> {
         let file = utf8_path(path)?;
-        self.run(|profile| {
-            deployer::transfer(profile.settings()?, deployer::Transfer::Restore(file))?;
-            Ok(())
-        })
+        self.run(|profile| restore_dictionary(profile, file))
     }
 
     pub fn export(self, name: &str, path: &Path) -> Result<usize> {
         let file = utf8_path(path)?;
-        self.run(|profile| {
-            let mut runtime = deployer::open_for_dictionary(profile.settings()?)?;
-            Ok(runtime.export_user_dictionary(name, file)?)
-        })
+        self.run(|profile| export_dictionary(profile, name, file))
     }
 
     pub fn import(self, name: &str, path: &Path) -> Result<usize> {
         let file = utf8_path(path)?;
-        self.run(|profile| {
-            let mut runtime = deployer::open_for_dictionary(profile.settings()?)?;
-            Ok(runtime.import_user_dictionary(name, file)?)
-        })
+        self.run(|profile| import_dictionary(profile, name, file))
     }
 
     // Levers' switcher load only reads configuration files. Holding the
@@ -281,6 +266,31 @@ fn utf8_path(path: &Path) -> Result<&str> {
 fn deploy(profile: &Profile) -> Result<()> {
     deployer::deploy_workspace(&mut deployer::open(profile.settings()?)?)?;
     Ok(())
+}
+
+fn sync_profile(profile: &Profile) -> Result<()> {
+    let mut runtime = deployer::open(profile.settings()?)?;
+    if !deployer::sync_user_data(&mut runtime)? {
+        return Err(Error::SyncNotStarted);
+    }
+    Ok(())
+}
+
+fn backup_dictionary(profile: &Profile, name: &str) -> Result<PathBuf> {
+    Ok(deployer::backup_user_dictionary(profile.settings()?, name)?)
+}
+
+fn restore_dictionary(profile: &Profile, file: &str) -> Result<()> {
+    deployer::open_for_dictionary(profile.settings()?)?.restore_user_dictionary(file)?;
+    Ok(())
+}
+
+fn export_dictionary(profile: &Profile, name: &str, file: &str) -> Result<usize> {
+    Ok(deployer::open_for_dictionary(profile.settings()?)?.export_user_dictionary(name, file)?)
+}
+
+fn import_dictionary(profile: &Profile, name: &str, file: &str) -> Result<usize> {
+    Ok(deployer::open_for_dictionary(profile.settings()?)?.import_user_dictionary(name, file)?)
 }
 
 fn plum_command(root: &Path, user_dir: &Path) -> io::Result<Command> {

@@ -18,11 +18,8 @@ namespace fs = std::filesystem;
 class WeaselServerApp {
  public:
   static bool execute(const fs::path& cmd, const std::wstring& args) {
-    const int show = cmd.filename().wstring() == L"WeaselDeployer.exe"
-                         ? SW_HIDE
-                         : SW_SHOWNORMAL;
     return (uintptr_t)ShellExecuteW(NULL, NULL, cmd.c_str(), args.c_str(), NULL,
-                                    show) > 32;
+                                    SW_SHOWNORMAL) > 32;
   }
 
   static bool explore(const fs::path& path) {
@@ -51,7 +48,6 @@ class WeaselServerApp {
     win_sparkle_check_update_with_ui();
     return true;
   }
-
 
   static fs::path install_dir() {
     WCHAR exe_path[MAX_PATH] = {0};

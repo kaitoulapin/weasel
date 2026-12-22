@@ -6,11 +6,6 @@ on:
     tags: ['[0-9]+.*']
   pull_request:
   workflow_dispatch:
-    inputs:
-      arm64:
-        description: Include ARM64/ARM64X TSF DLLs
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -44,17 +39,10 @@ jobs:
       - name: Install build tools
         shell: pwsh
         run: |
-          rustup target add i686-pc-windows-msvc --toolchain stable
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           choco install nsis -y --no-progress
       - name: Build installer and debug symbols
         shell: pwsh
-        env:
-          ARM64: ${{ inputs.arm64 || 'false' }}
-        run: |
-          if ($env:ARM64 -eq 'true') { xmake installer --arm64 }
-          else { xmake installer }
-          exit $LASTEXITCODE
+        run: xmake installer
       - name: Test response parser
         shell: pwsh
         run: |
@@ -63,12 +51,16 @@ jobs:
           xmake build TestResponseParser
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           xmake run TestResponseParser
-      - name: Test Deployer and theme behavior
+      - name: Test configuration and theme behavior
         shell: pwsh
         run: |
           xmake f -a x64 -m release -y
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($target in 'TestRustDeployer','TestRustStyle','TestSystemTheme','TestDeployerAtl','TestThemePreview','TestConfigMenu') {
+          foreach ($target in 'weasel-config-test','weasel-config-ui-test') {
+            xmake build $target
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          foreach ($target in 'TestRustStyle','TestSystemTheme','TestThemePreview','TestConfigMenu') {
             xmake build $target
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             xmake run $target
