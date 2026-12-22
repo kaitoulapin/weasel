@@ -14,6 +14,8 @@ mod localization;
 #[cfg(windows)]
 mod scrollbar;
 #[cfg(windows)]
+mod toggle;
+#[cfg(windows)]
 mod view;
 
 #[cfg(windows)]

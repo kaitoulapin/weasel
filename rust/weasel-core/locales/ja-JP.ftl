@@ -221,3 +221,6 @@ preferences-language = 表示言語
 preferences-language-description = 設定アプリを再起動すると反映されます。
 preferences-language-system = システムに従う
 preferences-language-saved = 表示言語を保存しました。アプリを再起動してください。
+preferences-update-checks = 更新を自動的に確認する
+preferences-update-description = Weasel を再起動すると反映されます。
+preferences-update-saved = 更新設定を保存しました。Weasel を再起動してください。

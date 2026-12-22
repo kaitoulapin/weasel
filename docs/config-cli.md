@@ -47,6 +47,9 @@ weasel-config language get
 weasel-config language effective
 weasel-config language set <system|en-US|zh-Hans|zh-Hant|ja-JP|ko-KR>
 weasel-config language reset
+weasel-config update status
+weasel-config update enable
+weasel-config update disable
 weasel-config profile list
 weasel-config profile enable [--language hans|hant|hongkong|macau|singapore]
 weasel-config profile disable [--remove-language]
@@ -117,6 +120,11 @@ to see the new language. Japanese and Korean apply to Config UI; native
 Windows resources still only have English and Chinese translations.
 These commands do not register TSF components, elevate permissions, or
 change Windows' own display language.
+
+Automatic update checks use the existing WinSparkle per-user preference.
+`update status` prints `enabled` or `disabled`; `enable` and `disable` save
+the preference without downloading updates or entering maintenance mode.
+Restart WeaselServer to apply the new setting.
 
 System-level TSF registration is exposed through the configuration CLI:
 

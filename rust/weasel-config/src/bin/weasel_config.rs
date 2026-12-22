@@ -74,6 +74,11 @@ enum Action {
         #[command(subcommand)]
         command: DisplayLanguage,
     },
+    /// Configure automatic update checks for the current user.
+    Update {
+        #[command(subcommand)]
+        command: UpdateCommand,
+    },
     /// Inspect or manage Windows input profiles for the current user.
     Profile {
         #[command(subcommand)]
@@ -310,6 +315,16 @@ enum UserDirectory {
     Set { path: PathBuf },
     /// Use the default APPDATA directory. Restart WeaselServer afterward.
     Reset,
+}
+
+#[derive(Subcommand)]
+enum UpdateCommand {
+    /// Print the saved update preference (enabled or disabled).
+    Status,
+    /// Enable automatic update checks. Restart WeaselServer to apply.
+    Enable,
+    /// Disable automatic update checks. Restart WeaselServer to apply.
+    Disable,
 }
 
 #[derive(Subcommand)]
@@ -751,6 +766,19 @@ fn run_operation(
             }
             DisplayLanguage::Reset => preferences::set_display_language(None)?,
         },
+        Action::Update { command } => match command {
+            UpdateCommand::Status => writeln!(
+                out,
+                "{}",
+                if preferences::automatic_update_checks()? {
+                    "enabled"
+                } else {
+                    "disabled"
+                }
+            )?,
+            UpdateCommand::Enable => preferences::set_automatic_update_checks(true)?,
+            UpdateCommand::Disable => preferences::set_automatic_update_checks(false)?,
+        },
         Action::Profile { command } => {
             let operation = match command {
                 ProfileCommand::Install { .. } | ProfileCommand::Uninstall { .. } => {
@@ -948,6 +976,33 @@ mod tests {
             Cli::try_parse_from(["weasel-config", "setup", "install", "--language", "unknown"])
                 .is_err()
         );
+    }
+
+    #[test]
+    fn automatic_updates_cli_has_explicit_status_enable_and_disable_commands() {
+        for verb in ["status", "enable", "disable"] {
+            let cli = Cli::try_parse_from(["weasel-config", "update", verb]).unwrap();
+            assert!(matches!(
+                (verb, cli.command),
+                (
+                    "status",
+                    Action::Update {
+                        command: UpdateCommand::Status
+                    }
+                ) | (
+                    "enable",
+                    Action::Update {
+                        command: UpdateCommand::Enable
+                    }
+                ) | (
+                    "disable",
+                    Action::Update {
+                        command: UpdateCommand::Disable
+                    }
+                )
+            ));
+        }
+        assert!(Cli::try_parse_from(["weasel-config", "update", "toggle"]).is_err());
     }
 
     #[test]

@@ -221,3 +221,6 @@ preferences-language = 显示语言
 preferences-language-description = 重启设置应用后生效。
 preferences-language-system = 跟随系统
 preferences-language-saved = 显示语言已保存，重启应用后生效。
+preferences-update-checks = 自动检查更新
+preferences-update-description = 重启小狼毫后生效。
+preferences-update-saved = 更新设置已保存，重启小狼毫后生效。

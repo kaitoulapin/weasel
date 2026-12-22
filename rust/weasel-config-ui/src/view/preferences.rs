@@ -5,6 +5,7 @@ use crate::{
     appearance::Palette,
     dropdown::{Choice, Dropdown, KeyAction},
     localization::tr,
+    toggle::{ToggleVisual, fluent_toggle},
 };
 use gpui::{Context, FontWeight, Window, div, prelude::*, px};
 use std::path::PathBuf;
@@ -33,6 +34,7 @@ fn language_label(language: Option<UiLanguage>) -> String {
 pub(super) struct PreferenceSnapshot {
     pub(super) directory: PathBuf,
     pub(super) language: Option<UiLanguage>,
+    pub(super) update_checks: bool,
 }
 
 impl PreferenceSnapshot {
@@ -40,6 +42,7 @@ impl PreferenceSnapshot {
         Ok(Self {
             directory: preferences::user_dir()?,
             language: preferences::display_language()?,
+            update_checks: preferences::automatic_update_checks()?,
         })
     }
 }
@@ -84,6 +87,27 @@ impl Settings {
         }
         self.preferences.dropdown.close();
         self.report = Some(Ok(tr("preferences-language-saved")));
+    }
+
+    pub(super) fn update_checks_changed(&mut self, enabled: bool) {
+        if let Some(snapshot) = &mut self.preferences.snapshot {
+            snapshot.update_checks = enabled;
+        }
+        self.report = Some(Ok(tr("preferences-update-saved")));
+    }
+
+    fn toggle_update_checks(&mut self, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        let Some(snapshot) = &self.preferences.snapshot else {
+            return;
+        };
+        let enabled = !snapshot.update_checks;
+        self.run(cx, move |_| {
+            preferences::set_automatic_update_checks(enabled)?;
+            Ok(Update::AutomaticUpdateChecks(enabled))
+        });
     }
 
     fn choose_user_directory(&mut self, window: &Window, cx: &mut Context<Self>) {
@@ -350,7 +374,40 @@ impl Settings {
                     ),
             )
             .child(self.language_trigger(prefs.language, p, cx));
-        content.child(language)
+        let automatic_updates = card(p)
+            .child(fluent_icon("\u{e777}"))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(tr("preferences-update-checks"))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(p.muted)
+                            .whitespace_normal()
+                            .child(tr("preferences-update-description")),
+                    ),
+            )
+            .child(fluent_toggle(
+                "preferences-update-checks",
+                ToggleVisual {
+                    label: tr("preferences-update-checks"),
+                    status: tr(if prefs.update_checks {
+                        "style-choice-true"
+                    } else {
+                        "style-choice-false"
+                    }),
+                    checked: Some(prefs.update_checks),
+                    enabled: !self.busy,
+                },
+                p,
+                Self::toggle_update_checks,
+                cx,
+            ));
+        content.child(language).child(automatic_updates)
     }
 }
 

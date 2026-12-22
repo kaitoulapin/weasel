@@ -1,4 +1,5 @@
 use crate::dropdown::{Choice, Dropdown, KeyAction};
+use crate::toggle::{ToggleVisual, fluent_toggle};
 use gpui::{AnyElement, FocusHandle, KeyDownEvent};
 use weasel_config::{GlobalStyleEdit, StyleField, StyleKind, style_fields};
 
@@ -57,78 +58,38 @@ fn boolean_switch(
     cx: &Context<ThemeEditor>,
 ) -> impl IntoElement {
     let checked = boolean_state(value);
-    let on = checked == Some(true);
     let status = match checked {
         Some(true) => choice_label("true"),
         Some(false) => choice_label("false"),
         None if value.is_empty() => tr("theme-color-inherited"),
         None => tr("style-value-invalid"),
     };
-    let (track, border, thumb) = if busy {
-        (p.disabled_fill, p.disabled_outline, p.disabled_text)
-    } else if on {
-        (p.accent, p.accent, p.on_accent)
-    } else {
-        (p.surface, p.muted, p.muted)
-    };
-    div()
-        .flex()
-        .items_center()
-        .flex_none()
-        .gap_3()
-        .child(
-            div()
-                .text_sm()
-                .text_color(if busy { p.disabled_text } else { p.fg })
-                .child(status.clone()),
-        )
-        .child(
-            div()
-                .id("global-style-switch")
-                .accessibility_id("global-style-switch")
-                .role(gpui::Role::Switch)
-                .aria_label(format!("{} ({status})", field_label(field.key)))
-                .aria_toggled(match checked {
-                    Some(true) => gpui::Toggled::True,
-                    Some(false) => gpui::Toggled::False,
-                    None => gpui::Toggled::Mixed,
-                })
-                .w(px(40.))
-                .h(px(20.))
-                .flex_none()
-                .flex()
-                .items_center()
-                .px(px(3.))
-                .rounded_full()
-                .border_1()
-                .border_color(border)
-                .bg(track)
-                .when(on, |el| el.justify_end())
-                .when(checked.is_none(), |el| el.justify_center())
-                .when(!busy, |el| {
-                    el.focusable()
-                        .tab_stop(true)
-                        .focus_visible(|style| style.border_color(p.fg))
-                        .cursor_pointer()
-                        .when(!on, |el| el.hover(|style| style.bg(p.hover)))
-                        .on_click(cx.listener(|state, _, _, cx| {
-                            if !state.busy
-                                && state.global_mode
-                                && state
-                                    .style
-                                    .field()
-                                    .is_some_and(|field| field.kind == StyleKind::Boolean)
-                            {
-                                let next = next_boolean_value(state.style.input.value());
-                                state.style.set_value(next.into());
-                                state.preview_pending = true;
-                                state.error = None;
-                                cx.notify();
-                            }
-                        }))
-                })
-                .child(div().size(px(12.)).rounded_full().bg(thumb)),
-        )
+    fluent_toggle(
+        "global-style-switch",
+        ToggleVisual {
+            label: field_label(field.key),
+            status,
+            checked,
+            enabled: !busy,
+        },
+        p,
+        |state, cx| {
+            if !state.busy
+                && state.global_mode
+                && state
+                    .style
+                    .field()
+                    .is_some_and(|field| field.kind == StyleKind::Boolean)
+            {
+                let next = next_boolean_value(state.style.input.value());
+                state.style.set_value(next.into());
+                state.preview_pending = true;
+                state.error = None;
+                cx.notify();
+            }
+        },
+        cx,
+    )
 }
 
 impl StyleEditor {

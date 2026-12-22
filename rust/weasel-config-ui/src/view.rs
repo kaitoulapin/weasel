@@ -204,6 +204,7 @@ enum Update {
     Preferences(PreferenceSnapshot),
     UserDirectory(PathBuf),
     DisplayLanguage(Option<weasel_config::UiLanguage>),
+    AutomaticUpdateChecks(bool),
     Done(String),
     FileWritten { message: String, path: PathBuf },
 }
@@ -433,6 +434,7 @@ impl Settings {
                     Ok(Update::Preferences(snapshot)) => state.preferences.snapshot = Some(snapshot),
                     Ok(Update::UserDirectory(path)) => state.directory_changed(path),
                     Ok(Update::DisplayLanguage(language)) => state.language_changed(language),
+                    Ok(Update::AutomaticUpdateChecks(enabled)) => state.update_checks_changed(enabled),
                     Ok(Update::Done(message)) => state.report = Some(Ok(message)),
                     Ok(Update::FileWritten { message, path }) => {
                         state.report = Some(Ok(message));

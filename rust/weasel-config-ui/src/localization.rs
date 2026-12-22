@@ -64,6 +64,32 @@ mod tests {
     }
 
     #[test]
+    fn update_switch_has_all_five_localizations() {
+        for language in [
+            UiLanguage::English,
+            UiLanguage::SimplifiedChinese,
+            UiLanguage::TraditionalChinese,
+            UiLanguage::Japanese,
+            UiLanguage::Korean,
+        ] {
+            let localizer = Localizer::new(language);
+            for id in [
+                "preferences-update-checks",
+                "preferences-update-description",
+                "preferences-update-saved",
+            ] {
+                assert!(
+                    localizer
+                        .lookup_selected(id, None)
+                        .is_some_and(|value| !value.is_empty()),
+                    "{}: missing {id}",
+                    language.locale_tag()
+                );
+            }
+        }
+    }
+
+    #[test]
     fn all_global_style_fields_and_choices_have_localized_labels() {
         use weasel_config::{StyleKind, style_fields};
         let mut ids = BTreeSet::new();

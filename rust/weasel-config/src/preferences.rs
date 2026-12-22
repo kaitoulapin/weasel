@@ -6,16 +6,20 @@ use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 
 use weasel_core::{UiLanguage, resolve_ui_language};
-use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS};
+use windows_sys::Win32::Foundation::{
+    ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS, ERROR_UNSUPPORTED_TYPE,
+};
 use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 use windows_sys::Win32::System::Registry::{
-    HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
+    HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
+    RegSetKeyValueW,
 };
 
 use crate::deployer::{process::Exclusive, profile};
 
 const USER_DIR: &str = "RimeUserDir";
 const LANGUAGE: &str = "Language";
+const CHECK_FOR_UPDATES: &str = "CheckForUpdates";
 
 struct PreferenceKey {
     subkey: Vec<u16>,
@@ -60,6 +64,30 @@ impl PreferenceKey {
                     .map(Some)
                     .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
             }
+            error => Err(io::Error::from_raw_os_error(error.cast_signed())),
+        }
+    }
+
+    fn read_dword(&self, name: &str) -> io::Result<Option<u32>> {
+        let name = wide(name);
+        let mut value = 0u32;
+        let mut bytes = u32::try_from(std::mem::size_of_val(&value)).expect("DWORD size");
+        // SAFETY: the UTF-16 names are terminated, and the output value and
+        // byte count are valid writable storage for one DWORD.
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                self.subkey.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_DWORD,
+                null_mut(),
+                (&mut value as *mut u32).cast(),
+                &mut bytes,
+            )
+        };
+        match status {
+            ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => Ok(None),
+            ERROR_SUCCESS => Ok(Some(value)),
             error => Err(io::Error::from_raw_os_error(error.cast_signed())),
         }
     }
@@ -194,6 +222,46 @@ pub fn set_display_language(language: Option<UiLanguage>) -> io::Result<()> {
     }
 }
 
+fn read_update_checks(key: &PreferenceKey) -> io::Result<bool> {
+    match key.read(CHECK_FOR_UPDATES) {
+        // WinSparkle only enables its scheduler after consent is recorded.
+        Ok(value) => Ok(value.as_deref() == Some("1")),
+        // Older Inno packages wrote DWORD. Read the saved preference without
+        // modifying the registry; the setter always writes WinSparkle's string.
+        Err(error) if error.raw_os_error() == Some(ERROR_UNSUPPORTED_TYPE.cast_signed()) => {
+            match key.read_dword(CHECK_FOR_UPDATES) {
+                Ok(value) => Ok(value.is_some_and(|value| value != 0)),
+                Err(error)
+                    if error.raw_os_error() == Some(ERROR_UNSUPPORTED_TYPE.cast_signed()) =>
+                {
+                    Ok(false)
+                }
+                Err(error) => Err(error),
+            }
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn write_update_checks(key: &PreferenceKey, enabled: bool) -> io::Result<()> {
+    key.write(CHECK_FOR_UPDATES, if enabled { "1" } else { "0" })
+}
+
+/// Returns the saved automatic update preference, not the running scheduler's
+/// status. An unset value has not granted permission to check automatically.
+pub fn automatic_update_checks() -> io::Result<bool> {
+    read_update_checks(&PreferenceKey::new(r"Software\Rime\Weasel\Updates"))
+}
+
+/// Save the WinSparkle preference without starting an update or restarting
+/// WeaselServer. Restart the service to ensure the scheduler observes it.
+pub fn set_automatic_update_checks(enabled: bool) -> io::Result<()> {
+    write_update_checks(
+        &PreferenceKey::new(r"Software\Rime\Weasel\Updates"),
+        enabled,
+    )
+}
+
 /// Resolve the actual UI locale, retaining the process-only diagnostic override.
 pub fn effective_display_language() -> UiLanguage {
     if let Some(language) = std::env::var("WEASEL_CONFIG_UI_LANG")
@@ -261,6 +329,45 @@ mod tests {
         key.reset(LANGUAGE).unwrap();
         key.reset(LANGUAGE).unwrap();
         assert_eq!(key.read(LANGUAGE).unwrap(), None);
+    }
+
+    #[test]
+    fn update_preference_roundtrip_uses_winsparkle_strings_and_reads_legacy_dword() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let fixture = Fixture(PreferenceKey::new(&format!(
+            r"Software\WeaselConfigTest-update-{}-{nonce}",
+            std::process::id()
+        )));
+        let key = &fixture.0;
+        assert!(!read_update_checks(key).unwrap());
+        let name = wide(CHECK_FOR_UPDATES);
+        let legacy = 1u32;
+        // SAFETY: this exclusively owned fixture key and value are valid, and
+        // the byte count describes a single DWORD.
+        status_result(unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                key.subkey.as_ptr(),
+                name.as_ptr(),
+                windows_sys::Win32::System::Registry::REG_DWORD,
+                (&legacy as *const u32).cast(),
+                4,
+            )
+        })
+        .unwrap();
+        assert!(read_update_checks(key).unwrap());
+        assert_eq!(key.read_dword(CHECK_FOR_UPDATES).unwrap(), Some(1));
+        for enabled in [false, true] {
+            write_update_checks(key, enabled).unwrap();
+            assert_eq!(read_update_checks(key).unwrap(), enabled);
+            assert_eq!(
+                key.read(CHECK_FOR_UPDATES).unwrap().as_deref(),
+                Some(if enabled { "1" } else { "0" })
+            );
+        }
     }
 
     #[test]

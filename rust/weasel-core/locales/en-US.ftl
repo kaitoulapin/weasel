@@ -230,3 +230,6 @@ preferences-language = Display language
 preferences-language-description = Restart Settings to apply the display language.
 preferences-language-system = Follow system
 preferences-language-saved = Display language saved. Restart the application to apply it.
+preferences-update-checks = Automatically check for updates
+preferences-update-description = Restart Weasel to apply this setting.
+preferences-update-saved = Update preference saved. Restart Weasel to apply it.
