@@ -89,6 +89,20 @@ function Assert-InstalledCli([string]$Directory) {
   if ($LASTEXITCODE -ne 0 -or $version -notmatch '^weasel-config \d+\.\d+\.\d+') {
     throw ('The installed configuration CLI failed: ' + $version)
   }
+  $profileRows = & $cli profile list
+  if ($LASTEXITCODE -ne 0) { throw 'The installed profile CLI failed.' }
+  $expectedProfileRows = @(
+    Get-WinUserLanguageList | ForEach-Object {
+      $entry = $_
+      $entry.InputMethodTips | ForEach-Object { "$($entry.LanguageTag)`t$_" }
+    }
+  )
+  $defaultTip = (Get-WinDefaultInputMethodOverride).InputMethodTip
+  if (-not $defaultTip) { $defaultTip = '(automatic)' }
+  $expectedProfileRows += "default override`t$defaultTip"
+  if (($profileRows -join "`n") -ine ($expectedProfileRows -join "`n")) {
+    throw 'The installed profile CLI did not report the Windows language list.'
+  }
   $program = & $cli folder path program
   if ($LASTEXITCODE -ne 0 -or $program -ine $Directory) {
     throw 'The CLI did not resolve the installed program directory.'
@@ -108,9 +122,9 @@ function Assert-InstalledServer([string]$Directory) {
   if (!(Test-Path -LiteralPath (Join-Path $Directory 'WeaselServer.exe') -PathType Leaf)) {
     throw 'WeaselServer was not installed.'
   }
-  foreach ($obsolete in @('start_service.bat', 'stop_service.bat')) {
+  foreach ($obsolete in @('start_service.bat', 'stop_service.bat', 'WeaselLanguageProfile.ps1')) {
     if (Test-Path -LiteralPath (Join-Path $Directory $obsolete)) {
-      throw ('Retired service script was installed: ' + $obsolete)
+      throw ('Retired runtime script was installed: ' + $obsolete)
     }
   }
 }
@@ -197,22 +211,21 @@ try {
     throw '/i skipped reinstalling the existing text service.'
   }
 
-  # Simulate the retired service scripts left by an earlier installation.
-  foreach ($obsolete in @('start_service.bat', 'stop_service.bat')) {
+  # Simulate the retired runtime scripts left by an earlier installation.
+  foreach ($obsolete in @('start_service.bat', 'stop_service.bat', 'WeaselLanguageProfile.ps1')) {
     Set-Content -LiteralPath (Join-Path $installDirectory $obsolete) -Value 'legacy fixture'
   }
 
   # Check existing IMEs before removing Pinyin; removal disables its TSF profile.
   foreach ($tips in @(@($tipPinyin, $tipWeasel), @($tipWeasel))) {
     if ($tips.Count -eq 1) {
-      # Use the same 32-bit host as WeaselSetup to change the test user's TIPs.
-      $powershell = "$env:WINDIR\SysWOW64\WindowsPowerShell\v1.0\powershell.exe"
-      $helper = Join-Path $installDirectory 'WeaselLanguageProfile.ps1'
-      & $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass `
-        -File $helper -Tip $tipPinyin -Uninstall
-      if ($LASTEXITCODE -ne 0) {
-        throw 'Removing Pinyin from the test user failed.'
+      # This fixture is test-only: remove Pinyin without invoking Weasel's
+      # uninstall command for another vendor's input method.
+      $languageList = Get-WinUserLanguageList
+      foreach ($entry in $languageList) {
+        [void]$entry.InputMethodTips.Remove($tipPinyin)
       }
+      Set-WinUserLanguageList $languageList -Force
     }
     $expected = Get-LanguageState
     $configured = Get-WinUserLanguageList

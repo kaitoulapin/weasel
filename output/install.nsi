@@ -235,6 +235,7 @@ program_files:
   ; Remove retired service scripts from previous installations.
   Delete "$INSTDIR\start_service.bat"
   Delete "$INSTDIR\stop_service.bat"
+  Delete "$INSTDIR\WeaselLanguageProfile.ps1"
   File "rime-install.exe"
   File "weasel.dll"
   File "weaselx64.dll"
@@ -245,7 +246,6 @@ program_files:
   File "WinSparkle.dll"
 
   File "WeaselSetup.exe"
-  File "WeaselLanguageProfile.ps1"
   ; shared data files
   SetOutPath $INSTDIR\data
   File "data\*.yaml"

@@ -5,6 +5,7 @@
 #include <StringAlgorithm.hpp>
 #include <WeaselConstants.h>
 #include <WeaselUtility.h>
+#include <WeaselProcess.h>
 #include "InstallOptionsDlg.h"
 
 // {A3F4CDED-B1E9-41EE-9CA6-7B4D0DE6CB0A}
@@ -118,22 +119,6 @@ static LANGID profile_to_lang_id(const std::wstring& profile) {
   return MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED);
 }
 
-static std::wstring profile_to_title(const std::wstring& profile) {
-  WCHAR clsidTextService[64] = {0};
-  WCHAR profileGuid[64] = {0};
-  WCHAR langidText[5] = {0};
-
-  if (StringFromGUID2(c_clsidTextService, clsidTextService,
-                      _countof(clsidTextService)) <= 0 ||
-      StringFromGUID2(c_guidProfile, profileGuid, _countof(profileGuid)) <= 0 ||
-      FAILED(StringCchPrintfW(langidText, _countof(langidText), L"%04X",
-                              profile_to_lang_id(profile)))) {
-    return L"";
-  }
-
-  return std::wstring(langidText) + L":" + clsidTextService + profileGuid;
-}
-
 enum class user_language_profile_result {
   updated,
   language_not_found,
@@ -154,46 +139,29 @@ static std::wstring module_directory() {
 static user_language_profile_result update_user_language_profile(
     const std::wstring& profile,
     bool uninstall) {
-  const std::wstring title = profile_to_title(profile);
-  if (title.empty())
-    return user_language_profile_result::failed;
-
-  const std::wstring directory = module_directory();
+  const auto directory = module_directory();
   if (directory.empty())
     return user_language_profile_result::failed;
 
-  WCHAR system_directory[MAX_PATH] = {0};
-  const UINT system_directory_length =
-      GetSystemDirectoryW(system_directory, _countof(system_directory));
-  if (system_directory_length == 0 ||
-      system_directory_length >= _countof(system_directory))
+  // The CLI owns the user language list; Setup still registers the native TSF.
+  // Only pass a fixed profile name, never raw registry text to a command line.
+  std::wstring language = L"hans";
+  if (profile == L"hant" || profile == L"hongkong" || profile == L"macau" ||
+      profile == L"singapore")
+    language = profile;
+  const std::wstring arguments =
+      std::wstring(uninstall ? L"profile uninstall --language "
+                             : L"profile install --language ") +
+      language;
+  HANDLE process =
+      weasel::StartLocalProgram(directory, L"weasel-config.exe", arguments);
+  if (!process)
     return user_language_profile_result::failed;
 
-  const std::wstring powershell = std::wstring(system_directory) +
-                                  L"\\WindowsPowerShell\\v1.0\\powershell.exe";
-  const std::wstring script = directory + L"\\WeaselLanguageProfile.ps1";
-
-  std::wstring command =
-      L"\"" + powershell +
-      L"\" -NoLogo -NoProfile -NonInteractive "
-      L"-ExecutionPolicy Bypass -WindowStyle Hidden -File \"" +
-      script + L"\" -Tip \"" + title + L"\"";
-  if (uninstall) {
-    command += L" -Uninstall";
-  }
-
-  STARTUPINFOW startup_info = {sizeof(startup_info)};
-  PROCESS_INFORMATION process_info = {0};
-  if (!CreateProcessW(powershell.c_str(), command.data(), NULL, NULL, FALSE,
-                      CREATE_NO_WINDOW, NULL, directory.c_str(), &startup_info,
-                      &process_info))
-    return user_language_profile_result::failed;
-
-  WaitForSingleObject(process_info.hProcess, INFINITE);
   DWORD exit_code = 1;
-  GetExitCodeProcess(process_info.hProcess, &exit_code);
-  CloseHandle(process_info.hThread);
-  CloseHandle(process_info.hProcess);
+  if (WaitForSingleObject(process, INFINITE) == WAIT_OBJECT_0)
+    GetExitCodeProcess(process, &exit_code);
+  CloseHandle(process);
 
   if (exit_code == 0)
     return user_language_profile_result::updated;

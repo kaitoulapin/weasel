@@ -210,6 +210,16 @@ enum ProfileCommand {
         #[arg(long)]
         remove_language: bool,
     },
+    /// Installer: enable a registered TSF profile and migrate legacy IMM settings.
+    Install {
+        #[arg(long, value_enum)]
+        language: ProfileLanguage,
+    },
+    /// Installer: remove Weasel input profiles and legacy IMM registration.
+    Uninstall {
+        #[arg(long, value_enum)]
+        language: ProfileLanguage,
+    },
     /// Replace enabled legacy Weasel IMM profiles with TSF.
     Migrate {
         /// Print the migration plan without changing Windows settings.
@@ -278,6 +288,19 @@ fn main() {
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 fn execute(action: Action) -> Result<i32> {
+    match &action {
+        Action::Profile {
+            command: ProfileCommand::Install { language },
+        } => {
+            return Ok(language_profile::execute_setup((*language).into(), false)?);
+        }
+        Action::Profile {
+            command: ProfileCommand::Uninstall { language },
+        } => {
+            return Ok(language_profile::execute_setup((*language).into(), true)?);
+        }
+        _ => {}
+    }
     if !matches!(action, Action::Maintenance { .. }) {
         let stdout = io::stdout();
         let format = if stdout.is_terminal() {
@@ -589,6 +612,9 @@ fn run_operation(
         },
         Action::Profile { command } => {
             let operation = match command {
+                ProfileCommand::Install { .. } | ProfileCommand::Uninstall { .. } => {
+                    unreachable!("installer commands preserve exit codes in execute")
+                }
                 ProfileCommand::List => ProfileOperation::List,
                 ProfileCommand::Enable { language } => {
                     ProfileOperation::Enable(language.map(Into::into))

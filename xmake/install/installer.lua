@@ -53,7 +53,7 @@ task("installer")
         end
         for _, file in ipairs({"install.nsi",
           "COPYING-WinSparkle.txt",
-          "COPYING-WinSparkle-expat.txt", "data/weasel.yaml", "WeaselSetup.exe", "WeaselLanguageProfile.ps1",
+          "COPYING-WinSparkle-expat.txt", "data/weasel.yaml", "WeaselSetup.exe",
           "weasel.dll", "weaselx64.dll", "weasel-config-ui.exe"}) do
           copy(file)
         end

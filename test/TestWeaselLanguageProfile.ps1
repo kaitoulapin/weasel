@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 
-$scriptPath = Join-Path $PSScriptRoot '..\WeaselSetup\WeaselLanguageProfile.ps1'
+$scriptPath = Join-Path $PSScriptRoot '..\rust\weasel-config\src\language_profile\setup.ps1'
 $tipHans = '0804:{A3F4CDED-B1E9-41EE-9CA6-7B4D0DE6CB0A}{3D02CAB6-2B8E-4781-BA20-1C9267529467}'
 $tipHant = '0404:{A3F4CDED-B1E9-41EE-9CA6-7B4D0DE6CB0A}{3D02CAB6-2B8E-4781-BA20-1C9267529467}'
 

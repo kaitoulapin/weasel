@@ -103,7 +103,9 @@ schemas. They do not start librime or enter maintenance. The CLI calls the
 system Windows PowerShell International module using an embedded command, not
 an external script. This is required to preserve exact preferred-language
 tags (for example `zh-Hans-SG` and `zh-Hant-TW`) rather than the grouping
-chosen by the older InstallLayoutOrTip API. The installer path is unchanged.
+chosen by the older InstallLayoutOrTip API. WeaselSetup now calls the CLI;
+its installer migration and uninstall cleanup are embedded at compile time.
+No separate PowerShell script is installed.
 
 `profile list` prints the configured language tags, TIPs in their existing
 order, and explicit default override. `enable` defaults to the installer
@@ -119,8 +121,8 @@ removes all languages.
 
 `profile migrate --dry-run` shows proposed legacy IMM replacements without
 writing. The actual migration replaces enabled tips in the same language
-entry and preserves their order. Machine-wide registration and installer
-cleanup are unchanged. Mutations verify the resulting language list, TIP
+entry and preserves their order. Machine-wide registration stays in WeaselSetup; installer-specific profile
+migration and cleanup use the dedicated CLI operations. Mutations verify the resulting language list, TIP
 order and default override, and report mismatches.
 
 `dict list` only reads directory entries; it does not open any databases or

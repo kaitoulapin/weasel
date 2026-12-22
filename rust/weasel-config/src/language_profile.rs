@@ -93,6 +93,33 @@ pub fn execute(operation: ProfileOperation) -> io::Result<String> {
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
+/// Installer-only operations preserve the previous setup helper's migration,
+/// cleanup, and exit-code contract. The source is compiled into the CLI;
+/// execution does not depend on a separately installed PowerShell file.
+pub fn execute_setup(profile: InputProfile, uninstall: bool) -> io::Result<i32> {
+    let command = setup_command(profile, uninstall);
+    let output = Command::new(system_powershell()?)
+        .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"])
+        .arg(command)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()?;
+    match output.status.code() {
+        Some(0) => Ok(0),
+        Some(2) if !uninstall => Ok(2),
+        _ => Err(io::Error::other(format!(
+            "Windows language profile setup failed ({}): {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))),
+    }
+}
+
+fn setup_command(profile: InputProfile, uninstall: bool) -> String {
+    let source = include_str!("language_profile/setup.ps1");
+    let flag = if uninstall { " -Uninstall" } else { "" };
+    format!("& {{\n{source}\n}} -Tip '{}'{}", profile.tip(), flag)
+}
+
 fn command(operation: ProfileOperation) -> String {
     // No arbitrary user-supplied strings are interpolated into PowerShell.
     let (action, language, tip, option) = match operation {
@@ -350,5 +377,31 @@ function Set-WinDefaultInputMethodOverride { throw 'unexpected default write' }
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(error.contains("Windows already has zh-Hans-CN"), "{error}");
         assert!(!error.contains("unexpected language"));
+    }
+    #[test]
+    fn embedded_setup_preserves_missing_language_exit_code() {
+        // The process uses only mocks; even a regression cannot modify
+        // the real user's language list, default override or legacy layouts.
+        let mock = r#"
+function Get-ChildItem { return @() }
+function Get-WinUserLanguageList { return ,@([pscustomobject]@{LanguageTag='en-US';InputMethodTips=@('0409:00000409')}) }
+function Get-WinDefaultInputMethodOverride {}
+function Set-WinUserLanguageList { throw 'unexpected write' }
+function Set-WinDefaultInputMethodOverride { throw 'unexpected default write' }
+function Remove-Item { throw 'unexpected registry removal' }
+"#;
+        let invocation = format!("{mock}\n{}", setup_command(InputProfile::Singapore, false));
+        let result = Command::new(system_powershell().unwrap())
+            .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"])
+            .arg(invocation)
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .unwrap();
+        assert_eq!(
+            result.status.code(),
+            Some(2),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
     }
 }
