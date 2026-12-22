@@ -165,6 +165,7 @@ impl StyleEditor {
         let mut list = div().flex().flex_col().gap_1();
         for (index, entry) in style_fields().enumerate() {
             let chosen = self.selected == index;
+            let colors = p.list_card(chosen);
             let value = self
                 .draft
                 .get(entry.key)
@@ -181,14 +182,19 @@ impl StyleEditor {
                     .rounded_md()
                     .border_1()
                     .border_color(p.outline)
-                    .bg(p.card_fill)
-                    .cursor_pointer()
-                    .when(chosen, |el| el.child(selection_indicator(p.selection)))
+                    .bg(colors.background)
+                    .text_color(colors.foreground)
+                    .when(!busy, |el| {
+                        el.cursor_pointer()
+                            .hover(|style| style.bg(colors.pointer_over))
+                            .active(|style| style.bg(colors.pressed))
+                    })
+                    .when(chosen, |el| el.child(selection_indicator(colors.indicator)))
                     .child(div().whitespace_normal().child(field_label(entry.key)))
                     .child(
                         div()
                             .text_size(px(12.))
-                            .text_color(p.muted)
+                            .text_color(colors.secondary_text)
                             .whitespace_normal()
                             .child(entry.key),
                     )
@@ -197,9 +203,9 @@ impl StyleEditor {
                             .truncate()
                             .text_sm()
                             .text_color(if value.is_some_and(|value| !entry.valid(value)) {
-                                p.error
+                                colors.error
                             } else {
-                                p.muted
+                                colors.secondary_text
                             })
                             .child(
                                 value

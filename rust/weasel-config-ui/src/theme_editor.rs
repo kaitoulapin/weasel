@@ -823,6 +823,7 @@ impl Render for ThemeEditor {
             for (i, color) in edit.colors.iter().enumerate() {
                 let value = self.draft.get(&color.key).or(color.value.as_ref());
                 let selected = self.selected == i;
+                let colors = p.list_card(selected);
                 let swatch = self.resolved.get(i).map_or(p.surface, |abgr| {
                     let [r, g, b, a] = abgr.to_le_bytes();
                     rgba(u32::from_be_bytes([r, g, b, a]))
@@ -836,11 +837,18 @@ impl Render for ThemeEditor {
                     .rounded_md()
                     .border_1()
                     .border_color(p.outline)
-                    .bg(p.card_fill)
+                    .bg(colors.background)
+                    .text_color(colors.foreground)
                     .px_3()
                     .py_2()
-                    .cursor_pointer()
-                    .when(selected, |el| el.child(selection_indicator(p.selection)))
+                    .when(!self.busy, |el| {
+                        el.cursor_pointer()
+                            .hover(|style| style.bg(colors.pointer_over))
+                            .active(|style| style.bg(colors.pressed))
+                    })
+                    .when(selected, |el| {
+                        el.child(selection_indicator(colors.indicator))
+                    })
                     .child(
                         div()
                             .size(px(24.))
@@ -864,7 +872,7 @@ impl Render for ThemeEditor {
                             .child(
                                 div()
                                     .text_size(px(12.))
-                                    .text_color(p.muted)
+                                    .text_color(colors.secondary_text)
                                     .whitespace_normal()
                                     .child(color.key.clone()),
                             )
@@ -873,9 +881,9 @@ impl Render for ThemeEditor {
                                     .truncate()
                                     .text_sm()
                                     .text_color(if value.is_some_and(|v| !edit.valid_color(v)) {
-                                        p.error
+                                        colors.error
                                     } else {
-                                        p.muted
+                                        colors.secondary_text
                                     })
                                     .child(
                                         value

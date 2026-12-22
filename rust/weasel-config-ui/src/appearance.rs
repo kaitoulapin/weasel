@@ -121,7 +121,19 @@ impl Drop for ColorWatch {
     }
 }
 
+/// Resolved brushes for a selectable card in a list/details layout.
+pub(crate) struct ListCardColors {
+    pub(crate) background: Rgba,
+    pub(crate) pointer_over: Rgba,
+    pub(crate) pressed: Rgba,
+    pub(crate) foreground: Rgba,
+    pub(crate) secondary_text: Rgba,
+    pub(crate) error: Rgba,
+    pub(crate) indicator: Rgba,
+}
+
 pub(crate) struct Palette {
+    high_contrast: bool,
     pub(crate) background: Rgba,
     pub(crate) surface: Rgba,
     pub(crate) card_fill: Rgba,
@@ -142,9 +154,45 @@ pub(crate) struct Palette {
 }
 
 impl Palette {
+    /// Use the WinUI ListView state brushes over the opaque card surface
+    /// rather than replacing the card with a translucent navigation row.
+    pub(crate) fn list_card(&self, selected: bool) -> ListCardColors {
+        if self.high_contrast {
+            let background = if selected {
+                self.accent
+            } else {
+                self.card_fill
+            };
+            let foreground = if selected { self.on_accent } else { self.fg };
+            // Keep the highlight/text pair readable even when pointer state changes.
+            return ListCardColors {
+                background,
+                pointer_over: background,
+                pressed: background,
+                foreground,
+                secondary_text: foreground,
+                error: foreground,
+                indicator: self.on_accent,
+            };
+        }
+
+        let secondary = composite_over(self.nav_subtle, self.card_fill);
+        let tertiary = composite_over(self.nav_subtler, self.card_fill);
+        ListCardColors {
+            background: if selected { secondary } else { self.card_fill },
+            pointer_over: if selected { tertiary } else { secondary },
+            pressed: if selected { secondary } else { tertiary },
+            foreground: self.fg,
+            secondary_text: self.muted,
+            error: self.error,
+            indicator: self.selection,
+        }
+    }
+
     pub(crate) fn new(appearance: WindowAppearance, system: SystemColors) -> Self {
         if let Some(c) = system.contrast {
             return Self {
+                high_contrast: true,
                 background: c.background,
                 surface: c.background,
                 card_fill: c.background,
@@ -232,6 +280,7 @@ impl Palette {
         .map(rgb);
 
         Self {
+            high_contrast: false,
             background,
             surface,
             card_fill: surface,
@@ -250,6 +299,18 @@ impl Palette {
             accent_text,
             error,
         }
+    }
+}
+
+/// Source-over composition onto an opaque card. GPUI's background brush
+/// replaces the original fill, so blend the neutral overlay explicitly.
+fn composite_over(overlay: Rgba, base: Rgba) -> Rgba {
+    let blend = |source, destination| source * overlay.a + destination * (1.0 - overlay.a);
+    Rgba {
+        r: blend(overlay.r, base.r),
+        g: blend(overlay.g, base.g),
+        b: blend(overlay.b, base.b),
+        a: 1.0,
     }
 }
 
@@ -304,6 +365,32 @@ mod tests {
     }
 
     #[test]
+    fn list_cards_follow_winui_neutral_state_brushes() {
+        for (appearance, selected_rgb, pressed_rgb) in [
+            (WindowAppearance::Light, 0xf6f6f6, 0xf9f9f9),
+            (WindowAppearance::Dark, 0x373737, 0x333333),
+        ] {
+            let p = Palette::new(appearance, SystemColors::default());
+            let normal = p.list_card(false);
+            let selected = p.list_card(true);
+            let approximately = |actual: Rgba, expected: Rgba| {
+                assert!((actual.r - expected.r).abs() <= 1.0 / 255.0);
+                assert!((actual.g - expected.g).abs() <= 1.0 / 255.0);
+                assert!((actual.b - expected.b).abs() <= 1.0 / 255.0);
+                assert_eq!(actual.a, 1.0);
+            };
+            assert_eq!(normal.background, p.card_fill);
+            assert_ne!(selected.background, normal.background);
+            approximately(selected.background, rgb(selected_rgb));
+            approximately(normal.pressed, rgb(pressed_rgb));
+            assert_eq!(normal.pointer_over, selected.background);
+            assert_eq!(selected.pointer_over, normal.pressed);
+            assert_eq!(selected.pressed, selected.background);
+            assert_eq!(selected.indicator, p.selection);
+        }
+    }
+
+    #[test]
     fn disabled_controls_use_distinct_neutral_brushes() {
         for appearance in [WindowAppearance::Light, WindowAppearance::Dark] {
             let p = Palette::new(appearance, SystemColors::default());
@@ -335,5 +422,11 @@ mod tests {
         assert_eq!(palette.disabled_text, colors.disabled_text);
         assert_eq!(palette.disabled_outline, colors.disabled_text);
         assert_eq!(palette.disabled_fill, colors.background);
+        let selected = palette.list_card(true);
+        assert_eq!(selected.background, colors.highlight);
+        assert_eq!(selected.foreground, colors.highlight_text);
+        assert_eq!(selected.secondary_text, colors.highlight_text);
+        assert_eq!(selected.indicator, colors.highlight_text);
+        assert_eq!(palette.list_card(false).background, colors.background);
     }
 }
