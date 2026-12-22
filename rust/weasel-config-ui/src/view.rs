@@ -371,6 +371,7 @@ impl Settings {
         if self.busy {
             return;
         }
+        self.close_language_popup(cx);
         self.report = None;
         self.output_path = None;
         self.busy = true;
@@ -489,6 +490,7 @@ impl Settings {
     }
 
     fn select_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.close_language_popup(cx);
         self.page = page;
         self.report = None;
         self.output_path = None;
@@ -1636,20 +1638,28 @@ impl Render for Settings {
             .when(!mica, |el| el.bg(p.background))
             .text_color(p.fg)
             .text_size(px(14.))
-            .on_key_down(|event, window, cx| {
-                if event.keystroke.key == "tab" {
-                    if event.keystroke.modifiers.shift {
-                        window.focus_prev(cx);
-                    } else {
-                        window.focus_next(cx);
+            .on_key_down(
+                cx.listener(|state, event: &gpui::KeyDownEvent, window, cx| {
+                    if state.language_popup_key(event.keystroke.key.as_str(), cx) {
+                        cx.stop_propagation();
+                        return;
                     }
-                    cx.stop_propagation();
-                }
-            })
+                    if event.keystroke.key == "tab" {
+                        if event.keystroke.modifiers.shift {
+                            window.focus_prev(cx);
+                        } else {
+                            window.focus_next(cx);
+                        }
+                        cx.stop_propagation();
+                    }
+                }),
+            )
+            .on_scroll(cx.listener(|state, _, _, cx| state.close_language_popup(cx)))
             .child(nav)
             .child(frame.child(
                 self.scrollbars[self.page as usize].view(page_name, content, &p, page_inset),
             ))
+            .when_some(self.language_popup(&p, cx), |el, popup| el.child(popup))
     }
 }
 
