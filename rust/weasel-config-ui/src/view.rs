@@ -199,7 +199,6 @@ enum Update {
     SchemesApplied(Vec<String>),
     ThemesApplied(ThemeDraft),
     Done(String),
-    FolderOpened,
     FileWritten { message: String, path: PathBuf },
 }
 
@@ -256,6 +255,32 @@ impl DictionaryFile {
     }
 }
 
+/// Opening Explorer is independent of maintenance. Only failures affect layout.
+#[derive(Default)]
+struct FolderLaunch {
+    pending: bool,
+    error: Option<String>,
+}
+
+impl FolderLaunch {
+    fn begin(&mut self) -> bool {
+        if self.pending {
+            return false;
+        }
+        self.pending = true;
+        true
+    }
+
+    /// Returns whether visible feedback changed; success normally needs no redraw.
+    fn finish(&mut self, result: Result<(), String>) -> bool {
+        self.pending = false;
+        let error = result.err();
+        let changed = self.error != error;
+        self.error = error;
+        changed
+    }
+}
+
 pub struct Settings {
     mica: bool,
     colors: SystemColors,
@@ -272,6 +297,7 @@ pub struct Settings {
     dictionaries: Option<Vec<String>>,
     busy: bool,
     report: Option<Result<String, String>>,
+    folder_launch: FolderLaunch,
     output_path: Option<PathBuf>,
 }
 
@@ -322,6 +348,7 @@ impl Settings {
             dictionaries: None,
             busy: false,
             report: None,
+            folder_launch: FolderLaunch::default(),
             output_path: None,
         };
         settings.refresh(cx);
@@ -395,7 +422,6 @@ impl Settings {
                         state.report = Some(Ok(tr("themes-applied")));
                     }
                     Ok(Update::Done(message)) => state.report = Some(Ok(message)),
-                    Ok(Update::FolderOpened) => {},
                     Ok(Update::FileWritten { message, path }) => {
                         state.report = Some(Ok(message));
                         state.output_path = Some(path);
@@ -411,6 +437,27 @@ impl Settings {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Open a folder without changing any maintenance or navigation state.
+    fn open_folder(&mut self, folder: Folder, cx: &mut Context<Self>) {
+        if self.busy || !self.folder_launch.begin() {
+            return;
+        }
+        let job = cx
+            .background_executor()
+            .spawn(async move { Config.open_folder(folder) });
+        cx.spawn(async move |this, cx| {
+            let result = job
+                .await
+                .map_err(|error| localized!("operation-error", "error" => error.to_string()));
+            let _ = this.update(cx, |state, cx| {
+                if state.folder_launch.finish(result) {
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     /// Launch requests never interrupt an operation or discard a draft.
@@ -733,6 +780,21 @@ impl Settings {
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(tr("section-folders")),
         );
+        if let Some(error) = &self.folder_launch.error {
+            content = content.child(
+                card(p).text_color(p.error).child(
+                    div()
+                        .id("folder-error")
+                        .flex_1()
+                        .min_w_0()
+                        .whitespace_normal()
+                        .overflow_x_hidden()
+                        .overflow_y_scroll()
+                        .max_h(px(84.))
+                        .child(error.clone()),
+                ),
+            );
+        }
         for (id, glyph, title, description, folder) in [
             (
                 "open-user-folder",
@@ -769,12 +831,7 @@ impl Settings {
                             primary: false,
                         },
                         p,
-                        move |state, cx| {
-                            state.run(cx, move |config| {
-                                config.open_folder(folder)?;
-                                Ok(Update::FolderOpened)
-                            })
-                        },
+                        move |state, cx| state.open_folder(folder, cx),
                         cx,
                     )),
             );
@@ -1583,6 +1640,23 @@ impl Render for Settings {
 #[cfg(test)]
 mod icon_tests {
     use super::*;
+
+    #[test]
+    fn folder_launch_changes_visible_feedback_only_on_error_or_recovery() {
+        let mut launch = FolderLaunch::default();
+        assert!(launch.begin());
+        assert!(!launch.begin());
+        assert!(!launch.finish(Ok(())));
+        assert!(launch.error.is_none());
+        assert!(launch.begin());
+        assert!(launch.finish(Err("Access denied".into())));
+        assert_eq!(launch.error.as_deref(), Some("Access denied"));
+        assert!(launch.begin());
+        assert!(!launch.finish(Err("Access denied".into())));
+        assert!(launch.begin());
+        assert!(launch.finish(Ok(())));
+        assert!(launch.error.is_none());
+    }
 
     #[test]
     fn scheme_acquisition_refresh_preserves_unsaved_selection_and_order() {
