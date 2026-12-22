@@ -9,8 +9,12 @@ use windows::{
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub(crate) struct SystemColors {
+    // Variant preference order for the light and dark application themes.
     light: [Option<Rgba>; 3],
     dark: [Option<Rgba>; 3],
+    accent: Option<Rgba>,
+    foreground: Option<Rgba>,
+    background: Option<Rgba>,
     contrast: Option<ContrastColors>,
 }
 
@@ -52,7 +56,27 @@ impl SystemColors {
                 UIColorType::AccentLight3,
             ]
             .map(accent),
+            accent: accent(UIColorType::Accent),
+            foreground: accent(UIColorType::Foreground),
+            background: accent(UIColorType::Background),
             contrast,
+        }
+    }
+
+    /// Exact system-token color for the editor swatches, independent of the
+    /// application theme's preferred accent shade and contrast adjustments.
+    pub(crate) fn theme_color(self, token: &str) -> Option<Rgba> {
+        match token {
+            "system.accent" => self.accent,
+            "system.accent_light1" => self.dark[1],
+            "system.accent_light2" => self.dark[0],
+            "system.accent_light3" => self.dark[2],
+            "system.accent_dark1" => self.light[0],
+            "system.accent_dark2" => self.light[1],
+            "system.accent_dark3" => self.light[2],
+            "system.foreground" => self.foreground,
+            "system.background" => self.background,
+            _ => None,
         }
     }
 
@@ -340,13 +364,42 @@ mod tests {
         let system = SystemColors {
             light: [Some(light), None, None],
             dark: [Some(dark), None, None],
-            contrast: None,
+            ..SystemColors::default()
         };
         assert_eq!(
             Palette::new(WindowAppearance::Light, system).selection,
             light
         );
         assert_eq!(Palette::new(WindowAppearance::Dark, system).selection, dark);
+    }
+
+    #[test]
+    fn system_swatch_tokens_match_their_exact_windows_shades() {
+        let colors = SystemColors {
+            light: [
+                Some(rgb(0x444444)),
+                Some(rgb(0x555555)),
+                Some(rgb(0x666666)),
+            ],
+            dark: [
+                Some(rgb(0x222222)),
+                Some(rgb(0x111111)),
+                Some(rgb(0x333333)),
+            ],
+            accent: Some(rgb(0xaaaaaa)),
+            foreground: Some(rgb(0x000000)),
+            background: Some(rgb(0xffffff)),
+            contrast: None,
+        };
+        let expected = [
+            0xaaaaaa, 0x111111, 0x222222, 0x333333, 0x444444, 0x555555, 0x666666, 0x000000,
+            0xffffff,
+        ];
+        for (token, color) in weasel_config::SYSTEM_COLORS.into_iter().zip(expected) {
+            assert_eq!(colors.theme_color(token), Some(rgb(color)));
+        }
+        assert_eq!(colors.theme_color("unknown"), None);
+        assert_eq!(SystemColors::default().theme_color("system.accent"), None);
     }
 
     #[test]

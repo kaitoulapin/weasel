@@ -964,6 +964,7 @@ impl Render for ThemeEditor {
             let mut system = div().flex().flex_wrap().gap_1();
             for (i, token) in SYSTEM_COLORS.into_iter().enumerate() {
                 let label = tr(&theme_system_id(token));
+                let swatch = self.colors.theme_color(token);
                 system = system.child(themed_button(
                     ("system-color", i),
                     format!("{label} ({token})").into(),
@@ -971,7 +972,24 @@ impl Render for ThemeEditor {
                         .flex()
                         .flex_col()
                         .items_center()
-                        .child(label)
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .when_some(swatch, |row, color| {
+                                    row.child(
+                                        div()
+                                            .size(px(12.))
+                                            .flex_none()
+                                            .rounded_sm()
+                                            .border_1()
+                                            .border_color(p.outline)
+                                            .bg(color),
+                                    )
+                                })
+                                .child(label),
+                        )
                         .child(div().text_size(px(12.)).child(token)),
                     ButtonStyle {
                         enabled: !self.busy,
