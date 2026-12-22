@@ -144,11 +144,10 @@ static int Run(WeaselDeployerAction action, const wchar_t* const* argv) {
   switch (action) {
     case Action::Configure:
       configurator.Initialize();
-      return configurator.Run(false);
+      return configurator.Run();
     case Action::Deploy:
-      return configurator.RunRustWorkspace(false);
     case Action::Install:
-      return configurator.RunRustWorkspace(true);
+      return configurator.RunRustWorkspace();
     case Action::Sync:
       return configurator.RunRustSync();
     case Action::DictionaryHelp:

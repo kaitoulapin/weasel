@@ -1,6 +1,9 @@
 # Weasel settings UI
 
 The Xmake installer bundles Weasel Settings on native x64 Windows 11.
+Installation deploys the default or existing user configuration without
+opening Settings. Configure input schemes and themes whenever needed after
+installation.
 It also includes the verified native plum-rs release (rime-install.exe)
 for the installed Windows architecture. **Get more schemes** opens its
 interactive package selection in a separate terminal. When it exits,

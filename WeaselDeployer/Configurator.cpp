@@ -178,7 +178,7 @@ static bool configure_ui(RimeLeversApi* api,
   return false;
 }
 
-static bool ConfigureWorkspace(bool installing, bool* reconfigured) {
+static bool ConfigureWorkspace(bool* reconfigured) {
   RimeModule* levers = rime_get_api()->find_module("levers");
   if (!levers)
     return false;
@@ -196,26 +196,20 @@ static bool ConfigureWorkspace(bool installing, bool* reconfigured) {
   if (!ui_style_settings.settings())
     return false;
 
-  bool skip_switcher_settings =
-      installing && !api->is_first_run(switcher.get());
-  bool skip_ui_style_settings =
-      installing && !api->is_first_run(ui_style_settings.settings());
-
-  (skip_switcher_settings ||
-   configure_switcher(api,
-                      reinterpret_cast<RimeSwitcherSettings*>(switcher.get()),
-                      reconfigured)) &&
-      (skip_ui_style_settings ||
-       configure_ui(api, &ui_style_settings, reconfigured));
+  // These dialogs are opened only by an explicit request to configure Weasel.
+  if (configure_switcher(
+          api, reinterpret_cast<RimeSwitcherSettings*>(switcher.get()),
+          reconfigured))
+    configure_ui(api, &ui_style_settings, reconfigured);
 
   return true;
 }
 
-int Configurator::Run(bool installing) {
+int Configurator::Run() {
   bool reconfigured = false;
-  if (!ConfigureWorkspace(installing, &reconfigured))
+  if (!ConfigureWorkspace(&reconfigured))
     return 1;
-  if (installing || reconfigured) {
+  if (reconfigured) {
     return UpdateWorkspace(reconfigured);
   }
   return 0;
@@ -223,7 +217,7 @@ int Configurator::Run(bool installing) {
 
 namespace {
 
-enum class MaintenanceOperation { Deploy, Install, Sync };
+enum class MaintenanceOperation { Deploy, Sync };
 
 class WorkspaceMaintenance {
  public:
@@ -242,12 +236,6 @@ class WorkspaceMaintenance {
 
  private:
   int Prepare() {
-    bool report_errors = false;
-    // /install retains the existing first-run dialogs. All their native
-    // handles are gone before returning to the headless Rust deployer.
-    if (operation_ == MaintenanceOperation::Install &&
-        !ConfigureWorkspace(true, &report_errors))
-      return 0;
     const auto status = maintenance_.Acquire();
     if (status == DeployerMaintenance::State::Error) {
       LOG(ERROR) << "Error creating WeaselDeployerMutex.";
@@ -258,9 +246,6 @@ class WorkspaceMaintenance {
           << "another deployer process is running; aborting operation.";
       if (operation_ == MaintenanceOperation::Sync) {
         MSG_BY_IDS(IDS_STR_DEPLOYING_WAIT, IDS_STR_WEASEL,
-                   MB_OK | MB_ICONINFORMATION);
-      } else if (report_errors) {
-        MSG_BY_IDS(IDS_STR_DEPLOYING_RESTARTREQ, IDS_STR_WEASEL,
                    MB_OK | MB_ICONINFORMATION);
       }
       return 0;
@@ -293,9 +278,8 @@ int RunRustMaintenance(MaintenanceOperation operation) {
 
 }  // namespace
 
-int Configurator::RunRustWorkspace(bool installing) {
-  return RunRustMaintenance(installing ? MaintenanceOperation::Install
-                                       : MaintenanceOperation::Deploy);
+int Configurator::RunRustWorkspace() {
+  return RunRustMaintenance(MaintenanceOperation::Deploy);
 }
 
 int Configurator::RunRustSync() {

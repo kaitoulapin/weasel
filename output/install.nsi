@@ -75,6 +75,7 @@ LangString LNKFORUNINSTALL ${LANG_TRADCHINESE} "卸載小狼毫"
 LangString CONFIRMATION ${LANG_TRADCHINESE} "安裝前，請先卸載舊版本的小狼毫。$\n$\n按下「確定」移除舊版本，按下「取消」放棄本次安裝。"
 LangString SYSTEMVERSIONNOTOK ${LANG_TRADCHINESE} "您的系统不被支持，最低系統要求:Windows 8.1!"
 LangString AUTOCHKUPDATE ${LANG_TRADCHINESE} "自動檢查版本更新？"
+LangString DEPLOYFAILED ${LANG_TRADCHINESE} "部署失敗，請檢查安裝記錄並重試。"
 
 !insertmacro MUI_LANGUAGE "SimpChinese"
 LangString DISPLAYNAME ${LANG_SIMPCHINESE} "小狼毫输入法"
@@ -92,6 +93,7 @@ LangString LNKFORUNINSTALL ${LANG_SIMPCHINESE} "卸载小狼毫"
 LangString CONFIRMATION ${LANG_SIMPCHINESE} '安装前，请先卸载旧版本的小狼毫。$\n$\n点击 "确定" 移除旧版本，或点击 "取消" 放弃本次安装。'
 LangString SYSTEMVERSIONNOTOK ${LANG_SIMPCHINESE} "您的系統不被支持，最低系统要求:Windows 8.1!"
 LangString AUTOCHKUPDATE ${LANG_SIMPCHINESE} "自动检查版本更新？"
+LangString DEPLOYFAILED ${LANG_SIMPCHINESE} "部署失败，请检查安装日志并重试。"
 
 !insertmacro MUI_LANGUAGE "English"
 LangString DISPLAYNAME ${LANG_ENGLISH} "Weasel"
@@ -109,6 +111,7 @@ LangString LNKFORUNINSTALL ${LANG_ENGLISH} "Uninstall Weasel"
 LangString CONFIRMATION ${LANG_ENGLISH} "Before installation, please uninstall the old version of Weasel.$\n$\nPress 'OK' to remove the old version, or 'Cancel' to abort installation."
 LangString SYSTEMVERSIONNOTOK ${LANG_ENGLISH} "Your system not supported, minimium system required: Windows 8.1!"
 LangString AUTOCHKUPDATE ${LANG_ENGLISH} "Automatically check for updates?"
+LangString DEPLOYFAILED ${LANG_ENGLISH} "Deployment failed. Check the installer log and retry."
 
 ;--------------------------------
 
@@ -343,14 +346,15 @@ program_files:
   WriteRegDWORD HKLM "${REG_UNINST_KEY}" "NoRepair" 1
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
-  ; run as user...
-  IfSilent deploy_silently
-  ExecWait "$INSTDIR\WeaselDeployer.exe /install"
-  GoTo deploy_done
-
-  deploy_silently:
-  ExecWait "$INSTDIR\WeaselDeployer.exe /deploy"
-  deploy_done:
+  ; Deploy defaults on a new installation and keep existing customizations on
+  ; upgrades. Settings are an optional action, never an installation wizard.
+  nsExec::ExecToLog '"$INSTDIR\weasel-config.exe" deploy'
+  Pop $R0
+  ${If} $R0 != "0"
+    DetailPrint "Weasel deployment failed (exit status: $R0)"
+    SetErrorLevel 1
+    Abort "$(DEPLOYFAILED)"
+  ${EndIf}
 
   ; don't redirect on 64 bit system for auto run setting
   ${If} ${IsNativeARM64}

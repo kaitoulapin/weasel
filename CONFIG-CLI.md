@@ -109,9 +109,11 @@ can prevent cleanup; use `maintenance leave` afterward.
 The installer bundles the CLI matching the architecture of the installed
 server and rime.dll. The tray and TSF menu deployment and synchronization
 actions, and redeployment after changing installation options, start the CLI
-directly without opening a console. Setup's first-run and silent installation
-steps still use the legacy WeaselDeployer.exe. The standalone CLI has no setup
-wizard, and the original configuration dialogs remain for packages without GPUI.
+directly without opening a console. All installations, including upgrades and
+silent installs, deploy directly with the same CLI. No scheme or theme wizard
+runs; users can configure them separately in Settings. The old /install
+command also performs deployment only. The original configuration dialogs
+remain available on explicit request for packages without GPUI.
 
 
 For a release, edit VERSION at the repository root and run xmake sync-version

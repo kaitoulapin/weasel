@@ -7,9 +7,9 @@ class Configurator {
   explicit Configurator();
 
   void Initialize();
-  int Run(bool installing);
+  int Run();
   int UpdateWorkspace(bool report_errors = false);
-  int RunRustWorkspace(bool installing);
+  int RunRustWorkspace();
   int RunRustSync();
   int RunRustDictionary(WeaselDeployerAction action,
                         const wchar_t* first,

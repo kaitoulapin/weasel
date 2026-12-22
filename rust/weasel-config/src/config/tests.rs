@@ -46,12 +46,31 @@ fn operates_on_typed_configuration_in_an_isolated_profile() {
             "config_version: '1.0'\nstyle:\n  color_scheme: paper\npreset_color_schemes:\n  paper:\n    name: Paper\n  dusk:\n    name: Dusk\n  snow:\n    name: Snow\n").unwrap();
     let scheme_file = user.join("default.custom.yaml");
     let theme_file = user.join("weasel.custom.yaml");
-    std::fs::write(&scheme_file, "patch:\n  'menu/page_size': 7\n").unwrap();
-    std::fs::write(&theme_file, "patch:\n  'style/font_point': 23\n").unwrap();
-
     let profile = Profile::new(&shared, &user, &log, "Weasel test").unwrap();
 
+    // First installation requires neither a settings dialog nor customization
+    // metadata. Deploy the bundled defaults into a brand-new user profile.
     run(&mut || deploy(&profile)).unwrap();
+    assert!(user.join("build/default.yaml").is_file());
+    assert!(user.join("build/weasel.yaml").is_file());
+    assert_eq!(read_schemes(&profile).unwrap().enabled, ["alpha"]);
+    assert_eq!(
+        read_themes(&profile).unwrap().light.as_deref(),
+        Some("paper")
+    );
+    assert!(!scheme_file.exists());
+    assert!(!theme_file.exists());
+
+    // Upgrades must also work with manually edited, unsigned patches and
+    // preserve their bytes. There is no "first run" customization marker.
+    let custom_scheme = "patch:\n  'menu/page_size': 7\n";
+    let custom_theme = "patch:\n  'style/font_point': 23\n";
+    std::fs::write(&scheme_file, custom_scheme).unwrap();
+    std::fs::write(&theme_file, custom_theme).unwrap();
+
+    run(&mut || deploy(&profile)).unwrap();
+    assert_eq!(fs::read_to_string(&scheme_file).unwrap(), custom_scheme);
+    assert_eq!(fs::read_to_string(&theme_file).unwrap(), custom_theme);
     run(&mut || {
         let schemes = read_schemes(&profile)?;
         assert_eq!(schemes.enabled, ["alpha"]);
