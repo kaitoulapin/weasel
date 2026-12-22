@@ -108,9 +108,6 @@ int WINAPI _tWinMain(HINSTANCE hInstance,
   }
 
   bool check_updates = !wcscmp(L"/update", lpstrCmdLine);
-  if (check_updates) {
-    WeaselServerApp::check_update();
-  }
 
   CreateDirectory(WeaselUserDataPath().c_str(), NULL);
 
@@ -120,7 +117,7 @@ int WINAPI _tWinMain(HINSTANCE hInstance,
     WeaselServerApp app;
     RegisterApplicationRestart(NULL, 0);
     LOG(INFO) << "starting WeaselServerApp";
-    nRet = app.Run();
+    nRet = app.Run(check_updates);
     LOG(INFO) << "WeaselServerApp::Run returned: " << nRet;
   } catch (DWORD error) {
     LOG(ERROR) << "WeaselServer failed with Win32 error: " << error;

@@ -21,6 +21,60 @@ void Check(bool condition, const char* message) {
     throw std::runtime_error(message);
 }
 
+// Exercise the same registry reader used by TSF and the update server.
+struct LanguageFixture {
+  std::wstring name = L"Software\\WeaselNativeLanguageTest-" +
+                      std::to_wstring(GetCurrentProcessId()) + L"-" +
+                      std::to_wstring(GetTickCount64());
+  HKEY root = nullptr;
+  HKEY preferences = nullptr;
+  LanguageFixture() {
+    DWORD disposition = 0;
+    Check(RegCreateKeyExW(HKEY_CURRENT_USER, name.c_str(), 0, nullptr,
+                          REG_OPTION_VOLATILE, KEY_ALL_ACCESS, nullptr, &root,
+                          &disposition) == ERROR_SUCCESS &&
+              disposition == REG_CREATED_NEW_KEY,
+          "could not create isolated language fixture");
+    Check(RegCreateKeyExW(root, L"Software\\Rime\\Weasel", 0, nullptr,
+                          REG_OPTION_VOLATILE, KEY_ALL_ACCESS, nullptr,
+                          &preferences, nullptr) == ERROR_SUCCESS,
+          "could not create fixture preference key");
+  }
+  ~LanguageFixture() {
+    if (preferences)
+      RegCloseKey(preferences);
+    if (root)
+      RegCloseKey(root);
+    RegDeleteTreeW(HKEY_CURRENT_USER, name.c_str());
+  }
+  void Set(const wchar_t* code) {
+    Check(RegSetValueExW(preferences, L"Language", 0, REG_SZ,
+                         reinterpret_cast<const BYTE*>(code),
+                         static_cast<DWORD>((wcslen(code) + 1) *
+                                            sizeof(wchar_t))) == ERROR_SUCCESS,
+          "could not save isolated language choice");
+  }
+};
+
+void CheckRegistryLanguages() {
+  LanguageFixture fixture;
+  for (const auto& entry :
+       std::array<std::pair<const wchar_t*, LANGID>, 5>{{{L"eng", 0x0409},
+                                                         {L"chs", 0x0804},
+                                                         {L"cht", 0x0404},
+                                                         {L"jpn", 0x0411},
+                                                         {L"kor", 0x0412}}}) {
+    fixture.Set(entry.first);
+    Check(weasel::NativeUiLanguage(fixture.root) == entry.second,
+          "native registry language resolution failed");
+  }
+  Check(RegDeleteValueW(fixture.preferences, L"Language") == ERROR_SUCCESS,
+        "could not reset fixture preference");
+  Check(weasel::NativeUiLanguage(fixture.root) ==
+            weasel::weasel_native_language(nullptr, GetUserDefaultUILanguage()),
+        "native system language fallback failed");
+}
+
 void CheckMenu(HMENU menu,
                const std::filesystem::path& missing_root,
                LANGID language,
@@ -179,6 +233,7 @@ int wmain(int argc, wchar_t** argv) {
       return marker ? 0 : 1;
     }
     Check(argc == 3, "pass WeaselServer.exe and the TSF DLL");
+    CheckRegistryLanguages();
     TemporaryRoot root;
     for (const auto language : {0x0804, 0x0404, 0x0409, 0x0411, 0x0412}) {
       CheckResource(argv[1], IDR_MENU_POPUP, language, false, root.path);

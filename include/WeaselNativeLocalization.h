@@ -18,12 +18,11 @@ extern "C" const wchar_t* weasel_native_text(uint16_t language,
 
 // Read the user's preference only at UI initialization or menu creation.
 // The lookup itself uses immutable UTF-16 storage generated from Fluent.
-inline LANGID NativeUiLanguage() {
+inline LANGID NativeUiLanguage(HKEY root = HKEY_CURRENT_USER) {
   wchar_t preference[4]{};
   DWORD size = sizeof(preference);
-  const auto status =
-      RegGetValueW(HKEY_CURRENT_USER, L"Software\\Rime\\Weasel", L"Language",
-                   RRF_RT_REG_SZ, nullptr, preference, &size);
+  const auto status = RegGetValueW(root, L"Software\\Rime\\Weasel", L"Language",
+                                   RRF_RT_REG_SZ, nullptr, preference, &size);
   return weasel_native_language(status == ERROR_SUCCESS &&
                                         size == sizeof(preference) &&
                                         preference[3] == 0

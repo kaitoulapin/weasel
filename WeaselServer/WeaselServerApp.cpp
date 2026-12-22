@@ -2,6 +2,8 @@
 #include "WeaselServerApp.h"
 #include <WeaselConfigMenu.h>
 #include <WeaselConfigCli.h>
+#include <WeaselNativeLocalization.h>
+#include <WeaselProcess.h>
 #include <filesystem>
 
 WeaselServerApp::WeaselServerApp()
@@ -15,7 +17,7 @@ WeaselServerApp::WeaselServerApp()
 
 WeaselServerApp::~WeaselServerApp() {}
 
-int WeaselServerApp::Run() {
+int WeaselServerApp::Run(bool check_updates) {
   LOG(INFO) << "starting IPC server window";
   if (!m_server.Start()) {
     LOG(ERROR) << "failed to start IPC server window";
@@ -23,20 +25,13 @@ int WeaselServerApp::Run() {
   }
   LOG(INFO) << "IPC server window started";
 
-  // win_sparkle_set_appcast_url("http://localhost:8000/weasel/update/appcast.xml");
   win_sparkle_set_registry_path("Software\\Rime\\Weasel\\Updates");
-  if (GetThreadUILanguage() ==
-      MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL))
-    win_sparkle_set_lang("zh-TW");
-  else if (GetThreadUILanguage() ==
-           MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED))
-    win_sparkle_set_lang("zh-CN");
-  else if (GetThreadUILanguage() == MAKELANGID(LANG_JAPANESE, SUBLANG_DEFAULT))
-    win_sparkle_set_lang("ja");
-  else if (GetThreadUILanguage() == MAKELANGID(LANG_KOREAN, SUBLANG_DEFAULT))
-    win_sparkle_set_lang("ko");
-  else
-    win_sparkle_set_lang("en");
+  // WinSparkle captures its UI locale at initialization. A Windows thread
+  // locale may fall back if the selected display language is not installed.
+  m_update_language = weasel::NativeUiLanguage();
+  win_sparkle_set_langid(m_update_language);
+  if (check_updates)
+    ConfigureManualUpdateFeed();
   win_sparkle_init();
   LOG(INFO) << "creating candidate UI";
   if (!m_ui.Create(m_server.GetHWnd())) {
@@ -58,6 +53,9 @@ int WeaselServerApp::Run() {
   m_server.SetTrayRefreshCallback([this]() { tray_icon.ApplyRefresh(); });
   tray_icon.RequestRefresh();
 
+  if (check_updates)
+    win_sparkle_check_update_with_ui();
+
   LOG(INFO) << "entering IPC message loop";
   int ret = m_server.Run();
   LOG(INFO) << "IPC message loop returned: " << ret;
@@ -69,6 +67,29 @@ int WeaselServerApp::Run() {
   win_sparkle_cleanup();
 
   return ret;
+}
+
+void WeaselServerApp::ConfigureManualUpdateFeed() {
+  // The manually selected feed may include testing versions.
+  std::string feed_url = GetCustomResource("ManualUpdateFeedURL", "APPCAST");
+  std::wstring channel;
+  const auto ret = RegGetStringValue(
+      HKEY_CURRENT_USER, L"Software\\Rime\\Weasel", L"UpdateChannel", channel);
+  if (!ret && channel == L"testing")
+    feed_url = GetCustomResource("TestingManualUpdateFeedURL", "APPCAST");
+  if (!feed_url.empty())
+    win_sparkle_set_appcast_url(feed_url.c_str());
+}
+
+bool WeaselServerApp::CheckForUpdates() {
+  // The SDK cannot switch locale after init. Only an explicit update request
+  // with a changed preference uses the existing /update restart path.
+  if (weasel::NativeUiLanguage() != m_update_language)
+    return weasel::LaunchLocalProgram(install_dir(), L"WeaselServer.exe",
+                                      L"/update");
+  ConfigureManualUpdateFeed();
+  win_sparkle_check_update_with_ui();
+  return true;
 }
 
 void WeaselServerApp::SetupMenuHandlers() {
@@ -95,7 +116,8 @@ void WeaselServerApp::SetupMenuHandlers() {
                           std::bind(open, L"https://rime.im/"));
   m_server.AddMenuHandler(ID_WEASELTRAY_FORUM,
                           std::bind(open, L"https://rime.im/discuss/"));
-  m_server.AddMenuHandler(ID_WEASELTRAY_CHECKUPDATE, check_update);
+  m_server.AddMenuHandler(ID_WEASELTRAY_CHECKUPDATE,
+                          [this] { return CheckForUpdates(); });
   m_server.AddMenuHandler(ID_WEASELTRAY_INSTALLDIR, std::bind(explore, dir));
   m_server.AddMenuHandler(ID_WEASELTRAY_USERCONFIG,
                           std::bind(explore, WeaselUserDataPath()));

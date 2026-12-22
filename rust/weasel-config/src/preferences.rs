@@ -215,7 +215,8 @@ pub fn display_language() -> io::Result<Option<UiLanguage>> {
 }
 
 /// Store the selected display language, or reset to follow Windows.
-/// Existing native resources still only support English and both Chinese scripts.
+/// Native menus read this preference when opened; initialized UI components
+/// use it on restart.
 pub fn set_display_language(language: Option<UiLanguage>) -> io::Result<()> {
     let key = PreferenceKey::installed();
     match language {
