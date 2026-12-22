@@ -120,8 +120,6 @@ jobs:
             output/Win32/*.pdb
             output/weasel.dll
             output/weasel.pdb
-            output/WeaselSetup.exe
-            output/WeaselSetup.pdb
 
   build-arm64:
     name: Windows ARM64 (native)

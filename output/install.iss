@@ -208,7 +208,6 @@ Name: "startmenu"; Description: "{cm:StartMenu}"
 Name: "autoupdate"; Description: "{cm:AutoUpdate}"; Check: ShouldOfferAutoUpdate
 
 [Files]
-Source: "WeaselSetup.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "WeaselServer.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "weasel-config.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "weasel-config-ui.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -227,6 +226,7 @@ Source: "..\resource\shortcut-icons\fluent\LICENSE"; DestDir: "{app}\docs"; Dest
 Source: "data\*"; DestDir: "{app}\data"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [InstallDelete]
+Type: files; Name: "{app}\WeaselSetup.exe"
 Type: files; Name: "{app}\icons\install.ico"
 Type: files; Name: "{app}\start_service.bat"
 Type: files; Name: "{app}\stop_service.bat"

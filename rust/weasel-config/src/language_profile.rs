@@ -13,7 +13,7 @@ use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 const WEASEL_ID: &str =
     "{A3F4CDED-B1E9-41EE-9CA6-7B4D0DE6CB0A}{3D02CAB6-2B8E-4781-BA20-1C9267529467}";
 
-/// Language profile registered by WeaselSetup (not a Rime schema).
+/// Language profile registered by native TSF setup (not a Rime schema).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InputProfile {
     Hans,

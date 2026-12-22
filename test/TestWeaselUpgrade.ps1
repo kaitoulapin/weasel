@@ -142,9 +142,20 @@ function Assert-InstalledServer([string]$Directory) {
   if (!(Test-Path -LiteralPath (Join-Path $Directory 'WeaselServer.exe') -PathType Leaf)) {
     throw 'WeaselServer was not installed.'
   }
-  foreach ($obsolete in @('start_service.bat', 'stop_service.bat', 'WeaselLanguageProfile.ps1')) {
+  # Both registry views need the corresponding TSF payload even though the
+  # setup implementation now resides in the native-architecture CLI.
+  foreach ($pair in @(
+      @{ Installed = "$env:WINDIR\System32\weasel.dll"; Source = 'weaselx64.dll' },
+      @{ Installed = "$env:WINDIR\SysWOW64\weasel.dll"; Source = 'weasel.dll' })) {
+    if (!(Test-Path -LiteralPath $pair.Installed) -or
+        (Get-FileHash -LiteralPath $pair.Installed).Hash -ne
+        (Get-FileHash -LiteralPath (Join-Path $Directory $pair.Source)).Hash) {
+      throw ('Incorrect system TSF payload: ' + $pair.Installed)
+    }
+  }
+  foreach ($obsolete in @('start_service.bat', 'stop_service.bat', 'WeaselLanguageProfile.ps1', 'WeaselSetup.exe')) {
     if (Test-Path -LiteralPath (Join-Path $Directory $obsolete)) {
-      throw ('Retired runtime script was installed: ' + $obsolete)
+      throw ('Retired runtime file was installed: ' + $obsolete)
     }
   }
 }
@@ -278,7 +289,7 @@ try {
   }
 
   # Simulate the retired runtime scripts left by an earlier installation.
-  foreach ($obsolete in @('start_service.bat', 'stop_service.bat', 'WeaselLanguageProfile.ps1')) {
+  foreach ($obsolete in @('start_service.bat', 'stop_service.bat', 'WeaselLanguageProfile.ps1', 'WeaselSetup.exe')) {
     Set-Content -LiteralPath (Join-Path $installDirectory $obsolete) -Value 'legacy fixture'
   }
 

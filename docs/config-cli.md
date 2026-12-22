@@ -149,7 +149,7 @@ weasel-config setup uninstall
 ```
 
 These operations request administrator permission if necessary through the
-native x86 registration helper. They register/unregister the TSF system DLLs
+statically linked native registration module. They register/unregister the TSF system DLLs
 and manage the current user's input profile, not the installed application
 files. Use the installer/uninstaller for ordinary installation and removal.
 The installer invokes these commands directly without opening a second dialog.
@@ -159,8 +159,8 @@ schemas. They do not start librime or enter maintenance. The CLI calls the
 system Windows PowerShell International module using an embedded command, not
 an external script. This is required to preserve exact preferred-language
 tags (for example `zh-Hans-SG` and `zh-Hant-TW`) rather than the grouping
-chosen by the older InstallLayoutOrTip API. WeaselSetup now calls the CLI;
-its installer migration and uninstall cleanup are embedded at compile time.
+chosen by the older InstallLayoutOrTip API. Installer migration and
+uninstall cleanup are embedded in the CLI at compile time.
 No separate PowerShell script is installed.
 
 `profile list` prints the configured language tags, TIPs in their existing
@@ -177,7 +177,7 @@ removes all languages.
 
 `profile migrate --dry-run` shows proposed legacy IMM replacements without
 writing. The actual migration replaces enabled tips in the same language
-entry and preserves their order. Machine-wide registration stays in WeaselSetup; installer-specific profile
+entry and preserves their order. Machine-wide registration runs in the CLI's native static library; installer-specific profile
 migration and cleanup use the dedicated CLI operations. Mutations verify the resulting language list, TIP
 order and default override, and report mismatches.
 

@@ -22,9 +22,8 @@ task("installer")
       xmake(target and {"build", target} or {"build"})
     end
 
-    -- x86 TSF is still needed by 32-bit applications; Setup is also x86.
+    -- x86 TSF is still needed by 32-bit applications.
     build("x86", "WeaselTSF")
-    xmake({"build", "WeaselSetup"})
     build("x64")
 
     local vars = {}
@@ -53,7 +52,7 @@ task("installer")
         end
         for _, file in ipairs({"install.iss",
           "COPYING-WinSparkle.txt",
-          "COPYING-WinSparkle-expat.txt", "data/weasel.yaml", "WeaselSetup.exe",
+          "COPYING-WinSparkle-expat.txt", "data/weasel.yaml",
           "weasel.dll", "weaselx64.dll", "weasel-config-ui.exe"}) do
           copy(file)
         end
@@ -83,7 +82,7 @@ task("installer")
         table.insert(args, path.join(dest, "install.iss"))
         os.vrunv(iscc, args, {curdir = dest})
 
-        local pdbs = {"weasel.pdb", "weaselx64.pdb", "WeaselSetup.pdb",
+        local pdbs = {"weasel.pdb", "weaselx64.pdb",
           "WeaselServer.pdb", "weasel-config-ui.pdb", "weasel-config.pdb"}
         for _, file in ipairs(pdbs) do copy(file) end
         os.vrunv(sevenzip, table.join({"a", "-t7z", path.join(staging, symbols)}, pdbs),

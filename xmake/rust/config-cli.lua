@@ -1,5 +1,5 @@
--- A Cargo-only executable. Unlike the Windows GUI, this target never
--- links native Weasel objects, ATL, WTL or Boost.
+-- Cargo CLI with a private native archive for TSF registration.
+-- No ATL, WTL or Boost is needed by the registration code.
 rule("weasel.config-cli")
   on_build(function(target)
     import("lib.detect.find_tool")
@@ -26,7 +26,8 @@ rule("weasel.config-cli")
     os.vrunv(cargo.program, args, {envs = table.join(buildtarget:toolchain("msvc"):runenvs(), {
       CARGO_ENCODED_RUSTFLAGS = "-Ctarget-feature=+crt-static",
       LIBRIME_SYS_SDK_DIR = sdk:installdir(),
-      WEASEL_BUILD_VERSION = assert(product, "missing Weasel product version")
+      WEASEL_BUILD_VERSION = assert(product, "missing Weasel product version"),
+      WEASEL_SETUP_LIB = path.absolute(assert(buildtarget:dep("WeaselSetup")):targetfile())
     })})
     if testing then return end
     local built = path.join(cargo_dir, triple, profile == "dev" and "debug" or profile)
@@ -40,6 +41,7 @@ rule_end()
 
 target("weasel-config")
   set_kind("phony")
+  add_deps("WeaselSetup")
   add_packages("weasel-librime-sdk")
   add_rules("weasel.config-cli")
 target_end()
