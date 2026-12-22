@@ -64,6 +64,31 @@ function Get-LanguageState($languages = (Get-WinUserLanguageList)) {
     }) -join ';'
 }
 
+# WScript.Shell may expand an 8.3 target into a long path (or return the
+# short spelling). Compare existing paths in the same Win32 representation.
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class WeaselPath {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetLongPathName(string shortPath, StringBuilder longPath, uint size);
+    public static string LongPath(string path) {
+        var buffer = new StringBuilder(32768);
+        uint length = GetLongPathName(path, buffer, (uint)buffer.Capacity);
+        if (length == 0 || length >= buffer.Capacity)
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        return buffer.ToString();
+    }
+}
+"@
+
+function Test-SameInstalledPath([string]$Actual, [string]$Expected) {
+  if (!$Actual -or !(Test-Path -LiteralPath $Actual -PathType Leaf) -or
+      !(Test-Path -LiteralPath $Expected -PathType Leaf)) { return $false }
+  return [WeaselPath]::LongPath($Actual) -ieq [WeaselPath]::LongPath($Expected)
+}
+
 function Assert-InstalledDocs([string]$Directory) {
   $docs = Join-Path $Directory 'docs'
   foreach ($name in @('LICENSE.txt', 'README.txt', 'COPYING-plum-rs.txt',
@@ -77,6 +102,7 @@ function Assert-InstalledDocs([string]$Directory) {
 
   $programs = [Environment]::GetFolderPath('CommonPrograms')
   $shell = New-Object -ComObject WScript.Shell
+  $found = 0
   foreach ($name in @('Weasel\Weasel Manual.lnk',
                       '小狼毫输入法\【小狼毫】说明书.lnk',
                       '小狼毫輸入法\【小狼毫】說明書.lnk',
@@ -84,13 +110,16 @@ function Assert-InstalledDocs([string]$Directory) {
                       'Weasel 입력기\Weasel 사용 설명서.lnk')) {
     $shortcut = Join-Path $programs $name
     if (Test-Path -LiteralPath $shortcut) {
-      if ($shell.CreateShortcut($shortcut).TargetPath -ine (Join-Path $docs 'README.txt')) {
-        throw 'The manual shortcut does not target docs\README.txt.'
+      $target = $shell.CreateShortcut($shortcut).TargetPath
+      $expectedTarget = Join-Path $docs 'README.txt'
+      Write-Output ("Manual shortcut: '$shortcut' -> '$target' (expected '$expectedTarget')")
+      if (!(Test-SameInstalledPath $target $expectedTarget)) {
+        throw ("The manual shortcut does not target docs\README.txt: '$target' (expected '$expectedTarget')")
       }
-      return
+      $found++
     }
   }
-  throw 'The Start menu manual shortcut was not installed.'
+  if ($found -ne 1) { throw ('Expected exactly one Start menu manual shortcut; found ' + $found) }
 }
 
 function Assert-InstalledCli([string]$Directory) {
@@ -175,7 +204,7 @@ function Assert-ShortcutIcons([string]$Directory, [string]$Folder, $Shell) {
       throw ('Missing shortcut icon: ' + $name)
     }
     $matching = @($links | Where-Object {
-      ($_.IconLocation -replace ',\s*0$', '') -ieq $icon
+      Test-SameInstalledPath ($_.IconLocation -replace ',\s*0$', '') $icon
     })
     if ($matching.Count -ne 1 -or
         (Split-Path $matching[0].TargetPath -Leaf) -inotlike $expected[$name][0] -or
@@ -210,8 +239,8 @@ function Assert-SettingsShortcut([string]$Directory) {
     if (!(Test-Path -LiteralPath $settingsPath)) { continue }
 
     $settings = $shell.CreateShortcut($settingsPath)
-    if ($settings.TargetPath -ine $configUI -or $settings.Arguments -ne '') {
-      throw 'The Settings shortcut does not open GPUI directly.'
+    if (!(Test-SameInstalledPath $settings.TargetPath $configUI) -or $settings.Arguments -ne '') {
+      throw ("The Settings shortcut does not open GPUI directly: '$($settings.TargetPath)' (expected '$configUI'), arguments '$($settings.Arguments)'")
     }
     Assert-ShortcutIcons $Directory $folder $shell
     foreach ($obsolete in ($group | Select-Object -Skip 2)) {
