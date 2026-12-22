@@ -207,3 +207,12 @@ style-field-layout-min-height = Min height
 style-field-layout-max-height = Max height
 style-field-layout-baseline = Baseline (%)
 style-field-layout-linespacing = Line spacing (%)
+
+section-folders = Folders
+folder-user = User folder
+folder-user-description = Input schemes, settings and user dictionaries.
+folder-program = Program folder
+folder-program-description = Weasel binaries and shared data.
+folder-log = Log folder
+folder-log-description = Runtime logs and crash reports.
+folder-open = Open

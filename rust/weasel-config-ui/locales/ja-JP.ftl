@@ -198,3 +198,12 @@ style-field-layout-min-height = 最小高さ
 style-field-layout-max-height = 最大高さ
 style-field-layout-baseline = ベースライン（%）
 style-field-layout-linespacing = 行間（%）
+
+section-folders = フォルダー
+folder-user = ユーザーフォルダー
+folder-user-description = 入力スキーマ、設定、ユーザー辞書。
+folder-program = プログラムフォルダー
+folder-program-description = Weasel の実行ファイルと共有データ。
+folder-log = ログフォルダー
+folder-log-description = 実行ログとクラッシュレポート。
+folder-open = 開く

@@ -65,6 +65,21 @@ pub(crate) fn user_dir() -> io::Result<PathBuf> {
     .join("Rime"))
 }
 
+pub(crate) fn program_dir() -> io::Result<PathBuf> {
+    std::env::current_exe()?
+        .parent()
+        .map(Path::to_owned)
+        .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+}
+
+pub(crate) fn log_dir() -> io::Result<PathBuf> {
+    Ok(PathBuf::from(
+        std::env::var_os("TEMP")
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "TEMP is not set"))?,
+    )
+    .join("rime.weasel"))
+}
+
 pub struct Profile {
     shared: String,
     user: String,
@@ -74,9 +89,7 @@ pub struct Profile {
 
 impl Profile {
     pub fn installed() -> io::Result<Self> {
-        let executable = std::env::current_exe()?;
-        let root = executable.parent().ok_or(io::ErrorKind::NotFound)?;
-        let shared = root.join("data");
+        let shared = program_dir()?.join("data");
         if !shared.is_dir() {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
@@ -84,11 +97,7 @@ impl Profile {
             ));
         }
         let user = user_dir()?;
-        let log = PathBuf::from(
-            std::env::var_os("TEMP")
-                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "TEMP is not set"))?,
-        )
-        .join("rime.weasel");
+        let log = log_dir()?;
         // SAFETY: this Win32 function takes no pointers.
         let name = match unsafe { GetUserDefaultUILanguage() } {
             0x0404 | 0x0804 | 0x0c04 | 0x1004 | 0x1404 => "小狼毫",

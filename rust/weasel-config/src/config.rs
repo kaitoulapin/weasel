@@ -11,10 +11,13 @@ use crate::deployer::{
     self, configuration,
     maintenance::Maintenance,
     process::Exclusive,
-    profile::{Profile, pipe_name, user_dir},
+    profile::{Profile, pipe_name, program_dir, user_dir},
 };
 
+mod folders;
+
 pub use crate::deployer::configuration::{ThemeSlot, Themes};
+pub use folders::Folder;
 pub use rime_api::{Schema, SchemaSelection, SwitcherDetails};
 
 /// A configuration operation failed, or Weasel could not resume afterward.
@@ -60,6 +63,11 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub struct Config;
 
 impl Config {
+    /// Opens a Weasel directory in File Explorer without starting librime
+    /// or entering maintenance mode.
+    pub fn open_folder(self, folder: Folder) -> Result<()> {
+        Ok(folder.open()?)
+    }
     pub fn deploy(self) -> Result<()> {
         self.run(deploy)
     }
@@ -89,11 +97,8 @@ impl Config {
     pub fn acquire_schemes_interactively(self) -> Result<SwitcherDetails> {
         let _exclusive = Exclusive::acquire()?.ok_or(Error::DeployerBusy)?;
         let profile = Profile::installed()?;
-        let executable = std::env::current_exe()?;
-        let root = executable
-            .parent()
-            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-        let status = plum_command(root, Path::new(profile.settings()?.user_data_dir))?.status()?;
+        let root = program_dir()?;
+        let status = plum_command(&root, Path::new(profile.settings()?.user_data_dir))?.status()?;
         if !status.success() {
             return Err(io::Error::other(format!("rime-install.exe exited with {status}")).into());
         }

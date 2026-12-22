@@ -198,3 +198,12 @@ style-field-layout-min-height = 최소 높이
 style-field-layout-max-height = 최대 높이
 style-field-layout-baseline = 기준선 (%)
 style-field-layout-linespacing = 줄 간격 (%)
+
+section-folders = 폴더
+folder-user = 사용자 폴더
+folder-user-description = 입력 스키마, 설정 및 사용자 사전.
+folder-program = 프로그램 폴더
+folder-program-description = Weasel 실행 파일과 공유 데이터.
+folder-log = 로그 폴더
+folder-log-description = 실행 로그 및 충돌 보고서.
+folder-open = 열기

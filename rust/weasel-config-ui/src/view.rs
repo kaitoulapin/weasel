@@ -11,7 +11,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, OnceLock},
 };
-use weasel_config::{Config, Error, SwitcherDetails, ThemeSlot, Themes};
+use weasel_config::{Config, Error, Folder, SwitcherDetails, ThemeSlot, Themes};
 
 macro_rules! localized {
     ($id:literal, $($key:literal => $value:expr),+ $(,)?) => {{
@@ -199,6 +199,7 @@ enum Update {
     SchemesApplied(Vec<String>),
     ThemesApplied(ThemeDraft),
     Done(String),
+    FolderOpened,
     FileWritten { message: String, path: PathBuf },
 }
 
@@ -394,6 +395,7 @@ impl Settings {
                         state.report = Some(Ok(tr("themes-applied")));
                     }
                     Ok(Update::Done(message)) => state.report = Some(Ok(message)),
+                    Ok(Update::FolderOpened) => {},
                     Ok(Update::FileWritten { message, path }) => {
                         state.report = Some(Ok(message));
                         state.output_path = Some(path);
@@ -718,6 +720,59 @@ impl Settings {
                             state.run(cx, move |config| {
                                 operation(config)?;
                                 Ok(Update::Done(tr(done)))
+                            })
+                        },
+                        cx,
+                    )),
+            );
+        }
+        content = content.child(
+            div()
+                .mt_4()
+                .mb_2()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child(tr("section-folders")),
+        );
+        for (id, glyph, title, description, folder) in [
+            (
+                "open-user-folder",
+                "\u{e8b7}",
+                "folder-user",
+                "folder-user-description",
+                Folder::User,
+            ),
+            (
+                "open-program-folder",
+                "\u{e8b7}",
+                "folder-program",
+                "folder-program-description",
+                Folder::Program,
+            ),
+            (
+                "open-log-folder",
+                "\u{e8b7}",
+                "folder-log",
+                "folder-log-description",
+                Folder::Log,
+            ),
+        ] {
+            content = content.child(
+                card(p)
+                    .child(fluent_icon(glyph))
+                    .child(label(tr(title), tr(description), p))
+                    .child(button_content(
+                        id,
+                        tr(title).into(),
+                        tr("folder-open"),
+                        ButtonStyle {
+                            enabled: !self.busy,
+                            primary: false,
+                        },
+                        p,
+                        move |state, cx| {
+                            state.run(cx, move |config| {
+                                config.open_folder(folder)?;
+                                Ok(Update::FolderOpened)
                             })
                         },
                         cx,

@@ -28,7 +28,7 @@ pub use theme::{SYSTEM_COLORS, ThemeColorValue, ThemeEdit, color_keys};
 
 #[cfg(all(windows, feature = "config-api"))]
 pub use config::{
-    Config, Error, Result, Schema, SchemaSelection, SwitcherDetails, ThemeSlot, Themes,
+    Config, Error, Folder, Result, Schema, SchemaSelection, SwitcherDetails, ThemeSlot, Themes,
 };
 
 #[cfg(all(windows, feature = "config-api"))]

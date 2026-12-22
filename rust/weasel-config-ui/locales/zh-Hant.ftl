@@ -198,3 +198,12 @@ style-field-layout-min-height = 最小高度
 style-field-layout-max-height = 最大高度
 style-field-layout-baseline = 基線偏移（%）
 style-field-layout-linespacing = 行距（%）
+
+section-folders = 資料夾
+folder-user = 使用者資料夾
+folder-user-description = 輸入方案、設定與使用者詞典。
+folder-program = 程式資料夾
+folder-program-description = 小狼毫程式與共用資料。
+folder-log = 日誌資料夾
+folder-log-description = 執行日誌與當機報告。
+folder-open = 開啟
