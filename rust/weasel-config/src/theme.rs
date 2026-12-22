@@ -172,11 +172,12 @@ pub(crate) fn apply(
         return Ok(());
     }
     let mut runtime = deployer::open(profile.settings()?)?;
-    apply_changes(&mut runtime, edit, &changes)
+    apply_changes(&mut runtime, profile, edit, &changes)
 }
 
 fn apply_changes(
     runtime: &mut Deployer,
+    profile: &Profile,
     edit: &ThemeEdit,
     changes: &[(String, String)],
 ) -> Result<()> {
@@ -218,16 +219,21 @@ fn apply_changes(
         }
         settings.save()?;
     }
-    runtime.deploy_config_file("weasel.yaml", "config_version")?;
-    let settings = runtime.user_settings("weasel", "Weasel::Config")?;
-    for (key, value) in changes {
-        if settings.string(&format!("{prefix}/{key}"))?.as_deref() != Some(value) {
-            return Err(invalid(
-                "theme patch was saved but deployment did not apply it; redeploy to retry",
-            ));
-        }
-    }
-    Ok(())
+    deployer::configuration::deploy_saved_patch(
+        runtime,
+        profile,
+        deployer::configuration::SavedPatch::Appearance,
+        |runtime| {
+            let settings = runtime.user_settings("weasel", "Weasel::Config")?;
+            for (key, value) in changes {
+                if settings.string(&format!("{prefix}/{key}"))?.as_deref() != Some(value) {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        },
+    )
+    .map_err(Error::Operation)
 }
 
 #[cfg(test)]

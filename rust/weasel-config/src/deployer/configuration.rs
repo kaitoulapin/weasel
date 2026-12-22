@@ -1,5 +1,102 @@
 use rime_api::{Deployer, SchemaSelection};
 
+use std::{
+    fs::OpenOptions,
+    path::Path,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use super::profile::Profile;
+
+/// The two generated configurations that Weasel edits through Levers.
+#[derive(Clone, Copy)]
+pub(crate) enum SavedPatch {
+    Schemes,
+    Appearance,
+}
+
+impl SavedPatch {
+    fn file(self) -> &'static str {
+        match self {
+            Self::Schemes => "default.custom.yaml",
+            Self::Appearance => "weasel.custom.yaml",
+        }
+    }
+}
+
+/// A successful native deployment can still reuse stale generated YAML: Rime
+/// stores dependency timestamps in whole seconds. Only refresh the saved
+/// patch's modification time when verification actually detects stale output.
+/// Never repeat a failed native deployment or overwrite the saved contents.
+pub(crate) fn deploy_saved_patch(
+    runtime: &mut Deployer,
+    profile: &Profile,
+    patch: SavedPatch,
+    mut applied: impl FnMut(&mut Deployer) -> Result<bool>,
+) -> Result<()> {
+    for attempt in 0..2 {
+        let success = match patch {
+            SavedPatch::Schemes => runtime.deploy_workspace()?,
+            SavedPatch::Appearance => {
+                runtime.deploy_config_file("weasel.yaml", "config_version")?
+            }
+        };
+        if !success {
+            return Err(format!(
+                "{} was saved, but librime reported deployment failure; check the log",
+                patch.file()
+            )
+            .into());
+        }
+        if applied(runtime)? {
+            return Ok(());
+        }
+        if attempt == 0 {
+            let path = Path::new(profile.settings()?.user_data_dir).join(patch.file());
+            refresh_patch_timestamp(&path)?;
+        }
+    }
+    Err(format!(
+        "{} was saved, but deployment did not apply it; redeploy to retry",
+        patch.file()
+    )
+    .into())
+}
+
+fn refresh_patch_timestamp(path: &Path) -> Result<()> {
+    let file = OpenOptions::new().write(true).open(path)?;
+    let previous = file
+        .metadata()?
+        .modified()?
+        .duration_since(UNIX_EPOCH)?
+        .as_secs();
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?;
+    // Sleep only if the previous timestamp is in the current second. Leave a
+    // small margin past the boundary for native file-clock conversion.
+    let margin = Duration::from_millis(20);
+    let fraction = Duration::from_nanos(u64::from(now.subsec_nanos()));
+    if previous == now.as_secs() {
+        std::thread::sleep(Duration::from_secs(1) - fraction + margin);
+    } else if fraction < margin {
+        std::thread::sleep(margin - fraction);
+    }
+    let modified = SystemTime::now();
+    if modified.duration_since(UNIX_EPOCH)?.as_secs() == previous {
+        return Err("could not advance the customization timestamp".into());
+    }
+    file.set_modified(modified)?;
+    if file
+        .metadata()?
+        .modified()?
+        .duration_since(UNIX_EPOCH)?
+        .as_secs()
+        == previous
+    {
+        return Err("filesystem did not update the customization timestamp".into());
+    }
+    Ok(())
+}
+
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const GENERATOR: &str = "Weasel::Config";
 
@@ -48,7 +145,12 @@ pub fn themes(runtime: &mut Deployer) -> Result<Themes> {
     })
 }
 
-pub fn set_themes(runtime: &mut Deployer, light: Option<&str>, dark: Option<&str>) -> Result<()> {
+pub fn set_themes(
+    runtime: &mut Deployer,
+    profile: &Profile,
+    light: Option<&str>,
+    dark: Option<&str>,
+) -> Result<()> {
     let selections = [(ThemeSlot::Light, light), (ThemeSlot::Dark, dark)];
     let requested = || {
         selections
@@ -76,31 +178,27 @@ pub fn set_themes(runtime: &mut Deployer, light: Option<&str>, dark: Option<&str
         }
         settings.save()?;
     }
-    // Both selections share one save and one frontend deploy. Rime can return
-    // false for an already up-to-date file, so check the values afterward.
-    runtime.deploy_config_file("weasel.yaml", "config_version")?;
-    let settings = runtime.user_settings("weasel", GENERATOR)?;
-    for (key, id) in requested() {
-        if settings.string(key)?.as_deref() != Some(id) {
-            return Err(
-                "could not apply the theme; check the profile and redeploy to retry".into(),
-            );
+    deploy_saved_patch(runtime, profile, SavedPatch::Appearance, |runtime| {
+        let settings = runtime.user_settings("weasel", GENERATOR)?;
+        for (key, id) in requested() {
+            if settings.string(key)?.as_deref() != Some(id) {
+                return Ok(false);
+            }
         }
-    }
-    Ok(())
+        Ok(true)
+    })
 }
 
 pub fn schemas(runtime: &mut Deployer) -> Result<SchemaSelection> {
     Ok(runtime.switcher_schemas()?)
 }
 
-pub fn set_schemas(runtime: &mut Deployer, ids: &[String]) -> Result<()> {
+pub fn set_schemas(runtime: &mut Deployer, profile: &Profile, ids: &[String]) -> Result<()> {
     if !ids.is_empty() && ids == runtime.switcher_schemas()?.enabled {
         return Ok(());
     }
     runtime.save_switcher_schemas(ids)?;
-    if !runtime.deploy_workspace()? || runtime.switcher_schemas()?.enabled != ids {
-        return Err("scheme selection may have been saved, but deployment did not apply it; redeploy to retry".into());
-    }
-    Ok(())
+    deploy_saved_patch(runtime, profile, SavedPatch::Schemes, |runtime| {
+        Ok(runtime.switcher_schemas()?.enabled == ids)
+    })
 }

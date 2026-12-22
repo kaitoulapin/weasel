@@ -184,16 +184,21 @@ pub(crate) fn apply(
         }
         settings.save()?;
     }
-    runtime.deploy_config_file("weasel.yaml", "config_version")?;
-    let settings = runtime.user_settings("weasel", "Weasel::Config")?;
-    for (key, value) in &changes {
-        if settings.string(key)?.as_deref() != Some(value) {
-            return Err(invalid(
-                "global style patch was saved but deployment did not apply it",
-            ));
-        }
-    }
-    Ok(())
+    deployer::configuration::deploy_saved_patch(
+        &mut runtime,
+        profile,
+        deployer::configuration::SavedPatch::Appearance,
+        |runtime| {
+            let settings = runtime.user_settings("weasel", "Weasel::Config")?;
+            for (key, value) in &changes {
+                if settings.string(key)?.as_deref() != Some(value) {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        },
+    )
+    .map_err(Error::Operation)
 }
 
 #[cfg(test)]

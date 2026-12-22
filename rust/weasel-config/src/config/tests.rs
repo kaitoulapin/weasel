@@ -208,6 +208,41 @@ fn operates_on_typed_configuration_in_an_isolated_profile() {
             .contains("menu/page_size")
     );
 
+    // Force the same dependency timestamp on two different patches. This
+    // reproduces Rime's one-second cache collision without timing the test.
+    run(&mut || {
+        use std::time::{Duration, UNIX_EPOCH};
+        let timestamp = UNIX_EPOCH + Duration::from_millis(1_700_000_000_500);
+        let set_timestamp = || {
+            fs::OpenOptions::new().write(true).open(&scheme_file)?.set_modified(timestamp)
+        };
+        set_timestamp()?;
+        let mut runtime = deployer::open(profile.settings()?)?;
+        assert!(runtime.deploy_workspace()?);
+        assert_eq!(runtime.switcher_schemas()?.enabled, ["beta", "alpha"]);
+        let saved = "patch:\n  'menu/page_size': 7\n  schema_list:\n    - schema: alpha\n    - schema: beta\n";
+        fs::write(&scheme_file, saved)?;
+        set_timestamp()?;
+        assert!(runtime.deploy_workspace()?);
+        // The native task reported success, yet the generated selection is stale.
+        assert_eq!(runtime.switcher_schemas()?.enabled, ["beta", "alpha"]);
+        let mut checks = 0;
+        configuration::deploy_saved_patch(
+            &mut runtime,
+            &profile,
+            configuration::SavedPatch::Schemes,
+            |runtime| {
+                checks += 1;
+                Ok(runtime.switcher_schemas()?.enabled == ["alpha", "beta"])
+            },
+        ).map_err(Error::Operation)?;
+        assert_eq!(checks, 2);
+        assert_eq!(runtime.switcher_schemas()?.enabled, ["alpha", "beta"]);
+        assert_eq!(fs::read_to_string(&scheme_file)?, saved);
+        Ok(())
+    }).unwrap();
+    run(&mut || write_schemes(&profile, &["beta".into(), "alpha".into()])).unwrap();
+
     let before = std::fs::read(&theme_file).unwrap();
     assert!(run(&mut || write_themes(&profile, Some("snow"), Some("unknown"))).is_err());
     assert_eq!(std::fs::read(&theme_file).unwrap(), before);

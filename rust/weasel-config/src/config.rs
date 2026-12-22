@@ -341,7 +341,7 @@ fn read_schemes(profile: &Profile) -> Result<SchemaSelection> {
 }
 
 fn write_schemes(profile: &Profile, ids: &[String]) -> Result<()> {
-    configuration::set_schemas(&mut deployer::open(profile.settings()?)?, ids)
+    configuration::set_schemas(&mut deployer::open(profile.settings()?)?, profile, ids)
         .map_err(Error::Operation)
 }
 
@@ -350,8 +350,13 @@ fn read_themes(profile: &Profile) -> Result<Themes> {
 }
 
 fn write_themes(profile: &Profile, light: Option<&str>, dark: Option<&str>) -> Result<()> {
-    configuration::set_themes(&mut deployer::open(profile.settings()?)?, light, dark)
-        .map_err(Error::Operation)
+    configuration::set_themes(
+        &mut deployer::open(profile.settings()?)?,
+        profile,
+        light,
+        dark,
+    )
+    .map_err(Error::Operation)
 }
 
 #[cfg(test)]
