@@ -11,7 +11,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, OnceLock},
 };
-use weasel_config::{Config, Error, SchemaSelection, ThemeSlot, Themes};
+use weasel_config::{Config, Error, SwitcherDetails, ThemeSlot, Themes};
 
 macro_rules! localized {
     ($id:literal, $($key:literal => $value:expr),+ $(,)?) => {{
@@ -166,7 +166,7 @@ impl ThemeDraft {
 }
 
 enum Update {
-    Schemes(SchemaSelection),
+    Schemes(SwitcherDetails),
     Themes(Themes),
     Dictionaries(Vec<String>),
     DictionaryMerged(weasel_config::Result<Vec<String>>),
@@ -235,7 +235,8 @@ pub struct Settings {
     _color_updates: Option<Task<()>>,
     page: Page,
     scrollbars: [Scrollbar; 4],
-    schemes: Option<SchemaSelection>,
+    schemes: Option<SwitcherDetails>,
+    expanded_scheme: Option<String>,
     draft: Vec<String>,
     themes: Option<Themes>,
     theme_draft: ThemeDraft,
@@ -280,6 +281,7 @@ impl Settings {
             page,
             scrollbars: Default::default(),
             schemes: None,
+            expanded_scheme: None,
             draft: Vec::new(),
             themes: None,
             theme_draft: ThemeDraft::default(),
@@ -316,6 +318,7 @@ impl Settings {
                 match result {
                     Ok(Update::Schemes(schemes)) => {
                         state.draft.clone_from(&schemes.enabled);
+                        state.expanded_scheme = None;
                         state.schemes = Some(schemes);
                     }
                     Ok(Update::Themes(themes)) => {
@@ -382,7 +385,7 @@ impl Settings {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         match self.page {
             Page::Maintenance => {}
-            Page::Schemes => self.run(cx, |config| config.schemes().map(Update::Schemes)),
+            Page::Schemes => self.run(cx, |config| config.switcher_details().map(Update::Schemes)),
             Page::Themes => self.run(cx, |config| config.themes().map(Update::Themes)),
             Page::Dictionaries => {
                 self.run(cx, |config| config.dictionaries().map(Update::Dictionaries))
@@ -636,6 +639,22 @@ impl Settings {
             return empty(tr("schemes-not-loaded"), p).into_any_element();
         };
         let mut list = div().flex().flex_col().gap_2();
+        list = list.child(
+            card(p)
+                .child(div().flex_1().child(tr("scheme-hotkeys")))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(p.muted)
+                        .whitespace_normal()
+                        .child(
+                            schemes
+                                .hotkeys
+                                .clone()
+                                .unwrap_or_else(|| tr("scheme-no-hotkeys")),
+                        ),
+                ),
+        );
         let mut all: Vec<(&str, String)> = self
             .draft
             .iter()
@@ -643,8 +662,8 @@ impl Settings {
                 let name = schemes
                     .available
                     .iter()
-                    .find(|entry| entry.id == *id)
-                    .map_or_else(|| tr("scheme-missing"), |entry| entry.name.clone());
+                    .find(|entry| entry.schema.id == *id)
+                    .map_or_else(|| tr("scheme-missing"), |entry| entry.schema.name.clone());
                 (id.as_str(), name)
             })
             .collect();
@@ -652,8 +671,8 @@ impl Settings {
             schemes
                 .available
                 .iter()
-                .filter(|entry| !self.draft.contains(&entry.id))
-                .map(|entry| (entry.id.as_str(), entry.name.clone())),
+                .filter(|entry| !self.draft.contains(&entry.schema.id))
+                .map(|entry| (entry.schema.id.as_str(), entry.schema.name.clone())),
         );
         if all.is_empty() {
             list = list.child(empty(tr("schemes-empty"), p));
@@ -661,24 +680,30 @@ impl Settings {
         for (i, (id, title)) in all.into_iter().enumerate() {
             let enabled = i < self.draft.len();
             let key = id.to_owned();
-            let mut row = card(p).child(label(title, id.to_owned(), p)).child(button(
-                ("toggle", i),
-                tr(if enabled { "enabled" } else { "enable" }),
-                ButtonStyle {
-                    enabled: !self.busy,
-                    primary: enabled,
-                },
-                p,
-                move |state, cx| {
-                    if let Some(index) = state.draft.iter().position(|id| id == &key) {
-                        state.draft.remove(index);
-                    } else {
-                        state.draft.push(key.clone());
-                    }
-                    cx.notify();
-                },
-                cx,
-            ));
+            let mut row = div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .min_h(px(42.))
+                .child(label(title, id.to_owned(), p))
+                .child(button(
+                    ("toggle", i),
+                    tr(if enabled { "enabled" } else { "enable" }),
+                    ButtonStyle {
+                        enabled: !self.busy,
+                        primary: enabled,
+                    },
+                    p,
+                    move |state, cx| {
+                        if let Some(index) = state.draft.iter().position(|id| id == &key) {
+                            state.draft.remove(index);
+                        } else {
+                            state.draft.push(key.clone());
+                        }
+                        cx.notify();
+                    },
+                    cx,
+                ));
             if enabled {
                 let shift = |delta: isize| {
                     move |state: &mut Settings, cx: &mut Context<Self>| {
@@ -717,7 +742,80 @@ impl Settings {
                         cx,
                     ));
             }
-            list = list.child(row);
+            if let Some(details) = schemes.available.iter().find(|entry| entry.schema.id == id) {
+                let expanded = self.expanded_scheme.as_deref() == Some(id);
+                let key = id.to_owned();
+                row = row.child(button_content(
+                    ("scheme-details", i),
+                    tr(if expanded {
+                        "scheme-hide-details"
+                    } else {
+                        "scheme-show-details"
+                    })
+                    .into(),
+                    if expanded { "⌃" } else { "⌄" },
+                    ButtonStyle {
+                        enabled: !self.busy,
+                        primary: false,
+                    },
+                    p,
+                    move |state, cx| {
+                        state.expanded_scheme =
+                            if state.expanded_scheme.as_deref() == Some(key.as_str()) {
+                                None
+                            } else {
+                                Some(key.clone())
+                            };
+                        cx.notify();
+                    },
+                    cx,
+                ));
+                let mut scheme_card = card(p).flex_col().items_stretch().gap_2().child(row);
+                if expanded {
+                    scheme_card = scheme_card.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .min_w_0()
+                            .border_t_1()
+                            .border_color(p.outline)
+                            .pt_3()
+                            .pb_1()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(p.muted)
+                                    .child(tr("scheme-author")),
+                            )
+                            .child(
+                                div().w_full().whitespace_normal().child(
+                                    details
+                                        .author
+                                        .clone()
+                                        .unwrap_or_else(|| tr("scheme-no-metadata")),
+                                ),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(p.muted)
+                                    .child(tr("scheme-description")),
+                            )
+                            .child(
+                                div().w_full().whitespace_normal().child(
+                                    details
+                                        .description
+                                        .clone()
+                                        .unwrap_or_else(|| tr("scheme-no-metadata")),
+                                ),
+                            ),
+                    );
+                }
+                list = list.child(scheme_card);
+            } else {
+                list = list.child(card(p).child(row.w_full()));
+            }
         }
         list.into_any_element()
     }

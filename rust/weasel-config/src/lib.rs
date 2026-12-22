@@ -16,7 +16,9 @@ pub mod deployer_entry {
 mod config;
 
 #[cfg(all(windows, feature = "config-api"))]
-pub use config::{Config, Error, Result, Schema, SchemaSelection, ThemeSlot, Themes};
+pub use config::{
+    Config, Error, Result, Schema, SchemaSelection, SwitcherDetails, ThemeSlot, Themes,
+};
 
 #[cfg(all(windows, feature = "config-api"))]
 pub use deployer::profile::{UiLanguage, ui_language};

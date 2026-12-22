@@ -76,3 +76,11 @@ working = Working…
 operation-busy = Another Weasel configuration or maintenance operation is in progress. Try again shortly.
 operation-error = Operation failed: { $error }
 reveal-output = Show in File Explorer
+
+scheme-hotkeys = Scheme switcher shortcuts
+scheme-no-hotkeys = Not configured
+scheme-show-details = Show scheme details
+scheme-hide-details = Hide scheme details
+scheme-author = Author
+scheme-description = Description
+scheme-no-metadata = Not provided

@@ -13,7 +13,7 @@ use crate::deployer::{
 };
 
 pub use crate::deployer::configuration::{ThemeSlot, Themes};
-pub use rime_api::{Schema, SchemaSelection};
+pub use rime_api::{Schema, SchemaSelection, SwitcherDetails};
 
 /// A configuration operation failed, or Weasel could not resume afterward.
 #[derive(Debug, Error)]
@@ -50,10 +50,10 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 /// Synchronous, typed operations on Weasel's installed Rime profile.
 ///
-/// Constructing this handle does not open the profile. Operations that use
-/// librime pause the server, if running, until the headless runtime is released.
-/// Dictionary listing only reads the directory. Call from a worker, not a GUI
-/// event loop.
+/// Constructing this handle does not open the profile. Operations that modify
+/// librime's workspace pause the server until the headless runtime is released.
+/// Scheme metadata reads hold the deployer lock without pausing the server;
+/// dictionary listing only reads the directory. Call from a worker.
 #[derive(Clone, Copy, Default)]
 pub struct Config;
 
@@ -73,7 +73,19 @@ impl Config {
     }
 
     pub fn schemes(self) -> Result<SchemaSelection> {
-        self.run(read_schemes)
+        self.read_profile(read_schemes)
+    }
+
+    /// Reads the installed scheme metadata and switcher hotkeys without
+    /// interrupting typing.
+    pub fn switcher_details(self) -> Result<SwitcherDetails> {
+        self.read_profile(|profile| {
+            let mut details = deployer::open(profile.settings()?)?.switcher_details()?;
+            details
+                .available
+                .sort_by(|left, right| left.schema.id.cmp(&right.schema.id));
+            Ok(details)
+        })
     }
 
     pub fn set_schemes(self, ids: &[String]) -> Result<()> {
@@ -134,6 +146,13 @@ impl Config {
             let mut runtime = deployer::open_for_dictionary(profile.settings()?)?;
             Ok(runtime.import_user_dictionary(name, file)?)
         })
+    }
+
+    // Levers' switcher load only reads configuration files. Holding the
+    // deployer lock prevents a concurrent Weasel deployment from rewriting them.
+    fn read_profile<T>(self, operation: impl FnOnce(&Profile) -> Result<T>) -> Result<T> {
+        let _exclusive = Exclusive::acquire()?.ok_or(Error::DeployerBusy)?;
+        operation(&Profile::installed()?)
     }
 
     fn run<T>(self, operation: impl FnOnce(&Profile) -> Result<T>) -> Result<T> {

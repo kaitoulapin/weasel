@@ -67,3 +67,11 @@ working = 正在处理，请稍候…
 operation-busy = 另一个小狼毫配置或维护操作正在运行。请稍后重试。
 operation-error = 操作失败：{ $error }
 reveal-output = 在资源管理器中显示
+
+scheme-hotkeys = 方案切换快捷键
+scheme-no-hotkeys = 未配置
+scheme-show-details = 查看方案详情
+scheme-hide-details = 收起方案详情
+scheme-author = 作者
+scheme-description = 简介
+scheme-no-metadata = 未提供
