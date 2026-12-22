@@ -79,6 +79,11 @@ enum Action {
         #[command(subcommand)]
         command: UpdateCommand,
     },
+    /// Configure the TSF keyboard open/close behavior (usually Ctrl+Space).
+    InputToggle {
+        #[command(subcommand)]
+        command: InputToggleCommand,
+    },
     /// Inspect or manage Windows input profiles for the current user.
     Profile {
         #[command(subcommand)]
@@ -325,6 +330,34 @@ enum UpdateCommand {
     Enable,
     /// Disable automatic update checks. Restart WeaselServer to apply.
     Disable,
+}
+
+#[derive(Subcommand)]
+enum InputToggleCommand {
+    /// Print ascii (Rime mode) or ime (TSF keyboard state).
+    Get,
+    /// Change the open/close behavior. Refocus the target application to apply.
+    Set {
+        #[arg(value_enum)]
+        mode: InputToggle,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum InputToggle {
+    /// Keep TSF active and toggle Rime's ASCII mode (default).
+    Ascii,
+    /// Open or close the TSF keyboard itself.
+    Ime,
+}
+
+impl From<InputToggle> for preferences::InputToggleMode {
+    fn from(value: InputToggle) -> Self {
+        match value {
+            InputToggle::Ascii => Self::Ascii,
+            InputToggle::Ime => Self::Ime,
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -779,6 +812,12 @@ fn run_operation(
             UpdateCommand::Enable => preferences::set_automatic_update_checks(true)?,
             UpdateCommand::Disable => preferences::set_automatic_update_checks(false)?,
         },
+        Action::InputToggle { command } => match command {
+            InputToggleCommand::Get => {
+                writeln!(out, "{}", preferences::input_toggle_mode()?.name())?
+            }
+            InputToggleCommand::Set { mode } => preferences::set_input_toggle_mode(mode.into())?,
+        },
         Action::Profile { command } => {
             let operation = match command {
                 ProfileCommand::Install { .. } | ProfileCommand::Uninstall { .. } => {
@@ -1003,6 +1042,29 @@ mod tests {
             ));
         }
         assert!(Cli::try_parse_from(["weasel-config", "update", "toggle"]).is_err());
+    }
+
+    #[test]
+    fn input_toggle_cli_accepts_only_the_two_upstream_modes() {
+        let parsed = Cli::try_parse_from(["weasel-config", "input-toggle", "get"]).unwrap();
+        assert!(matches!(
+            parsed.command,
+            Action::InputToggle {
+                command: InputToggleCommand::Get
+            }
+        ));
+        for (name, expected) in [
+            ("ascii", preferences::InputToggleMode::Ascii),
+            ("ime", preferences::InputToggleMode::Ime),
+        ] {
+            let parsed =
+                Cli::try_parse_from(["weasel-config", "input-toggle", "set", name]).unwrap();
+            assert!(
+                matches!(parsed.command, Action::InputToggle { command: InputToggleCommand::Set { mode } }
+                if preferences::InputToggleMode::from(mode) == expected)
+            );
+        }
+        assert!(Cli::try_parse_from(["weasel-config", "input-toggle", "set", "auto"]).is_err());
     }
 
     #[test]

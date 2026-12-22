@@ -50,6 +50,8 @@ weasel-config language reset
 weasel-config update status
 weasel-config update enable
 weasel-config update disable
+weasel-config input-toggle get
+weasel-config input-toggle set <ascii|ime>
 weasel-config profile list
 weasel-config profile enable [--language hans|hant|hongkong|macau|singapore]
 weasel-config profile disable [--remove-language]
@@ -125,6 +127,14 @@ Automatic update checks use the existing WinSparkle per-user preference.
 `update status` prints `enabled` or `disabled`; `enable` and `disable` save
 the preference without downloading updates or entering maintenance mode.
 Restart WeaselServer to apply the new setting.
+
+The input-toggle command replaces the old WeaselSetup /toggleascii and
+/toggleime options. ASCII (the upstream default) toggles Rime's ASCII mode
+while keeping the TSF keyboard open. IME opens/closes the TSF keyboard
+instead, so a closed keyboard passes keys to the host application. This is
+a compatibility preference for the Windows keyboard open/close event
+(usually Ctrl+Space), not an input-schema hotkey. Refocus the application
+after changing it; no deployment or restart is required.
 
 System-level TSF registration is exposed through the configuration CLI:
 

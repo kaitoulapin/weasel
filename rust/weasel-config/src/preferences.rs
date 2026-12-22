@@ -20,6 +20,7 @@ use crate::deployer::{process::Exclusive, profile};
 const USER_DIR: &str = "RimeUserDir";
 const LANGUAGE: &str = "Language";
 const CHECK_FOR_UPDATES: &str = "CheckForUpdates";
+const INPUT_TOGGLE: &str = "ToggleImeOnOpenClose";
 
 struct PreferenceKey {
     subkey: Vec<u16>,
@@ -262,6 +263,64 @@ pub fn set_automatic_update_checks(enabled: bool) -> io::Result<()> {
     )
 }
 
+/// Behavior on a Windows TSF keyboard open/close event (usually Ctrl+Space).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum InputToggleMode {
+    /// Keep TSF open and toggle Rime's ASCII mode, the upstream default.
+    #[default]
+    Ascii,
+    /// Open or close the TSF keyboard; a closed IME passes keys to the host.
+    Ime,
+}
+
+impl InputToggleMode {
+    fn from_registry(value: Option<&str>) -> Self {
+        // Match WeaselTSF::OnSetThreadFocus exactly: only "yes" enables
+        // physical keyboard open/close; all other values use ASCII mode.
+        if value == Some("yes") {
+            Self::Ime
+        } else {
+            Self::Ascii
+        }
+    }
+
+    fn registry_value(self) -> &'static str {
+        match self {
+            Self::Ascii => "no",
+            Self::Ime => "yes",
+        }
+    }
+
+    /// Stable CLI name, independent of the registry's yes/no encoding.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Ascii => "ascii",
+            Self::Ime => "ime",
+        }
+    }
+}
+
+fn read_input_toggle(key: &PreferenceKey) -> io::Result<InputToggleMode> {
+    match key.read(INPUT_TOGGLE) {
+        Ok(value) => Ok(InputToggleMode::from_registry(value.as_deref())),
+        Err(error) if error.raw_os_error() == Some(ERROR_UNSUPPORTED_TYPE.cast_signed()) => {
+            Ok(InputToggleMode::Ascii)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Read the current user's TSF open/close preference without changing it.
+pub fn input_toggle_mode() -> io::Result<InputToggleMode> {
+    read_input_toggle(&PreferenceKey::installed())
+}
+
+/// Store the existing upstream yes/no setting. The TSF reads it again when
+/// the input thread receives focus; no service restart or deployment is needed.
+pub fn set_input_toggle_mode(mode: InputToggleMode) -> io::Result<()> {
+    PreferenceKey::installed().write(INPUT_TOGGLE, mode.registry_value())
+}
+
 /// Resolve the actual UI locale, retaining the process-only diagnostic override.
 pub fn effective_display_language() -> UiLanguage {
     if let Some(language) = std::env::var("WEASEL_CONFIG_UI_LANG")
@@ -368,6 +427,30 @@ mod tests {
                 Some(if enabled { "1" } else { "0" })
             );
         }
+    }
+
+    #[test]
+    fn input_toggle_matches_native_defaults_and_registry_values() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let fixture = Fixture(PreferenceKey::new(&format!(
+            r"Software\WeaselConfigTest-toggle-{}-{nonce}",
+            std::process::id()
+        )));
+        let key = &fixture.0;
+        assert_eq!(read_input_toggle(key).unwrap(), InputToggleMode::Ascii);
+        for mode in [InputToggleMode::Ime, InputToggleMode::Ascii] {
+            key.write(INPUT_TOGGLE, mode.registry_value()).unwrap();
+            assert_eq!(read_input_toggle(key).unwrap(), mode);
+        }
+        for invalid in ["YES", "true", "", "invalid"] {
+            key.write(INPUT_TOGGLE, invalid).unwrap();
+            assert_eq!(read_input_toggle(key).unwrap(), InputToggleMode::Ascii);
+        }
+        key.reset(INPUT_TOGGLE).unwrap();
+        assert_eq!(read_input_toggle(key).unwrap(), InputToggleMode::Ascii);
     }
 
     #[test]
