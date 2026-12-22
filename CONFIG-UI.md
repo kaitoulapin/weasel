@@ -12,10 +12,12 @@ xmake build weasel-config-ui
 ```
 
 For the installed profile, place `weasel-config-ui.exe` beside the matching
-`rime.dll` and the installation's `data` directory. Xmake stages the DLL and
+`rime.dll` and the installation's `data` directory. The native preview is statically linked
+into the settings executable. Xmake stages the DLL and
 OpenCC data from its SDK. No CLI executable is required: the UI links the
 `weasel-config` Rust library directly. An ordinary `xmake build` does not
-build the experimental GPUI application.
+build the experimental GPUI application. Run the UI tests with
+`xmake build weasel-config-ui-test`, which also builds the native preview.
 
 - **Maintenance:** redeploy and synchronize user data.
 - **Input schemes:** enable schemes, reorder the switcher, and apply once.

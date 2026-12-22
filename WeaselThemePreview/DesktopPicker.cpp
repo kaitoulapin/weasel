@@ -1,4 +1,4 @@
-#include <windows.h>
+#include <WeaselThemePreview.h>
 #include <cstdint>
 
 namespace {
@@ -166,8 +166,7 @@ class DesktopPicker {
 
 }  // namespace
 
-extern "C" __declspec(dllexport) int weasel_preview_pick_color(
-    uint32_t* result) noexcept {
+extern "C" int weasel_preview_pick_color(uint32_t* result) noexcept {
   if (!result)
     return -1;
   try {

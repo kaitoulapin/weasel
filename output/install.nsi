@@ -261,7 +261,6 @@ program_files:
       File "WinSparkle.dll"
     ${ElseIf} ${IsNativeAMD64}
       File "weasel-config-ui.exe"
-      File "weasel-theme-preview.dll"
       File "WeaselDeployer.exe"
       File "WeaselServer.exe"
       File "rime.dll"

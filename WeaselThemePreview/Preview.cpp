@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <RimeWithWeasel.h>
+#include <WeaselThemePreview.h>
 #include <WeaselStyleColor.h>
 #include <WeaselStyleKeys.h>
 #include <charconv>
@@ -269,9 +270,7 @@ class Preview {
 
 }  // namespace
 
-extern "C" __declspec(dllexport) void* weasel_preview_create(
-    HWND editor,
-    HWND owner) noexcept {
+extern "C" void* weasel_preview_create(HWND editor, HWND owner) noexcept {
   try {
     if (!editor || !IsWindow(editor))
       return nullptr;
@@ -282,15 +281,14 @@ extern "C" __declspec(dllexport) void* weasel_preview_create(
   }
 }
 
-extern "C" __declspec(dllexport) int weasel_preview_update(
-    void* handle,
-    const char* yaml,
-    const char* preset,
-    const char* const* keys,
-    const char* const* values,
-    size_t count,
-    uint32_t* resolved,
-    size_t capacity) noexcept {
+extern "C" int weasel_preview_update(void* handle,
+                                     const char* yaml,
+                                     const char* preset,
+                                     const char* const* keys,
+                                     const char* const* values,
+                                     size_t count,
+                                     uint32_t* resolved,
+                                     size_t capacity) noexcept {
   try {
     return handle && static_cast<Preview*>(handle)->Update(
                          yaml, preset, keys, values, count, resolved, capacity);
@@ -299,15 +297,14 @@ extern "C" __declspec(dllexport) int weasel_preview_update(
   }
 }
 
-extern "C" __declspec(dllexport) int weasel_preview_update_style(
-    void* handle,
-    const char* yaml,
-    const char* preset,
-    const char* const* keys,
-    const char* const* values,
-    size_t count,
-    uint32_t* resolved,
-    size_t capacity) noexcept {
+extern "C" int weasel_preview_update_style(void* handle,
+                                           const char* yaml,
+                                           const char* preset,
+                                           const char* const* keys,
+                                           const char* const* values,
+                                           size_t count,
+                                           uint32_t* resolved,
+                                           size_t capacity) noexcept {
   try {
     return handle &&
            static_cast<Preview*>(handle)->Update(
@@ -317,7 +314,6 @@ extern "C" __declspec(dllexport) int weasel_preview_update_style(
   }
 }
 
-extern "C" __declspec(dllexport) void weasel_preview_destroy(
-    void* handle) noexcept {
+extern "C" void weasel_preview_destroy(void* handle) noexcept {
   delete static_cast<Preview*>(handle);
 }

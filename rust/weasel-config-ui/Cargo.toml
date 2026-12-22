@@ -9,7 +9,6 @@ async-channel = "2.5.0"
 fluent-bundle = "0.16.0"
 gpui = "0.3.0"
 gpui_platform = "0.3.0"
-libloading = "0.9.1"
 raw-window-handle = "0.6.2"
 rfd = { version = "0.18.0", default-features = false }
 unic-langid = "0.9.6"

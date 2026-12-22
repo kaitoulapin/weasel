@@ -1,31 +1,7 @@
-#include <windows.h>
+#include <WeaselThemePreview.h>
 #include <array>
 #include <cstdint>
 #include <iostream>
-
-extern "C" __declspec(dllimport) void* weasel_preview_create(HWND editor,
-                                                             HWND owner);
-extern "C" __declspec(dllimport) int weasel_preview_update(
-    void* handle,
-    const char* yaml,
-    const char* preset,
-    const char* const* keys,
-    const char* const* values,
-    size_t count,
-    uint32_t* resolved,
-    size_t capacity);
-extern "C" __declspec(dllimport) int weasel_preview_update_style(
-    void* handle,
-    const char* yaml,
-    const char* preset,
-    const char* const* keys,
-    const char* const* values,
-    size_t count,
-    uint32_t* resolved,
-    size_t capacity);
-extern "C" __declspec(dllimport) void weasel_preview_destroy(void* handle);
-extern "C" __declspec(dllimport) int weasel_preview_pick_color(
-    uint32_t* result);
 
 namespace {
 constexpr char kConfig[] = R"(
