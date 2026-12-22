@@ -70,12 +70,39 @@ zhtw.Server=小狼毫算法服務
 en.Update=Weasel Check for Updates
 zhcn.Update=【小狼毫】检查新版本
 zhtw.Update=【小狼毫】檢查新版本
+en.InputSettings=Input method settings
+zhcn.InputSettings=输入法设置
+zhtw.InputSettings=輸入法設定
+en.InputSettingsDescription=Choose your input region and personal preferences.
+zhcn.InputSettingsDescription=选择输入法注册地区和个人设置。
+zhtw.InputSettingsDescription=選擇輸入法註冊地區及個人設定。
+en.UserDirectory=User data directory
+zhcn.UserDirectory=用户数据目录
+zhtw.UserDirectory=使用者資料目錄
+en.UserDirectoryHint=Changing the directory does not move your existing data.
+zhcn.UserDirectoryHint=修改目录不会迁移现有用户数据。
+zhtw.UserDirectoryHint=變更目錄不會遷移現有使用者資料。
+en.UserDirectoryBrowse=Browse...
+zhcn.UserDirectoryBrowse=浏览...
+zhtw.UserDirectoryBrowse=瀏覽...
+en.UserDirectoryDefault=Use default
+zhcn.UserDirectoryDefault=使用默认
+zhtw.UserDirectoryDefault=使用預設
+en.InvalidUserDirectory=Enter an absolute Windows directory path, fewer than 260 UTF-16 characters.
+zhcn.InvalidUserDirectory=请输入少于 260 个 UTF-16 字符的 Windows 绝对目录路径。
+zhtw.InvalidUserDirectory=請輸入少於 260 個 UTF-16 字元的 Windows 絕對目錄路徑。
+en.DisplayLanguage=Application display language
+zhcn.DisplayLanguage=应用显示语言
+zhtw.DisplayLanguage=應用程式顯示語言
+en.FollowSystem=Follow system
+zhcn.FollowSystem=跟随系统
+zhtw.FollowSystem=跟隨系統
+en.InvalidDisplayLanguage=Invalid /DISPLAYLANGUAGE parameter. Choose system, en-US, zh-Hans, zh-Hant, ja-JP or ko-KR.
+zhcn.InvalidDisplayLanguage=/DISPLAYLANGUAGE 参数无效，请指定 system、en-US、zh-Hans、zh-Hant、ja-JP 或 ko-KR。
+zhtw.InvalidDisplayLanguage=/DISPLAYLANGUAGE 參數無效，請指定 system、en-US、zh-Hans、zh-Hant、ja-JP 或 ko-KR。
 en.InputProfile=Input method region
 zhcn.InputProfile=输入法注册地区
 zhtw.InputProfile=輸入法註冊地區
-en.InputProfileDescription=Choose the Windows input language for Weasel.
-zhcn.InputProfileDescription=选择小狼毫在 Windows 中使用的输入语言。
-zhtw.InputProfileDescription=選擇小狼毫在 Windows 中使用的輸入語言。
 en.InputProfileHint=This does not change your Rime schemes or Windows display language.
 zhcn.InputProfileHint=这不会更改 Rime 输入方案或 Windows 显示语言。
 zhtw.InputProfileHint=這不會變更 Rime 輸入方案或 Windows 顯示語言。
@@ -179,6 +206,11 @@ var
   ProfilePage: TWizardPage;
   ProfileCombo: TNewComboBox;
   ForcedProfile: String;
+  UserDirEdit: TNewEdit;
+  DisplayLanguageCombo: TNewComboBox;
+  OriginalUserDir, DefaultUserDir, ForcedUserDir, ForcedDisplayLanguage: String;
+  OriginalDisplayLanguage: Integer;
+  ResetUserDir: Boolean;
 
 function GetUserDefaultUILanguage: Word;
   external 'GetUserDefaultUILanguage@kernel32.dll stdcall';
@@ -325,31 +357,150 @@ begin
   Result := DetectProfile;
 end;
 
+function DisplayLanguageIndex(const Value: String): Integer;
+begin
+  Result := -1;
+  if CompareText(Value, 'system') = 0 then Result := 0
+  else if (CompareText(Value, 'en-US') = 0) or (CompareText(Value, 'eng') = 0) then Result := 1
+  else if (CompareText(Value, 'zh-Hans') = 0) or (CompareText(Value, 'chs') = 0) then Result := 2
+  else if (CompareText(Value, 'zh-Hant') = 0) or (CompareText(Value, 'cht') = 0) then Result := 3
+  else if (CompareText(Value, 'ja-JP') = 0) or (CompareText(Value, 'jpn') = 0) then Result := 4
+  else if (CompareText(Value, 'ko-KR') = 0) or (CompareText(Value, 'kor') = 0) then Result := 5;
+end;
+
+function DisplayLanguageName(Index: Integer): String;
+begin
+  case Index of
+    1: Result := 'en-US';
+    2: Result := 'zh-Hans';
+    3: Result := 'zh-Hant';
+    4: Result := 'ja-JP';
+    5: Result := 'ko-KR';
+  else
+    Result := 'system';
+  end;
+end;
+
+function ReadUserDirectory: String;
+begin
+  if not RegQueryStringValue(HKCU, WeaselKey, 'RimeUserDir', Result) or
+     (Result = '') then
+    Result := DefaultUserDir;
+end;
+
+function ReadDisplayLanguage: Integer;
+var
+  Value: String;
+begin
+  Result := 0;
+  if RegQueryStringValue(HKCU, WeaselKey, 'Language', Value) then begin
+    Result := DisplayLanguageIndex(Value);
+    if Result < 0 then Result := 0;
+  end;
+end;
+
+procedure BrowseUserDirectory(Sender: TObject);
+var
+  Directory: String;
+begin
+  Directory := UserDirEdit.Text;
+  if BrowseForFolder(CustomMessage('UserDirectory'), Directory, True) then
+    UserDirEdit.Text := Directory;
+end;
+
+procedure UseDefaultUserDirectory(Sender: TObject);
+begin
+  ResetUserDir := True;
+  UserDirEdit.Text := DefaultUserDir;
+end;
+
+function AddSettingsLabel(const Caption: String; Top, Width, Height: Integer): TNewStaticText;
+begin
+  Result := TNewStaticText.Create(ProfilePage);
+  Result.Parent := ProfilePage.Surface;
+  Result.Top := Top;
+  Result.Width := Width;
+  Result.AutoSize := False;
+  Result.WordWrap := True;
+  Result.Caption := Caption;
+  Result.Height := Height;
+end;
+
 procedure InitializeWizard;
 var
-  Hint: TNewStaticText;
+  Browse, UseDefault: TNewButton;
+  Row, ButtonWidth, Gap: Integer;
 begin
-  ProfilePage := CreateCustomPage(wpSelectDir, CustomMessage('InputProfile'),
-                                   CustomMessage('InputProfileDescription'));
+  ProfilePage := CreateCustomPage(wpSelectDir, CustomMessage('InputSettings'),
+                                   CustomMessage('InputSettingsDescription'));
+  Gap := ScaleX(8);
+  ButtonWidth := ScaleX(92);
+  AddSettingsLabel(CustomMessage('InputProfile'), 0, ProfilePage.SurfaceWidth, ScaleY(18));
   ProfileCombo := TNewComboBox.Create(ProfilePage);
   ProfileCombo.Parent := ProfilePage.Surface;
   ProfileCombo.Style := csDropDownList;
   ProfileCombo.Width := ProfilePage.SurfaceWidth;
-  ProfileCombo.Top := ScaleY(8);
+  ProfileCombo.Top := ScaleY(20);
   ProfileCombo.Items.Add(CustomMessage('ProfileHans'));
   ProfileCombo.Items.Add(CustomMessage('ProfileHant'));
   ProfileCombo.Items.Add(CustomMessage('ProfileHongkong'));
   ProfileCombo.Items.Add(CustomMessage('ProfileMacau'));
   ProfileCombo.Items.Add(CustomMessage('ProfileSingapore'));
   ProfileCombo.ItemIndex := DefaultProfile;
-  Hint := TNewStaticText.Create(ProfilePage);
-  Hint.Parent := ProfilePage.Surface;
-  Hint.Top := ProfileCombo.Top + ProfileCombo.Height + ScaleY(12);
-  Hint.Width := ProfilePage.SurfaceWidth;
-  Hint.AutoSize := False;
-  Hint.WordWrap := True;
-  Hint.Caption := CustomMessage('InputProfileHint');
-  Hint.Height := ScaleY(48);
+  Row := ProfileCombo.Top + ProfileCombo.Height + ScaleY(4);
+  AddSettingsLabel(CustomMessage('InputProfileHint'), Row, ProfilePage.SurfaceWidth, ScaleY(28));
+
+  Row := Row + ScaleY(32);
+  AddSettingsLabel(CustomMessage('UserDirectory'), Row, ProfilePage.SurfaceWidth, ScaleY(18));
+  UserDirEdit := TNewEdit.Create(ProfilePage);
+  UserDirEdit.Parent := ProfilePage.Surface;
+  UserDirEdit.Top := Row + ScaleY(20);
+  UserDirEdit.Width := ProfilePage.SurfaceWidth - ButtonWidth - Gap;
+  UserDirEdit.Text := OriginalUserDir;
+  if ForcedUserDir <> '' then begin
+    if CompareText(ForcedUserDir, 'default') = 0 then
+      UseDefaultUserDirectory(nil)
+    else
+      UserDirEdit.Text := ForcedUserDir;
+  end;
+
+  Browse := TNewButton.Create(ProfilePage);
+  Browse.Parent := ProfilePage.Surface;
+  Browse.Top := UserDirEdit.Top;
+  Browse.Left := UserDirEdit.Width + Gap;
+  Browse.Width := ButtonWidth;
+  Browse.Height := ScaleY(23);
+  Browse.Caption := CustomMessage('UserDirectoryBrowse');
+  Browse.OnClick := @BrowseUserDirectory;
+
+  Row := UserDirEdit.Top + Browse.Height + ScaleY(4);
+  AddSettingsLabel(CustomMessage('UserDirectoryHint'), Row,
+                   UserDirEdit.Width, ScaleY(32));
+  UseDefault := TNewButton.Create(ProfilePage);
+  UseDefault.Parent := ProfilePage.Surface;
+  UseDefault.Top := Row;
+  UseDefault.Left := Browse.Left;
+  UseDefault.Width := ButtonWidth;
+  UseDefault.Height := Browse.Height;
+  UseDefault.Caption := CustomMessage('UserDirectoryDefault');
+  UseDefault.OnClick := @UseDefaultUserDirectory;
+
+  Row := Row + ScaleY(36);
+  AddSettingsLabel(CustomMessage('DisplayLanguage'), Row, ProfilePage.SurfaceWidth, ScaleY(18));
+  DisplayLanguageCombo := TNewComboBox.Create(ProfilePage);
+  DisplayLanguageCombo.Parent := ProfilePage.Surface;
+  DisplayLanguageCombo.Style := csDropDownList;
+  DisplayLanguageCombo.Width := ProfilePage.SurfaceWidth;
+  DisplayLanguageCombo.Top := Row + ScaleY(20);
+  DisplayLanguageCombo.Items.Add(CustomMessage('FollowSystem'));
+  DisplayLanguageCombo.Items.Add('English');
+  DisplayLanguageCombo.Items.Add('简体中文');
+  DisplayLanguageCombo.Items.Add('繁體中文');
+  DisplayLanguageCombo.Items.Add('日本語');
+  DisplayLanguageCombo.Items.Add('한국어');
+  DisplayLanguageCombo.ItemIndex := OriginalDisplayLanguage;
+  if ForcedDisplayLanguage <> '' then
+    DisplayLanguageCombo.ItemIndex := DisplayLanguageIndex(ForcedDisplayLanguage);
 end;
 
 function FindExistingDirectory: String;
@@ -374,9 +525,20 @@ begin
   WasUpgrade := ExistingDir <> '';
   OfferAutoUpdate := not RegValueExists(HKCU, WeaselKey + '\Updates', 'CheckForUpdates');
   ForcedProfile := ExpandConstant('{param:PROFILE|}');
+  ForcedUserDir := ExpandConstant('{param:USERDIR|}');
+  ForcedDisplayLanguage := ExpandConstant('{param:DISPLAYLANGUAGE|}');
+  DefaultUserDir := ExpandConstant('{userappdata}\Rime');
+  OriginalUserDir := ReadUserDirectory;
+  OriginalDisplayLanguage := ReadDisplayLanguage;
   Result := (ForcedProfile = '') or (ProfileIndex(ForcedProfile) >= 0);
-  if not Result then
+  if not Result then begin
     SuppressibleMsgBox(CustomMessage('InvalidProfile'), mbError, MB_OK, IDOK);
+    Exit;
+  end;
+  Result := (ForcedDisplayLanguage = '') or
+            (DisplayLanguageIndex(ForcedDisplayLanguage) >= 0);
+  if not Result then
+    SuppressibleMsgBox(CustomMessage('InvalidDisplayLanguage'), mbError, MB_OK, IDOK);
 end;
 
 function ShouldOfferAutoUpdate: Boolean;
@@ -388,7 +550,7 @@ function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   { Preserve existing installation data in place across upgrades. }
   Result := (WasUpgrade and (PageID = wpSelectDir)) or
-            ((PageID = ProfilePage.ID) and (WizardSilent or (ForcedProfile <> '')));
+            ((PageID = ProfilePage.ID) and WizardSilent);
 end;
 
 function RunProcess(const Root, Name, Args: String): Boolean;
@@ -415,6 +577,74 @@ begin
   end;
 end;
 
+function IsValidUserDirectory(const Directory: String): Boolean;
+begin
+  { The CLI remains authoritative; reject obvious invalid input before the
+    installer changes any files or registration. UNC and drive roots work. }
+  Result := False;
+  if (Length(Directory) < 3) or (Length(Directory) >= 260) then Exit;
+  Result := (Pos('"', Directory) = 0) and not FileExists(Directory) and
+            ((Copy(Directory, 1, 2) = '\\') or
+             ((Directory[2] = ':') and (Directory[3] = '\')));
+end;
+
+function SelectedUserDirectory: String;
+begin
+  Result := Trim(UserDirEdit.Text);
+  StringChangeEx(Result, '/', '\', True);
+  Result := RemoveBackslashUnlessRoot(Result);
+end;
+
+function QuoteDirectory(const Directory: String): String;
+begin
+  { Windows argv parsing treats a final backslash as escaping a quote. }
+  Result := Directory;
+  if (Length(Result) > 0) and (Result[Length(Result)] = '\') then
+    Result := Result + '\';
+  Result := '"' + Result + '"';
+end;
+
+function ApplyUserPreferences(const Root: String): Boolean;
+var
+  Directory: String;
+begin
+  Result := True;
+  Directory := SelectedUserDirectory;
+  if (CompareText(Directory, RemoveBackslashUnlessRoot(OriginalUserDir)) <> 0) or
+     (ResetUserDir and (CompareText(Directory, DefaultUserDir) = 0)) then begin
+    if CompareText(Directory, DefaultUserDir) = 0 then
+      Result := RunProcess(Root, 'weasel-config.exe', 'user-dir reset')
+    else
+      Result := RunProcess(Root, 'weasel-config.exe', 'user-dir set ' + QuoteDirectory(Directory));
+  end;
+  if Result and (DisplayLanguageCombo.ItemIndex <> OriginalDisplayLanguage) then
+    Result := RunProcess(Root, 'weasel-config.exe',
+                         'language set ' + DisplayLanguageName(DisplayLanguageCombo.ItemIndex));
+end;
+
+function ValidateInputSettings: String;
+begin
+  Result := '';
+  if HasConflictingLanguage(ProfileCombo.ItemIndex) then
+    Result := CustomMessage('ProfileConflict')
+  else if not IsValidUserDirectory(SelectedUserDirectory) then
+    Result := CustomMessage('InvalidUserDirectory');
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  Error: String;
+begin
+  Result := True;
+  if CurPageID = ProfilePage.ID then begin
+    Error := ValidateInputSettings;
+    if Error <> '' then begin
+      SuppressibleMsgBox(Error, mbError, MB_OK, IDOK);
+      Result := False;
+    end;
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
@@ -423,10 +653,8 @@ begin
     Result := CustomMessage('ExistingDirectory');
     Exit;
   end;
-  if HasConflictingLanguage(ProfileCombo.ItemIndex) then begin
-    Result := CustomMessage('ProfileConflict');
-    Exit;
-  end;
+  Result := ValidateInputSettings;
+  if Result <> '' then Exit;
   StopServer(WizardDirValue);
 end;
 
@@ -479,6 +707,8 @@ begin
   Log('Selected Weasel input profile: ' + Profile);
   SetupFailed := not RunProcess(Root, 'weasel-config.exe',
                                 'setup install --language ' + Profile);
+  if not SetupFailed then
+    SetupFailed := not ApplyUserPreferences(Root);
   if not SetupFailed then
     SetupFailed := not RunProcess(Root, 'weasel-config.exe', 'deploy');
   if SetupFailed then begin

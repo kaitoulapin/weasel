@@ -73,12 +73,19 @@ Existing saved input-region and user-directory preferences are preserved. On a
 fresh install the region defaults to the first recognized Chinese preferred
 language, then Windows display language, regional format or configured home
 region, with Simplified Chinese (China) as the fallback. Interactive installers
-allow changing the selected input region. A silent installer uses the same
+offer the input region, user data directory, and application display language
+on one page. A silent installer uses the same
 default, and /PROFILE=hans|hant|hongkong|macau|singapore overrides it.
 This does not change Windows display language or the Rime schema. If Windows
 already groups Chinese input under another region of the same script and the
 requested region is absent, adjust the preferred language in Windows Settings
-first; the installer refuses to silently canonicalize the selection. The Settings
+first; the installer refuses to silently canonicalize the selection.
+The user directory defaults to `%APPDATA%\Rime`, and display language defaults
+to following Windows. Existing settings are retained unless explicitly changed.
+Use `/USERDIR="D:\Rime data"` (or `/USERDIR=default`) and
+`/DISPLAYLANGUAGE=system|en-US|zh-Hans|zh-Hant|ja-JP|ko-KR` for unattended overrides.
+Japanese and Korean currently apply to Config UI; the native components keep their existing English and Chinese translations.
+Changing the directory does not move or delete the existing data. The Settings
 app does not register or unregister system components; use the installer or
 uninstaller for the software lifecycle.
 

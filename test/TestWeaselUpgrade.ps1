@@ -269,6 +269,11 @@ try {
     Set-Content -LiteralPath (Join-Path $installDirectory $obsolete) -Value 'legacy fixture'
   }
 
+  # First upgrade explicitly changes both preferences; the second must retain
+  # them without arguments. All fixture data lives on the disposable runner.
+  $originalUserDir = & $setup user-dir get
+  $customUserDir = Join-Path ([IO.Path]::GetTempPath()) ('weasel custom user ' + [guid]::NewGuid())
+  if (Test-Path -LiteralPath $customUserDir) { throw 'Custom directory fixture already exists.' }
   # Check existing IMEs before removing Pinyin; removal disables its TSF profile.
   foreach ($tips in @(@($tipPinyin, $tipWeasel), @($tipWeasel))) {
     if ($tips.Count -eq 1) {
@@ -297,7 +302,22 @@ try {
     $displayLanguage = Get-WinUILanguageOverride
     $inputMethod = Get-WinDefaultInputMethodOverride
 
-    Invoke-Setup $Installer '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'
+    $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'
+    if ($tips.Count -eq 2) {
+      $arguments += ' /USERDIR="' + $customUserDir + '" /DISPLAYLANGUAGE=en-US'
+    }
+    Invoke-Setup $Installer $arguments
+    $actualUserDir = & $setup user-dir get
+    if ($LASTEXITCODE -ne 0 -or $actualUserDir -ine $customUserDir) {
+      throw ('Upgrade did not select or preserve the user directory: ' + $actualUserDir)
+    }
+    $actualLanguage = & $setup language get
+    if ($LASTEXITCODE -ne 0 -or $actualLanguage -ne 'en-US') {
+      throw ('Upgrade did not select or preserve the display language: ' + $actualLanguage)
+    }
+    if (!(Test-Path -LiteralPath (Join-Path $originalUserDir 'build\default.yaml'))) {
+      throw 'Changing the user directory removed existing configuration files.'
+    }
     Assert-InstalledDocs (Get-ItemProperty $registryPath).WeaselRoot
     Assert-InstalledCli (Get-ItemProperty $registryPath).WeaselRoot
     Assert-InstalledServer (Get-ItemProperty $registryPath).WeaselRoot
@@ -369,6 +389,9 @@ try {
         $uninstaller = @(Get-ChildItem -LiteralPath $installDirectory -Filter 'unins*.exe' -File)
         if ($uninstaller.Count -ne 1) { throw 'The Inno Setup uninstaller was not found.' }
         Invoke-Setup $uninstaller[0].FullName '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+        if (!(Test-Path -LiteralPath (Join-Path $customUserDir 'build\default.yaml'))) {
+          throw 'Uninstall removed the custom user data directory.'
+        }
         if (Test-Path -LiteralPath (Join-Path $installDirectory 'weasel-config.exe')) {
           throw 'Uninstall did not remove the installed CLI.'
         }
