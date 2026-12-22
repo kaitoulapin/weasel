@@ -8,13 +8,13 @@ package("weasel-librime-sdk")
   local release = "https://github.com/kaitoulapin/librime/releases/download/$(version)/rime-$(version)-Windows-msvc-"
   if is_arch("x86") then
     add_urls(release .. "x86.7z")
-    add_versions("1.19.0-xbuild.1", "3f7e77013d591327323e6e0c23b9da392a1fe5a04f6716d5be252cee9bb717b3")
+    add_versions("1.19.0-xbuild.2", "71e1e35202aa191e31cf96a37bff95e82a1d7f3062677f71ab27bae011d7fdb7")
   elseif is_arch("arm64") then
     add_urls(release .. "arm64.7z")
-    add_versions("1.19.0-xbuild.1", "ff223274fc1054c1f8e84ed4540b1f2bd44425d7c57ff45a36f96687b3df7ef0")
+    add_versions("1.19.0-xbuild.2", "f5b1dddf844ebe4376c96ff5d8c8e29e306fb9cf2b1f661bcca5a62bcfa17fe5")
   else
     add_urls(release .. "x64.7z")
-    add_versions("1.19.0-xbuild.1", "724150c6876509064ca4ce0fbf1f06e23c7b3adbaffc0217b31f750ae0bfcdc3")
+    add_versions("1.19.0-xbuild.2", "093e01b0e64b74612832fd232af2264bc0732258717500253b1e77a8d6fd9093")
   end
 
   add_links("rime")
@@ -38,7 +38,7 @@ package("weasel-librime-sdk")
 package_end()
 
 if is_arch("x86", "x64", "arm64") then
-  add_requires("weasel-librime-sdk 1.19.0-xbuild.1", {system = false, configs = {shared = true}})
+  add_requires("weasel-librime-sdk 1.19.0-xbuild.2", {system = false, configs = {shared = true}})
 end
 
 rule("weasel.rime-sdk")

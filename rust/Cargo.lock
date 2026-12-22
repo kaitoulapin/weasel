@@ -2727,9 +2727,9 @@ dependencies = [
 
 [[package]]
 name = "librime-sys-xbuild"
-version = "0.5.0-xbuild.3"
+version = "0.5.0-xbuild.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9de80c825c5bf739050b81c1b3ac47d990ecbf094584974be0294b6d5b8b1641"
+checksum = "512c67d581e7b9707669ae0199b16e9ff8e0bb9188f64418a1078cb4fbf8793f"
 dependencies = [
  "bindgen",
  "bzip2",
@@ -4270,9 +4270,9 @@ dependencies = [
 
 [[package]]
 name = "rime-api-xbuild"
-version = "0.15.0"
+version = "0.15.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f1d637038d6a6840eb33fd80a5a3163f1c428990b3673f1d61bad9a03752cd10"
+checksum = "f5c2063c5d7c2bf9776998d6e6759620b119e1044e7efcd66f6722db7fbf826d"
 dependencies = [
  "librime-sys-xbuild",
  "thiserror",
