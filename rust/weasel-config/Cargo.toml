@@ -13,7 +13,7 @@ deploy-cli = ["config-api", "dep:clap", "dep:unicode-width", "dep:winresource",
 
 [[bin]]
 name = "weasel-config"
-path = "src/bin/weasel_config.rs"
+path = "src/bin/weasel_config/main.rs"
 required-features = ["deploy-cli"]
 
 [target.'cfg(windows)'.dependencies]

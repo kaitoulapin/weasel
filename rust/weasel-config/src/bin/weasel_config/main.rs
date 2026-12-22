@@ -1,0 +1,158 @@
+#![windows_subsystem = "console"]
+#![deny(unsafe_op_in_unsafe_fn)]
+
+mod dictionary;
+mod folders;
+mod maintenance;
+mod output;
+mod preferences;
+mod profile;
+mod scheme;
+mod setup;
+mod style;
+mod theme;
+
+use std::io::{self, IsTerminal};
+
+use clap::{Parser, Subcommand};
+use weasel_config::{Config, maintenance_cli::version};
+
+use dictionary::Dictionary;
+use folders::FolderCommand;
+use maintenance::MaintenanceAction;
+use output::ListFormat;
+use preferences::{DisplayLanguage, InputToggleCommand, UpdateCommand, UserDirectory};
+use profile::ProfileCommand;
+use scheme::Schemes;
+use setup::SetupCommand;
+use style::Style;
+use theme::Theme;
+
+#[derive(Parser)]
+#[command(name = "weasel-config", version = version(), about = "Configure, deploy and maintain Weasel")]
+struct Cli {
+    #[command(subcommand)]
+    command: Action,
+}
+
+#[derive(Subcommand)]
+enum Action {
+    /// Rebuild the installed Rime workspace and Weasel configuration.
+    Deploy,
+    /// Synchronize Rime user data and wait for the worker to finish.
+    Sync,
+    /// List, back up, restore, export or import user dictionaries.
+    Dict {
+        #[command(subcommand)]
+        command: Dictionary,
+    },
+    /// Control which input schemes appear in the switcher.
+    Schema {
+        #[command(subcommand)]
+        command: Schemes,
+    },
+    /// Inspect or configure candidate-panel color presets.
+    Theme {
+        #[command(subcommand)]
+        command: Theme,
+    },
+    /// Inspect or change the global candidate-window style.
+    Style {
+        #[command(subcommand)]
+        command: Style,
+    },
+    /// Resolve or open Weasel's user, program and log directories.
+    Folder {
+        #[command(subcommand)]
+        command: FolderCommand,
+    },
+    /// Inspect or change the current user's Rime data directory.
+    UserDir {
+        #[command(subcommand)]
+        command: UserDirectory,
+    },
+    /// Inspect or change Weasel's display language.
+    Language {
+        #[command(subcommand)]
+        command: DisplayLanguage,
+    },
+    /// Configure automatic update checks for the current user.
+    Update {
+        #[command(subcommand)]
+        command: UpdateCommand,
+    },
+    /// Configure the TSF keyboard open/close behavior (usually Ctrl+Space).
+    InputToggle {
+        #[command(subcommand)]
+        command: InputToggleCommand,
+    },
+    /// Inspect or manage Windows input profiles for the current user.
+    Profile {
+        #[command(subcommand)]
+        command: ProfileCommand,
+    },
+    /// Register or unregister the system-wide Weasel text service (administrator).
+    Setup {
+        #[arg(long, hide = true)]
+        elevated: bool,
+        #[command(subcommand)]
+        command: SetupCommand,
+    },
+    /// Send maintenance requests to the running Weasel service.
+    Maintenance {
+        #[command(subcommand)]
+        command: MaintenanceAction,
+    },
+}
+
+fn main() {
+    // Help and invalid arguments finish here before any profile or IPC access.
+    let code = match execute(Cli::parse().command) {
+        Ok(code) => code,
+        Err(error) => {
+            eprintln!("weasel-config: {error}");
+            1
+        }
+    };
+    // All maintenance guards were dropped inside execute; preserve Win32 exit codes.
+    std::process::exit(code);
+}
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+fn execute(action: Action) -> Result<i32> {
+    // These commands own their process/IPC lifecycle and may return native
+    // exit codes. Keep them outside the ordinary stdout formatting path.
+    let action = match action {
+        Action::Setup { command, elevated } => return command.execute(elevated),
+        Action::Profile { command } => return command.execute(),
+        Action::Maintenance { command } => return command.execute(),
+        action => action,
+    };
+
+    let stdout = io::stdout();
+    let format = if stdout.is_terminal() {
+        ListFormat::Columns
+    } else {
+        ListFormat::Tsv
+    };
+    let mut out = stdout.lock();
+    let config = Config;
+    match action {
+        Action::Deploy => config.deploy()?,
+        Action::Sync => config.sync()?,
+        Action::Dict { command } => command.execute(config, &mut out)?,
+        Action::Schema { command } => command.execute(config, &mut out, format)?,
+        Action::Theme { command } => command.execute(config, &mut out, format)?,
+        Action::Style { command } => command.execute(config, &mut out, format)?,
+        Action::Folder { command } => command.execute(config, &mut out)?,
+        Action::UserDir { command } => command.execute(&mut out)?,
+        Action::Language { command } => command.execute(&mut out)?,
+        Action::Update { command } => command.execute(&mut out)?,
+        Action::InputToggle { command } => command.execute(&mut out)?,
+        Action::Setup { .. } | Action::Profile { .. } | Action::Maintenance { .. } => {
+            unreachable!("lifecycle commands are dispatched above")
+        }
+    }
+    Ok(0)
+}
