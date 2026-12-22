@@ -33,9 +33,13 @@ pub(crate) enum Page {
 impl Page {
     pub(crate) fn from_launch_args(mut args: impl Iterator<Item = OsString>) -> Self {
         match (args.next(), args.next(), args.next()) {
-            (Some(flag), Some(page), None) if flag == "--page" && page == "dictionaries" => {
-                Self::Dictionaries
-            }
+            (Some(flag), Some(page), None) if flag == "--page" => match page.to_str() {
+                Some("maintenance") => Self::Maintenance,
+                Some("schemes") => Self::Schemes,
+                Some("themes") => Self::Themes,
+                Some("dictionaries") => Self::Dictionaries,
+                _ => Self::default(),
+            },
             _ => Self::default(),
         }
     }
@@ -1455,10 +1459,17 @@ mod icon_tests {
 
 #[cfg(test)]
 #[test]
-fn dictionary_launch_link_selects_the_dictionary_page() {
+fn launch_links_select_all_settings_pages() {
     let page = |args: &[&str]| Page::from_launch_args(args.iter().map(OsString::from));
     assert_eq!(page(&[]), Page::Maintenance);
-    assert_eq!(page(&["--page", "dictionaries"]), Page::Dictionaries);
+    for (name, expected) in [
+        ("maintenance", Page::Maintenance),
+        ("schemes", Page::Schemes),
+        ("themes", Page::Themes),
+        ("dictionaries", Page::Dictionaries),
+    ] {
+        assert_eq!(page(&["--page", name]), expected);
+    }
     assert_eq!(page(&["--page"]), Page::Maintenance);
     assert_eq!(page(&["--page", "unknown"]), Page::Maintenance);
     assert_eq!(

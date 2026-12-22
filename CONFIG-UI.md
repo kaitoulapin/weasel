@@ -66,5 +66,13 @@ theme is active. The navigation states use the secondary and tertiary
 [WinUI subtle fills](https://github.com/microsoft/microsoft-ui-xaml/blob/main/controls/dev/NavigationView/NavigationView_themeresources.xaml)
 over the window background rather than a solid gray.
 
-For a manual build, use `weasel-config-ui.exe --page dictionaries` to open
-the dictionary page at launch.
+Launch the settings window directly on any page:
+
+```powershell
+weasel-config-ui.exe --page maintenance
+weasel-config-ui.exe --page schemes
+weasel-config-ui.exe --page themes
+weasel-config-ui.exe --page dictionaries
+```
+
+With no arguments, or an unrecognized page, Settings opens Maintenance.
