@@ -65,6 +65,16 @@ function Get-MachinePath {
     'Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
 }
 
+# Get-Item returns a read-only RegistryKey. Open explicitly for writing
+# on the disposable runner and preserve the original registry value type.
+function Set-MachinePath([string]$Value) {
+  $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey(
+    'SYSTEM\CurrentControlSet\Control\Session Manager\Environment', $true)
+  if (!$key) { throw 'Cannot open the runner machine environment for writing.' }
+  try { $key.SetValue('Path', $Value, $originalPathKind) }
+  finally { $key.Dispose() }
+}
+
 function Add-PathEntry([string]$Path, [string]$Entry) {
   if ($Path -eq '') { return $Entry }
   return "$Path;$Entry"
@@ -382,8 +392,7 @@ try {
         throw 'Installer did not record ownership of the PATH entry.'
       }
       # A later PATH edit must survive deselection and uninstall.
-      (Get-Item -LiteralPath $machineEnvironment).SetValue('Path',
-          (Add-PathEntry (Get-MachinePath) $pathSentinel), $originalPathKind)
+      Set-MachinePath (Add-PathEntry (Get-MachinePath) $pathSentinel)
       $pathWithWeasel = Add-PathEntry (Add-PathEntry $originalMachinePath $installDirectory) $pathSentinel
       $pathWithoutWeasel = Add-PathEntry $originalMachinePath $pathSentinel
       $oldProcessPath = $env:Path
@@ -547,7 +556,7 @@ try {
   }
 
 } finally {
-  (Get-Item -LiteralPath $machineEnvironment).SetValue('Path', $originalMachinePath, $originalPathKind)
+  Set-MachinePath $originalMachinePath
   Set-WinUserLanguageList $originalLanguages -Force
   if ($null -eq $originalDisplayLanguage) {
     Set-WinUILanguageOverride
