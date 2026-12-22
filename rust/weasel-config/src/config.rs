@@ -1,6 +1,8 @@
 use std::{
     fs, io,
+    os::windows::process::CommandExt,
     path::{Path, PathBuf},
+    process::Command,
 };
 
 use thiserror::Error;
@@ -79,13 +81,23 @@ impl Config {
     /// Reads the installed scheme metadata and switcher hotkeys without
     /// interrupting typing.
     pub fn switcher_details(self) -> Result<SwitcherDetails> {
-        self.read_profile(|profile| {
-            let mut details = deployer::open(profile.settings()?)?.switcher_details()?;
-            details
-                .available
-                .sort_by(|left, right| left.schema.id.cmp(&right.schema.id));
-            Ok(details)
-        })
+        self.read_profile(read_switcher_details)
+    }
+
+    /// Open the bundled package selector in its own console, then reload
+    /// scheme metadata. Installation does not deploy or pause the running IME.
+    pub fn acquire_schemes_interactively(self) -> Result<SwitcherDetails> {
+        let _exclusive = Exclusive::acquire()?.ok_or(Error::DeployerBusy)?;
+        let profile = Profile::installed()?;
+        let executable = std::env::current_exe()?;
+        let root = executable
+            .parent()
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        let status = plum_command(root, Path::new(profile.settings()?.user_data_dir))?.status()?;
+        if !status.success() {
+            return Err(io::Error::other(format!("rime-install.exe exited with {status}")).into());
+        }
+        read_switcher_details(&profile)
     }
 
     pub fn set_schemes(self, ids: &[String]) -> Result<()> {
@@ -259,6 +271,39 @@ fn utf8_path(path: &Path) -> Result<&str> {
 fn deploy(profile: &Profile) -> Result<()> {
     deployer::deploy_workspace(&mut deployer::open(profile.settings()?)?)?;
     Ok(())
+}
+
+fn plum_command(root: &Path, user_dir: &Path) -> io::Result<Command> {
+    use windows_sys::Win32::System::Threading::CREATE_NEW_CONSOLE;
+
+    let installer = root.join("rime-install.exe");
+    if !installer.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!(
+                "Bundled scheme installer is missing: {}",
+                installer.display()
+            ),
+        ));
+    }
+    // A GUI process has no console. Give the interactive selector its own
+    // terminal and explicitly target the same user profile as the settings UI.
+    let mut command = Command::new(installer);
+    command
+        .args(["--rime-frontend", "weasel", "--rime-dir"])
+        .arg(user_dir)
+        .args(["--select", ":all"])
+        .current_dir(root)
+        .creation_flags(CREATE_NEW_CONSOLE);
+    Ok(command)
+}
+
+fn read_switcher_details(profile: &Profile) -> Result<SwitcherDetails> {
+    let mut details = deployer::open(profile.settings()?)?.switcher_details()?;
+    details
+        .available
+        .sort_by(|left, right| left.schema.id.cmp(&right.schema.id));
+    Ok(details)
 }
 
 fn read_schemes(profile: &Profile) -> Result<SchemaSelection> {

@@ -2,9 +2,11 @@
 
 The Xmake installer bundles Weasel Settings on native x64 Windows 11.
 It also includes the verified native plum-rs release (rime-install.exe)
-for the installed Windows architecture. Run rime-install.exe --select :all
-to obtain more schemes, then deploy and enable them in Settings.
-The legacy scheme dialog opens the executable directly.
+for the installed Windows architecture. **Get more schemes** opens its
+interactive package selection in a separate terminal. When it exits,
+Settings refreshes the scheme list without discarding unsaved selections.
+Enable new schemes and apply to deploy them. The legacy scheme dialog
+also opens the executable directly.
 For local development, xmake build rime-install downloads the selected
 architecture. 7-Zip is only a build-time tool for debug-symbol archives
 and installer verification; it is not needed by installed Weasel.
@@ -21,7 +23,8 @@ xmake build weasel-config-ui
 For the installed profile, place `weasel-config-ui.exe` beside the matching
 `rime.dll` and the installation's `data` directory. The native preview is statically linked
 into the settings executable. Xmake stages the DLL and
-OpenCC data from its SDK. No CLI executable is required: the UI links the
+OpenCC data from its SDK and the bundled scheme installer from plum-rs.
+No configuration CLI executable is required: the UI links the
 `weasel-config` Rust library directly. An ordinary `xmake build` does not
 build the experimental GPUI application. Run the UI tests with
 `xmake build weasel-config-ui-test`, which also builds the native preview.

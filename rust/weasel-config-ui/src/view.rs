@@ -183,8 +183,16 @@ impl ThemeDraft {
     }
 }
 
+/// Refresh after package acquisition without losing unsaved selection or order.
+fn update_scheme_draft(draft: &mut Vec<String>, previous: Option<&[String]>, enabled: &[String]) {
+    if previous.is_none_or(|previous| draft == previous) {
+        *draft = enabled.to_vec();
+    }
+}
+
 enum Update {
     Schemes(SwitcherDetails),
+    SchemesAcquired(SwitcherDetails),
     Themes(Themes),
     Dictionaries(Vec<String>),
     DictionaryMerged(weasel_config::Result<Vec<String>>),
@@ -345,6 +353,13 @@ impl Settings {
                         state.draft.clone_from(&schemes.enabled);
                         state.expanded_scheme = None;
                         state.schemes = Some(schemes);
+                    }
+                    Ok(Update::SchemesAcquired(schemes)) => {
+                        let previous = state.schemes.as_ref().map(|s| s.enabled.as_slice());
+                        update_scheme_draft(&mut state.draft, previous, &schemes.enabled);
+                        state.schemes = Some(schemes);
+                        state.expanded_scheme = None;
+                        state.report = Some(Ok(tr("schemes-acquisition-finished")));
                     }
                     Ok(Update::Themes(themes)) => {
                         state.themes = Some(themes);
@@ -713,10 +728,37 @@ impl Settings {
     }
 
     fn scheme_page(&self, p: &Palette, cx: &Context<Self>) -> AnyElement {
+        let mut list = div().flex().flex_col().gap_2().child(
+            card(p)
+                .child(fluent_icon("\u{e896}"))
+                .child(label(
+                    tr("schemes-acquisition-title"),
+                    tr("schemes-acquisition-description"),
+                    p,
+                ))
+                .child(button(
+                    "get-more-schemes",
+                    tr("schemes-acquisition-button"),
+                    ButtonStyle {
+                        enabled: !self.busy,
+                        primary: false,
+                    },
+                    p,
+                    |state, cx| {
+                        state.run(cx, |config| {
+                            config
+                                .acquire_schemes_interactively()
+                                .map(Update::SchemesAcquired)
+                        });
+                    },
+                    cx,
+                )),
+        );
         let Some(schemes) = &self.schemes else {
-            return empty(tr("schemes-not-loaded"), p).into_any_element();
+            return list
+                .child(empty(tr("schemes-not-loaded"), p))
+                .into_any_element();
         };
-        let mut list = div().flex().flex_col().gap_2();
         list = list.child(
             card(p)
                 .child(div().flex_1().child(tr("scheme-hotkeys")))
@@ -1486,6 +1528,23 @@ impl Render for Settings {
 #[cfg(test)]
 mod icon_tests {
     use super::*;
+
+    #[test]
+    fn scheme_acquisition_refresh_preserves_unsaved_selection_and_order() {
+        let previous = vec!["alpha".to_owned(), "beta".to_owned()];
+        let refreshed = vec!["alpha".to_owned(), "gamma".to_owned()];
+        let mut draft = previous.clone();
+        update_scheme_draft(&mut draft, Some(&previous), &refreshed);
+        assert_eq!(draft, refreshed);
+        draft = vec!["beta".to_owned(), "alpha".to_owned()];
+        update_scheme_draft(&mut draft, Some(&previous), &refreshed);
+        assert_eq!(draft, ["beta", "alpha"]);
+        draft.clear();
+        update_scheme_draft(&mut draft, Some(&previous), &refreshed);
+        assert!(draft.is_empty());
+        update_scheme_draft(&mut draft, None, &refreshed);
+        assert_eq!(draft, refreshed);
+    }
 
     #[test]
     fn current_theme_editor_targets_selected_presets_and_dark_fallback() {

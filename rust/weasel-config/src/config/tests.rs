@@ -285,3 +285,28 @@ fn installation_metadata_uses_the_release_version_and_is_not_rewritten() {
     );
     assert_eq!(fs::read_to_string(installation).unwrap(), original);
 }
+
+#[test]
+fn plum_selector_uses_the_bundled_executable_and_explicit_profile() {
+    let root = tempfile::tempdir().unwrap();
+    let user = root.path().join("Rime profile");
+    let missing = plum_command(root.path(), &user).unwrap_err();
+    assert_eq!(missing.kind(), io::ErrorKind::NotFound);
+    let installer = root.path().join("rime-install.exe");
+    fs::write(&installer, b"fixture only; never executed").unwrap();
+    let command = plum_command(root.path(), &user).unwrap();
+    assert_eq!(command.get_program(), installer.as_os_str());
+    assert_eq!(command.get_current_dir(), Some(root.path()));
+    let args: Vec<_> = command.get_args().collect();
+    assert_eq!(
+        args,
+        [
+            std::ffi::OsStr::new("--rime-frontend"),
+            std::ffi::OsStr::new("weasel"),
+            std::ffi::OsStr::new("--rime-dir"),
+            user.as_os_str(),
+            std::ffi::OsStr::new("--select"),
+            std::ffi::OsStr::new(":all"),
+        ]
+    );
+}
