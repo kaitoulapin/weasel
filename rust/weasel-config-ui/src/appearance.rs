@@ -20,6 +20,7 @@ struct ContrastColors {
     foreground: Rgba,
     highlight: Rgba,
     highlight_text: Rgba,
+    disabled_text: Rgba,
 }
 
 impl SystemColors {
@@ -34,6 +35,8 @@ impl SystemColors {
                     foreground: color(UIElementType::WindowText)?,
                     highlight: color(UIElementType::Highlight)?,
                     highlight_text: color(UIElementType::HighlightText)?,
+                    disabled_text: color(UIElementType::GrayText)
+                        .or_else(|| color(UIElementType::WindowText))?,
                 })
             });
         Self {
@@ -128,6 +131,9 @@ pub(crate) struct Palette {
     pub(crate) outline: Rgba,
     pub(crate) fg: Rgba,
     pub(crate) muted: Rgba,
+    pub(crate) disabled_text: Rgba,
+    pub(crate) disabled_fill: Rgba,
+    pub(crate) disabled_outline: Rgba,
     pub(crate) accent: Rgba,
     pub(crate) selection: Rgba,
     pub(crate) on_accent: Rgba,
@@ -148,6 +154,9 @@ impl Palette {
                 outline: c.foreground,
                 fg: c.foreground,
                 muted: c.foreground,
+                disabled_text: c.disabled_text,
+                disabled_fill: c.background,
+                disabled_outline: c.disabled_text,
                 accent: c.highlight,
                 selection: c.highlight,
                 on_accent: c.highlight_text,
@@ -213,6 +222,15 @@ impl Palette {
             fg
         };
 
+        // Disabled controls have their own neutral brushes rather than using
+        // secondary text on the normal control surface.
+        let [disabled_text, disabled_fill, disabled_outline] = if dark {
+            [0x777777, 0x303030, 0x404040]
+        } else {
+            [0x9c9c9c, 0xf1f1f1, 0xe1e1e1]
+        }
+        .map(rgb);
+
         Self {
             background,
             surface,
@@ -223,6 +241,9 @@ impl Palette {
             outline,
             fg,
             muted,
+            disabled_text,
+            disabled_fill,
+            disabled_outline,
             accent,
             selection,
             on_accent,
@@ -283,12 +304,24 @@ mod tests {
     }
 
     #[test]
+    fn disabled_controls_use_distinct_neutral_brushes() {
+        for appearance in [WindowAppearance::Light, WindowAppearance::Dark] {
+            let p = Palette::new(appearance, SystemColors::default());
+            assert_ne!(p.disabled_fill, p.surface);
+            assert_ne!(p.disabled_text, p.muted);
+            assert_ne!(p.disabled_outline, p.outline);
+            assert!(contrast(p.disabled_text, p.disabled_fill) < contrast(p.muted, p.surface));
+        }
+    }
+
+    #[test]
     fn contrast_theme_uses_the_system_highlight_pair() {
         let colors = ContrastColors {
             background: rgb(0),
             foreground: rgb(0xffffff),
             highlight: rgb(0xffff00),
             highlight_text: rgb(0),
+            disabled_text: rgb(0x00ffff),
         };
         let system = SystemColors {
             contrast: Some(colors),
@@ -299,5 +332,8 @@ mod tests {
         assert_eq!(palette.background, colors.background);
         assert_eq!(palette.accent, colors.highlight);
         assert_eq!(palette.on_accent, colors.highlight_text);
+        assert_eq!(palette.disabled_text, colors.disabled_text);
+        assert_eq!(palette.disabled_outline, colors.disabled_text);
+        assert_eq!(palette.disabled_fill, colors.background);
     }
 }

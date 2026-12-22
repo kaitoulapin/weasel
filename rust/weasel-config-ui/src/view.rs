@@ -489,12 +489,16 @@ fn window_button_content(
     action: impl Fn(&mut Settings, &Window, &mut Context<Settings>) + 'static,
     cx: &Context<Settings>,
 ) -> impl IntoElement {
-    let fg = if !style.enabled {
-        palette.muted
+    let (fg, fill, outline) = if !style.enabled {
+        (
+            palette.disabled_text,
+            palette.disabled_fill,
+            palette.disabled_outline,
+        )
     } else if style.primary {
-        palette.on_accent
+        (palette.on_accent, palette.accent, palette.accent)
     } else {
-        palette.fg
+        (palette.fg, palette.surface, palette.outline)
     };
     let id: ElementId = id.into();
     div()
@@ -507,16 +511,8 @@ fn window_button_content(
         .py_1()
         .rounded_md()
         .border_1()
-        .border_color(if style.primary && style.enabled {
-            palette.accent
-        } else {
-            palette.outline
-        })
-        .bg(if style.primary && style.enabled {
-            palette.accent
-        } else {
-            palette.surface
-        })
+        .border_color(outline)
+        .bg(fill)
         .text_color(fg)
         .when(style.enabled, |el| {
             el.focusable()
@@ -1150,7 +1146,7 @@ impl Render for Settings {
                             "reveal-dictionary-output",
                             tr("reveal-output"),
                             ButtonStyle {
-                                enabled: true,
+                                enabled: !self.busy,
                                 primary: false,
                             },
                             &p,
