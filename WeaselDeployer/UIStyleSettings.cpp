@@ -307,7 +307,8 @@ bool UIStyleSettings::LoadPreviewStyle(weasel::UIStyle* style) const {
     std::optional<weasel::system_theme::Palette> palette;
     for (const auto& override_value : scheme->second) {
       unsigned int parsed = 0;
-      if (weasel::ResolveThemeColor(override_value.second, format, &parsed, palette)) {
+      if (weasel::ResolveThemeColor(override_value.second, format, &parsed,
+                                    palette)) {
         if (int* field =
                 weasel::GetStyleColorField(*style, override_value.first))
           *field = static_cast<int>(parsed);

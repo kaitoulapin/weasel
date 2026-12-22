@@ -14,8 +14,8 @@ inline bool ParseColorValue(const std::string& text,
                             ColorFormat fmt,
                             unsigned int* out) {
   return weasel_style_parse_color(
-      reinterpret_cast<const std::uint8_t*>(text.data()), text.size(), fmt,
-      out) != 0;
+             reinterpret_cast<const std::uint8_t*>(text.data()), text.size(),
+             fmt, out) != 0;
 }
 
 inline bool ResolveThemeColor(const std::string& text,

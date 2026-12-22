@@ -27,7 +27,8 @@ enum class WeaselDeployerHelp : int {
 
 // Arguments exclude argv[0]. The host retains ownership of its UTF-16 argv.
 extern "C" WeaselDeployerAction weasel_deployer_parse_cli(
-    size_t argc, const wchar_t* const* argv);
+    size_t argc,
+    const wchar_t* const* argv);
 
 // Static NUL-terminated UTF-8. The caller does not free it.
 extern "C" const char* weasel_deployer_help_text(WeaselDeployerHelp kind);
@@ -92,6 +93,10 @@ extern "C" int weasel_deployer_sync_user_data(
 // the service. The name is borrowed UTF-16 (without its final NUL).
 struct WeaselMaintenance;
 extern "C" WeaselMaintenance* weasel_deployer_maintenance_acquire(
-    const wchar_t* name, size_t len, int* status);
-extern "C" void weasel_deployer_maintenance_begin(WeaselMaintenance* maintenance);
-extern "C" void weasel_deployer_maintenance_close(WeaselMaintenance* maintenance);
+    const wchar_t* name,
+    size_t len,
+    int* status);
+extern "C" void weasel_deployer_maintenance_begin(
+    WeaselMaintenance* maintenance);
+extern "C" void weasel_deployer_maintenance_close(
+    WeaselMaintenance* maintenance);

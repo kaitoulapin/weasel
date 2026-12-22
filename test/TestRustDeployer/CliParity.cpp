@@ -31,7 +31,8 @@ Action Legacy(size_t count, const wchar_t* const* arguments) {
     if (dict.empty())
       return Action::DictionaryDialog;
     if (matches(dict.front(), L"help"))
-      return dict.size() == 1 ? Action::DictionaryHelp : Action::DictionaryUsageError;
+      return dict.size() == 1 ? Action::DictionaryHelp
+                              : Action::DictionaryUsageError;
     if (dict.size() == 1 && matches(dict.front(), L"list"))
       return Action::DictionaryList;
     if (dict.size() == 2 && matches(dict.front(), L"backup"))
@@ -87,17 +88,22 @@ int CliParity() {
       {{L"/dict", L""}, Action::DictionaryUsageError},
       {{L"/dict", L"BACKUP", L"\u8a5e\u5eab"}, Action::DictionaryBackup},
       {{L"/dict", L"backup", L""}, Action::DictionaryBackup},
-      {{L"/dict", L"restore", L"C:\\\u6587\u4ef6 \u593e\\\u8a5e\u5eab.txt"}, Action::DictionaryRestore},
+      {{L"/dict", L"restore", L"C:\\\u6587\u4ef6 \u593e\\\u8a5e\u5eab.txt"},
+       Action::DictionaryRestore},
       {{L"/dict", L"restore"}, Action::DictionaryUsageError},
-      {{L"/dict", L"export", L"\u8a5e\u5eab", L"my file.txt"}, Action::DictionaryExport},
-      {{L"/dict", L"import", L"dict", L"my file.txt"}, Action::DictionaryImport},
+      {{L"/dict", L"export", L"\u8a5e\u5eab", L"my file.txt"},
+       Action::DictionaryExport},
+      {{L"/dict", L"import", L"dict", L"my file.txt"},
+       Action::DictionaryImport},
       {{L"/dict", L"import", L"dict"}, Action::DictionaryUsageError},
-      {{L"/dict", L"import", L"dict", L"file", L"extra"}, Action::DictionaryUsageError},
+      {{L"/dict", L"import", L"dict", L"file", L"extra"},
+       Action::DictionaryUsageError},
   };
 
   for (const auto& test : cases) {
     Check(Legacy(test.args.size(), test.args.data()) == test.expected &&
-              weasel_deployer_parse_cli(test.args.size(), test.args.data()) == test.expected,
+              weasel_deployer_parse_cli(test.args.size(), test.args.data()) ==
+                  test.expected,
           "CLI command or arity differs");
   }
   const auto check_help = [](WeaselDeployerHelp kind, const char* expected) {
@@ -158,8 +164,9 @@ int CliParity() {
   }
   std::sort(old.begin(), old.end());
   std::sort(modern.begin(), modern.end());
-  std::cout << std::size(cases) << " CLI routes and all three help strings match.\n"
-            << "Routing median (ns/command): legacy " << old[3]
-            << ", Rust " << modern[3] << '\n';
+  std::cout << std::size(cases)
+            << " CLI routes and all three help strings match.\n"
+            << "Routing median (ns/command): legacy " << old[3] << ", Rust "
+            << modern[3] << '\n';
   return 0;
 }

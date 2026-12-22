@@ -46,8 +46,13 @@ struct Profile {
   }
 
   WeaselDeployerSettings Settings() const {
-    return {shared_text.c_str(), user_text.c_str(), "", "Test",
-            "weasel", "0.0.0", "rime.weasel-backup-test"};
+    return {shared_text.c_str(),
+            user_text.c_str(),
+            "",
+            "Test",
+            "weasel",
+            "0.0.0",
+            "rime.weasel-backup-test"};
   }
 
   fs::path Snapshot(const std::string& name) const {
@@ -72,7 +77,8 @@ class Native {
     api_->setup(&traits);
     api_->deployer_initialize(nullptr);
     RimeModule* module = api_->find_module("levers");
-    levers = module ? reinterpret_cast<RimeLeversApi*>(module->get_api()) : nullptr;
+    levers =
+        module ? reinterpret_cast<RimeLeversApi*>(module->get_api()) : nullptr;
     if (!levers ||
         (load_installation && !api_->run_task("installation_update"))) {
       api_->finalize();
@@ -114,20 +120,23 @@ int Capture(void* context, int kind, const char* text, size_t length) noexcept {
 
 void NativeBackup(const Profile& profile, const std::string& name) {
   Native native(profile);
-  Check(native.levers->backup_user_dict(name.c_str()) != 0, "native backup failed");
+  Check(native.levers->backup_user_dict(name.c_str()) != 0,
+        "native backup failed");
 }
 
 void RustBackup(const Profile& profile, const std::string& name) {
   const auto settings = profile.Settings();
   Output output;
-  Check(weasel_deployer_backup_user_dictionary(
-            &settings, name.c_str(), &output, Capture) == 0,
+  Check(weasel_deployer_backup_user_dictionary(&settings, name.c_str(), &output,
+                                               Capture) == 0,
         "Rust backup failed");
   Check(!output.error && fs::u8path(output.line) == profile.Snapshot(name),
         "Rust output did not name the expected isolated snapshot");
 }
 
-int Export(const Profile& profile, const std::string& name, const fs::path& path) {
+int Export(const Profile& profile,
+           const std::string& name,
+           const fs::path& path) {
   Native native(profile);
   return native.levers->export_user_dict(name.c_str(), path.u8string().c_str());
 }
@@ -138,13 +147,17 @@ void NativeRestore(const Profile& profile, const fs::path& snapshot) {
         "legacy restore failed");
 }
 
-int NativeImport(const Profile& profile, const std::string& name, const fs::path& path) {
+int NativeImport(const Profile& profile,
+                 const std::string& name,
+                 const fs::path& path) {
   Native native(profile);
   return native.levers->import_user_dict(name.c_str(), path.u8string().c_str());
 }
 
-void RustTransfer(const Profile& profile, WeaselDictionaryTransfer operation,
-                  const std::string& name, const fs::path& file,
+void RustTransfer(const Profile& profile,
+                  WeaselDictionaryTransfer operation,
+                  const std::string& name,
+                  const fs::path& file,
                   const std::string& expected_output) {
   const auto settings = profile.Settings();
   Output output;
@@ -174,7 +187,8 @@ double Milliseconds(Run run) {
   const auto start = std::chrono::steady_clock::now();
   run();
   return std::chrono::duration<double, std::milli>(
-             std::chrono::steady_clock::now() - start).count();
+             std::chrono::steady_clock::now() - start)
+      .count();
 }
 
 double Median(std::vector<double> values) {
@@ -188,9 +202,10 @@ int BackupParity(const fs::path& input, const std::string& name) {
   // This mode takes an already stable, isolated copy. The PowerShell test
   // driver checks for reparse points and copies no installation settings.
   RimeSetLogHandler(IgnoreBackupLog, nullptr);
-  const auto root = fs::temp_directory_path() /
-                    ("weasel-backup-parity-" + std::to_string(GetCurrentProcessId()) +
-                     "-" + std::to_string(GetTickCount64()));
+  const auto root =
+      fs::temp_directory_path() /
+      ("weasel-backup-parity-" + std::to_string(GetCurrentProcessId()) + "-" +
+       std::to_string(GetTickCount64()));
   Check(fs::create_directory(root), "test root already exists");
   Check(!name.empty() && name.find_first_of("/\\:") == std::string::npos,
         "invalid dictionary name in test");
@@ -202,7 +217,8 @@ int BackupParity(const fs::path& input, const std::string& name) {
   const int rows = Export(baseline, name, baseline_export);
   Check(rows > 0, "source copy could not be exported");
   const auto expected = Rows(baseline_export);
-  Check(expected.size() == static_cast<size_t>(rows), "source export count mismatch");
+  Check(expected.size() == static_cast<size_t>(rows),
+        "source export count mismatch");
 
   struct PairedTimes {
     const char* label;
@@ -213,9 +229,9 @@ int BackupParity(const fs::path& input, const std::string& name) {
       deltas.push_back(b - a);
     }
     void Print() const {
-      std::cout << label << " (ms median): C++ " << Median(native)
-                << ", Rust " << Median(rust)
-                << ", paired Rust-C++ " << Median(deltas) << '\n';
+      std::cout << label << " (ms median): C++ " << Median(native) << ", Rust "
+                << Median(rust) << ", paired Rust-C++ " << Median(deltas)
+                << '\n';
     }
   };
   PairedTimes backup_times{"backup"}, restore_times{"restore"};
@@ -237,35 +253,58 @@ int BackupParity(const fs::path& input, const std::string& name) {
       }
       times.Add(a, b);
     };
-    pair(backup_times, [&] { NativeBackup(old, name); },
-         [&] { RustBackup(modern, name); });
+    pair(
+        backup_times, [&] { NativeBackup(old, name); },
+        [&] { RustBackup(modern, name); });
     Check(Rows(old.Snapshot(name)) == Rows(modern.Snapshot(name)),
           "native and Rust snapshot data differ");
 
-    const Profile restored_old(root / ("restored-old-" + std::to_string(round)));
-    const Profile restored_rust(root / ("restored-rust-" + std::to_string(round)));
+    const Profile restored_old(root /
+                               ("restored-old-" + std::to_string(round)));
+    const Profile restored_rust(root /
+                                ("restored-rust-" + std::to_string(round)));
     // Cross the producers: each implementation restores the other one's
     // snapshot, and neither may use the source profile's sync configuration.
-    pair(restore_times, [&] { NativeRestore(restored_old, modern.Snapshot(name)); },
-         [&] { RustTransfer(restored_rust, WeaselDictionaryTransfer::Restore,
-                            "", old.Snapshot(name), ""); });
+    pair(
+        restore_times,
+        [&] { NativeRestore(restored_old, modern.Snapshot(name)); },
+        [&] {
+          RustTransfer(restored_rust, WeaselDictionaryTransfer::Restore, "",
+                       old.Snapshot(name), "");
+        });
 
-    const auto old_export = root / ("restored-old-" + std::to_string(round) + ".tsv");
-    const auto rust_export = root / ("restored-rust-" + std::to_string(round) + ".tsv");
+    const auto old_export =
+        root / ("restored-old-" + std::to_string(round) + ".tsv");
+    const auto rust_export =
+        root / ("restored-rust-" + std::to_string(round) + ".tsv");
     const auto count_text = std::to_string(rows);
-    pair(export_times, [&] { Check(Export(restored_old, name, old_export) == rows,
-                                   "native export count differs"); },
-         [&] { RustTransfer(restored_rust, WeaselDictionaryTransfer::Export,
-                            name, rust_export, count_text); });
+    pair(
+        export_times,
+        [&] {
+          Check(Export(restored_old, name, old_export) == rows,
+                "native export count differs");
+        },
+        [&] {
+          RustTransfer(restored_rust, WeaselDictionaryTransfer::Export, name,
+                       rust_export, count_text);
+        });
     Check(Rows(old_export) == expected && Rows(rust_export) == expected,
           "restored data differs from original export");
 
-    const Profile imported_old(root / ("imported-old-" + std::to_string(round)));
-    const Profile imported_rust(root / ("imported-rust-" + std::to_string(round)));
-    pair(import_times, [&] { Check(NativeImport(imported_old, name, rust_export) == rows,
-                                   "native import count differs"); },
-         [&] { RustTransfer(imported_rust, WeaselDictionaryTransfer::Import,
-                            name, old_export, count_text); });
+    const Profile imported_old(root /
+                               ("imported-old-" + std::to_string(round)));
+    const Profile imported_rust(root /
+                                ("imported-rust-" + std::to_string(round)));
+    pair(
+        import_times,
+        [&] {
+          Check(NativeImport(imported_old, name, rust_export) == rows,
+                "native import count differs");
+        },
+        [&] {
+          RustTransfer(imported_rust, WeaselDictionaryTransfer::Import, name,
+                       old_export, count_text);
+        });
     if (round == 0) {
       const auto old_again = root / "imported-old.tsv";
       const auto rust_again = root / "imported-rust.tsv";
@@ -277,21 +316,25 @@ int BackupParity(const fs::path& input, const std::string& name) {
       const Profile empty(root / "empty-transfer");
       const auto empty_file = root / "empty.tsv";
       std::ofstream(empty_file).close();
-      RustTransfer(empty, WeaselDictionaryTransfer::Import, "empty", empty_file, "0");
+      RustTransfer(empty, WeaselDictionaryTransfer::Import, "empty", empty_file,
+                   "0");
       RustTransfer(empty, WeaselDictionaryTransfer::Export, "empty",
                    root / "empty-export.tsv", "0");
 
-      const auto negative = [&](WeaselDictionaryTransfer operation, const char* dict,
-                                const fs::path& path) {
+      const auto negative = [&](WeaselDictionaryTransfer operation,
+                                const char* dict, const fs::path& path) {
         const auto empty_settings = empty.Settings();
         Output fail;
         Check(weasel_deployer_transfer_user_dictionary(
-                  &empty_settings, operation, dict, path.u8string().c_str(), &fail, Capture) == 1 &&
+                  &empty_settings, operation, dict, path.u8string().c_str(),
+                  &fail, Capture) == 1 &&
                   fail.line.empty() && fail.error,
               "failed transfer must return 1 and print no success output");
       };
-      negative(WeaselDictionaryTransfer::Restore, "", root / "missing.userdb.txt");
-      negative(WeaselDictionaryTransfer::Export, "missing", root / "missing-export.tsv");
+      negative(WeaselDictionaryTransfer::Restore, "",
+               root / "missing.userdb.txt");
+      negative(WeaselDictionaryTransfer::Export, "missing",
+               root / "missing-export.tsv");
       negative(WeaselDictionaryTransfer::Import, "", empty_file);
 
       const auto settings = modern.Settings();
@@ -315,9 +358,10 @@ int BackupParity(const fs::path& input, const std::string& name) {
 
 int SeededBackupParity() {
   RimeSetLogHandler(IgnoreBackupLog, nullptr);
-  const auto root = fs::temp_directory_path() /
-                    ("weasel-backup-seed-" + std::to_string(GetCurrentProcessId()) +
-                     "-" + std::to_string(GetTickCount64()));
+  const auto root =
+      fs::temp_directory_path() /
+      ("weasel-backup-seed-" + std::to_string(GetCurrentProcessId()) + "-" +
+       std::to_string(GetTickCount64()));
   Check(fs::create_directory(root), "test root already exists");
   const Profile profile(root / "seed");
   {
@@ -337,7 +381,8 @@ int SeededBackupParity() {
   }
   {
     Native native(profile);
-    Check(native.levers->import_user_dict("seed", tsv.u8string().c_str()) == 20000,
+    Check(native.levers->import_user_dict("seed", tsv.u8string().c_str()) ==
+              20000,
           "native seed import failed");
   }
   // The source and destination installation IDs differ intentionally, so both
@@ -347,9 +392,10 @@ int SeededBackupParity() {
 
 int SyncParity() {
   RimeSetLogHandler(IgnoreBackupLog, nullptr);
-  const auto root = fs::temp_directory_path() /
-                    ("weasel-sync-parity-" + std::to_string(GetCurrentProcessId()) +
-                     "-" + std::to_string(GetTickCount64()));
+  const auto root =
+      fs::temp_directory_path() /
+      ("weasel-sync-parity-" + std::to_string(GetCurrentProcessId()) + "-" +
+       std::to_string(GetTickCount64()));
   Check(fs::create_directory(root), "sync fixture root already exists");
 
   constexpr auto name = "weasel-sync-test";
@@ -408,21 +454,25 @@ int SyncParity() {
       fs::copy(local.user / (std::string(name) + ".userdb"),
                profile->user / (std::string(name) + ".userdb"),
                fs::copy_options::recursive);
-      std::ofstream installation(profile->user / "installation.yaml", std::ios::app);
+      std::ofstream installation(profile->user / "installation.yaml",
+                                 std::ios::app);
       installation << "backup_config_files: true\n";
       std::ofstream config(profile->user / "weasel.custom.yaml");
       config << "patch: {}\n";
       Check(installation.good() && config.good(), "failed to seed sync config");
       const auto peer_dir = profile->sync / "peer";
       fs::create_directories(peer_dir);
-      fs::copy_file(peer.Snapshot(name), peer_dir / (std::string(name) + ".userdb.txt"));
+      fs::copy_file(peer.Snapshot(name),
+                    peer_dir / (std::string(name) + ".userdb.txt"));
     }
     Host host;
     const auto native = [&] {
       Native runtime(old, false);
       Check(runtime.Sync(), "native sync was rejected");
     };
-    const auto rust = [&] { Check(run(modern, host) == 0, "Rust sync was rejected"); };
+    const auto rust = [&] {
+      Check(run(modern, host) == 0, "Rust sync was rejected");
+    };
     double a, b;
     if (round % 2 == 0) {
       a = Milliseconds(native);
@@ -446,7 +496,8 @@ int SyncParity() {
           "sync snapshots differ or lost rows");
     const auto old_tsv = old.user / "result.tsv";
     const auto new_tsv = modern.user / "result.tsv";
-    Check(Export(old, name, old_tsv) == 20100 && Export(modern, name, new_tsv) == 20100 &&
+    Check(Export(old, name, old_tsv) == 20100 &&
+              Export(modern, name, new_tsv) == 20100 &&
               Rows(old_tsv) == Rows(new_tsv),
           "peer and local entries were not merged identically");
   }
@@ -472,10 +523,11 @@ int SyncParity() {
             failed_host.prepared == 1 && fs::is_regular_file(rust_failed.sync),
         "worker failure changed native exit semantics");
 
-  std::cout << "Synced 20,000 local + 100 peer entries in " << rounds
-            << " paired runs; snapshots, exports, veto and worker status match.\n"
-            << std::fixed << std::setprecision(3)
-            << "sync (ms median): C++ " << Median(native_times) << ", Rust "
-            << Median(rust_times) << ", paired Rust-C++ " << Median(deltas) << '\n';
+  std::cout
+      << "Synced 20,000 local + 100 peer entries in " << rounds
+      << " paired runs; snapshots, exports, veto and worker status match.\n"
+      << std::fixed << std::setprecision(3) << "sync (ms median): C++ "
+      << Median(native_times) << ", Rust " << Median(rust_times)
+      << ", paired Rust-C++ " << Median(deltas) << '\n';
   return 0;
 }

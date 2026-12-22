@@ -35,8 +35,8 @@ Listing NativeList(const WeaselDeployerSettings& settings) {
   api->run_task("installation_update");
 
   Listing listing;
-  auto* levers = reinterpret_cast<RimeLeversApi*>(
-      api->find_module("levers")->get_api());
+  auto* levers =
+      reinterpret_cast<RimeLeversApi*>(api->find_module("levers")->get_api());
   RimeUserDictIterator iter{};
   if (levers->user_dict_iterator_init(&iter)) {
     while (const char* name = levers->next_user_dict(&iter)) {
@@ -85,9 +85,10 @@ int Bench(const std::filesystem::path& source) {
   namespace fs = std::filesystem;
   // Preserve directory entries, not dictionary contents. Never pass the
   // source directory to the commands that update installation metadata.
-  const auto root = fs::temp_directory_path() /
-                    ("weasel-dict-bench-" + std::to_string(GetCurrentProcessId()) +
-                     "-" + std::to_string(GetTickCount64()));
+  const auto root =
+      fs::temp_directory_path() /
+      ("weasel-dict-bench-" + std::to_string(GetCurrentProcessId()) + "-" +
+       std::to_string(GetTickCount64()));
   if (!fs::create_directory(root))
     throw std::runtime_error("cannot create a fresh benchmark directory");
   const auto user = root / "user";
@@ -106,8 +107,9 @@ int Bench(const std::filesystem::path& source) {
   }
   const auto user_utf8 = user.u8string();
   const auto shared_utf8 = shared.u8string();
-  const WeaselDeployerSettings settings{shared_utf8.c_str(), user_utf8.c_str(),
-                                        "", "Test", "weasel", "0.0.0", "rime.weasel-bench"};
+  const WeaselDeployerSettings settings{
+      shared_utf8.c_str(), user_utf8.c_str(), "", "Test", "weasel", "0.0.0",
+      "rime.weasel-bench"};
   RimeSetLogHandler(IgnoreLog, nullptr);
   const auto reference = NativeList(settings);
   if (reference.code != 0 || !Compare(settings, reference.names.size()))
@@ -120,7 +122,8 @@ int Bench(const std::filesystem::path& source) {
     for (int i = 0; i < repetitions; ++i) {
       Listing found;
       if (rust) {
-        found.code = weasel_deployer_list_user_dictionaries(&settings, &found, Record);
+        found.code =
+            weasel_deployer_list_user_dictionaries(&settings, &found, Record);
       } else {
         found = NativeList(settings);
       }
@@ -128,7 +131,9 @@ int Bench(const std::filesystem::path& source) {
         throw std::runtime_error("listing changed during benchmark");
     }
     return std::chrono::duration<double, std::micro>(
-        std::chrono::steady_clock::now() - begin).count() / repetitions;
+               std::chrono::steady_clock::now() - begin)
+               .count() /
+           repetitions;
   };
   measure(false);
   measure(true);
@@ -211,9 +216,10 @@ int wmain(int argc, wchar_t** argv) {
   namespace fs = std::filesystem;
   // Unique, isolated fixture directories. Do not consult the user registry,
   // send IPC, or run any commands against the installed input method.
-  const auto root = fs::temp_directory_path() /
-                    ("weasel-dict-test-" + std::to_string(GetCurrentProcessId()) +
-                     "-" + std::to_string(GetTickCount64()));
+  const auto root =
+      fs::temp_directory_path() /
+      ("weasel-dict-test-" + std::to_string(GetCurrentProcessId()) + "-" +
+       std::to_string(GetTickCount64()));
   if (!fs::create_directory(root)) {
     std::cerr << "Failed to allocate a fresh fixture directory.\n";
     return 1;
@@ -225,8 +231,9 @@ int wmain(int argc, wchar_t** argv) {
   fs::create_directory(user);
   const auto shared_utf8 = shared.u8string();
   const auto user_utf8 = user.u8string();
-  const WeaselDeployerSettings settings{shared_utf8.c_str(), user_utf8.c_str(),
-                                        "", "Test", "weasel", "0.0.0", "rime.weasel-test"};
+  const WeaselDeployerSettings settings{
+      shared_utf8.c_str(), user_utf8.c_str(), "", "Test", "weasel", "0.0.0",
+      "rime.weasel-test"};
   const bool empty_matches = Compare(settings, 0);
   fs::create_directory(user / "alpha.userdb");
   fs::create_directory(user / L"\u8A5E\u5178.userdb");
@@ -234,12 +241,14 @@ int wmain(int argc, wchar_t** argv) {
   const bool names_match = Compare(settings, 2);
 
   Listing invalid;
-  invalid.code = weasel_deployer_list_user_dictionaries(nullptr, &invalid, Record);
+  invalid.code =
+      weasel_deployer_list_user_dictionaries(nullptr, &invalid, Record);
   const bool invalid_rejected = invalid.code == 1 && invalid.names.empty() &&
                                 invalid.diagnostics.size() == 1;
   if (!empty_matches || !names_match || !invalid_rejected)
     return 1;
 
-  std::cout << "Empty and populated dictionary listings match; invalid settings rejected.\n";
+  std::cout << "Empty and populated dictionary listings match; invalid "
+               "settings rejected.\n";
   return 0;
 }

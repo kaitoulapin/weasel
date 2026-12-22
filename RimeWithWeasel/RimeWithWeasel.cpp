@@ -62,8 +62,8 @@ RimeWithWeaselHandler::~RimeWithWeaselHandler() {
 bool add_session = false;
 static void _UpdateUIStyle(RimeConfig* config, UI* ui, bool initialize);
 static bool _UpdateUIStyleColor(RimeConfig* config,
-                         UIStyle& style,
-                         const std::string& color = std::string());
+                                UIStyle& style,
+                                const std::string& color = std::string());
 void _LoadAppOptions(RimeConfig* config, AppOptionsByAppName& app_options);
 
 void _RefreshTrayIcon(const RimeSessionId session_id,
@@ -265,8 +265,8 @@ void RimeWithWeaselHandler::UpdateColorTheme(BOOL darkMode) {
     }
   }
   const auto active = m_session_status_map.find(m_active_session);
-  m_ui->style() =
-      active == m_session_status_map.end() ? m_base_style : active->second.style;
+  m_ui->style() = active == m_session_status_map.end() ? m_base_style
+                                                       : active->second.style;
   if (m_ui->IsShown())
     m_ui->Refresh();
 }
@@ -1019,8 +1019,8 @@ bool LoadWeaselUIStyleColors(RimeConfig* config,
                              const std::string& theme);
 
 static bool _UpdateUIStyleColor(RimeConfig* config,
-                                 UIStyle& style,
-                                 const std::string& color) {
+                                UIStyle& style,
+                                const std::string& color) {
   return LoadWeaselUIStyleColors(config, style, color);
 }
 

@@ -18,11 +18,13 @@ static int ShowHelp() {
   std::wstring help;
   if (LoadString(GetModuleHandle(NULL), IDS_STR_HELP, msg, _countof(msg))) {
     help = msg;
-    help += u8tow(weasel_deployer_help_text(WeaselDeployerHelp::DictionarySuffix));
+    help +=
+        u8tow(weasel_deployer_help_text(WeaselDeployerHelp::DictionarySuffix));
   } else {
     help = u8tow(weasel_deployer_help_text(WeaselDeployerHelp::Fallback));
   }
-  MessageBox(NULL, help.c_str(), L"Weasel Deployer", MB_ICONINFORMATION | MB_OK);
+  MessageBox(NULL, help.c_str(), L"Weasel Deployer",
+             MB_ICONINFORMATION | MB_OK);
   return 0;
 }
 
@@ -122,8 +124,8 @@ extern "C" int weasel_deployer_prepare_profile() noexcept {
   }
 }
 
-extern "C" int weasel_deployer_run_native(
-    WeaselDeployerAction action, const wchar_t* const* argv) noexcept {
+extern "C" int weasel_deployer_run_native(WeaselDeployerAction action,
+                                          const wchar_t* const* argv) noexcept {
   try {
     return Run(action, argv);
   } catch (...) {
@@ -152,7 +154,8 @@ static int Run(WeaselDeployerAction action, const wchar_t* const* argv) {
     case Action::DictionaryHelp:
     case Action::DictionaryUsageError:
       configurator.Initialize();
-      std::wcerr << u8tow(weasel_deployer_help_text(WeaselDeployerHelp::DictionaryUsage));
+      std::wcerr << u8tow(
+          weasel_deployer_help_text(WeaselDeployerHelp::DictionaryUsage));
       return action == Action::DictionaryHelp ? 0 : 2;
     case Action::DictionaryList:
       return configurator.RunRustDictionary(action, nullptr, nullptr);

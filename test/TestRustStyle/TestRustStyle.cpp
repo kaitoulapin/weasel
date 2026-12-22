@@ -77,12 +77,14 @@ style:
     corner_radius: 8
 )yaml";
 
-bool Compare(const char* stage, const weasel::UIStyle& a, const weasel::UIStyle& b) {
+bool Compare(const char* stage,
+             const weasel::UIStyle& a,
+             const weasel::UIStyle& b) {
   bool ok = true;
-#define CHECK(field)                                                         \
-  if (a.field != b.field) {                                                  \
-    std::cerr << stage << ": " << #field << " differs\n";                    \
-    ok = false;                                                              \
+#define CHECK(field)                                      \
+  if (a.field != b.field) {                               \
+    std::cerr << stage << ": " << #field << " differs\n"; \
+    ok = false;                                           \
   }
 #define STYLE_INT(field) CHECK(field)
 #define STYLE_FLAG(field) CHECK(field)
@@ -146,12 +148,14 @@ int main() {
       legacy::_UpdateUIStyleColor(&base.config, legacy_style, "dark");
   const bool new_selected =
       LoadWeaselUIStyleColors(&base.config, rust_style, "dark");
-  ok = old_selected && new_selected && Compare("dark preview", legacy_style, rust_style) && ok;
+  ok = old_selected && new_selected &&
+       Compare("dark preview", legacy_style, rust_style) && ok;
   const bool old_missing =
       legacy::_UpdateUIStyleColor(&overlay.config, legacy_style, "");
   const bool new_missing =
       LoadWeaselUIStyleColors(&overlay.config, rust_style, "");
-  ok = !old_missing && !new_missing && Compare("missing theme", legacy_style, rust_style) && ok;
+  ok = !old_missing && !new_missing &&
+       Compare("missing theme", legacy_style, rust_style) && ok;
   if (ok)
     std::cout << "Rust and legacy style match field by field.\n";
   return ok ? 0 : 1;

@@ -105,7 +105,8 @@ inline Palette ReadPalette(IUISettings3* settings) {
   return palette;
 }
 
-// Only the server publishes a cache. Standalone previews can query independently.
+// Only the server publishes a cache. Standalone previews can query
+// independently.
 inline std::mutex cache_mutex;
 inline std::optional<Palette> cached_palette;
 
@@ -125,18 +126,19 @@ class Observer {
       : settings_(OpenSettings()), target_(std::make_shared<Target>(window)) {
     if (settings_) {
       using Event = ABI::Windows::Foundation::ITypedEventHandler<UISettings*,
-                                                               IInspectable*>;
+                                                                 IInspectable*>;
       auto callback = Microsoft::WRL::Callback<Event>(
           [target = target_, message](IUISettings*, IInspectable*) -> HRESULT {
-            // WinRT may call this from a worker: never access Rime or render here.
+            // WinRT may call this from a worker: never access Rime or render
+            // here.
             std::lock_guard<std::mutex> guard(target->mutex);
             if (target->window)
               ::PostMessageW(target->window, message, 0, 0);
             return S_OK;
           });
       if (callback)
-        subscribed_ = SUCCEEDED(settings_->add_ColorValuesChanged(callback.Get(),
-                                                                  &token_));
+        subscribed_ = SUCCEEDED(
+            settings_->add_ColorValuesChanged(callback.Get(), &token_));
     }
     Refresh();
   }

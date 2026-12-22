@@ -67,7 +67,8 @@ int Prepare(void* ptr) noexcept {
       auto* api = rime_get_api();
       if (!api->find_module("levers"))
         return 0;
-      Write(host.user / "weasel.custom.yaml", "patch:\n  style/font_point: 23\n");
+      Write(host.user / "weasel.custom.yaml",
+            "patch:\n  style/font_point: 23\n");
     }
     return 1;
   } catch (...) {
@@ -108,7 +109,8 @@ double TimeMs(F&& fn) {
   const auto start = std::chrono::steady_clock::now();
   fn();
   return std::chrono::duration<double, std::milli>(
-      std::chrono::steady_clock::now() - start).count();
+             std::chrono::steady_clock::now() - start)
+      .count();
 }
 
 double Median(std::vector<double> values) {
@@ -116,7 +118,9 @@ double Median(std::vector<double> values) {
   return values[values.size() / 2];
 }
 
-void Verify(const fs::path& old_user, const fs::path& new_user, const char* version) {
+void Verify(const fs::path& old_user,
+            const fs::path& new_user,
+            const char* version) {
   const auto old_weasel = Read(old_user / "build/weasel.yaml");
   const auto new_weasel = Read(new_user / "build/weasel.yaml");
   Assert(old_weasel == new_weasel &&
@@ -124,7 +128,7 @@ void Verify(const fs::path& old_user, const fs::path& new_user, const char* vers
              new_weasel.find(version) != std::string::npos,
          "frontend configuration or first-run override differs");
   Assert(Read(old_user / "build/test.schema.yaml") ==
-             Read(new_user / "build/test.schema.yaml") &&
+                 Read(new_user / "build/test.schema.yaml") &&
              Read(old_user / "build/test.table.bin") ==
                  Read(new_user / "build/test.table.bin"),
          "compiled scheme differs");
@@ -134,9 +138,10 @@ void Verify(const fs::path& old_user, const fs::path& new_user, const char* vers
 
 int WorkspaceParity() {
   RimeSetLogHandler(Quiet, nullptr);
-  const auto scratch = fs::temp_directory_path() /
-                       ("weasel-deploy-parity-" + std::to_string(GetCurrentProcessId()) +
-                        "-" + std::to_string(GetTickCount64()));
+  const auto scratch =
+      fs::temp_directory_path() /
+      ("weasel-deploy-parity-" + std::to_string(GetCurrentProcessId()) + "-" +
+       std::to_string(GetTickCount64()));
   Assert(fs::create_directory(scratch), "workspace test root already exists");
   constexpr int rounds = 9;
   struct Sample {
@@ -153,21 +158,25 @@ int WorkspaceParity() {
     fs::create_directories(new_user);
     Write(shared / "default.yaml", kDefault);
     Write(shared / "test.schema.yaml", kSchema);
-    Write(shared / "test.dict.yaml", "---\nname: test\nversion: '1.0'\n...\nword\ta\n");
-    Write(shared / "weasel.yaml", "config_version: '1.0'\nstyle:\n  font_point: 12\n");
+    Write(shared / "test.dict.yaml",
+          "---\nname: test\nversion: '1.0'\n...\nword\ta\n");
+    Write(shared / "weasel.yaml",
+          "config_version: '1.0'\nstyle:\n  font_point: 12\n");
 
     const auto shared_utf8 = shared.u8string();
     const auto old_utf8 = old_user.u8string();
     const auto new_utf8 = new_user.u8string();
     const WeaselDeployerSettings old_settings{
-        shared_utf8.c_str(), old_utf8.c_str(), "", "Fixture", "weasel", "0.0.0", "rime.weasel-test"};
+        shared_utf8.c_str(), old_utf8.c_str(), "", "Fixture", "weasel", "0.0.0",
+        "rime.weasel-test"};
     auto new_settings = old_settings;
     new_settings.user_data_dir = new_utf8.c_str();
     const auto pair = [&](bool installing) {
       Host old_host{old_user, installing}, new_host{new_user, installing};
       auto old = [&] { Native(old_settings, old_host); };
       auto modern = [&] {
-        Assert(weasel_deployer_update_workspace(&new_settings, &new_host, Prepare, Capture) == 0,
+        Assert(weasel_deployer_update_workspace(&new_settings, &new_host,
+                                                Prepare, Capture) == 0,
                "Rust workspace update failed");
       };
       Sample result;
@@ -186,16 +195,20 @@ int WorkspaceParity() {
 
     if (round == 0) {
       Host rejected{new_user, false, false};
-      Assert(weasel_deployer_update_workspace(&new_settings, &rejected, Prepare, Capture) == 1 &&
-                 rejected.prepare_calls == 1 && !fs::exists(new_user / "build") &&
+      Assert(weasel_deployer_update_workspace(&new_settings, &rejected, Prepare,
+                                              Capture) == 1 &&
+                 rejected.prepare_calls == 1 &&
+                 !fs::exists(new_user / "build") &&
                  !fs::exists(new_user / "installation.yaml"),
              "maintenance veto must not run deploy tasks");
     }
     install.push_back(pair(true));
     Verify(old_user, new_user, "1.0");
-    Write(shared / "weasel.yaml", "config_version: '1.1'\nstyle:\n  font_point: 15\n");
-    fs::last_write_time(shared / "weasel.yaml", fs::file_time_type::clock::now() +
-                                                  std::chrono::seconds(2));
+    Write(shared / "weasel.yaml",
+          "config_version: '1.1'\nstyle:\n  font_point: 15\n");
+    fs::last_write_time(
+        shared / "weasel.yaml",
+        fs::file_time_type::clock::now() + std::chrono::seconds(2));
     redeploy.push_back(pair(false));
     Verify(old_user, new_user, "1.1");
   }
@@ -207,13 +220,15 @@ int WorkspaceParity() {
       modern.push_back(sample.new_ms);
       difference.push_back(sample.new_ms - sample.old_ms);
     }
-    std::cout << stage << " (ms median): C++ " << Median(old)
-              << ", Rust " << Median(modern)
-              << ", paired Rust-C++ " << Median(difference) << '\n';
+    std::cout << stage << " (ms median): C++ " << Median(old) << ", Rust "
+              << Median(modern) << ", paired Rust-C++ " << Median(difference)
+              << '\n';
   };
-  std::cout << "Workspace artifacts and simulated first-run settings match after "
-            << rounds << " paired installs and redeployments; maintenance veto passed.\n"
-            << std::fixed << std::setprecision(3);
+  std::cout
+      << "Workspace artifacts and simulated first-run settings match after "
+      << rounds
+      << " paired installs and redeployments; maintenance veto passed.\n"
+      << std::fixed << std::setprecision(3);
   print("install", install);
   print("redeploy", redeploy);
   return 0;

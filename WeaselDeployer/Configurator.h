@@ -11,6 +11,7 @@ class Configurator {
   int UpdateWorkspace(bool report_errors = false);
   int RunRustWorkspace(bool installing);
   int RunRustSync();
-  int RunRustDictionary(WeaselDeployerAction action, const wchar_t* first,
+  int RunRustDictionary(WeaselDeployerAction action,
+                        const wchar_t* first,
                         const wchar_t* second);
 };

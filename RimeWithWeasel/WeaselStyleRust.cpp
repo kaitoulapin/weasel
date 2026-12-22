@@ -54,12 +54,15 @@ static_assert(weasel::UIStyle::LAYOUT_VERTICAL == 0 &&
 static_assert(weasel::UIStyle::ALIGN_BOTTOM == 0 &&
               weasel::UIStyle::ALIGN_CENTER == 1 &&
               weasel::UIStyle::ALIGN_TOP == 2);
-static_assert(weasel::UIStyle::COMPOSITION == 0 && weasel::UIStyle::PREVIEW == 1 &&
+static_assert(weasel::UIStyle::COMPOSITION == 0 &&
+              weasel::UIStyle::PREVIEW == 1 &&
               weasel::UIStyle::PREVIEW_ALL == 2);
 static_assert(weasel::UIStyle::NONE == 0 && weasel::UIStyle::SEMI_HILITE == 1 &&
               weasel::UIStyle::HILITE == 2);
-static_assert(weasel::UIStyle::DEFAULT == 0 && weasel::UIStyle::CLEARTYPE == 1 &&
-              weasel::UIStyle::GRAYSCALE == 2 && weasel::UIStyle::ALIASED == 3 &&
+static_assert(weasel::UIStyle::DEFAULT == 0 &&
+              weasel::UIStyle::CLEARTYPE == 1 &&
+              weasel::UIStyle::GRAYSCALE == 2 &&
+              weasel::UIStyle::ALIASED == 3 &&
               weasel::UIStyle::FORCE_DWORD == 0xffffffff);
 
 extern "C" std::uint8_t weasel_style_resolve(
@@ -71,7 +74,8 @@ extern "C" std::uint8_t weasel_style_resolve(
     std::uint8_t initialize,
     std::uint8_t colors_only,
     void* output_context,
-    std::uint8_t (*write_text)(void*, std::size_t, const std::uint16_t*, std::size_t));
+    std::uint8_t (
+        *write_text)(void*, std::size_t, const std::uint16_t*, std::size_t));
 
 std::intptr_t ReadText(void* context,
                        const char* key,
@@ -86,7 +90,8 @@ std::intptr_t ReadText(void* context,
     return static_cast<std::intptr_t>(capacity);
 
   // Keep WinRT and the runtime palette in C++. Only adapt dynamic color
-  // references for the existing Rust literal parser; all other keys are unchanged.
+  // references for the existing Rust literal parser; all other keys are
+  // unchanged.
   const std::string_view path(key);
   const std::string_view value(text, end - text);
   constexpr std::string_view prefix = "preset_color_schemes/";
@@ -117,8 +122,8 @@ std::intptr_t ReadText(void* context,
       (std::strcmp(format, "rgba") == 0 || std::strcmp(format, "argb") == 0)) {
     // The native palette is ABGR. Encode a full literal in the requested
     // format so the Rust parser reconstructs all four bytes, including alpha.
-    color = (color & 0xff00ff00) | ((color & 0xff) << 16) |
-            ((color >> 16) & 0xff);
+    color =
+        (color & 0xff00ff00) | ((color & 0xff) << 16) | ((color >> 16) & 0xff);
     if (std::strcmp(format, "rgba") == 0)
       color = (color << 8) | (color >> 24);
   }
@@ -148,10 +153,8 @@ std::uint8_t ReadBool(void* context,
 }
 
 constexpr std::wstring weasel::UIStyle::*kTextFields[] = {
-    &weasel::UIStyle::font_face,
-    &weasel::UIStyle::label_font_face,
-    &weasel::UIStyle::comment_font_face,
-    &weasel::UIStyle::label_text_format,
+    &weasel::UIStyle::font_face,         &weasel::UIStyle::label_font_face,
+    &weasel::UIStyle::comment_font_face, &weasel::UIStyle::label_text_format,
     &weasel::UIStyle::mark_text,
 };
 
@@ -178,7 +181,8 @@ std::uint8_t WriteText(void* context,
 void ApplyValues(weasel::UIStyle& style, const RawValues& values) {
 #define STYLE_INT(name) style.name = values.name;
 #define STYLE_FLAG(name) style.name = values.name != 0;
-#define STYLE_ENUM(name) style.name = static_cast<decltype(style.name)>( \
+#define STYLE_ENUM(name)                          \
+  style.name = static_cast<decltype(style.name)>( \
       static_cast<std::underlying_type_t<decltype(style.name)>>(values.name));
 #define STYLE_COLOR(name) STYLE_INT(name)
 #include "../rust/weasel-core/fields.inc"
@@ -233,7 +237,8 @@ bool Resolve(RimeConfig* config,
   WideView views[std::size(kTextFields)]{};
   for (std::size_t i = 0; i < std::size(kTextFields); ++i) {
     const auto& text = style.*kTextFields[i];
-    views[i] = {reinterpret_cast<const std::uint16_t*>(text.data()), text.size()};
+    views[i] = {reinterpret_cast<const std::uint16_t*>(text.data()),
+                text.size()};
   }
   // A callback failure must not leave a partially-applied style in the UI.
   auto updated = style;

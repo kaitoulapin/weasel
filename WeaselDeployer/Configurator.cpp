@@ -34,18 +34,15 @@ class DeployerMaintenance {
     return static_cast<State>(status);
   }
 
-  void Begin() {
-    weasel_deployer_maintenance_begin(guard_.get());
-  }
+  void Begin() { weasel_deployer_maintenance_begin(guard_.get()); }
 
-  void Finish() noexcept {
-    guard_.reset();
-  }
+  void Finish() noexcept { guard_.reset(); }
 
   ~DeployerMaintenance() { Finish(); }
 
  private:
-  std::unique_ptr<WeaselMaintenance, decltype(&weasel_deployer_maintenance_close)>
+  std::unique_ptr<WeaselMaintenance,
+                  decltype(&weasel_deployer_maintenance_close)>
       guard_{nullptr, weasel_deployer_maintenance_close};
 };
 
@@ -89,8 +86,7 @@ auto WithDeployerTraits(Use use) {
   return use(weasel_traits);
 }
 
-int WriteDeployerLine(void*, int kind, const char* text,
-                        size_t size) noexcept {
+int WriteDeployerLine(void*, int kind, const char* text, size_t size) noexcept {
   try {
     const std::string value(text, size);
     if (kind == 0) {
@@ -104,17 +100,21 @@ int WriteDeployerLine(void*, int kind, const char* text,
   }
 }
 
-int RunRustDictionaryCommand(WeaselDeployerAction action, const wchar_t* first,
+int RunRustDictionaryCommand(WeaselDeployerAction action,
+                             const wchar_t* first,
                              const wchar_t* second) {
   using Action = WeaselDeployerAction;
   return WithDeployerTraits([&](RimeTraits& traits) {
-    const WeaselDeployerSettings settings{
-        traits.shared_data_dir, traits.user_data_dir, traits.log_dir,
-        traits.distribution_name, traits.distribution_code_name,
-        traits.distribution_version, traits.app_name};
+    const WeaselDeployerSettings settings{traits.shared_data_dir,
+                                          traits.user_data_dir,
+                                          traits.log_dir,
+                                          traits.distribution_name,
+                                          traits.distribution_code_name,
+                                          traits.distribution_version,
+                                          traits.app_name};
     if (action == Action::DictionaryList) {
-      return weasel_deployer_list_user_dictionaries(
-          &settings, nullptr, WriteDeployerLine);
+      return weasel_deployer_list_user_dictionaries(&settings, nullptr,
+                                                    WriteDeployerLine);
     }
     const auto name_or_path = wtou8(first);
     if (action == Action::DictionaryBackup) {
@@ -187,9 +187,9 @@ static bool ConfigureWorkspace(bool installing, bool* reconfigured) {
     return false;
 
   std::unique_ptr<RimeCustomSettings, decltype(api->custom_settings_destroy)>
-      switcher(reinterpret_cast<RimeCustomSettings*>(
-                   api->switcher_settings_init()),
-               api->custom_settings_destroy);
+      switcher(
+          reinterpret_cast<RimeCustomSettings*>(api->switcher_settings_init()),
+          api->custom_settings_destroy);
   if (!switcher)
     return false;
   UIStyleSettings ui_style_settings;
@@ -202,7 +202,8 @@ static bool ConfigureWorkspace(bool installing, bool* reconfigured) {
       installing && !api->is_first_run(ui_style_settings.settings());
 
   (skip_switcher_settings ||
-   configure_switcher(api, reinterpret_cast<RimeSwitcherSettings*>(switcher.get()),
+   configure_switcher(api,
+                      reinterpret_cast<RimeSwitcherSettings*>(switcher.get()),
                       reconfigured)) &&
       (skip_ui_style_settings ||
        configure_ui(api, &ui_style_settings, reconfigured));
@@ -253,7 +254,8 @@ class WorkspaceMaintenance {
       return 0;
     }
     if (status == DeployerMaintenance::State::Busy) {
-      LOG(WARNING) << "another deployer process is running; aborting operation.";
+      LOG(WARNING)
+          << "another deployer process is running; aborting operation.";
       if (operation_ == MaintenanceOperation::Sync) {
         MSG_BY_IDS(IDS_STR_DEPLOYING_WAIT, IDS_STR_WEASEL,
                    MB_OK | MB_ICONINFORMATION);
@@ -274,10 +276,13 @@ class WorkspaceMaintenance {
 int RunRustMaintenance(MaintenanceOperation operation) {
   WorkspaceMaintenance maintenance(operation);
   return WithDeployerTraits([&](RimeTraits& traits) {
-    const WeaselDeployerSettings settings{
-        traits.shared_data_dir, traits.user_data_dir, traits.log_dir,
-        traits.distribution_name, traits.distribution_code_name,
-        traits.distribution_version, traits.app_name};
+    const WeaselDeployerSettings settings{traits.shared_data_dir,
+                                          traits.user_data_dir,
+                                          traits.log_dir,
+                                          traits.distribution_name,
+                                          traits.distribution_code_name,
+                                          traits.distribution_version,
+                                          traits.app_name};
     const auto run = operation == MaintenanceOperation::Sync
                          ? weasel_deployer_sync_user_data
                          : weasel_deployer_update_workspace;
@@ -331,8 +336,8 @@ int Configurator::UpdateWorkspace(bool report_errors) {
 }
 
 int Configurator::RunRustDictionary(WeaselDeployerAction action,
-                                    const wchar_t* first, const wchar_t* second) {
-
+                                    const wchar_t* first,
+                                    const wchar_t* second) {
   DeployerMaintenance maintenance;
   const auto status = maintenance.Acquire();
   if (status == DeployerMaintenance::State::Error) {
