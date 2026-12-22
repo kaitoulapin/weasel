@@ -2,3 +2,5 @@
 
 mod ffi;
 mod style;
+
+pub use style::{ColorFormat, parse_color};

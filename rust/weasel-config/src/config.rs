@@ -96,6 +96,23 @@ impl Config {
         self.run(read_themes)
     }
 
+    /// Read a preset and current merged YAML without pausing the server.
+    pub fn edit_theme(self, id: &str) -> Result<crate::ThemeEdit> {
+        self.read_profile(|profile| crate::theme::read(profile, id))
+    }
+
+    /// Apply only the changed color keys under the selected preset.
+    pub fn apply_theme_colors(
+        self,
+        edit: &crate::ThemeEdit,
+        draft: &std::collections::BTreeMap<String, String>,
+    ) -> Result<()> {
+        if edit.changes(draft)?.is_empty() {
+            return Ok(());
+        }
+        self.run(|profile| crate::theme::apply(profile, edit, draft))
+    }
+
     pub fn set_theme(self, slot: ThemeSlot, id: &str) -> Result<()> {
         match slot {
             ThemeSlot::Light => self.set_themes(Some(id), None),

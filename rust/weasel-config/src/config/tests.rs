@@ -1,7 +1,11 @@
 use super::*;
 
+// librime deliberately permits only one headless runtime per process.
+static RUNTIME_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn operates_on_typed_configuration_in_an_isolated_profile() {
+    let _runtime = RUNTIME_TEST.lock().unwrap();
     // Use unique local IPC names. The test never contacts the running Weasel.
     let suffix = format!("{}-{:?}", std::process::id(), std::thread::current().id());
     let mutex: Vec<u16> = format!("WeaselConfigTest-{suffix}")
@@ -119,6 +123,51 @@ fn operates_on_typed_configuration_in_an_isolated_profile() {
     assert!(after.contains("style/font_point"));
     assert!(run(&mut || write_themes(&profile, None, Some("unknown"))).is_err());
     assert_eq!(std::fs::read_to_string(&theme_file).unwrap(), after);
+    // A color editor patches its preset only, leaving global style and the
+    // selected light/dark slots unchanged. An absent color can be overridden.
+    let original_yaml = fs::read(shared.join("weasel.yaml")).unwrap();
+    let edit = crate::theme::read(&profile, "paper").unwrap();
+    assert_eq!(edit.colors.len(), 22);
+    assert!(edit.colors.iter().all(|color| color.value.is_none()));
+    let draft = std::collections::BTreeMap::from([
+        ("back_color".to_owned(), "0xFF345678".to_owned()),
+        ("hilited_mark_color".to_owned(), "system.accent".to_owned()),
+    ]);
+    run(&mut || crate::theme::apply(&profile, &edit, &draft)).unwrap();
+    assert_eq!(fs::read(shared.join("weasel.yaml")).unwrap(), original_yaml);
+    let patch = fs::read_to_string(&theme_file).unwrap();
+    assert!(patch.contains("preset_color_schemes/paper/back_color"));
+    assert!(patch.contains("preset_color_schemes/paper/hilited_mark_color"));
+    assert!(patch.contains("system.accent"));
+    assert!(patch.contains("style/font_point"));
+    let snapshot = crate::theme::read(&profile, "paper").unwrap();
+    assert_eq!(
+        snapshot
+            .colors
+            .iter()
+            .find(|color| color.key == "back_color")
+            .unwrap()
+            .value
+            .as_deref(),
+        Some("0xFF345678")
+    );
+    assert!(
+        crate::theme::read(&profile, "snow")
+            .unwrap()
+            .colors
+            .iter()
+            .all(|color| color.value.is_none())
+    );
+    run(&mut || {
+        let themes = read_themes(&profile)?;
+        assert_eq!(themes.light.as_deref(), Some("snow"));
+        assert_eq!(themes.dark.as_deref(), Some("dusk"));
+        Ok(())
+    })
+    .unwrap();
+    assert!(run(&mut || crate::theme::apply(&profile, &edit, &draft)).is_err());
+    assert_eq!(fs::read_to_string(&theme_file).unwrap(), patch);
+
     std::fs::write(&theme_file, "patch: [malformed\n").unwrap();
     assert!(run(&mut || write_themes(&profile, None, Some("snow"))).is_err());
     assert_eq!(
@@ -163,6 +212,7 @@ fn dictionary_listing_only_reads_top_level_names() {
 
 #[test]
 fn installation_metadata_uses_the_release_version_and_is_not_rewritten() {
+    let _runtime = RUNTIME_TEST.lock().unwrap();
     let root = tempfile::tempdir().unwrap();
     let shared = root.path().join("data");
     let user = root.path().join("user");

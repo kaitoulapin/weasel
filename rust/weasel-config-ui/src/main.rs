@@ -1,14 +1,21 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
-#![forbid(unsafe_code)]
+#![deny(unsafe_op_in_unsafe_fn)]
 
 #[cfg(windows)]
 mod appearance;
+#[cfg(windows)]
+mod color_picker;
 #[cfg(windows)]
 mod localization;
 #[cfg(windows)]
 mod scrollbar;
 #[cfg(windows)]
 mod view;
+
+#[cfg(windows)]
+mod preview;
+#[cfg(windows)]
+mod theme_editor;
 
 #[cfg(windows)]
 fn main() {

@@ -240,6 +240,7 @@ pub struct Settings {
     draft: Vec<String>,
     themes: Option<Themes>,
     theme_draft: ThemeDraft,
+    editor_open: bool,
     dictionaries: Option<Vec<String>>,
     busy: bool,
     report: Option<Result<String, String>>,
@@ -252,7 +253,10 @@ impl Settings {
         // Once the window exits, there is no subprocess left to finish a
         // deployment. Keep it alive until the worker has resumed Weasel.
         window.on_window_should_close(cx, move |_, cx| {
-            view.upgrade().is_none_or(|view| !view.read(cx).busy)
+            view.upgrade().is_none_or(|view| {
+                let state = view.read(cx);
+                !state.busy && !state.editor_open
+            })
         });
         let mut colors = SystemColors::default();
         let color_updates = ColorWatch::new().map(|(watch, updates)| {
@@ -285,6 +289,7 @@ impl Settings {
             draft: Vec::new(),
             themes: None,
             theme_draft: ThemeDraft::default(),
+            editor_open: false,
             dictionaries: None,
             busy: false,
             report: None,
@@ -434,9 +439,9 @@ impl Settings {
 }
 
 #[derive(Clone, Copy)]
-struct ButtonStyle {
-    enabled: bool,
-    primary: bool,
+pub(crate) struct ButtonStyle {
+    pub(crate) enabled: bool,
+    pub(crate) primary: bool,
 }
 
 fn button(
@@ -492,6 +497,30 @@ fn window_button_content(
     action: impl Fn(&mut Settings, &Window, &mut Context<Settings>) + 'static,
     cx: &Context<Settings>,
 ) -> impl IntoElement {
+    themed_button(
+        id,
+        accessible_label,
+        content,
+        style,
+        palette,
+        move |state, window, cx| {
+            if !state.busy {
+                action(state, window, cx);
+            }
+        },
+        cx,
+    )
+}
+
+pub(crate) fn themed_button<V: 'static>(
+    id: impl Into<ElementId>,
+    accessible_label: SharedString,
+    content: impl IntoElement,
+    style: ButtonStyle,
+    palette: &Palette,
+    action: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
+    cx: &Context<V>,
+) -> impl IntoElement {
     let (fg, fill, outline) = if !style.enabled {
         (
             palette.disabled_text,
@@ -529,16 +558,12 @@ fn window_button_content(
                 })
                 .cursor_pointer()
                 .when(!style.primary, |el| el.hover(|s| s.bg(palette.hover)))
-                .on_click(cx.listener(move |state, _, window, cx| {
-                    if !state.busy {
-                        action(state, window, cx);
-                    }
-                }))
+                .on_click(cx.listener(move |state, _, window, cx| action(state, window, cx)))
         })
         .child(content)
 }
 
-fn fluent_icon(glyph: &'static str) -> gpui::Div {
+pub(crate) fn fluent_icon(glyph: &'static str) -> gpui::Div {
     // These glyphs are shared by the Windows 10 MDL2 and Fluent icon fonts.
     div()
         .w(px(20.))
@@ -888,6 +913,71 @@ impl Settings {
         }
     }
 
+    pub(crate) fn theme_editor_closed(&mut self, cx: &mut Context<Self>) {
+        self.editor_open = false;
+        cx.notify();
+    }
+
+    fn open_theme_editor(
+        &mut self,
+        id: String,
+        name: String,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy || self.editor_open {
+            return;
+        }
+        let owner = match crate::preview::hwnd(window) {
+            Ok(owner) => owner,
+            Err(error) => {
+                self.report = Some(Err(error));
+                cx.notify();
+                return;
+            }
+        };
+        self.editor_open = true;
+        let parent = cx.weak_entity();
+        let parent_for_window = parent.clone();
+        let options = gpui::WindowOptions {
+            window_bounds: Some(gpui::WindowBounds::Windowed(gpui::Bounds::centered(
+                None,
+                gpui::size(px(840.), px(640.)),
+                cx,
+            ))),
+            window_min_size: Some(gpui::size(px(780.), px(540.))),
+            titlebar: Some(gpui::TitlebarOptions {
+                title: Some(tr("theme-edit-title").into()),
+                ..Default::default()
+            }),
+            is_minimizable: false,
+            ..Default::default()
+        };
+        let task = cx.open_window(options, move |window, cx| {
+            cx.new(|cx| {
+                crate::theme_editor::ThemeEditor::new(
+                    parent_for_window,
+                    owner,
+                    id,
+                    name,
+                    window,
+                    cx,
+                )
+            })
+        });
+        cx.spawn(async move |_, cx| {
+            if let Err(error) = task.await {
+                let _ = parent.update(cx, |state, cx| {
+                    state.editor_open = false;
+                    state.report = Some(Err(error.to_string()));
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
     fn theme_page(&self, p: &Palette, cx: &Context<Self>) -> AnyElement {
         let Some(themes) = &self.themes else {
             return empty(tr("theme-not-loaded"), p).into_any_element();
@@ -934,6 +1024,22 @@ impl Settings {
                     cx,
                 ));
             }
+            let edit_id = id.clone();
+            let edit_name = name.clone();
+            row = row.child(window_button_content(
+                ("edit-theme", i),
+                tr("theme-edit-title").into(),
+                fluent_icon("\u{e70f}").flex().justify_center(),
+                ButtonStyle {
+                    enabled: !self.busy && !self.editor_open,
+                    primary: false,
+                },
+                p,
+                move |state, window, cx| {
+                    state.open_theme_editor(edit_id.clone(), edit_name.clone(), window, cx)
+                },
+                cx,
+            ));
             body = body.child(row);
         }
         body.into_any_element()

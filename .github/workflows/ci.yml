@@ -68,7 +68,7 @@ jobs:
         run: |
           xmake f -a x64 -m release -y
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($target in 'TestRustDeployer','TestRustStyle','TestSystemTheme','TestDeployerAtl') {
+          foreach ($target in 'TestRustDeployer','TestRustStyle','TestSystemTheme','TestDeployerAtl','TestThemePreview') {
             xmake build $target
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             xmake run $target

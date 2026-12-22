@@ -75,7 +75,7 @@ task("installer")
           "COPYING-curl.txt", "curl.exe", "curl-ca-bundle.crt", "rime-install-config.bat",
           "start_service.bat", "stop_service.bat", "COPYING-WinSparkle.txt",
           "COPYING-WinSparkle-expat.txt", "data/weasel.yaml", "WeaselSetup.exe", "WeaselLanguageProfile.ps1",
-          "weasel.dll", "weaselx64.dll", "weasel-config-ui.exe"}) do
+          "weasel.dll", "weaselx64.dll", "weasel-config-ui.exe", "weasel-theme-preview.dll"}) do
           copy(file)
         end
         for _, prefix in ipairs({"", "Win32/"}) do
@@ -105,7 +105,7 @@ task("installer")
         os.vrunv(nsis, args)
 
         local pdbs = {"weasel.pdb", "weaselx64.pdb", "WeaselSetup.pdb",
-          "WeaselDeployer.pdb", "WeaselServer.pdb", "Win32/WeaselDeployer.pdb", "Win32/WeaselServer.pdb"}
+          "WeaselDeployer.pdb", "WeaselServer.pdb", "weasel-theme-preview.pdb", "Win32/WeaselDeployer.pdb", "Win32/WeaselServer.pdb"}
         if arm64 then table.insert(pdbs, "weaselARM64.pdb") end
         if arm32 then table.insert(pdbs, "weaselARM.pdb") end
         for _, file in ipairs(pdbs) do copy(file) end

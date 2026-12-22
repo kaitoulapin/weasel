@@ -371,9 +371,21 @@ void WeaselPanel::RepositionPreview() {
     return;
   const int width = m_layout->GetContentSize().cx;
   const int height = m_layout->GetContentSize().cy;
-  const int x =
-      parent_rect.left + (parent_rect.right - parent_rect.left - width) / 2;
-  const int y = parent_rect.top - height;
+  int x = parent_rect.left + (parent_rect.right - parent_rect.left - width) / 2;
+  int y = parent_rect.top - height;
+  MONITORINFO monitor{sizeof(monitor)};
+  if (GetMonitorInfo(MonitorFromWindow(m_parent, MONITOR_DEFAULTTONEAREST),
+                     &monitor)) {
+    const RECT& work = monitor.rcWork;
+    if (y < work.top)
+      y = parent_rect.bottom;
+    x = std::clamp(x, static_cast<int>(work.left),
+                   (std::max)(static_cast<int>(work.left),
+                              static_cast<int>(work.right) - width));
+    y = std::clamp(y, static_cast<int>(work.top),
+                   (std::max)(static_cast<int>(work.top),
+                              static_cast<int>(work.bottom) - height));
+  }
   SetWindowPos(m_hWnd, HWND_TOP, x, y, 0, 0,
                SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
   m_preview_positioned = true;

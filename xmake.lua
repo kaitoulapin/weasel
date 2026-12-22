@@ -45,7 +45,7 @@ if is_arch("x64") or is_arch("x86") then
 end
 
 if is_arch("x64") then
-  includes("xmake/config-ui.lua")
+  includes("xmake/config-ui.lua", "test/TestThemePreview")
 end
 
 if is_arch("x86") then

@@ -73,12 +73,26 @@ fn system() -> &'static Localizer {
     LOCALIZER.get_or_init(|| Localizer::new(weasel_config::ui_language()))
 }
 
-pub(crate) fn tr(id: &'static str) -> String {
+pub(crate) fn tr(id: &str) -> String {
     system().lookup(id, None).into_owned()
 }
 
 pub(crate) fn tr_args(id: &'static str, args: &FluentArgs<'_>) -> String {
     system().lookup(id, Some(args)).into_owned()
+}
+
+pub(crate) fn theme_field_id(key: &str) -> String {
+    format!("theme-field-{}", key.replace('_', "-"))
+}
+
+pub(crate) fn theme_system_id(token: &str) -> String {
+    format!(
+        "theme-system-{}",
+        token
+            .strip_prefix("system.")
+            .unwrap_or(token)
+            .replace('_', "-")
+    )
 }
 
 #[cfg(test)]
@@ -91,8 +105,11 @@ mod tests {
             .lines()
             .filter_map(|line| {
                 let (id, _) = line.split_once(" = ")?;
-                (!id.is_empty() && id.bytes().all(|c| c.is_ascii_lowercase() || c == b'-'))
-                    .then_some(id)
+                (!id.is_empty()
+                    && id
+                        .bytes()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-'))
+                .then_some(id)
             })
             .collect()
     }
@@ -125,6 +142,40 @@ mod tests {
                 let text = bundle.format_pattern(pattern, Some(&args), &mut errors);
                 assert!(
                     errors.is_empty() && !text.is_empty(),
+                    "{tag}/{id}: {errors:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn all_theme_color_parameters_have_localized_labels() {
+        let ids = weasel_config::color_keys()
+            .map(theme_field_id)
+            .chain(
+                weasel_config::SYSTEM_COLORS
+                    .into_iter()
+                    .map(theme_system_id),
+            )
+            .collect::<Vec<_>>();
+        assert_eq!(ids.len(), 31);
+        for language in [
+            UiLanguage::English,
+            UiLanguage::SimplifiedChinese,
+            UiLanguage::TraditionalChinese,
+        ] {
+            let (tag, _) = catalog(language);
+            let bundle = bundle(language);
+            for id in &ids {
+                let pattern = bundle
+                    .get_message(id)
+                    .unwrap_or_else(|| panic!("{tag}: missing {id}"))
+                    .value()
+                    .unwrap();
+                let mut errors = Vec::new();
+                let label = bundle.format_pattern(pattern, None, &mut errors);
+                assert!(
+                    errors.is_empty() && !label.is_empty(),
                     "{tag}/{id}: {errors:?}"
                 );
             }

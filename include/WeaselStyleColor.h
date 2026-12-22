@@ -35,28 +35,10 @@ inline bool ResolveThemeColor(const std::string& text,
 // The canonical list of user-editable color keys, in display order.
 inline const std::array<const char*, 22>& GetColorKeys() {
   static const std::array<const char*, 22> keys = {
-      "back_color",
-      "shadow_color",
-      "prevpage_color",
-      "nextpage_color",
-      "text_color",
-      "candidate_text_color",
-      "candidate_back_color",
-      "border_color",
-      "hilited_text_color",
-      "hilited_back_color",
-      "hilited_candidate_text_color",
-      "hilited_candidate_back_color",
-      "hilited_candidate_shadow_color",
-      "hilited_shadow_color",
-      "candidate_shadow_color",
-      "candidate_border_color",
-      "hilited_candidate_border_color",
-      "label_color",
-      "hilited_label_color",
-      "comment_text_color",
-      "hilited_comment_text_color",
-      "hilited_mark_color"};
+#define THEME_COLOR(name) #name,
+#include "WeaselThemeColorKeys.inc"
+#undef THEME_COLOR
+  };
   return keys;
 }
 
