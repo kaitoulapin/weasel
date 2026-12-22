@@ -16,7 +16,7 @@ license are in fluent/; the original source revision is
 Each ICO includes 16, 24, 32, 48, 64, 128 and 256 px transparent images.
 The original Weasel icon is retained at its native size; the white Fluent
 glyph overlays the lower-right corner, with a black outline to separate
-intersecting lines. At 16/24 px the glyph is slightly larger and thicker.
+intersecting lines. At 16–64 px the glyph is larger and thicker for Start menu legibility.
 The unbadged Server icon remains the original logo.
 
 The ICOs are committed distribution assets. ImageMagick is useful for editing
