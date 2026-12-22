@@ -1,12 +1,15 @@
 target("WeaselSetup")
   set_kind("binary")
+  set_policy("build.optimization.lto", is_mode("release"))
   add_files("./*.cpp")
   add_rules("add_rcfiles", "subwin")
   add_links("imm32", "kernel32")
 
   set_policy("windows.manifest.uac", "invoker")
   add_files("$(projectdir)/xmake/windows/PerMonitorHighDPIAware.manifest")
-  add_ldflags("/DEBUG /OPT:REF /OPT:ICF /LARGEADDRESSAWARE /ERRORREPORT:QUEUE")
+  if is_arch("x86") then
+    add_ldflags("/LARGEADDRESSAWARE")
+  end
 
   before_build(function(target)
     local target_dir = path.join(target:targetdir(), target:name())
@@ -14,17 +17,6 @@ target("WeaselSetup")
       os.mkdir(target_dir)
     end
     target:set("targetdir", target_dir)
-    local level = target:policy("windows.manifest.uac")
-    if level then
-      local level_maps = {
-        invoker = "asInvoker",
-        admin = "requireAdministrator",
-        highest = "highestAvailable"
-      }
-      assert(level_maps[level], "unknown uac level %s, please set invoker, admin or highest", level)
-      local ui = target:policy("windows.manifest.uac.ui") or false
-      target:add("ldflags", "/manifest:embed", {("/manifestuac:level='%s' uiAccess='%s'"):format(level_maps[level], ui)}, {force = true, expand = false})
-    end
   end)
 
   after_build(function(target)

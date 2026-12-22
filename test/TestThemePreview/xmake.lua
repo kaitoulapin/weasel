@@ -1,5 +1,6 @@
 target("TestThemePreview")
   set_kind("binary")
+  set_policy("build.optimization.lto", is_mode("release"))
   set_default(false)
   add_deps("WeaselThemePreview", "weasel_core")
   add_rules("weasel.link-rust-style")

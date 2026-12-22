@@ -3,9 +3,9 @@
 -- windows and rendering resources only when the editor requests a preview.
 target("WeaselThemePreview")
   set_kind("static")
+  set_policy("build.optimization.lto", is_mode("release"))
   set_default(false)
   set_basename("weasel_theme_preview")
-  set_symbols("debug")
   add_files("$(projectdir)/WeaselThemePreview/*.cpp")
   add_deps("WeaselUI", "RimeWithWeasel")
   add_packages("weasel-librime-sdk")

@@ -1,5 +1,6 @@
 target("TestRustStyle")
   set_kind("binary")
+  set_policy("build.optimization.lto", is_mode("release"))
   set_default(false)
   add_files("*.cpp")
   add_deps("RimeWithWeasel", "weasel_core")

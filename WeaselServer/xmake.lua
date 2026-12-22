@@ -3,6 +3,7 @@ target("WeaselServer")
   add_packages("weasel-librime-sdk", {includedirs = {}, sysincludedirs = {}, linkpath = true})
   add_rules("weasel.rime-sdk")
   set_kind("binary")
+  set_policy("build.optimization.lto", is_mode("release"))
   add_files("./*.cpp")
   add_deps("weasel_core")
   add_deps("weasel-config", {inherit = false})
@@ -12,7 +13,9 @@ target("WeaselServer")
   add_deps("WeaselUI", "WeaselIPC", "RimeWithWeasel", "WeaselIPCServer")
 
   add_files("$(projectdir)/xmake/windows/PerMonitorHighDPIAware.manifest")
-  add_ldflags("/DEBUG /OPT:REF /OPT:ICF /LARGEADDRESSAWARE /ERRORREPORT:QUEUE")
+  if is_arch("x86") then
+    add_ldflags("/LARGEADDRESSAWARE")
+  end
   set_policy("windows.manifest.uac", "invoker")
   before_build(function(target)
     local target_dir = path.join(target:targetdir(), target:name())

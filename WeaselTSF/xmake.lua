@@ -4,7 +4,6 @@ target("WeaselTSF")
   add_rules("add_rcfiles")
   add_deps("WeaselIPC", "WeaselUI")
   add_links("oleaut32")
-  add_cxflags("/GL-", {force = true})
   local fname = ''
   if is_arch("x86") then
     fname = "weasel.dll"
@@ -18,7 +17,7 @@ target("WeaselTSF")
   set_filename(fname)
 
   add_files("$(projectdir)/xmake/windows/PerMonitorHighDPIAware.manifest")
-  add_shflags("/DEBUG /OPT:REF /OPT:ICF")
+  -- TSF itself stays non-LTO; Xmake inherits LTCG from the IPC/UI archives.
   before_build(function(target)
     local target_dir = path.join(target:targetdir(), target:name())
     if not os.exists(target_dir) then

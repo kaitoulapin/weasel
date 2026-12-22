@@ -1,5 +1,6 @@
 target("TestConfigMenu")
   set_kind("binary")
+  set_policy("build.optimization.lto", is_mode("release"))
   set_default(false)
   add_files("./*.cpp")
   add_deps("WeaselServer", "WeaselTSF", {inherit = false})

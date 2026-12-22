@@ -28,6 +28,11 @@ Targets stage the executables in `output/` (x86 applications in `output/Win32/`)
 Use `-m debug` when configuring for development. Generate a compilation database
 with `xmake project -k compile_commands`; use `xmake clean` to clean build outputs.
 
+Both modes use the static MSVC runtime and emit native PDBs. Debug disables
+compiler and linker-time optimizations; Release uses speed optimization, LTO
+for native components, and dead-code folding at final links. TSF sources are
+compiled without LTO while their final link inherits it from IPC/UI archives.
+
 ```powershell
 xmake lint
 xmake lint --fix

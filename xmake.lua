@@ -1,11 +1,19 @@
--- 工作区的xmake.lua
 set_project("weasel")
-
--- 定义全局变量
 set_xmakever("3.1.3")
 set_languages("c++17")
+set_runtimes("MT")
+set_encodings("utf-8")
+set_exceptions("cxx")
+set_fpmodels("precise")
+-- Generate debuggable native binaries in both modes. Embed debug information
+-- in objects so static C++ archives also work when linked through Cargo.
+set_symbols("debug", "embed")
+if is_mode("debug") then
+  set_optimize("none")
+else
+  set_optimize("fastest")
+end
 
-set_runtimes("MT")  -- 设置运行时库为静态链接，避免/MD与/MT冲突
 add_defines("UNICODE", "_UNICODE")
 add_defines("WINDOWS")
 add_defines("MSVC")
@@ -25,8 +33,11 @@ else
 end
 
 includes("xmake/packages.lua", "xmake/version/sync-version.lua", "xmake/install/installer.lua", "xmake/lint/format.lua", "xmake/packages/plum.lua")
-add_cxflags("/utf-8 /MP /O2 /Oi /Gm- /EHsc /MT /GS /Gy /fp:precise /Zc:wchar_t /Zc:forScope /Zc:inline /external:W3 /Gd /TP")
-add_ldflags("/TLBID:1 /DYNAMICBASE /NXCOMPAT")
+-- Keep MSVC-specific inline elimination explicit; the remaining switches
+-- come from Xmake policies or compiler defaults.
+add_cxflags("/Zc:inline")
+includes("xmake/windows/compiler.lua")
+add_rules("weasel.native-link")
 
 add_includedirs("$(projectdir)/include/wtl")
 
@@ -54,9 +65,6 @@ end
 if is_mode("debug") then
   includes("test/TestWeaselIPC")
   includes("test/TestResponseParser")
-else
-  add_cxflags("/GL")
-  add_ldflags("/LTCG /INCREMENTAL:NO", {force = true})
 end
 
 rule("subcmd")

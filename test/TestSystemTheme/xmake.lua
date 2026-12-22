@@ -1,5 +1,6 @@
 target("TestSystemTheme")
   set_kind("binary")
+  set_policy("build.optimization.lto", is_mode("release"))
   set_default(false)
   add_files("TestSystemTheme.cpp")
   add_deps("WeaselUI", "WeaselIPC", "RimeWithWeasel", "weasel_core")
