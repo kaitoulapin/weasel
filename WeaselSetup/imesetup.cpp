@@ -6,7 +6,7 @@
 #include <WeaselConstants.h>
 #include <WeaselUtility.h>
 #include <WeaselProcess.h>
-#include "InstallOptionsDlg.h"
+#include "SetupUtility.h"
 
 // {A3F4CDED-B1E9-41EE-9CA6-7B4D0DE6CB0A}
 static const GUID c_clsidTextService = {
@@ -465,18 +465,11 @@ int install(const std::wstring& profile, bool silent) {
     return 1;
   }
 
-  if (retval == 0) {
-    const auto language_result = update_user_language_profile(profile, false);
-    if (language_result == user_language_profile_result::language_not_found) {
-      MSG_NOT_SILENT_BY_IDS(silent, IDS_STR_LANGUAGE_NOT_FOUND,
-                            IDS_STR_INSTALL_SUCCESS_CAP,
-                            MB_ICONWARNING | MB_OK);
-    } else if (language_result == user_language_profile_result::failed) {
-      MSG_NOT_SILENT_BY_IDS(silent, IDS_STR_LANGUAGE_PROFILE_FAILED,
-                            IDS_STR_INSTALL_SUCCESS_CAP,
-                            MB_ICONWARNING | MB_OK);
-    }
-  }
+  // A missing preferred language is distinct from registration failure. The
+  // CLI can add the explicitly selected region using the current-user API.
+  auto language_result = user_language_profile_result::failed;
+  if (retval == 0)
+    language_result = update_user_language_profile(profile, false);
 
   // https://learn.microsoft.com/zh-cn/windows/win32/wer/collecting-user-mode-dumps
   const std::wstring dmpPathW = WeaselLogPath().wstring();
@@ -493,8 +486,10 @@ int install(const std::wstring& profile, bool silent) {
   SetRegKeyValue(HKEY_LOCAL_MACHINE, WEASEL_WER_KEY, L"DumpCount", 10,
                  REG_DWORD, true);
 
-  if (retval)
+  if (retval || language_result == user_language_profile_result::failed)
     return 1;
+  if (language_result == user_language_profile_result::language_not_found)
+    return 2;
 
   MSG_NOT_SILENT_BY_IDS(silent, IDS_STR_INSTALL_SUCCESS_INFO,
                         IDS_STR_INSTALL_SUCCESS_CAP,
@@ -557,13 +552,4 @@ int uninstall(bool silent) {
                         IDS_STR_UNINSTALL_SUCCESS_CAP,
                         MB_ICONINFORMATION | MB_OK);
   return 0;
-}
-
-bool has_installed() {
-  WCHAR path[MAX_PATH];
-  GetSystemDirectory(path, _countof(path));
-  std::wstring sysPath(path);
-  DWORD attr = GetFileAttributesW((sysPath + L"\\weasel.dll").c_str());
-  return (attr != INVALID_FILE_ATTRIBUTES &&
-          !(attr & FILE_ATTRIBUTE_DIRECTORY));
 }

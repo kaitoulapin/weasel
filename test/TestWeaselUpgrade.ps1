@@ -151,7 +151,6 @@ function Assert-ShortcutIcons([string]$Directory, [string]$Folder, $Shell) {
   $links = @(Get-ChildItem -LiteralPath $Folder -Filter '*.lnk' |
     ForEach-Object { $Shell.CreateShortcut($_.FullName) })
   $expected = @{
-    'install.ico' = @('WeaselSetup.exe', '')
     'update.ico' = @('WeaselServer.exe', '/update')
     'uninstall.ico' = @('unins*.exe', '')
     'manual.ico' = @('README.txt', '')
@@ -184,11 +183,11 @@ function Assert-SettingsShortcut([string]$Directory) {
   $shell = New-Object -ComObject WScript.Shell
   $groups = @(
     @('Weasel', 'Weasel Settings', 'Weasel Dictionary Manager', 'Weasel Sync User Profile',
-      'Weasel Deploy', 'Weasel User Folder', 'Weasel App Folder'),
+      'Weasel Deploy', 'Weasel User Folder', 'Weasel App Folder', 'Weasel Installation Preference'),
     @('小狼毫输入法', '【小狼毫】输入法设定', '【小狼毫】用户词典管理', '【小狼毫】用户资料同步',
-      '【小狼毫】重新部署', '【小狼毫】用户文件夹', '【小狼毫】程序文件夹'),
+      '【小狼毫】重新部署', '【小狼毫】用户文件夹', '【小狼毫】程序文件夹', '【小狼毫】安装选项'),
     @('小狼毫輸入法', '【小狼毫】輸入法設定', '【小狼毫】用戶詞典管理', '【小狼毫】用戶資料同步',
-      '【小狼毫】重新部署', '【小狼毫】用戶文件夾', '【小狼毫】程序文件夾')
+      '【小狼毫】重新部署', '【小狼毫】用戶文件夾', '【小狼毫】程序文件夾', '【小狼毫】安裝選項')
   )
   foreach ($group in $groups) {
     $folder = Join-Path $programs $group[0]
@@ -200,7 +199,7 @@ function Assert-SettingsShortcut([string]$Directory) {
       throw 'The Settings shortcut does not open GPUI directly.'
     }
     Assert-ShortcutIcons $Directory $folder $shell
-    foreach ($obsolete in $group[2..6]) {
+    foreach ($obsolete in $group[2..7]) {
       if (Test-Path -LiteralPath (Join-Path $folder ($obsolete + '.lnk'))) {
         throw ('Redundant Start menu shortcut: ' + $obsolete)
       }
@@ -256,13 +255,13 @@ try {
     }
   }
   Assert-SettingsShortcut $installDirectory
-  $setup = Join-Path $installDirectory 'WeaselSetup.exe'
-  # /i must replace system DLLs even though the previous TSF install remains.
+  $setup = Join-Path $installDirectory 'weasel-config.exe'
+  # The CLI must replace system DLLs even though the previous TSF install remains.
   Remove-ItemProperty $registryPath -Name WeaselRoot
-  Invoke-Setup $setup '/i'
+  Invoke-Setup $setup 'setup install --language hans'
   Write-Output ('After reinstalling: ' + (Get-LanguageState))
   if ((Get-ItemProperty $registryPath).WeaselRoot -ne $installDirectory) {
-    throw '/i skipped reinstalling the existing text service.'
+    throw 'setup install skipped reinstalling the existing text service.'
   }
 
   # Simulate the retired runtime scripts left by an earlier installation.
@@ -302,6 +301,9 @@ try {
     Assert-InstalledDocs (Get-ItemProperty $registryPath).WeaselRoot
     Assert-InstalledCli (Get-ItemProperty $registryPath).WeaselRoot
     Assert-InstalledServer (Get-ItemProperty $registryPath).WeaselRoot
+    if ((Get-ItemProperty 'HKCU:\Software\Rime\Weasel').Profile -ne 'hans') {
+      throw 'Upgrade did not preserve the saved input profile.'
+    }
     Assert-SettingsShortcut (Get-ItemProperty $registryPath).WeaselRoot
 
     if ((Get-LanguageState) -ne $expected) {

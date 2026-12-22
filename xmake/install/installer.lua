@@ -72,7 +72,7 @@ task("installer")
         local icon_src = path.join(root, "resource", "shortcut-icons")
         local icon_dst = path.join(staging, "resource", "shortcut-icons")
         os.mkdir(path.join(icon_dst, "fluent"))
-        for _, name in ipairs({"install", "update", "uninstall", "manual", "settings"}) do
+        for _, name in ipairs({"update", "uninstall", "manual", "settings"}) do
           os.cp(path.join(icon_src, name .. ".ico"), icon_dst)
         end
         os.cp(path.join(icon_src, "fluent", "LICENSE"), path.join(icon_dst, "fluent"))

@@ -79,6 +79,11 @@ enum Action {
         #[command(subcommand)]
         command: ProfileCommand,
     },
+    /// Register or unregister the system-wide Weasel text service (administrator).
+    Setup {
+        #[command(subcommand)]
+        command: SetupCommand,
+    },
     /// Send maintenance requests to the running Weasel service.
     Maintenance {
         #[command(subcommand)]
@@ -202,6 +207,57 @@ impl From<ProfileLanguage> for InputProfile {
             ProfileLanguage::Macau => Self::Macau,
             ProfileLanguage::Singapore => Self::Singapore,
         }
+    }
+}
+
+#[derive(Subcommand)]
+enum SetupCommand {
+    /// Install the native TSF components and select the Windows input profile.
+    Install {
+        #[arg(long, value_enum)]
+        language: ProfileLanguage,
+    },
+    /// Unregister the text service and remove its system DLLs.
+    Uninstall,
+}
+
+impl SetupCommand {
+    fn native_argument(&self) -> &'static str {
+        match self {
+            Self::Install { language } => match language {
+                ProfileLanguage::Hans => "/s",
+                ProfileLanguage::Hant => "/t",
+                ProfileLanguage::Hongkong => "/hk",
+                ProfileLanguage::Macau => "/mc",
+                ProfileLanguage::Singapore => "/sg",
+            },
+            Self::Uninstall => "/u",
+        }
+    }
+
+    fn execute(&self) -> Result<i32> {
+        // Registration still uses the native x86 helper to handle the WOW64
+        // filesystem and both COM registry views. Never search PATH or launch
+        // the old modal setup window. The helper requests UAC when necessary.
+        if let Self::Install { language } = self {
+            language_profile::validate_setup_profile((*language).into())?;
+        }
+        let executable = std::env::current_exe()?.with_file_name("WeaselSetup.exe");
+        let status = Command::new(&executable)
+            .arg(self.native_argument())
+            .status()?;
+        if let Self::Install { language } = self
+            && (status.success() || status.code() == Some(2))
+        {
+            // Registration alone does not guarantee the profile is enabled
+            // under the requested Windows language group.
+            language_profile::ensure_setup_profile((*language).into())?;
+            return Ok(0);
+        }
+        if !status.success() {
+            return Err(format!("native text service setup failed ({status})").into());
+        }
+        Ok(0)
     }
 }
 
@@ -352,6 +408,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>
 
 fn execute(action: Action) -> Result<i32> {
     match &action {
+        Action::Setup { command } => return command.execute(),
         Action::Profile {
             command: ProfileCommand::Install { language },
         } => {
@@ -710,6 +767,7 @@ fn run_operation(
             };
             out.write_all(language_profile::execute(operation)?.as_bytes())?;
         }
+        Action::Setup { .. } => unreachable!("system setup is dispatched separately"),
         Action::Maintenance { .. } => unreachable!("manual maintenance is dispatched separately"),
     }
     Ok(())
@@ -862,6 +920,33 @@ mod tests {
         assert_eq!(
             String::from_utf8(tsv).unwrap(),
             "ink\t墨池\n小狼\tExample\nwin11_dark\tWin11 暗色\n"
+        );
+    }
+
+    #[test]
+    fn system_setup_dispatches_only_fixed_native_operations() {
+        for (language, expected) in [
+            ("hans", "/s"),
+            ("hant", "/t"),
+            ("hongkong", "/hk"),
+            ("macau", "/mc"),
+            ("singapore", "/sg"),
+        ] {
+            let cli =
+                Cli::try_parse_from(["weasel-config", "setup", "install", "--language", language])
+                    .unwrap();
+            assert!(
+                matches!(cli.command, Action::Setup { command } if command.native_argument() == expected)
+            );
+        }
+        let cli = Cli::try_parse_from(["weasel-config", "setup", "uninstall"]).unwrap();
+        assert!(
+            matches!(cli.command, Action::Setup { command } if command.native_argument() == "/u")
+        );
+        assert!(Cli::try_parse_from(["weasel-config", "setup", "install"]).is_err());
+        assert!(
+            Cli::try_parse_from(["weasel-config", "setup", "install", "--language", "unknown"])
+                .is_err()
         );
     }
 

@@ -65,13 +65,22 @@ This builds Release for x64 (including Config UI) and the x86 TSF/Setup targets,
 schemes and OpenCC data, and writes the installer and PDB archive under
 `output/archives/`. It does not stop or modify the installed input method.
 The installer ignores a single-architecture BOOST_ROOT override and uses Xrepo.
-Inno Setup handles packaging, install and uninstall; WeaselSetup still registers the TSF components and the CLI deploys Rime. Existing installations are upgraded in place to preserve their data and input profiles. This branch currently packages native x64
+Inno Setup handles packaging, installation and uninstallation. It selects the input region and calls the configuration CLI for TSF registration and deployment; the native x86 registration helper remains behind the CLI. Existing installations are upgraded in place to preserve their data and input profiles. This branch currently packages native x64
 Windows 11 or later; other platforms are deferred.
 
 For unattended installation use /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-.
-Existing language and user-directory preferences are preserved; a clean silent
-install uses Simplified Chinese and the default user directory. Specify
-/PROFILE=hans|hant|hongkong|macau|singapore to choose a different profile.
+Existing saved input-region and user-directory preferences are preserved. On a
+fresh install the region defaults to the first recognized Chinese preferred
+language, then Windows display language, regional format or configured home
+region, with Simplified Chinese (China) as the fallback. Interactive installers
+allow changing the selected input region. A silent installer uses the same
+default, and /PROFILE=hans|hant|hongkong|macau|singapore overrides it.
+This does not change Windows display language or the Rime schema. If Windows
+already groups Chinese input under another region of the same script and the
+requested region is absent, adjust the preferred language in Windows Settings
+first; the installer refuses to silently canonicalize the selection. The Settings
+app does not register or unregister system components; use the installer or
+uninstaller for the software lifecycle.
 
 CI additionally builds the existing x86 targets on a Windows x64 runner and
 runs their tests under WOW64. The native Windows ARM64 runner builds and tests

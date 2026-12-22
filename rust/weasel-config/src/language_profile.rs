@@ -44,6 +44,24 @@ impl InputProfile {
         }
     }
 
+    fn matches_tag(self, tag: &str) -> bool {
+        tag.eq_ignore_ascii_case(self.language())
+            || tag.eq_ignore_ascii_case(match self {
+                Self::Hans => "zh-CN",
+                Self::Hant => "zh-TW",
+                Self::Hongkong => "zh-HK",
+                Self::Macau => "zh-MO",
+                Self::Singapore => "zh-SG",
+            })
+    }
+
+    fn family(self) -> &'static str {
+        match self {
+            Self::Hans | Self::Singapore => "hans",
+            Self::Hant | Self::Hongkong | Self::Macau => "hant",
+        }
+    }
+
     fn tip(self) -> String {
         format!("{:04X}:{WEASEL_ID}", self.langid())
     }
@@ -91,6 +109,68 @@ pub fn execute(operation: ProfileOperation) -> io::Result<String> {
     }
     String::from_utf8(output.stdout)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+// Parse the same read-only listing exposed through the CLI. Avoid letting
+// Windows silently merge a missing regional tag into an existing group.
+fn profile_rows(list: &str) -> impl Iterator<Item = (&str, &str)> {
+    list.lines()
+        .filter_map(|line| line.split_once('\t'))
+        .filter(|(tag, _)| *tag != "default override")
+}
+
+fn chinese_family(tag: &str) -> Option<&'static str> {
+    let tag = tag.to_ascii_lowercase();
+    if tag == "zh-hans" || tag.starts_with("zh-hans-") || matches!(tag.as_str(), "zh-cn" | "zh-sg")
+    {
+        Some("hans")
+    } else if tag == "zh-hant"
+        || tag.starts_with("zh-hant-")
+        || matches!(tag.as_str(), "zh-tw" | "zh-hk" | "zh-mo")
+    {
+        Some("hant")
+    } else {
+        None
+    }
+}
+
+fn validate_install_target(list: &str, profile: InputProfile) -> io::Result<()> {
+    if !profile_rows(list).any(|(tag, _)| profile.matches_tag(tag))
+        && let Some((tag, _)) =
+            profile_rows(list).find(|(tag, _)| chinese_family(tag) == Some(profile.family()))
+    {
+        return Err(io::Error::other(format!(
+            "Windows already has {tag}. Change the preferred language in Windows Settings to {} before installing that profile.",
+            profile.language()
+        )));
+    }
+    Ok(())
+}
+
+fn contains_target(list: &str, profile: InputProfile) -> bool {
+    let tip = profile.tip();
+    profile_rows(list)
+        .any(|(tag, value)| profile.matches_tag(tag) && value.eq_ignore_ascii_case(&tip))
+}
+
+/// Check that Windows can represent the requested installer region without
+/// changing the current user's existing preferred language groups.
+pub fn validate_setup_profile(profile: InputProfile) -> io::Result<()> {
+    validate_install_target(&execute(ProfileOperation::List)?, profile)
+}
+
+/// Ensure the selected profile was actually enabled in the intended group.
+/// A native registration may succeed without adding an absent language.
+pub fn ensure_setup_profile(profile: InputProfile) -> io::Result<()> {
+    if !contains_target(&execute(ProfileOperation::List)?, profile) {
+        execute(ProfileOperation::Enable(Some(profile)))?;
+        if !contains_target(&execute(ProfileOperation::List)?, profile) {
+            return Err(io::Error::other(
+                "Windows did not enable the requested input profile",
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Installer-only operations preserve the previous setup helper's migration,
@@ -311,6 +391,21 @@ try {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn setup_rejects_regional_group_conflicts_before_registration() {
+        let list = format!(
+            "en-US\t0409:00000409\nzh-Hans-SG\t{}\ndefault override\t(automatic)",
+            InputProfile::Singapore.tip()
+        );
+        assert!(validate_install_target(&list, InputProfile::Singapore).is_ok());
+        assert!(validate_install_target(&list, InputProfile::Hans).is_err());
+        assert!(validate_install_target(&list, InputProfile::Hant).is_ok());
+        assert!(contains_target(&list, InputProfile::Singapore));
+        assert!(!contains_target(&list, InputProfile::Hans));
+        let misplaced = format!("zh-Hans-CN\t{}", InputProfile::Singapore.tip());
+        assert!(!contains_target(&misplaced, InputProfile::Singapore));
+    }
 
     #[test]
     fn maps_all_setup_profiles_to_exact_language_tags() {

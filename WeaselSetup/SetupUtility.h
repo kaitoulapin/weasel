@@ -2,7 +2,6 @@
 
 #include "resource.h"
 #include <atlstr.h>
-#include <CDialogDpiAware.h>
 
 #define MSG_BY_IDS(idInfo, idCap, uType)           \
   {                                                \
@@ -67,42 +66,3 @@ LSTATUS SetRegKeyValue(HKEY rootKey,
   }
   return ret;
 }
-
-class InstallOptionsDialog : public CDialogDpiAware<InstallOptionsDialog> {
- public:
-  enum { IDD = IDD_INSTALL_OPTIONS };
-
-  InstallOptionsDialog();
-  ~InstallOptionsDialog();
-
-  bool installed;
-  std::wstring profile;
-  std::wstring user_dir;
-
- protected:
-  BEGIN_MSG_MAP(InstallOptionsDialog)
-  CHAIN_MSG_MAP(CDialogDpiAware<InstallOptionsDialog>)
-  MESSAGE_HANDLER(WM_INITDIALOG, OnInitDialog)
-  MESSAGE_HANDLER(WM_CLOSE, OnClose)
-  COMMAND_ID_HANDLER(IDOK, OnOK)
-  COMMAND_ID_HANDLER(IDC_REMOVE, OnRemove)
-  COMMAND_ID_HANDLER(IDC_RADIO_DEFAULT_DIR, OnUseDefaultDir)
-  COMMAND_ID_HANDLER(IDC_RADIO_CUSTOM_DIR, OnUseCustomDir)
-  COMMAND_ID_HANDLER(IDC_BUTTON_CUSTOM_DIR, OnUseCustomDir)
-  END_MSG_MAP()
-
-  LRESULT OnInitDialog(UINT, WPARAM, LPARAM, BOOL&);
-  LRESULT OnClose(UINT, WPARAM, LPARAM, BOOL&);
-  LRESULT OnOK(WORD, WORD code, HWND, BOOL&);
-  LRESULT OnRemove(WORD, WORD code, HWND, BOOL&);
-  LRESULT OnUseDefaultDir(WORD, WORD code, HWND, BOOL&);
-  LRESULT OnUseCustomDir(WORD, WORD code, HWND, BOOL&);
-
-  CComboBox profile_;
-  CButton remove_;
-  CButton default_dir_;
-  CButton custom_dir_;
-  CButton ok_;
-  CButton button_custom_dir_;
-  CEdit dir_;
-};

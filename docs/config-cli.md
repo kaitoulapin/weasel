@@ -118,6 +118,19 @@ Windows resources still only have English and Chinese translations.
 These commands do not register TSF components, elevate permissions, or
 change Windows' own display language.
 
+System-level TSF registration is exposed through the configuration CLI:
+
+```powershell
+weasel-config setup install --language singapore
+weasel-config setup uninstall
+```
+
+These operations request administrator permission if necessary through the
+native x86 registration helper. They register/unregister the TSF system DLLs
+and manage the current user's input profile, not the installed application
+files. Use the installer/uninstaller for ordinary installation and removal.
+The installer invokes these commands directly without opening a second dialog.
+
 The experimental `profile` commands manage Windows input profiles, not Rime
 schemas. They do not start librime or enter maintenance. The CLI calls the
 system Windows PowerShell International module using an embedded command, not

@@ -1,7 +1,7 @@
 target("WeaselSetup")
   set_kind("binary")
   set_policy("build.optimization.lto", is_mode("release"))
-  add_files("./*.cpp")
+  add_files("WeaselSetup.cpp", "imesetup.cpp", "stdafx.cpp")
   add_rules("add_rcfiles", "subwin")
   add_links("imm32", "kernel32")
 
