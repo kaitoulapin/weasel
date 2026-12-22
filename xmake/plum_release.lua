@@ -1,11 +1,11 @@
 -- Runtime package manager is an independent, pinned upstream release.
 -- All assets are checked both after download and before reuse from the cache.
-local version = "v0.1.7"
+local version = "v0.1.8"
 local release = "https://github.com/rime-rs/plum-rs/releases/download/" .. version .. "/"
 local binaries = {
-  x86 = {"rime-install-i686-pc-windows-msvc.exe", "59ba2cac4b818c8ae1419defe79f2422cdc4b5a579cce411add9231eabc87f67"},
-  x64 = {"rime-install-x86_64-pc-windows-msvc.exe", "a1b1afb3af26157fcf8758b49e74445d7947f26cfbf4cff73e6d09ef3c707327"},
-  arm64 = {"rime-install-aarch64-pc-windows-msvc.exe", "3d83607375f2c092930b8cc536376ab74b906037431a3a661094b35491bb8839"}
+  x86 = {"rime-install-i686-pc-windows-msvc.exe", "62a9e667ce0c168b3925673533d978d32b8fe3eebf2615120b3d2cacf719d838"},
+  x64 = {"rime-install-x86_64-pc-windows-msvc.exe", "5dbc5ff630e88e18a4495199373229066211fd3e830bfea4d2a8a7a6a5acdfc0"},
+  arm64 = {"rime-install-aarch64-pc-windows-msvc.exe", "26be495cbaf22d11349cc1694e0505acc3ba05e024909c2ab65fa46533314938"}
 }
 local license = {"LICENSE.txt", "ea8af5e789cb2d4e9b10bce3874982ade163b749b6bfbdb32e2df21c4d106de1"}
 
