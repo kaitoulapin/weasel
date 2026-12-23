@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include <spanstream>
 #include <RimeWithWeasel.h>
+#include <weasel_engine_snapshot.h>
 #include <WeaselConstants.h>
 #include <WeaselStyleColor.h>
 #include <WeaselUtility.h>
@@ -181,7 +182,7 @@ DWORD RimeWithWeaselHandler::AddSession(LPWSTR buffer, EatLine eat) {
     for (const auto& pair : m_session_status_map) {
       if (pair.first) {
         weasel_engine_set_option(m_engine.get(), session_id, "ascii_mode",
-                                 !!pair.second.status.is_ascii_mode);
+                                 !!pair.second.ascii_mode);
         break;
       }
     }
@@ -196,18 +197,17 @@ DWORD RimeWithWeaselHandler::AddSession(LPWSTR buffer, EatLine eat) {
   session_status.session_id = session_id;
   _ReadClientInfo(ipc_id, buffer);
 
-  RIME_STRUCT(RimeStatus, status);
-  if (rime_api->get_status(session_id, &status)) {
-    std::string schema_id = status.schema_id;
-    m_last_schema_id = schema_id;
-    _LoadSchemaSpecificSettings(ipc_id, schema_id);
-    _LoadAppInlinePreeditSet(ipc_id, true);
-    _UpdateInlinePreeditStatus(ipc_id);
-    _RefreshTrayIcon(session_id, _UpdateUICallback);
-    session_status.status = status;
-    session_status.__synced = false;
-    rime_api->free_status(&status);
-  }
+  engine::WithStatus(
+      m_engine.get(), session_id, [&](const WeaselStatusView& status) {
+        std::string schema_id = status.schema_id ? status.schema_id : "";
+        m_last_schema_id = schema_id;
+        _LoadSchemaSpecificSettings(ipc_id, schema_id);
+        _LoadAppInlinePreeditSet(ipc_id, true);
+        _UpdateInlinePreeditStatus(ipc_id);
+        _RefreshTrayIcon(session_id, _UpdateUICallback);
+        session_status.ascii_mode = !!status.ascii_mode;
+        session_status.__synced = false;
+      });
   m_ui->style() = session_status.style;
   // show session's welcome message :-) if any
   if (eat) {
@@ -256,17 +256,17 @@ void RimeWithWeaselHandler::UpdateColorTheme(BOOL darkMode) {
   }
 
   for (auto& pair : m_session_status_map) {
-    RIME_STRUCT(RimeStatus, status);
-    if (rime_api->get_status(to_session_id(pair.first), &status)) {
-      pair.second.style = m_base_style;
-      if (status.schema_id)
-        _LoadSchemaSpecificSettings(pair.first, status.schema_id);
-      _LoadAppInlinePreeditSet(pair.first, true);
-      _UpdateInlinePreeditStatus(pair.first);
-      pair.second.status = status;
-      pair.second.__synced = false;
-      rime_api->free_status(&status);
-    }
+    engine::WithStatus(m_engine.get(), to_session_id(pair.first),
+                       [&](const WeaselStatusView& status) {
+                         pair.second.style = m_base_style;
+                         if (status.schema_id)
+                           _LoadSchemaSpecificSettings(pair.first,
+                                                       status.schema_id);
+                         _LoadAppInlinePreeditSet(pair.first, true);
+                         _UpdateInlinePreeditStatus(pair.first);
+                         pair.second.ascii_mode = !!status.ascii_mode;
+                         pair.second.__synced = false;
+                       });
   }
   const auto active = m_session_status_map.find(m_active_session);
   m_ui->style() = active == m_session_status_map.end() ? m_base_style
@@ -454,28 +454,26 @@ void RimeWithWeaselHandler::_ReadClientInfo(WeaselSessionId ipc_id,
 }
 
 void RimeWithWeaselHandler::_GetCandidateInfo(CandidateInfo& cinfo,
-                                              RimeContext& ctx) {
-  cinfo.candies.resize(ctx.menu.num_candidates);
-  cinfo.comments.resize(ctx.menu.num_candidates);
-  cinfo.labels.resize(ctx.menu.num_candidates);
-  for (int i = 0; i < ctx.menu.num_candidates; ++i) {
-    cinfo.candies[i].str = escape_string(u8tow(ctx.menu.candidates[i].text));
-    if (ctx.menu.candidates[i].comment) {
-      cinfo.comments[i].str =
-          escape_string(u8tow(ctx.menu.candidates[i].comment));
-    }
-    if (RIME_STRUCT_HAS_MEMBER(ctx, ctx.select_labels) && ctx.select_labels) {
-      cinfo.labels[i].str = escape_string(u8tow(ctx.select_labels[i]));
-    } else if (ctx.menu.select_keys) {
-      cinfo.labels[i].str =
-          escape_string(std::wstring(1, ctx.menu.select_keys[i]));
-    } else {
-      cinfo.labels[i].str = std::to_wstring((i + 1) % 10);
-    }
+                                              const WeaselContextView& ctx) {
+  cinfo.candies.resize(ctx.num_candidates);
+  cinfo.comments.resize(ctx.num_candidates);
+  cinfo.labels.resize(ctx.num_candidates);
+  for (size_t i = 0; i < ctx.num_candidates; ++i) {
+    WeaselCandidateView candidate{};
+    if (!weasel_engine_candidate_at(&ctx, i, &candidate))
+      continue;
+    cinfo.candies[i].str =
+        escape_string(u8tow(candidate.text ? candidate.text : ""));
+    if (candidate.comment)
+      cinfo.comments[i].str = escape_string(u8tow(candidate.comment));
+    cinfo.labels[i].str =
+        candidate.label ? escape_string(u8tow(candidate.label))
+                        : escape_string(std::wstring(
+                              1, static_cast<wchar_t>(candidate.label_unit)));
   }
-  cinfo.highlighted = ctx.menu.highlighted_candidate_index;
-  cinfo.currentPage = ctx.menu.page_no;
-  cinfo.is_last_page = ctx.menu.is_last_page;
+  cinfo.highlighted = ctx.highlighted;
+  cinfo.currentPage = ctx.page_no;
+  cinfo.is_last_page = ctx.is_last_page;
 }
 
 void RimeWithWeaselHandler::StartMaintenance() {
@@ -660,20 +658,19 @@ void RimeWithWeaselHandler::_LoadAppInlinePreeditSet(WeaselSessionId ipc_id,
   if (!found) {
     session_status.style.inline_preedit = m_base_style.inline_preedit;
     // load from schema.
-    RIME_STRUCT(RimeStatus, status);
-    if (rime_api->get_status(session_id, &status)) {
-      std::string schema_id = status.schema_id;
-      RimeConfig config;
-      if (rime_api->schema_open(schema_id.c_str(), &config)) {
-        Bool value = False;
-        if (rime_api->config_get_bool(&config, "style/inline_preedit",
-                                      &value)) {
-          session_status.style.inline_preedit = value;
-        }
-        rime_api->config_close(&config);
-      }
-      rime_api->free_status(&status);
-    }
+    engine::WithStatus(
+        m_engine.get(), session_id, [&](const WeaselStatusView& status) {
+          std::string schema_id = status.schema_id ? status.schema_id : "";
+          RimeConfig config;
+          if (rime_api->schema_open(schema_id.c_str(), &config)) {
+            Bool value = False;
+            if (rime_api->config_get_bool(&config, "style/inline_preedit",
+                                          &value)) {
+              session_status.style.inline_preedit = value;
+            }
+            rime_api->config_close(&config);
+          }
+        });
   }
   if (session_status.style.inline_preedit != inline_preedit)
     _UpdateInlinePreeditStatus(ipc_id);
@@ -734,155 +731,155 @@ bool RimeWithWeaselHandler::_Respond(WeaselSessionId ipc_id, EatLine eat) {
 
   SessionStatus& session_status = get_session_status(ipc_id);
   RimeSessionId session_id = session_status.session_id;
-  RIME_STRUCT(RimeCommit, commit);
-  if (rime_api->get_commit(session_id, &commit)) {
-    actions.push_back("commit");
-    std::wstring commit_text_w = escape_string(u8tow(commit.text));
-    body.append(L"commit=").append(commit_text_w).append(L"\n");
-    rime_api->free_commit(&commit);
-  }
+  engine::WithCommit(
+      m_engine.get(), session_id, [&](const WeaselCommitView& commit) {
+        actions.push_back("commit");
+        std::wstring commit_text_w =
+            escape_string(u8tow(commit.text ? commit.text : ""));
+        body.append(L"commit=").append(commit_text_w).append(L"\n");
+      });
 
   bool is_composing = false;
-  RIME_STRUCT(RimeStatus, status);
   static const std::wstring Bool_wstring[] = {L"0", L"1"};
-  if (rime_api->get_status(session_id, &status)) {
-    is_composing = !!status.is_composing;
-    actions.push_back("status");
-    body.append(L"status.ascii_mode=")
-        .append(Bool_wstring[!!status.is_ascii_mode])
-        .append(L"\n")
-        .append(L"status.composing=")
-        .append(Bool_wstring[!!status.is_composing])
-        .append(L"\n")
-        .append(L"status.disabled=")
-        .append(Bool_wstring[!!status.is_disabled])
-        .append(L"\n")
-        .append(L"status.full_shape=")
-        .append(Bool_wstring[!!status.is_full_shape])
-        .append(L"\n")
-        .append(L"status.schema_id=")
-        .append(status.schema_id ? u8tow(status.schema_id) : std::wstring())
-        .append(L"\n");
-    if (m_global_ascii_mode &&
-        (session_status.status.is_ascii_mode != status.is_ascii_mode)) {
-      for (auto& pair : m_session_status_map) {
-        if (pair.first != ipc_id)
-          weasel_engine_set_option(m_engine.get(), to_session_id(pair.first),
-                                   "ascii_mode", !!status.is_ascii_mode);
-      }
-    }
-    session_status.status = status;
-    rime_api->free_status(&status);
-  }
+  engine::WithStatus(
+      m_engine.get(), session_id, [&](const WeaselStatusView& status) {
+        is_composing = !!status.composing;
+        actions.push_back("status");
+        body.append(L"status.ascii_mode=")
+            .append(Bool_wstring[!!status.ascii_mode])
+            .append(L"\n")
+            .append(L"status.composing=")
+            .append(Bool_wstring[!!status.composing])
+            .append(L"\n")
+            .append(L"status.disabled=")
+            .append(Bool_wstring[!!status.disabled])
+            .append(L"\n")
+            .append(L"status.full_shape=")
+            .append(Bool_wstring[!!status.full_shape])
+            .append(L"\n")
+            .append(L"status.schema_id=")
+            .append(status.schema_id ? u8tow(status.schema_id) : std::wstring())
+            .append(L"\n");
+        if (m_global_ascii_mode &&
+            (session_status.ascii_mode != (status.ascii_mode != 0))) {
+          for (auto& pair : m_session_status_map) {
+            if (pair.first != ipc_id)
+              weasel_engine_set_option(m_engine.get(),
+                                       to_session_id(pair.first), "ascii_mode",
+                                       !!status.ascii_mode);
+          }
+        }
+        session_status.ascii_mode = !!status.ascii_mode;
+      });
 
-  RIME_STRUCT(RimeContext, ctx);
-  if (rime_api->get_context(session_id, &ctx)) {
-    bool has_candidates = ctx.menu.num_candidates > 0;
-    CandidateInfo cinfo;
-    if (has_candidates) {
-      _GetCandidateInfo(cinfo, ctx);
-    }
-    if (is_composing) {
-      const auto& preedit = ctx.composition.preedit;
-      const auto& start = ctx.composition.sel_start;
-      const auto& end = ctx.composition.sel_end;
-      const auto& cursor = ctx.composition.cursor_pos;
-      static const auto u8towstring = [](const char* u8str, int len = 0) {
-        return std::to_wstring(utf8towcslen(u8str, len));
-      };
-      actions.push_back("ctx");
-      switch (session_status.style.preedit_type) {
-        case UIStyle::PREVIEW: {
-          if (ctx.commit_text_preview) {
-            const char* first_utf8 = ctx.commit_text_preview;
-            const size_t first_len = std::strlen(first_utf8);
-            const std::wstring first_w = escape_string(u8tow(first_utf8));
-            const std::wstring tmp = u8towstring(first_utf8, (int)first_len);
-            body.append(L"ctx.preedit=")
-                .append(first_w)
-                .append(L"\n")
-                .append(L"ctx.preedit.cursor=")
-                .append(u8towstring(first_utf8, 0))
-                .append(L",")
-                .append(tmp)
-                .append(L",")
-                .append(tmp)
-                .append(L"\n");
-            break;
-          }
-          // no preview, fall back to composition
+  engine::WithContext(
+      m_engine.get(), session_id, [&](const WeaselContextView& ctx) {
+        bool has_candidates = ctx.num_candidates > 0;
+        CandidateInfo cinfo;
+        if (has_candidates) {
+          _GetCandidateInfo(cinfo, ctx);
         }
-        case UIStyle::COMPOSITION: {
-          body.append(L"ctx.preedit=")
-              .append(escape_string(u8tow(preedit)))
-              .append(L"\n");
-          if (start <= end) {
-            body.append(L"ctx.preedit.cursor=")
-                .append(u8towstring(preedit, start))
-                .append(L",")
-                .append(u8towstring(preedit, end))
-                .append(L",")
-                .append(u8towstring(preedit, cursor))
-                .append(L"\n");
-          }
-          break;
-        }
-        case UIStyle::PREVIEW_ALL: {
-          body.append(L"ctx.preedit=")
-              .append(escape_string(u8tow(preedit)))
-              .append(L"  [");
-          auto label_valid = session_status.style.label_font_point > 0;
-          auto comment_valid = session_status.style.comment_font_point > 0;
-          const std::wstring mark_text_w =
-              session_status.style.mark_text.empty()
-                  ? std::wstring(L"*")
-                  : session_status.style.mark_text;
-          for (auto i = 0; i < ctx.menu.num_candidates; i++) {
-            std::wstring label_w;
-            if (label_valid) {
-              wchar_t buf_lbl[128];
-              swprintf_s<128>(buf_lbl,
-                              session_status.style.label_text_format.c_str(),
-                              cinfo.labels.at(i).str.c_str());
-              label_w = std::wstring(buf_lbl);
+        if (is_composing) {
+          const char* preedit = ctx.preedit ? ctx.preedit : "";
+          const auto& start = ctx.sel_start;
+          const auto& end = ctx.sel_end;
+          const auto& cursor = ctx.cursor_pos;
+          static const auto u8towstring = [](const char* u8str, int len = 0) {
+            return std::to_wstring(utf8towcslen(u8str, len));
+          };
+          actions.push_back("ctx");
+          switch (session_status.style.preedit_type) {
+            case UIStyle::PREVIEW: {
+              if (ctx.commit_preview) {
+                const char* first_utf8 = ctx.commit_preview;
+                const size_t first_len = std::strlen(first_utf8);
+                const std::wstring first_w = escape_string(u8tow(first_utf8));
+                const std::wstring tmp =
+                    u8towstring(first_utf8, (int)first_len);
+                body.append(L"ctx.preedit=")
+                    .append(first_w)
+                    .append(L"\n")
+                    .append(L"ctx.preedit.cursor=")
+                    .append(u8towstring(first_utf8, 0))
+                    .append(L",")
+                    .append(tmp)
+                    .append(L",")
+                    .append(tmp)
+                    .append(L"\n");
+                break;
+              }
+              // no preview, fall back to composition
             }
-            std::wstring comment_w =
-                comment_valid ? cinfo.comments.at(i).str : std::wstring();
-            std::wstring prefix_w = (i != ctx.menu.highlighted_candidate_index)
-                                        ? std::wstring()
-                                        : mark_text_w;
-            body.append(L" ")
-                .append(prefix_w)
-                .append(escape_string(label_w))
-                .append(escape_string(u8tow(ctx.menu.candidates[i].text)))
-                .append(L" ")
-                .append(escape_string(comment_w));
+            case UIStyle::COMPOSITION: {
+              body.append(L"ctx.preedit=")
+                  .append(escape_string(u8tow(preedit)))
+                  .append(L"\n");
+              if (start <= end) {
+                body.append(L"ctx.preedit.cursor=")
+                    .append(u8towstring(preedit, start))
+                    .append(L",")
+                    .append(u8towstring(preedit, end))
+                    .append(L",")
+                    .append(u8towstring(preedit, cursor))
+                    .append(L"\n");
+              }
+              break;
+            }
+            case UIStyle::PREVIEW_ALL: {
+              body.append(L"ctx.preedit=")
+                  .append(escape_string(u8tow(preedit)))
+                  .append(L"  [");
+              auto label_valid = session_status.style.label_font_point > 0;
+              auto comment_valid = session_status.style.comment_font_point > 0;
+              const std::wstring mark_text_w =
+                  session_status.style.mark_text.empty()
+                      ? std::wstring(L"*")
+                      : session_status.style.mark_text;
+              for (size_t i = 0; i < ctx.num_candidates; i++) {
+                std::wstring label_w;
+                if (label_valid) {
+                  wchar_t buf_lbl[128];
+                  swprintf_s<128>(
+                      buf_lbl, session_status.style.label_text_format.c_str(),
+                      cinfo.labels.at(i).str.c_str());
+                  label_w = std::wstring(buf_lbl);
+                }
+                std::wstring comment_w =
+                    comment_valid ? cinfo.comments.at(i).str : std::wstring();
+                std::wstring prefix_w =
+                    (i != static_cast<size_t>(ctx.highlighted)) ? std::wstring()
+                                                                : mark_text_w;
+                body.append(L" ")
+                    .append(prefix_w)
+                    .append(escape_string(label_w))
+                    .append(cinfo.candies.at(i).str)
+                    .append(L" ")
+                    .append(escape_string(comment_w));
+              }
+              body.append(L" ]\n");
+              if (start <= end) {
+                body.append(L"ctx.preedit.cursor=")
+                    .append(u8towstring(preedit, start))
+                    .append(L",")
+                    .append(u8towstring(preedit, end))
+                    .append(L",")
+                    .append(u8towstring(preedit, cursor))
+                    .append(L"\n");
+              }
+              break;
+            }
           }
-          body.append(L" ]\n");
-          if (start <= end) {
-            body.append(L"ctx.preedit.cursor=")
-                .append(u8towstring(preedit, start))
-                .append(L",")
-                .append(u8towstring(preedit, end))
-                .append(L",")
-                .append(u8towstring(preedit, cursor))
-                .append(L"\n");
-          }
-          break;
         }
-      }
-    }
-    if (has_candidates) {
-      std::wstringstream ss;
-      boost::archive::text_woarchive oa(ss);
+        if (has_candidates) {
+          std::wstringstream ss;
+          boost::archive::text_woarchive oa(ss);
 
-      oa << cinfo;
+          oa << cinfo;
 
-      auto s = ss.str();
-      body.append(L"ctx.cand=").append(std::move(s)).append(L"\n");
-    }
-    rime_api->free_context(&ctx);
-  }
+          auto s = ss.str();
+          body.append(L"ctx.cand=").append(std::move(s)).append(L"\n");
+        }
+      });
 
   // configuration information
   actions.push_back("config");
@@ -1022,65 +1019,64 @@ void RimeWithWeaselHandler::_GetStatus(Status& stat,
                                        Context& ctx) {
   SessionStatus& session_status = get_session_status(ipc_id);
   RimeSessionId session_id = session_status.session_id;
-  RIME_STRUCT(RimeStatus, status);
-  if (rime_api->get_status(session_id, &status)) {
-    std::string schema_id = "";
-    if (status.schema_id)
-      schema_id = status.schema_id;
-    stat.schema_name = u8tow(status.schema_name);
-    stat.schema_id = u8tow(status.schema_id);
-    stat.ascii_mode = !!status.is_ascii_mode;
-    stat.composing = !!status.is_composing;
-    stat.disabled = !!status.is_disabled;
-    stat.full_shape = !!status.is_full_shape;
-    if (schema_id != m_last_schema_id) {
-      session_status.__synced = false;
-      m_last_schema_id = schema_id;
-      if (schema_id != ".default") {  // don't load for schema select menu
-        bool inline_preedit = session_status.style.inline_preedit;
-        _LoadSchemaSpecificSettings(ipc_id, schema_id);
-        _LoadAppInlinePreeditSet(ipc_id, true);
-        if (session_status.style.inline_preedit != inline_preedit)
-          // in case of inline_preedit set in schema
-          _UpdateInlinePreeditStatus(ipc_id);
-        // refresh icon after schema changed
-        _RefreshTrayIcon(session_id, _UpdateUICallback);
-        m_ui->style() = session_status.style;
-        if (m_show_notifications.find("schema") != m_show_notifications.end() &&
-            m_show_notifications_time > 0) {
-          ctx.aux.str = stat.schema_name;
-          m_ui->Update(ctx, stat);
-          m_ui->ShowWithTimeout(m_show_notifications_time);
+  engine::WithStatus(
+      m_engine.get(), session_id, [&](const WeaselStatusView& status) {
+        std::string schema_id = "";
+        if (status.schema_id)
+          schema_id = status.schema_id;
+        stat.schema_name = u8tow(status.schema_name ? status.schema_name : "");
+        stat.schema_id = u8tow(status.schema_id ? status.schema_id : "");
+        stat.ascii_mode = !!status.ascii_mode;
+        stat.composing = !!status.composing;
+        stat.disabled = !!status.disabled;
+        stat.full_shape = !!status.full_shape;
+        if (schema_id != m_last_schema_id) {
+          session_status.__synced = false;
+          m_last_schema_id = schema_id;
+          if (schema_id != ".default") {  // don't load for schema select menu
+            bool inline_preedit = session_status.style.inline_preedit;
+            _LoadSchemaSpecificSettings(ipc_id, schema_id);
+            _LoadAppInlinePreeditSet(ipc_id, true);
+            if (session_status.style.inline_preedit != inline_preedit)
+              // in case of inline_preedit set in schema
+              _UpdateInlinePreeditStatus(ipc_id);
+            // refresh icon after schema changed
+            _RefreshTrayIcon(session_id, _UpdateUICallback);
+            m_ui->style() = session_status.style;
+            if (m_show_notifications.find("schema") !=
+                    m_show_notifications.end() &&
+                m_show_notifications_time > 0) {
+              ctx.aux.str = stat.schema_name;
+              m_ui->Update(ctx, stat);
+              m_ui->ShowWithTimeout(m_show_notifications_time);
+            }
+          }
         }
-      }
-    }
-    rime_api->free_status(&status);
-  }
+      });
 }
 
 void RimeWithWeaselHandler::_GetContext(Context& weasel_context,
                                         RimeSessionId session_id) {
-  RIME_STRUCT(RimeContext, ctx);
-  if (rime_api->get_context(session_id, &ctx)) {
-    if (ctx.composition.length > 0) {
-      weasel_context.preedit.str = u8tow(ctx.composition.preedit);
-      if (ctx.composition.sel_start < ctx.composition.sel_end) {
-        TextAttribute attr;
-        attr.type = HIGHLIGHTED;
-        attr.range.start =
-            utf8towcslen(ctx.composition.preedit, ctx.composition.sel_start);
-        attr.range.end =
-            utf8towcslen(ctx.composition.preedit, ctx.composition.sel_end);
+  engine::WithContext(
+      m_engine.get(), session_id, [&](const WeaselContextView& ctx) {
+        if (ctx.length > 0) {
+          weasel_context.preedit.str = u8tow(ctx.preedit ? ctx.preedit : "");
+          if (ctx.sel_start < ctx.sel_end) {
+            TextAttribute attr;
+            attr.type = HIGHLIGHTED;
+            attr.range.start =
+                utf8towcslen(ctx.preedit ? ctx.preedit : "", ctx.sel_start);
+            attr.range.end =
+                utf8towcslen(ctx.preedit ? ctx.preedit : "", ctx.sel_end);
 
-        weasel_context.preedit.attributes.push_back(attr);
-      }
-    }
-    if (ctx.menu.num_candidates) {
-      CandidateInfo& cinfo(weasel_context.cinfo);
-      _GetCandidateInfo(cinfo, ctx);
-    }
-    rime_api->free_context(&ctx);
-  }
+            weasel_context.preedit.attributes.push_back(attr);
+          }
+        }
+        if (ctx.num_candidates) {
+          CandidateInfo& cinfo(weasel_context.cinfo);
+          _GetCandidateInfo(cinfo, ctx);
+        }
+      });
 }
 
 void RimeWithWeaselHandler::_UpdateInlinePreeditStatus(WeaselSessionId ipc_id) {

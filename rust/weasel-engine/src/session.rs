@@ -30,6 +30,12 @@ impl<'api> SessionEngine<'api> {
             || api.change_page.is_none()
             || api.get_option.is_none()
             || api.set_option.is_none()
+            || api.get_context.is_none()
+            || api.free_context.is_none()
+            || api.get_status.is_none()
+            || api.free_status.is_none()
+            || api.get_commit.is_none()
+            || api.free_commit.is_none()
         {
             return None;
         }
@@ -37,6 +43,10 @@ impl<'api> SessionEngine<'api> {
             api,
             _not_send_sync: PhantomData,
         })
+    }
+
+    pub(crate) fn api(&self) -> &RimeApi {
+        self.api
     }
 
     pub fn create(&self) -> RimeSessionId {

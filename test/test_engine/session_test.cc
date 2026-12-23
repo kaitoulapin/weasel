@@ -2,6 +2,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <weasel_engine.h>
+#include <weasel_engine_snapshot.h>
 #include <KeyEvent.h>
 #include <algorithm>
 #include <chrono>
@@ -12,6 +13,9 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <optional>
+#include <variant>
+#include <stdexcept>
 
 namespace {
 using EnginePtr = std::unique_ptr<WeaselEngine, decltype(&weasel_engine_free)>;
@@ -45,15 +49,21 @@ std::string Utf8(const std::filesystem::path& path) {
 }
 
 struct Snapshot {
+  bool has_commit = false;
+  bool has_context = false;
+  bool has_status = false;
   std::string commit;
   std::string preedit;
+  std::optional<std::string> preview;
   std::vector<std::string> candidates;
-  int cursor = 0;
-  int highlight = 0;
-  int page = 0;
+  std::vector<std::string> comments;
+  std::vector<std::variant<std::string, uint16_t>> labels;
+  std::string schema_id, schema_name;
+  int length = 0, cursor = 0, start = 0, end = 0;
+  int highlight = 0, page = 0;
   bool last_page = false;
-  bool ascii = false;
-  bool composing = false;
+  bool ascii = false, composing = false, disabled = false, full_shape = false;
+  bool simplified = false, traditional = false, ascii_punct = false;
   bool operator==(const Snapshot&) const = default;
 };
 
@@ -61,30 +71,111 @@ Snapshot Read(RimeApi* api, RimeSessionId id) {
   Snapshot result;
   RIME_STRUCT(RimeCommit, commit);
   if (api->get_commit(id, &commit)) {
+    result.has_commit = true;
     if (commit.text)
       result.commit = commit.text;
     api->free_commit(&commit);
   }
   RIME_STRUCT(RimeContext, context);
   if (api->get_context(id, &context)) {
+    result.has_context = true;
     if (context.composition.preedit)
       result.preedit = context.composition.preedit;
+    if (context.commit_text_preview)
+      result.preview = context.commit_text_preview;
+    result.length = context.composition.length;
     result.cursor = context.composition.cursor_pos;
+    result.start = context.composition.sel_start;
+    result.end = context.composition.sel_end;
     result.highlight = context.menu.highlighted_candidate_index;
     result.page = context.menu.page_no;
     result.last_page = !!context.menu.is_last_page;
     for (int i = 0; i < context.menu.num_candidates; ++i) {
       const auto& candidate = context.menu.candidates[i];
       result.candidates.emplace_back(candidate.text ? candidate.text : "");
+      result.comments.emplace_back(candidate.comment ? candidate.comment : "");
+      if (RIME_STRUCT_HAS_MEMBER(context, context.select_labels) &&
+          context.select_labels)
+        result.labels.emplace_back(std::string(context.select_labels[i]));
+      else if (context.menu.select_keys)
+        result.labels.emplace_back(
+            static_cast<uint16_t>(context.menu.select_keys[i]));
+      else
+        result.labels.emplace_back(static_cast<uint16_t>('0' + (i + 1) % 10));
     }
     api->free_context(&context);
   }
   RIME_STRUCT(RimeStatus, status);
   if (api->get_status(id, &status)) {
+    result.has_status = true;
+    result.schema_id = status.schema_id ? status.schema_id : "";
+    result.schema_name = status.schema_name ? status.schema_name : "";
     result.ascii = !!status.is_ascii_mode;
     result.composing = !!status.is_composing;
+    result.disabled = !!status.is_disabled;
+    result.full_shape = !!status.is_full_shape;
+    result.simplified = !!status.is_simplified;
+    result.traditional = !!status.is_traditional;
+    result.ascii_punct = !!status.is_ascii_punct;
     api->free_status(&status);
   }
+  return result;
+}
+
+Snapshot ReadMigrated(const WeaselEngine* engine,
+                      RimeSessionId id,
+                      bool verify_bounds = true) {
+  Snapshot result;
+  result.has_commit =
+      weasel::engine::WithCommit(engine, id, [&](const auto& commit) {
+        if (commit.text)
+          result.commit = commit.text;
+      });
+  result.has_context =
+      weasel::engine::WithContext(engine, id, [&](const auto& context) {
+        if (context.preedit)
+          result.preedit = context.preedit;
+        if (context.commit_preview)
+          result.preview = context.commit_preview;
+        result.length = context.length;
+        result.cursor = context.cursor_pos;
+        result.start = context.sel_start;
+        result.end = context.sel_end;
+        result.highlight = context.highlighted;
+        result.page = context.page_no;
+        result.last_page = !!context.is_last_page;
+        for (size_t i = 0; i < context.num_candidates; ++i) {
+          WeaselCandidateView candidate{};
+          if (!weasel_engine_candidate_at(&context, i, &candidate)) {
+            ADD_FAILURE() << "Cannot read candidate " << i;
+            continue;
+          }
+          result.candidates.emplace_back(candidate.text ? candidate.text : "");
+          result.comments.emplace_back(candidate.comment ? candidate.comment
+                                                         : "");
+          if (candidate.label)
+            result.labels.emplace_back(std::string(candidate.label));
+          else
+            result.labels.emplace_back(candidate.label_unit);
+        }
+        if (verify_bounds) {
+          WeaselCandidateView invalid{};
+          EXPECT_FALSE(weasel_engine_candidate_at(
+              &context, context.num_candidates, &invalid));
+        }
+      });
+  result.has_status =
+      weasel::engine::WithStatus(engine, id, [&](const auto& status) {
+        result.schema_id = status.schema_id ? status.schema_id : "";
+        result.schema_name = status.schema_name ? status.schema_name : "";
+        result.ascii = !!status.ascii_mode;
+        result.composing = !!status.composing;
+        result.disabled = !!status.disabled;
+        result.full_shape = !!status.full_shape;
+        result.simplified = !!status.simplified;
+        result.traditional = !!status.traditional;
+        result.ascii_punct = !!status.ascii_punct;
+      });
   return result;
 }
 
@@ -190,13 +281,13 @@ sort: by_weight
     SCOPED_TRACE(testing::Message() << code << ":" << mask);
     EXPECT_EQ(LegacyProcess(api, legacy, code, mask),
               !!weasel_engine_process_key(engine.get(), migrated, code, mask));
-    EXPECT_EQ(Read(api, legacy), Read(api, migrated));
+    EXPECT_EQ(Read(api, legacy), ReadMigrated(engine.get(), migrated));
   }
 
   void InputYi() {
     Key('y');
     Key('i');
-    ASSERT_GE(Read(api, migrated).candidates.size(), 2u);
+    ASSERT_GE(ReadMigrated(engine.get(), migrated).candidates.size(), 2u);
   }
 
   RimeApi* api = nullptr;
@@ -211,28 +302,28 @@ TEST_F(EngineParity, KeysCandidatesCommitAndClear) {
   InputYi();
   EXPECT_EQ(!!api->highlight_candidate_on_current_page(legacy, 1),
             !!weasel_engine_highlight(engine.get(), migrated, 1));
-  EXPECT_EQ(Read(api, legacy), Read(api, migrated));
+  EXPECT_EQ(Read(api, legacy), ReadMigrated(engine.get(), migrated));
   EXPECT_EQ(!!api->change_page(legacy, False),
             !!weasel_engine_change_page(engine.get(), migrated, False));
-  EXPECT_EQ(Read(api, legacy), Read(api, migrated));
+  EXPECT_EQ(Read(api, legacy), ReadMigrated(engine.get(), migrated));
   EXPECT_EQ(!!api->change_page(legacy, True),
             !!weasel_engine_change_page(engine.get(), migrated, True));
-  EXPECT_EQ(Read(api, legacy), Read(api, migrated));
+  EXPECT_EQ(Read(api, legacy), ReadMigrated(engine.get(), migrated));
   EXPECT_EQ(!!api->select_candidate_on_current_page(legacy, 0),
             !!weasel_engine_select(engine.get(), migrated, 0));
   const auto a = Read(api, legacy);
-  const auto b = Read(api, migrated);
+  const auto b = ReadMigrated(engine.get(), migrated);
   EXPECT_EQ(a, b);
   EXPECT_FALSE(b.commit.empty());
   InputYi();
   EXPECT_EQ(!!api->commit_composition(legacy),
             !!weasel_engine_commit(engine.get(), migrated));
-  EXPECT_EQ(Read(api, legacy), Read(api, migrated));
+  EXPECT_EQ(Read(api, legacy), ReadMigrated(engine.get(), migrated));
   InputYi();
   api->clear_composition(legacy);
   weasel_engine_clear(engine.get(), migrated);
-  EXPECT_EQ(Read(api, legacy), Read(api, migrated));
-  EXPECT_FALSE(Read(api, migrated).composing);
+  EXPECT_EQ(Read(api, legacy), ReadMigrated(engine.get(), migrated));
+  EXPECT_FALSE(ReadMigrated(engine.get(), migrated).composing);
   for (auto code :
        {ibus::Escape, ibus::XK_c, ibus::XK_C, ibus::XK_bracketleft}) {
     for (auto mask : {0, 4, 1 << 14, (1 << 14) | 4}) {
@@ -291,7 +382,38 @@ TEST_F(EngineParity, TypingBenchmark) {
   }
   std::cout << "Real dictionary (yi + clear, minimum of five): native "
             << legacy_us << " us, Rust " << rust_us << " us per sequence\n";
-  EXPECT_EQ(Read(api, legacy), Read(api, migrated));
+  EXPECT_EQ(Read(api, legacy), ReadMigrated(engine.get(), migrated));
+}
+
+TEST_F(EngineParity, SnapshotBenchmark) {
+  InputYi();
+  constexpr int iterations = 10000;
+  auto run = [&](auto&& read) {
+    size_t checksum = 0;
+    const auto begin = std::chrono::steady_clock::now();
+    for (int i = 0; i < iterations; ++i)
+      checksum += read().candidates.size();
+    EXPECT_GT(checksum, 0u);
+    return std::chrono::duration<double, std::micro>(
+               std::chrono::steady_clock::now() - begin)
+               .count() /
+           iterations;
+  };
+  double native = 1e9, rust = 1e9;
+  auto old_read = [&] { return Read(api, legacy); };
+  auto new_read = [&] { return ReadMigrated(engine.get(), migrated, false); };
+  for (int i = 0; i < 5; ++i) {
+    if (i % 2 == 0) {
+      native = std::min(native, run(old_read));
+      rust = std::min(rust, run(new_read));
+    } else {
+      rust = std::min(rust, run(new_read));
+      native = std::min(native, run(old_read));
+    }
+  }
+  std::cout << "Snapshot (commit, context, status): native " << native
+            << " us, Rust " << rust << " us per read\n";
+  EXPECT_EQ(old_read(), new_read());
 }
 
 // A deterministic fake is also useful for all unhandled key branches.
@@ -356,6 +478,150 @@ TEST(EngineBridge, PreservesModifierBitsAndVimFallback) {
       }
     }
   }
+}
+
+// Explicit labels, signed single-byte keys and numeric fallback all retain
+// the legacy label semantics; resource destruction happens even on exception.
+struct SnapshotFake {
+  bool available = true;
+  int labels = 0;
+  int commits = 0, contexts = 0, statuses = 0;
+  int freed_commits = 0, freed_contexts = 0, freed_statuses = 0;
+};
+SnapshotFake snapshots;
+char fake_preedit[] = "a\xE4\xB8\xAD";
+char fake_preview[] = "preview";
+char fake_label[] = "\xE4\xB8\x80";
+char fake_key[] = {static_cast<char>(0xe9), 0};
+char fake_text[] = "candidate\\\t";
+char fake_comment[] = "comment\n";
+char fake_schema[] = "fixture";
+RimeCandidate fake_candidates[] = {
+    {fake_text, fake_comment, nullptr},
+    {fake_text, nullptr, nullptr},
+};
+char* fake_labels[] = {fake_label, nullptr};
+Bool FakeGetContext(RimeSessionId, RimeContext* context) {
+  ++snapshots.contexts;
+  EXPECT_EQ(context->data_size,
+            sizeof(RimeContext) - sizeof(context->data_size));
+  if (!snapshots.available)
+    return False;
+  context->composition.preedit = fake_preedit;
+  context->composition.length = 4;
+  context->composition.sel_start = 1;
+  context->composition.sel_end = 4;
+  context->composition.cursor_pos = 4;
+  context->commit_text_preview = fake_preview;
+  context->menu.page_size = 2;
+  context->menu.num_candidates = 2;
+  context->menu.candidates = fake_candidates;
+  context->menu.highlighted_candidate_index = 1;
+  context->menu.page_no = 3;
+  context->menu.is_last_page = True;
+  context->select_labels = snapshots.labels == 0 ? fake_labels : nullptr;
+  context->menu.select_keys = snapshots.labels < 2 ? fake_key : nullptr;
+  return True;
+}
+Bool FakeFreeContext(RimeContext*) {
+  ++snapshots.freed_contexts;
+  return True;
+}
+Bool FakeGetCommit(RimeSessionId, RimeCommit* commit) {
+  ++snapshots.commits;
+  EXPECT_EQ(commit->data_size, sizeof(RimeCommit) - sizeof(commit->data_size));
+  if (!snapshots.available)
+    return False;
+  commit->text = fake_text;
+  return True;
+}
+Bool FakeFreeCommit(RimeCommit*) {
+  ++snapshots.freed_commits;
+  return True;
+}
+Bool FakeGetStatus(RimeSessionId, RimeStatus* status) {
+  ++snapshots.statuses;
+  EXPECT_EQ(status->data_size, sizeof(RimeStatus) - sizeof(status->data_size));
+  if (!snapshots.available)
+    return False;
+  status->schema_id = fake_schema;
+  status->schema_name = fake_schema;
+  status->is_ascii_mode = True;
+  status->is_composing = True;
+  status->is_simplified = True;
+  status->is_ascii_punct = True;
+  return True;
+}
+Bool FakeFreeStatus(RimeStatus*) {
+  ++snapshots.freed_statuses;
+  return True;
+}
+
+TEST(EngineBridge, SnapshotLabelsAndOwnership) {
+  RimeApi api = *rime_get_api();
+  api.get_context = FakeGetContext;
+  api.free_context = FakeFreeContext;
+  api.get_commit = FakeGetCommit;
+  api.free_commit = FakeFreeCommit;
+  api.get_status = FakeGetStatus;
+  api.free_status = FakeFreeStatus;
+  EnginePtr engine{weasel_engine_new(&api), weasel_engine_free};
+  ASSERT_NE(engine, nullptr);
+  snapshots = {};
+  for (int labels = 0; labels < 3; ++labels) {
+    snapshots.labels = labels;
+    const auto snapshot = ReadMigrated(engine.get(), 1);
+    EXPECT_TRUE(snapshot.has_context);
+    EXPECT_EQ(snapshot.preedit, fake_preedit);
+    EXPECT_EQ(snapshot.preview, fake_preview);
+    EXPECT_EQ(snapshot.start, 1);
+    EXPECT_EQ(snapshot.end, 4);
+    EXPECT_EQ(snapshot.cursor, 4);
+    EXPECT_EQ(snapshot.highlight, 1);
+    EXPECT_EQ(snapshot.page, 3);
+    EXPECT_TRUE(snapshot.last_page);
+    EXPECT_EQ(snapshot.commit, fake_text);
+    EXPECT_EQ(snapshot.schema_id, fake_schema);
+    EXPECT_TRUE(snapshot.ascii && snapshot.composing && snapshot.simplified &&
+                snapshot.ascii_punct);
+    EXPECT_FALSE(snapshot.disabled || snapshot.full_shape ||
+                 snapshot.traditional);
+    ASSERT_EQ(snapshot.labels.size(), 2u);
+    if (labels == 0)
+      EXPECT_EQ(std::get<std::string>(snapshot.labels[0]), fake_label);
+    else
+      EXPECT_EQ(
+          std::get<uint16_t>(snapshot.labels[0]),
+          labels == 1 ? static_cast<uint16_t>(fake_key[0]) : uint16_t('1'));
+    EXPECT_EQ(std::get<uint16_t>(snapshot.labels[1]), uint16_t('2'));
+    EXPECT_EQ(snapshots.contexts, snapshots.freed_contexts);
+    EXPECT_EQ(snapshots.commits, snapshots.freed_commits);
+    EXPECT_EQ(snapshots.statuses, snapshots.freed_statuses);
+  }
+  EXPECT_THROW(weasel::engine::WithContext(
+                   engine.get(), 1,
+                   [](const auto&) { throw std::runtime_error("visitor"); }),
+               std::runtime_error);
+  EXPECT_THROW(weasel::engine::WithCommit(
+                   engine.get(), 1,
+                   [](const auto&) { throw std::runtime_error("visitor"); }),
+               std::runtime_error);
+  EXPECT_THROW(weasel::engine::WithStatus(
+                   engine.get(), 1,
+                   [](const auto&) { throw std::runtime_error("visitor"); }),
+               std::runtime_error);
+  EXPECT_EQ(snapshots.freed_contexts, 4);
+  EXPECT_EQ(snapshots.freed_commits, 4);
+  EXPECT_EQ(snapshots.freed_statuses, 4);
+  snapshots.available = false;
+  const auto absent = ReadMigrated(engine.get(), 1);
+  EXPECT_FALSE(absent.has_context || absent.has_commit || absent.has_status);
+  EXPECT_EQ(snapshots.freed_contexts, 4);
+  EXPECT_EQ(snapshots.freed_commits, 4);
+  EXPECT_EQ(snapshots.freed_statuses, 4);
+  // A missing visitor must not consume a pending commit.
+  EXPECT_FALSE(weasel_engine_visit_commit(engine.get(), 1, nullptr, nullptr));
+  EXPECT_EQ(snapshots.commits, 5);
 }
 
 // No librime work in this benchmark: measure only dispatch overhead in the

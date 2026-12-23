@@ -48,6 +48,8 @@ individual test cases and timing output.
 Use `xmake run test_common --gtest_filter=Text.*` to filter within a suite.
 Run `xmake test test_engine/native` to compare the Rust session adapter against
 the original native librime calls using a disposable dictionary and all modifier masks.
+It also compares status, composition, commits, candidate labels and snapshot ownership,
+including resource release when a native visitor throws.
 To configure without the GoogleTest targets or dependency, pass `--tests=n`.
 The system palette screenshot test is manual: pass an existing output directory
 to `xmake run TestSystemTheme <directory>`. It is skipped in automated CI.

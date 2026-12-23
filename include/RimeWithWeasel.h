@@ -25,11 +25,14 @@ typedef std::map<std::string, AppOptions, CaseInsensitiveCompare>
     AppOptionsByAppName;
 
 struct SessionStatus {
-  SessionStatus() : style(weasel::UIStyle()), __synced(false), session_id(0) {
-    RIME_STRUCT(RimeStatus, status);
-  }
+  SessionStatus()
+      : style(weasel::UIStyle()),
+        ascii_mode(false),
+        __synced(false),
+        session_id(0) {}
   weasel::UIStyle style;
-  RimeStatus status;
+  // Only the previously observed ASCII flag is needed between requests.
+  bool ascii_mode;
   bool __synced;
   RimeSessionId session_id;
 };
@@ -84,7 +87,8 @@ class RimeWithWeaselHandler : public weasel::RequestHandler {
   bool _ShowMessage(weasel::Context& ctx, weasel::Status& status);
   bool _Respond(WeaselSessionId ipc_id, EatLine eat);
   void _ReadClientInfo(WeaselSessionId ipc_id, LPWSTR buffer);
-  void _GetCandidateInfo(weasel::CandidateInfo& cinfo, RimeContext& ctx);
+  void _GetCandidateInfo(weasel::CandidateInfo& cinfo,
+                         const WeaselContextView& ctx);
   void _GetStatus(weasel::Status& stat,
                   WeaselSessionId ipc_id,
                   weasel::Context& ctx);

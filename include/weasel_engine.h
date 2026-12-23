@@ -36,3 +36,47 @@ int weasel_engine_process_key(const WeaselEngine* engine,
                               uint16_t code,
                               uint16_t modifiers);
 }
+
+// These views borrow Rust-owned snapshots only for the duration of a visitor.
+// The candidate accessor is valid exclusively inside the context visitor.
+struct WeaselCommitView {
+  const char* text;
+};
+struct WeaselStatusView {
+  const char* schema_id;
+  const char* schema_name;
+  int ascii_mode, composing, disabled, full_shape;
+  int simplified, traditional, ascii_punct;
+};
+struct WeaselContextView {
+  const char* preedit;
+  const char* commit_preview;
+  int length, cursor_pos, sel_start, sel_end;
+  size_t num_candidates;
+  int page_no, highlighted, is_last_page;
+  const void* snapshot;
+};
+struct WeaselCandidateView {
+  const char* text;
+  const char* comment;
+  const char* label;
+  uint16_t label_unit;
+};
+
+extern "C" {
+int weasel_engine_visit_commit(const WeaselEngine*,
+                               RimeSessionId,
+                               void*,
+                               void (*)(void*, const WeaselCommitView*));
+int weasel_engine_visit_status(const WeaselEngine*,
+                               RimeSessionId,
+                               void*,
+                               void (*)(void*, const WeaselStatusView*));
+int weasel_engine_visit_context(const WeaselEngine*,
+                                RimeSessionId,
+                                void*,
+                                void (*)(void*, const WeaselContextView*));
+int weasel_engine_candidate_at(const WeaselContextView*,
+                               size_t,
+                               WeaselCandidateView*);
+}
