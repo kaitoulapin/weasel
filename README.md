@@ -23,6 +23,8 @@
 
 本分支的安裝程序最低要求為 x64 Windows 10 1903（Build 18362）。Windows 10 的完整運行相容性仍需實機驗證；目前已在 Windows 11 上測試。
 
+另提供免安裝器的 [7z 便攜版](docs/portable.md)，仍需註冊 Windows 輸入法。
+
 源碼倉庫文檔：[構建與打包](docs/install.md)、[配置命令行](docs/config-cli.md)、[配置界面](docs/config-ui.md)、[系統配色](docs/system-theme-colors.md)。
 
 初次安裝時，安裝程序將顯示「安裝選項」對話框。

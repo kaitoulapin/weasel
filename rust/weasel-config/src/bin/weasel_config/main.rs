@@ -5,6 +5,7 @@ mod dictionary;
 mod folders;
 mod maintenance;
 mod output;
+mod portable;
 mod preferences;
 mod profile;
 mod scheme;

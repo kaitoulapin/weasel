@@ -4,28 +4,14 @@ task("installer")
     import("core.base.option")
     local root = os.projectdir()
     import("version", {rootdir = path.join(root, "xmake", "version")})
-    import("install_data", {rootdir = path.join(root, "xmake", "install")})
-    import("plum_release", {rootdir = path.join(root, "xmake", "packages")})
 
     import("tools", {rootdir = path.join(root, "xmake", "install")})
     local iscc = tools.iscc(option.get("iscc"))
     -- 7-Zip is a build tool only, never a bundled runtime dependency.
     local sevenzip = tools.sevenzip(option.get("sevenzip"))
 
-    local function xmake(args)
-      -- An explicit BOOST_ROOT is valid for a single architecture only.
-      os.execv(os.programfile(), args, {curdir = root, envs = {BOOST_ROOT = ""}})
-    end
-    local function build(arch, target)
-      print("Configuring Weasel for " .. arch)
-      xmake({"f", "-p", "windows", "-a", arch, "-m", "release", "--toolchain=msvc", "-y"})
-      print("Building Weasel for " .. arch)
-      xmake(target and {"build", target} or {"build"})
-    end
-
-    -- x86 TSF is still needed by 32-bit applications.
-    build("x86", "WeaselTSF")
-    build("x64")
+    import("payload", {rootdir = path.join(root, "xmake", "install")})
+    payload.build(root)
 
     local vars = {}
     for _, define in ipairs(version.defines(root)) do
@@ -47,28 +33,11 @@ task("installer")
       function()
         print("Staging installer files")
         local function copy(relative)
-          local src, dst = path.join(output, relative), path.join(dest, relative)
-          assert(os.isfile(src), "missing installer input: " .. src)
-          os.mkdir(path.directory(dst))
-          os.cp(src, dst)
+          payload.copy(output, dest, relative)
         end
-        for _, file in ipairs({"install.iss", "install-path.iss",
-          "COPYING-WinSparkle.txt",
-          "COPYING-WinSparkle-expat.txt", "COPYING-WIL.txt", "data/weasel.yaml",
-          "weasel.dll", "weaselx64.dll", "weasel-config-ui.exe"}) do
-          copy(file)
-        end
-        for _, file in ipairs({"WeaselServer.exe", "weasel-config.exe", "rime.dll", "WinSparkle.dll"}) do
-          copy(file)
-        end
-        os.cp(path.join(output, "data", "opencc"), path.join(dest, "data"))
-        assert(os.isfile(path.join(dest, "data", "opencc", "s2t.json")), "missing OpenCC data")
-        print("Staging bundled input schemes")
-        install_data.stage(path.join(root, "build", "installer-sources"), dest)
-        print("Staging plum-rs")
-        plum_release.stage_one(path.join(root, "build", "installer-sources"), dest, "x64")
-        os.cp(path.join(root, "LICENSE.txt"), dest)
-        os.cp(path.join(root, "README.md"), path.join(dest, "README.txt"))
+        payload.stage(root, dest)
+        copy("install.iss")
+        copy("install-path.iss")
         os.mkdir(path.join(staging, "resource"))
         os.cp(path.join(root, "resource", "weasel.ico"), path.join(staging, "resource"))
         -- Use pre-rendered shortcut icons, without adding an image tool dependency.

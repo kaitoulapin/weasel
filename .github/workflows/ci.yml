@@ -39,6 +39,9 @@ jobs:
       - name: Build installer and debug symbols
         shell: pwsh
         run: xmake installer
+      - name: Build portable archive
+        shell: pwsh
+        run: xmake portable
       - name: Test response parser
         shell: pwsh
         run: |
@@ -78,6 +81,7 @@ jobs:
           path: |
             output/archives/weasel-*-installer.exe
             output/archives/weasel-*-symbols.7z
+            output/archives/weasel-*-portable-x64.7z
 
   build-x86:
     name: Windows x86 (cross build)
@@ -211,6 +215,7 @@ jobs:
             mkdir nightly
             cp artifacts/weasel-*-installer.exe nightly/weasel-latest-installer.exe
             cp artifacts/weasel-*-symbols.7z nightly/debug_symbols.7z
+            cp artifacts/weasel-*-portable-x64.7z nightly/weasel-latest-portable-x64.7z
             if gh release view latest >/dev/null 2>&1; then
               git push --force origin HEAD:refs/tags/latest
               gh release upload latest nightly/* --clobber

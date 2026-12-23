@@ -3,7 +3,7 @@
 use clap::Subcommand;
 use weasel_config::language_profile;
 
-use super::{Result, profile::ProfileLanguage};
+use super::{Result, portable, profile::ProfileLanguage};
 
 #[derive(Subcommand)]
 pub(super) enum SetupCommand {
@@ -14,6 +14,13 @@ pub(super) enum SetupCommand {
     },
     /// Unregister the text service and remove its system DLLs.
     Uninstall,
+    /// Register this extracted copy and use its adjacent userdata directory.
+    PortableInstall {
+        #[arg(long, value_enum)]
+        language: Option<ProfileLanguage>,
+    },
+    /// Unregister this extracted copy, retaining its user data.
+    PortableUninstall,
 }
 
 unsafe extern "C" {
@@ -55,6 +62,16 @@ impl ProfileLanguage {
     }
 }
 
+/// Keep portable deployment and server startup in an ordinary user process.
+pub(super) fn require_ordinary_user() -> Result<()> {
+    // SAFETY: the native function checks token membership without retaining handles.
+    match unsafe { weasel_setup_is_admin() } {
+        0 => Ok(()),
+        1 => Err("run the portable script without administrator rights; setup requests elevation when needed".into()),
+        _ => Err("could not determine the current token".into()),
+    }
+}
+
 impl SetupCommand {
     fn elevated_arguments(&self) -> String {
         match self {
@@ -65,10 +82,18 @@ impl SetupCommand {
                 )
             }
             Self::Uninstall => "setup --elevated uninstall".into(),
+            Self::PortableInstall { .. } | Self::PortableUninstall => {
+                unreachable!("portable orchestration stays in the original user process")
+            }
         }
     }
 
     pub(super) fn execute(&self, elevated: bool) -> Result<i32> {
+        match self {
+            Self::PortableInstall { language } => return portable::install(*language, elevated),
+            Self::PortableUninstall => return portable::uninstall(elevated),
+            _ => {}
+        }
         if let Self::Install { language } = self {
             language_profile::validate_setup_profile((*language).into())?;
         }
@@ -117,6 +142,9 @@ impl SetupCommand {
                 };
                 cleanup?;
                 code
+            }
+            Self::PortableInstall { .. } | Self::PortableUninstall => {
+                unreachable!("portable commands are dispatched above")
             }
         };
         if code != 0 {
