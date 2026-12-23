@@ -49,6 +49,12 @@ impl<'api> SessionEngine<'api> {
         self.api
     }
 
+    pub(crate) fn runtime(&self) -> rime_api::RuntimeRef<'_> {
+        // SAFETY: SessionEngine's constructor requires the native host to
+        // retain the runtime and serialize all accesses and transitions.
+        unsafe { rime_api::RuntimeRef::from_api(self.api) }
+    }
+
     pub fn create(&self) -> RimeSessionId {
         // SAFETY: the runtime owner guarantees the lifetime and serialized access;
         // required function slots were checked when constructing this adapter.

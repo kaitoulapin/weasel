@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <weasel_engine.h>
 #include <weasel_engine_snapshot.h>
+#include <weasel_engine_config.h>
 #include <KeyEvent.h>
 #include <algorithm>
 #include <chrono>
@@ -195,6 +196,16 @@ schema_list:
   - schema: fixture
 menu:
   page_size: 3
+fixture:
+  enabled: true
+  number: -42
+  text: "fixture value long enough"
+  empty: ""
+  empty_map: {}
+  nested:
+    alpha: true
+    beta: false
+  items: [one, two]
 ascii_composer:
   switch_key:
     Shift_L: noop
@@ -339,6 +350,133 @@ TEST_F(EngineParity, KeysCandidatesCommitAndClear) {
   EXPECT_TRUE(weasel_engine_destroy(engine.get(), migrated));
   EXPECT_FALSE(weasel_engine_find(engine.get(), migrated));
   migrated = 0;
+}
+
+TEST_F(EngineParity, ConfigAndPropertyParity) {
+  auto config = weasel::engine::OpenConfig(engine.get(), "default");
+  ASSERT_NE(config, nullptr);
+  RimeConfig native{};
+  ASSERT_TRUE(api->config_open("default", &native));
+  struct NativeClose {
+    RimeApi* api;
+    RimeConfig* config;
+    ~NativeClose() { api->config_close(config); }
+  } close{api, &native};
+  for (auto key : {"fixture/enabled", "fixture/missing", "fixture/text"}) {
+    Bool expected = false, actual = false;
+    EXPECT_EQ(!!api->config_get_bool(&native, key, &expected),
+              !!weasel_engine_config_bool(config.get(), key, &actual));
+    EXPECT_EQ(expected, actual);
+  }
+  for (auto key : {"fixture/number", "fixture/missing", "fixture/text"}) {
+    int expected = 123, actual = 123;
+    EXPECT_EQ(!!api->config_get_int(&native, key, &expected),
+              !!weasel_engine_config_int(config.get(), key, &actual));
+    EXPECT_EQ(expected, actual);
+  }
+  for (auto key : {"fixture/text", "fixture/empty", "fixture/missing"}) {
+    char expected[8] = "old", actual[8] = "old";
+    EXPECT_EQ(!!api->config_get_string(&native, key, expected, 7),
+              !!weasel_engine_config_string(config.get(), key, actual, 7));
+    EXPECT_EQ(std::string_view(expected, 8), std::string_view(actual, 8));
+  }
+  for (const bool list : {false, true}) {
+    const char* path = list ? "fixture/items" : "fixture/nested";
+    std::vector<std::pair<std::string, std::string>> old_entries, new_entries;
+    RimeConfigIterator iter{};
+    ASSERT_TRUE(list ? api->config_begin_list(&iter, &native, path)
+                     : api->config_begin_map(&iter, &native, path));
+    while (api->config_next(&iter))
+      old_entries.emplace_back(iter.key, iter.path);
+    api->config_end(&iter);
+    ASSERT_TRUE(weasel::engine::ForEachEntry(
+        config.get(), path, list, [&](const char* key, const char* child) {
+          new_entries.emplace_back(key ? key : "", child);
+          // Nested reads are part of the Server's per-app options behavior.
+          char expected[128]{}, actual[128]{};
+          EXPECT_EQ(!!api->config_get_string(&native, child, expected,
+                                             sizeof(expected)),
+                    !!weasel_engine_config_string(config.get(), child, actual,
+                                                  sizeof(actual)));
+          EXPECT_STREQ(expected, actual);
+        }));
+    EXPECT_EQ(old_entries, new_entries);
+  }
+  EXPECT_TRUE(weasel_engine_config_is_map(config.get(), "fixture/empty_map"));
+  EXPECT_FALSE(weasel_engine_config_is_map(config.get(), "fixture/missing"));
+  EXPECT_THROW(
+      weasel::engine::ForEachEntry(config.get(), "fixture/nested", false,
+                                   [](const char*, const char*) {
+                                     throw std::runtime_error("nested visitor");
+                                   }),
+      std::runtime_error);
+  // The legacy native style resolver borrows the same open Config, without
+  // taking its ownership.
+  char theme[256]{};
+  RimeConfig* raw = weasel_engine_config_raw(config.get());
+  ASSERT_NE(raw, nullptr);
+  EXPECT_TRUE(
+      api->config_get_string(raw, "fixture/text", theme, sizeof(theme)));
+  EXPECT_STREQ(theme, "fixture value long enough");
+  auto schema = weasel::engine::OpenSchema(engine.get(), "fixture");
+  ASSERT_NE(schema, nullptr);
+  int inline_value = -1;
+  EXPECT_FALSE(weasel_engine_config_int(schema.get(), "style/not_present",
+                                        &inline_value));
+  EXPECT_EQ(inline_value, -1);
+
+  const std::string long_name(300, 'x');
+  for (auto value : {"explorer.exe", long_name.c_str(), "", "other.exe"}) {
+    api->set_property(legacy, "client_app", value);
+    weasel_engine_set_property(engine.get(), migrated, "client_app", value);
+    for (size_t cap : {49u, 255u}) {
+      char expected[256] = "old", actual[256] = "old";
+      EXPECT_EQ(!!api->get_property(legacy, "client_app", expected, cap),
+                !!weasel_engine_get_property(engine.get(), migrated,
+                                             "client_app", actual, cap));
+      EXPECT_EQ(std::string_view(expected, sizeof(expected)),
+                std::string_view(actual, sizeof(actual)));
+    }
+  }
+}
+
+TEST_F(EngineParity, PropertyLookupBenchmark) {
+  api->set_property(legacy, "client_app", "explorer.exe");
+  weasel_engine_set_property(engine.get(), migrated, "client_app",
+                             "explorer.exe");
+  constexpr int iterations = 100000;
+  auto run = [&](auto&& get) {
+    size_t total = 0;
+    const auto begin = std::chrono::steady_clock::now();
+    for (int i = 0; i < iterations; ++i) {
+      char buffer[256]{};
+      total += get(buffer) ? buffer[0] : 0;
+    }
+    EXPECT_EQ(total, size_t(iterations * 'e'));
+    return std::chrono::duration<double, std::nano>(
+               std::chrono::steady_clock::now() - begin)
+               .count() /
+           iterations;
+  };
+  double native = 1e9, rust = 1e9;
+  auto old_read = [&](char* out) {
+    return api->get_property(legacy, "client_app", out, 255);
+  };
+  auto new_read = [&](char* out) {
+    return weasel_engine_get_property(engine.get(), migrated, "client_app", out,
+                                      255);
+  };
+  for (int i = 0; i < 5; ++i) {
+    if (i % 2 == 0) {
+      native = std::min(native, run(old_read));
+      rust = std::min(rust, run(new_read));
+    } else {
+      rust = std::min(rust, run(new_read));
+      native = std::min(native, run(old_read));
+    }
+  }
+  std::cout << "Session property lookup: native " << native << " ns, Rust "
+            << rust << " ns per read\n";
 }
 
 // This benchmark exercises the actual fixture dictionary, not just the FFI.
@@ -622,6 +760,84 @@ TEST(EngineBridge, SnapshotLabelsAndOwnership) {
   // A missing visitor must not consume a pending commit.
   EXPECT_FALSE(weasel_engine_visit_commit(engine.get(), 1, nullptr, nullptr));
   EXPECT_EQ(snapshots.commits, 5);
+}
+
+struct ConfigFake {
+  int opened = 0, closed = 0;
+  int begun = 0, ended = 0, advanced = 0;
+  bool present = true;
+};
+ConfigFake config_fake;
+
+Bool FakeOpenConfig(const char*, RimeConfig* config) {
+  ++config_fake.opened;
+  if (!config_fake.present)
+    return False;
+  config->ptr = &config_fake;
+  return True;
+}
+Bool FakeCloseConfig(RimeConfig* config) {
+  EXPECT_EQ(config->ptr, &config_fake);
+  config->ptr = nullptr;
+  ++config_fake.closed;
+  return True;
+}
+Bool FakeBeginMap(RimeConfigIterator* iter, RimeConfig* config, const char*) {
+  EXPECT_EQ(config->ptr, &config_fake);
+  ++config_fake.begun;
+  iter->map = &config_fake;
+  iter->index = -1;
+  return True;
+}
+Bool FakeNextConfig(RimeConfigIterator* iter) {
+  ++config_fake.advanced;
+  if (++iter->index != 0)
+    return False;
+  iter->key = "item";
+  iter->path = "map/item";
+  return True;
+}
+void FakeEndConfig(RimeConfigIterator* iter) {
+  EXPECT_EQ(iter->map, &config_fake);
+  ++config_fake.ended;
+  iter->map = nullptr;
+}
+
+TEST(EngineBridge, ConfigOwnershipAndVisitorException) {
+  RimeApi api = *rime_get_api();
+  api.config_open = FakeOpenConfig;
+  api.config_close = FakeCloseConfig;
+  api.config_begin_map = FakeBeginMap;
+  api.config_next = FakeNextConfig;
+  api.config_end = FakeEndConfig;
+  EnginePtr engine{weasel_engine_new(&api), weasel_engine_free};
+  ASSERT_NE(engine, nullptr);
+  config_fake = {};
+  {
+    auto config = weasel::engine::OpenConfig(engine.get(), "fixture");
+    ASSERT_NE(config, nullptr);
+    EXPECT_EQ(config_fake.opened, 1);
+    EXPECT_EQ(config_fake.closed, 0);
+    EXPECT_THROW(weasel::engine::ForEachEntry(
+                     config.get(), "map", false,
+                     [](const char* key, const char* path) {
+                       EXPECT_STREQ(key, "item");
+                       EXPECT_STREQ(path, "map/item");
+                       // Rust copied entries and finished the iterator before
+                       // calling us.
+                       EXPECT_EQ(config_fake.ended, 1);
+                       throw std::runtime_error("config visitor");
+                     }),
+                 std::runtime_error);
+    EXPECT_EQ(config_fake.begun, 1);
+    EXPECT_EQ(config_fake.ended, 1);
+    EXPECT_EQ(config_fake.closed, 0);
+  }
+  EXPECT_EQ(config_fake.closed, 1);
+  config_fake.present = false;
+  EXPECT_FALSE(weasel::engine::OpenConfig(engine.get(), "absent"));
+  EXPECT_EQ(config_fake.opened, 2);
+  EXPECT_EQ(config_fake.closed, 1);
 }
 
 // No librime work in this benchmark: measure only dispatch overhead in the

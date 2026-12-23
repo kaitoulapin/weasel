@@ -5632,6 +5632,7 @@ name = "weasel-engine"
 version = "0.18.0"
 dependencies = [
  "librime-sys-xbuild",
+ "rime-api-xbuild",
  "weasel-core",
 ]
 

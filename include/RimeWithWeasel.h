@@ -6,6 +6,7 @@
 #include <mutex>
 #include <memory>
 #include <weasel_engine.h>
+#include <weasel_engine_config.h>
 
 #include <rime_api.h>
 
@@ -93,7 +94,8 @@ class RimeWithWeaselHandler : public weasel::RequestHandler {
                   WeaselSessionId ipc_id,
                   weasel::Context& ctx);
   void _GetContext(weasel::Context& ctx, RimeSessionId session_id);
-  void _UpdateShowNotifications(RimeConfig* config, bool initialize = false);
+  void _UpdateShowNotifications(const WeaselConfig* config,
+                                bool initialize = false);
 
   void _UpdateInlinePreeditStatus(WeaselSessionId ipc_id);
 

@@ -9,4 +9,5 @@ crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 librime-sys = { version = "=0.5.0-xbuild.5", package = "librime-sys-xbuild" }
+rime-api = { version = "=0.15.1", package = "rime-api-xbuild" }
 weasel-core = { path = "../weasel-core", features = ["native-localization"] }
