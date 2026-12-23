@@ -105,6 +105,12 @@ Supporting scripts are grouped by responsibility under `xmake/`:
 The top-level `installer/` contains the Inno Setup source files, separate from
 generated binaries and archives under `output/`.
 
+The top-level `native/` contains private C++ bridges linked into Rust targets:
+`native/config/` handles system registration and portable setup;
+`native/config_ui/` handles the candidate preview and desktop color picker.
+Rust sources remain under `rust/`. Xmake owns native compilation and Cargo links
+the resulting static archives.
+
 ## Portable archive
 
 ```powershell
