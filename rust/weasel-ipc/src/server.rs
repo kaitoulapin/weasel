@@ -1,29 +1,25 @@
 //! Windows message-mode pipe listener. The native UI host signals Rust
 //! cancellation and continues pumping sent window messages while joining this call.
 
-mod overlapped;
 mod security;
 
 use std::io;
-use std::os::windows::io::{AsHandle, AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle};
-use std::ptr::null_mut;
+use std::os::windows::io::{AsHandle, BorrowedHandle, FromRawHandle, OwnedHandle};
 use std::thread;
 
-use windows_sys::Win32::Foundation::{ERROR_PIPE_CONNECTED, INVALID_HANDLE_VALUE};
-use windows_sys::Win32::Storage::FileSystem::{
-    FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
-};
+use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX};
 use windows_sys::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_MESSAGE, PIPE_TYPE_MESSAGE,
-    PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+    CreateNamedPipeW, PIPE_READMODE_MESSAGE, PIPE_TYPE_MESSAGE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
 };
+use windows_sys::Win32::System::Threading::INFINITE;
 
+pub use crate::overlapped::Cancellation;
+use crate::overlapped::{OverlappedIo, SignalOnDrop, aborted};
 use crate::{
     MAX_BODY_BYTES, MAX_FRAME_BYTES, REPLY_HEADER_BYTES, REQUEST_HEADER_BYTES, ReplyHeader,
     RequestFrame, frame::append_utf16,
 };
-pub use overlapped::Cancellation;
-use overlapped::{OverlappedIo, SignalOnDrop, aborted};
 use security::PipeSecurity;
 
 const RETRY_MILLIS: u32 = 50;
@@ -55,20 +51,8 @@ impl ReplyWriter<'_> {
     pub fn send(&mut self, header: ReplyHeader) -> io::Result<()> {
         self.buffer[..REPLY_HEADER_BYTES].copy_from_slice(&header.encode());
         let bytes = self.buffer.as_slice();
-        // SAFETY: the buffer and pipe remain borrowed through completion
-        // or cancellation; the worker is the only user of this I/O event.
-        let written = unsafe {
-            self.io.run(self.pipe, self.stop, |operation| {
-                WriteFile(
-                    self.pipe.as_raw_handle(),
-                    bytes.as_ptr(),
-                    bytes.len() as u32,
-                    null_mut(),
-                    operation,
-                )
-            })
-        }?;
-        if written as usize != bytes.len() {
+        let written = self.io.write(self.pipe, self.stop, bytes, INFINITE)?;
+        if written != bytes.len() {
             return Err(io::ErrorKind::WriteZero.into());
         }
         self.buffer.truncate(REPLY_HEADER_BYTES);
@@ -104,18 +88,8 @@ fn accept(
     }
     // SAFETY: successful CreateNamedPipeW returns exclusive ownership.
     let pipe = unsafe { OwnedHandle::from_raw_handle(raw) };
-    // SAFETY: no buffers; the borrowed pipe remains live through completion.
-    let result = unsafe {
-        io.run(pipe.as_handle(), stop, |operation| {
-            ConnectNamedPipe(raw, operation)
-        })
-    };
-    match result {
-        Ok(_) => Ok(pipe),
-        // A client can connect between CreateNamedPipe and ConnectNamedPipe.
-        Err(error) if error.raw_os_error() == Some(ERROR_PIPE_CONNECTED as i32) => Ok(pipe),
-        Err(error) => Err(error),
-    }
+    io.connect(pipe.as_handle(), stop)?;
+    Ok(pipe)
 }
 
 fn serve(
@@ -129,25 +103,11 @@ fn serve(
     let mut input = vec![0; REQUEST_HEADER_BYTES + MAX_BODY_BYTES];
     let mut output = vec![0; REPLY_HEADER_BYTES];
     while !stop.requested() {
-        // SAFETY: this exclusive buffer and pipe stay live until the read
-        // completes or is cancelled and drained.
-        let count = unsafe {
-            io.run(pipe.as_handle(), stop, |operation| {
-                ReadFile(
-                    pipe.as_raw_handle(),
-                    input.as_mut_ptr(),
-                    input.len() as u32,
-                    null_mut(),
-                    operation,
-                )
-            })
-        }?;
+        let count = io.read(pipe.as_handle(), stop, &mut input, INFINITE)?;
         if stop.requested() {
             return Err(aborted());
         }
-        let bytes = input
-            .get(..count as usize)
-            .ok_or(io::ErrorKind::InvalidData)?;
+        let bytes = input.get(..count).ok_or(io::ErrorKind::InvalidData)?;
         let frame = RequestFrame::decode(bytes)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         output.truncate(REPLY_HEADER_BYTES);

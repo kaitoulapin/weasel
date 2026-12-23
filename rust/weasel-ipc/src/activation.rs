@@ -1,8 +1,9 @@
 //! Single-instance election and one-byte, session-local page activation IPC.
 use std::{
     io,
-    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    os::windows::io::{AsHandle, AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle},
     ptr::null,
+    sync::Arc,
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
@@ -10,29 +11,27 @@ use std::{
 use async_channel::{Receiver, Sender};
 use windows_sys::Win32::{
     Foundation::{
-        ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_FILE_NOT_FOUND, ERROR_IO_PENDING,
-        ERROR_MORE_DATA, ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GENERIC_READ,
-        GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+        ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA,
+        ERROR_NO_DATA, ERROR_OPERATION_ABORTED, ERROR_PIPE_BUSY, GENERIC_READ, GENERIC_WRITE,
+        INVALID_HANDLE_VALUE,
     },
     Storage::FileSystem::{
         CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, OPEN_EXISTING,
-        PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
+        PIPE_ACCESS_DUPLEX,
     },
     System::{
-        IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED},
         Pipes::{
-            ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientSessionId,
+            CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientSessionId,
             GetNamedPipeServerProcessId, PIPE_READMODE_MESSAGE, PIPE_REJECT_REMOTE_CLIENTS,
             PIPE_TYPE_MESSAGE, PIPE_WAIT,
         },
         RemoteDesktop::ProcessIdToSessionId,
-        Threading::{
-            CreateEventW, GetCurrentProcessId, INFINITE, ResetEvent, SetEvent,
-            WaitForMultipleObjects, WaitForSingleObject,
-        },
+        Threading::GetCurrentProcessId,
     },
     UI::WindowsAndMessaging::AllowSetForegroundWindow,
 };
+
+use crate::overlapped::{Cancellation, OverlappedIo};
 
 pub enum Start<T> {
     Primary(Primary, Receiver<T>),
@@ -42,14 +41,15 @@ pub enum Start<T> {
 /// The listener's pipe remains alive until this guard is dropped, including
 /// if the worker has already returned an error.
 pub struct Primary {
-    stop: OwnedHandle,
-    worker: Option<JoinHandle<OwnedHandle>>,
+    stop: Arc<Cancellation>,
+    worker: Option<JoinHandle<()>>,
+    // Keep election ownership independently of worker panics/errors.
+    _pipe: OwnedHandle,
 }
 
 impl Drop for Primary {
     fn drop(&mut self) {
-        // SAFETY: the event remains owned until the worker exits.
-        unsafe { SetEvent(self.stop.as_raw_handle()) };
+        self.stop.signal();
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
@@ -97,21 +97,22 @@ pub fn start_at<T: Send + 'static>(
         if pipe != INVALID_HANDLE_VALUE {
             // SAFETY: this is the newly created unique handle.
             let pipe = unsafe { OwnedHandle::from_raw_handle(pipe) };
-            let stop = event()?;
-            let worker_stop = stop.try_clone()?;
+            let stop = Arc::new(Cancellation::new()?);
+            let worker_stop = Arc::clone(&stop);
+            let worker_pipe = pipe.try_clone()?;
             let (sender, receiver) = async_channel::unbounded();
             let worker = thread::Builder::new()
                 .name("weasel-config-launch".into())
                 .spawn(move || {
-                    if let Err(error) = serve(&pipe, &worker_stop, session, sender, decode) {
+                    if let Err(error) = serve(&worker_pipe, &worker_stop, session, sender, decode) {
                         eprintln!("weasel-config-ui: activation listener: {error}");
                     }
-                    pipe
                 })?;
             return Ok(Start::Primary(
                 Primary {
                     stop,
                     worker: Some(worker),
+                    _pipe: pipe,
                 },
                 receiver,
             ));
@@ -165,15 +166,10 @@ fn forward(path: &str, request: u8) -> io::Result<()> {
         // enforces its foreground rules; a failure does not prevent navigation.
         unsafe { AllowSetForegroundWindow(pid) };
     }
-    let stop = event()?;
-    let completion = event()?;
-    let (pipe, stop, completion) = (
-        client.as_raw_handle(),
-        stop.as_raw_handle(),
-        completion.as_raw_handle(),
-    );
-    if !write_byte(pipe, stop, completion, request)?
-        || read_byte(pipe, stop, completion)? != Some(ACK)
+    let stop = Cancellation::new()?;
+    let mut io = OverlappedIo::new()?;
+    let pipe = client.as_handle();
+    if !write_byte(&mut io, pipe, &stop, request)? || read_byte(&mut io, pipe, &stop)? != Some(ACK)
     {
         return Err(io::Error::new(
             io::ErrorKind::TimedOut,
@@ -182,164 +178,131 @@ fn forward(path: &str, request: u8) -> io::Result<()> {
     }
     Ok(())
 }
-fn event() -> io::Result<OwnedHandle> {
-    // SAFETY: unnamed, manual-reset event with default security attributes.
-    let raw = unsafe { CreateEventW(null(), 1, 0, null()) };
-    if raw.is_null() {
-        Err(io::Error::last_os_error())
-    } else {
-        // SAFETY: we have exclusive ownership of the returned event handle.
-        Ok(unsafe { OwnedHandle::from_raw_handle(raw) })
-    }
+const REQUEST_TIMEOUT_MS: u32 = 2000;
+
+fn cancelled_or_timed_out(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::TimedOut
+        || error.raw_os_error() == Some(ERROR_OPERATION_ABORTED as i32)
 }
 
-/// Complete an outstanding overlapped operation before its buffer goes out of
-/// scope. On cancellation we still wait for Windows to acknowledge completion.
-fn wait_io(
-    pipe: HANDLE,
-    stop: HANDLE,
-    operation: &OVERLAPPED,
-    timeout: u32,
-) -> io::Result<Option<u32>> {
-    let handles = [stop, operation.hEvent];
-    // SAFETY: both handles and the in-flight OVERLAPPED remain valid.
-    let wait = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, timeout) };
-    let mut transferred = 0;
-    if wait == WAIT_OBJECT_0 + 1 {
-        // SAFETY: the completion event was signaled; operation is still live.
-        if unsafe { GetOverlappedResult(pipe, operation, &mut transferred, 0) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        return Ok(Some(transferred));
-    }
-    let error = if wait != WAIT_OBJECT_0 && wait != WAIT_TIMEOUT {
-        Some(io::Error::last_os_error())
-    } else {
-        None
-    };
-    // SAFETY: operation and all associated data remain live until the
-    // cancellation or already-finished I/O is reaped by GetOverlappedResult.
-    unsafe {
-        CancelIoEx(pipe, operation);
-        GetOverlappedResult(pipe, operation, &mut transferred, 1);
-    }
-    match error {
-        Some(error) => Err(error),
-        None => Ok(None),
-    }
-}
-
-fn connect(pipe: HANDLE, stop: HANDLE, event: HANDLE) -> io::Result<bool> {
-    let mut operation = OVERLAPPED {
-        hEvent: event,
-        ..Default::default()
-    };
-    // SAFETY: reset the event before beginning this unique operation.
-    unsafe { ResetEvent(event) };
-    // SAFETY: operation lives through its completion or cancellation.
-    if unsafe { ConnectNamedPipe(pipe, &mut operation) } != 0 {
-        return Ok(true);
-    }
-    let error = io::Error::last_os_error();
-    match error.raw_os_error() {
-        Some(e) if e == ERROR_PIPE_CONNECTED as i32 => Ok(true),
-        Some(e) if e == ERROR_IO_PENDING as i32 => {
-            Ok(wait_io(pipe, stop, &operation, INFINITE)?.is_some())
-        }
-        Some(e) if e == ERROR_NO_DATA as i32 => {
-            // SAFETY: the previous client disconnected before ConnectNamedPipe.
-            unsafe { DisconnectNamedPipe(pipe) };
-            Ok(false)
-        }
-        _ => Err(error),
-    }
-}
-
-fn read_byte(pipe: HANDLE, stop: HANDLE, event: HANDLE) -> io::Result<Option<u8>> {
-    let mut byte = 0;
-    let mut n = 0;
-    let mut operation = OVERLAPPED {
-        hEvent: event,
-        ..Default::default()
-    };
-    // SAFETY: reset the event for this new operation.
-    unsafe { ResetEvent(event) };
-    // SAFETY: byte and operation are live until the operation completes.
-    let status = unsafe { ReadFile(pipe, &mut byte, 1, &mut n, &mut operation) };
-    let result = if status != 0 {
-        Ok(Some(n))
-    } else {
-        let error = io::Error::last_os_error();
-        if error.raw_os_error() == Some(ERROR_IO_PENDING as i32) {
-            wait_io(pipe, stop, &operation, 2000)
-        } else {
-            Err(error)
-        }
-    };
-    match result {
-        Ok(Some(1)) => Ok(Some(byte)),
+fn read_byte(
+    io: &mut OverlappedIo,
+    pipe: BorrowedHandle<'_>,
+    stop: &Cancellation,
+) -> io::Result<Option<u8>> {
+    let mut byte = [0];
+    match io.read(pipe, stop, &mut byte, REQUEST_TIMEOUT_MS) {
+        Ok(1) => Ok(Some(byte[0])),
         Ok(_) => Ok(None),
-        Err(error) if matches!(error.raw_os_error(), Some(e) if e == ERROR_BROKEN_PIPE as i32 || e == ERROR_NO_DATA as i32 || e == ERROR_MORE_DATA as i32) => {
+        Err(error)
+            if cancelled_or_timed_out(&error)
+                || matches!(error.raw_os_error(), Some(e) if e == ERROR_BROKEN_PIPE as i32 || e == ERROR_NO_DATA as i32 || e == ERROR_MORE_DATA as i32) =>
+        {
             Ok(None)
         }
         Err(error) => Err(error),
     }
 }
 
-fn write_byte(pipe: HANDLE, stop: HANDLE, event: HANDLE, byte: u8) -> io::Result<bool> {
-    let mut n = 0;
-    let mut operation = OVERLAPPED {
-        hEvent: event,
-        ..Default::default()
-    };
-    // SAFETY: event is alive and this is a unique overlapped operation.
-    unsafe { ResetEvent(event) };
-    // SAFETY: byte and operation remain live until completion.
-    if unsafe { WriteFile(pipe, &byte, 1, &mut n, &mut operation) } != 0 {
-        return Ok(n == 1);
-    }
-    let error = io::Error::last_os_error();
-    if error.raw_os_error() == Some(ERROR_IO_PENDING as i32) {
-        Ok(wait_io(pipe, stop, &operation, 2000)? == Some(1))
-    } else {
-        Err(error)
+fn write_byte(
+    io: &mut OverlappedIo,
+    pipe: BorrowedHandle<'_>,
+    stop: &Cancellation,
+    byte: u8,
+) -> io::Result<bool> {
+    match io.write(pipe, stop, &[byte], REQUEST_TIMEOUT_MS) {
+        Ok(count) => Ok(count == 1),
+        Err(error) if cancelled_or_timed_out(&error) => Ok(false),
+        Err(error) => Err(error),
     }
 }
 
 fn serve<T: Send + 'static>(
     pipe: &OwnedHandle,
-    stop: &OwnedHandle,
+    stop: &Cancellation,
     session: u32,
     sender: Sender<T>,
     decode: fn(u8) -> Option<T>,
 ) -> io::Result<()> {
-    let event = event()?;
-    let (pipe, stop, event) = (
-        pipe.as_raw_handle(),
-        stop.as_raw_handle(),
-        event.as_raw_handle(),
-    );
-    // SAFETY: the stop event is owned by the worker for the complete loop.
-    while unsafe { WaitForSingleObject(stop, 0) } == WAIT_TIMEOUT {
-        if !connect(pipe, stop, event)? {
-            continue;
+    let mut io = OverlappedIo::new()?;
+    let pipe = pipe.as_handle();
+    while !stop.requested() {
+        match io.connect(pipe, stop) {
+            Ok(()) => {}
+            Err(error) if cancelled_or_timed_out(&error) => break,
+            Err(error) if error.raw_os_error() == Some(ERROR_NO_DATA as i32) => {
+                // SAFETY: the previous connection closed before accepting.
+                unsafe { DisconnectNamedPipe(pipe.as_raw_handle()) };
+                continue;
+            }
+            Err(error) => return Err(error),
         }
         let mut client_session = 0;
         // SAFETY: the pipe is connected and the output is writable. The
         // client waits for our acknowledgment before closing its handle.
-        if unsafe { GetNamedPipeClientSessionId(pipe, &mut client_session) } != 0
+        if unsafe { GetNamedPipeClientSessionId(pipe.as_raw_handle(), &mut client_session) } != 0
             && client_session == session
-            && let Ok(Some(byte)) = read_byte(pipe, stop, event)
+            && let Ok(Some(byte)) = read_byte(&mut io, pipe, stop)
             && let Some(request) = decode(byte)
             && sender.send_blocking(request).is_ok()
-            && write_byte(pipe, stop, event, ACK).unwrap_or(false)
+            && write_byte(&mut io, pipe, stop, ACK).unwrap_or(false)
         {
             // A server disconnect can discard an unread reply. Wait for the
             // client to consume ACK and close, bounded by read_byte's timeout.
-            let _ = read_byte(pipe, stop, event);
+            let _ = read_byte(&mut io, pipe, stop);
         }
         // SAFETY: all associated operations have completed or been reaped.
-        unsafe { DisconnectNamedPipe(pipe) };
+        unsafe { DisconnectNamedPipe(pipe.as_raw_handle()) };
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn primary_retains_election_after_worker_panics() {
+        fn panic_decoder(_: u8) -> Option<u8> {
+            panic!("fixture decoder panic")
+        }
+        let session = session_id().unwrap();
+        let path = format!(
+            r"\\.\pipe\Weasel.Activation.Panic.{}.{session}",
+            std::process::id()
+        );
+        let Start::Primary(primary, _receiver) =
+            start_at(&path, session, 0, panic_decoder).unwrap()
+        else {
+            panic!("fixture endpoint already exists");
+        };
+        // The decoder unwinds before it writes an ACK. The caller times out.
+        assert!(forward(&path, 1).is_err());
+        assert!(primary.worker.as_ref().unwrap().is_finished());
+        let name: Vec<u16> = path.encode_utf16().chain([0]).collect();
+        // SAFETY: unique fixture name; the handle must not be creatable until
+        // the primary owner drops, even though its worker has already exited.
+        let duplicate = unsafe {
+            CreateNamedPipeW(
+                name.as_ptr(),
+                PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED,
+                PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                1,
+                16,
+                16,
+                0,
+                null(),
+            )
+        };
+        if duplicate != INVALID_HANDLE_VALUE {
+            // SAFETY: close this unexpected owned test handle before failing.
+            drop(unsafe { OwnedHandle::from_raw_handle(duplicate) });
+            panic!("election escaped the primary owner");
+        }
+        drop(primary);
+        assert!(matches!(
+            start_at(&path, session, 0, Some).unwrap(),
+            Start::Primary(..)
+        ));
+    }
 }

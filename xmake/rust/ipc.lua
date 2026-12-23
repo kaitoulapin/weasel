@@ -12,7 +12,7 @@ target("weasel-ipc-test")
       "test", "--locked", "--manifest-path",
       path.join(os.projectdir(), "rust", "weasel-ipc", "Cargo.toml"),
       "--target", triple, "--target-dir", path.absolute(path.join(target:objectdir(), "ipc-cargo")),
-      "--profile", profile, "--features", "native-server,native-client"
+      "--profile", profile, "--features", "native-server,native-client,ui-activation"
     }, {envs = table.join(target:toolchain("msvc"):runenvs(), {
       CARGO_ENCODED_RUSTFLAGS = "-Ctarget-feature=+crt-static"
     })})
