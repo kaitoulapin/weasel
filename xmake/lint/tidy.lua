@@ -33,6 +33,7 @@ task("tidy")
     run({"build", target})
     run({"project", "-k", "compile_commands", "-t", target, "--lsp=clangd", database})
     local args = {"check", "clang.tidy", "--compdb=" .. database}
+    if not option.get("statistics") then table.insert(args, "--quiet") end
     local jobs = option.get("jobs")
     if jobs then table.insert(args, "--jobs=" .. jobs) end
     local files = option.get("files")
@@ -50,7 +51,8 @@ task("tidy")
       {nil, "target", "v", "weasel_common", "Native static target to analyze.",
         values = {"weasel_common", "RimeWithWeasel", "WeaselIPC", "WeaselIPCServer", "WeaselUI", "weasel-config-native", "weasel-config-ui-native"}},
       {"f", "files", "kv", nil, "Restrict analysis to source file patterns in the target."},
-      {"j", "jobs", "kv", nil, "Number of parallel Clang-Tidy jobs."}
+      {"j", "jobs", "kv", nil, "Number of parallel Clang-Tidy jobs."},
+      {nil, "statistics", "k", nil, "Show suppressed-warning statistics."}
     }
   }
 task_end()
