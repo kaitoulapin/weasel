@@ -1,6 +1,5 @@
 #include <tchar.h>
 #include "WeaselServerImpl.h"
-#include <WeaselMessageLoop.h>
 #include <Windows.h>
 #include <resource.h>
 
@@ -23,36 +22,30 @@ ServerImpl::ServerImpl() : ServerImpl(GetPipeName()) {}
 
 ServerImpl::ServerImpl(std::wstring pipe_name)
     : pipe_name_(std::move(pipe_name)),
-      dispatcher_(weasel_server_dispatcher_create(),
-                  weasel_server_dispatcher_free),
+      runtime_(weasel_server_runtime_create(), weasel_server_runtime_free),
       m_pRequestHandler(nullptr),
       m_darkMode(weasel::is_user_dark_mode()) {
-  if (!dispatcher_)
+  if (!runtime_)
     throw std::bad_alloc();
 }
 
 ServerImpl::~ServerImpl() {
-  _Finailize();
+  finalize();
 }
 
-void ServerImpl::_StopPipeThread() {
-  if (!pipeThread.joinable())
-    return;
-  pipeThread.request_stop();
-  // Workers can be inside a synchronous window call on this thread. Service
-  // sent messages while waiting, without dispatching new posted commands.
-  const HANDLE thread = pipeThread.native_handle();
-  while (::MsgWaitForMultipleObjectsEx(1, &thread, INFINITE, QS_SENDMESSAGE,
-                                       MWMO_INPUTAVAILABLE) ==
-         WAIT_OBJECT_0 + 1) {
-    MSG message{};
-    ::PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+void ServerImpl::stop_listener() noexcept {
+  if (const auto error = weasel_server_stop(runtime_.get())) {
+    try {
+      weasel::log(weasel::log_level::error)
+          << "IPC listener join failed: " << error;
+    } catch (...) {
+      // Cleanup must never unwind.
+    }
   }
-  pipeThread.join();
 }
 
-void ServerImpl::_Finailize() {
-  _StopPipeThread();
+void ServerImpl::finalize() {
+  stop_listener();
   if (m_hWnd && ::IsWindow(m_hWnd))
     ::DestroyWindow(m_hWnd);
 }
@@ -74,7 +67,7 @@ LRESULT ServerImpl::OnColorChange(UINT uMsg,
   // A pipe worker may be waiting for a window operation on this thread.
   // The Rust gate must be tried, never waited on by the message loop.
   const int result = weasel_server_try_effect(
-      dispatcher_.get(),
+      runtime_.get(),
       [](void* context) noexcept -> int {
         try {
           auto& self = *static_cast<ServerImpl*>(context);
@@ -142,7 +135,7 @@ LRESULT ServerImpl::OnEndSystemSession(UINT uMsg,
                                        BOOL& bHandled) {
   if (!wParam)
     return 0;
-  _StopPipeThread();
+  stop_listener();
   if (m_pRequestHandler) {
     m_pRequestHandler->Finalize();
     m_pRequestHandler = nullptr;
@@ -216,20 +209,6 @@ int ServerImpl::Stop() {
   // Let WeaselServer handle this
   ::PostMessageW(m_hWnd, WM_QUIT, 0, 0);
   return 0;
-}
-
-int ServerImpl::Run() {
-  pipeThread = std::jthread([this](std::stop_token stop) {
-    try {
-      listen_requests(stop);
-    } catch (...) {
-      weasel::log(weasel::log_level::error) << "IPC listener failed";
-      Stop();
-    }
-  });
-
-  auto cleanup = wil::scope_exit([this] { _StopPipeThread(); });
-  return RunMessageLoop();
 }
 
 // weasel::Server

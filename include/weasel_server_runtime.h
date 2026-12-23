@@ -1,10 +1,11 @@
 #pragma once
 
-#include <weasel_ipc_server.h>
+#include <cstddef>
+#include <cstdint>
 
 extern "C" {
 
-struct weasel_server_dispatcher;
+struct weasel_server_runtime;
 struct weasel_native_position {
   std::int32_t left, top, right, bottom;
 };
@@ -40,17 +41,20 @@ struct weasel_server_callbacks {
   weasel_native_call change_page;
   weasel_native_call tray_command;
   weasel_native_effect shutdown;
+  void (*listener_failed)(void*, std::uint32_t);
 };
 
-weasel_server_dispatcher* weasel_server_dispatcher_create();
-void weasel_server_dispatcher_free(weasel_server_dispatcher*);
-int weasel_server_try_effect(const weasel_server_dispatcher*,
+weasel_server_runtime* weasel_server_runtime_create();
+void weasel_server_runtime_free(weasel_server_runtime*);
+int weasel_server_try_effect(const weasel_server_runtime*,
                              weasel_native_effect,
                              void* context);
-std::uint32_t weasel_server_listen(const weasel_server_dispatcher*,
-                                   const wchar_t* name,
-                                   std::size_t name_len,
-                                   const WeaselPipeStop*,
-                                   const weasel_server_callbacks*,
-                                   void* context);
+// Name and callback table are copied. Context remains valid until stop.
+std::uint32_t weasel_server_start(const weasel_server_runtime*,
+                                  const wchar_t* name,
+                                  std::size_t name_len,
+                                  const weasel_server_callbacks*,
+                                  void* context);
+// Cancels and joins the listener, pumping sent window messages on the caller.
+std::uint32_t weasel_server_stop(const weasel_server_runtime*);
 }

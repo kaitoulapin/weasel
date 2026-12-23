@@ -2,18 +2,16 @@
 //! dispatch gate, protocol interpretation, acknowledgement and shutdown.
 //! C++ callbacks only perform native/engine effects and append reply text.
 
+mod runtime;
 mod startup;
 
 use std::ffi::{c_int, c_void};
 use std::io;
-use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::slice;
 
 use weasel_ipc::{
     ReplyHeader,
     server::{self, Cancellation, ReplyWriter},
 };
-use windows_sys::Win32::Foundation::{ERROR_GEN_FAILURE, ERROR_INVALID_PARAMETER};
 
 use crate::dispatch::{Dispatcher, InputPosition, Invocation, Operation};
 
@@ -31,7 +29,9 @@ struct NativeRequest {
 
 type NativeCall = unsafe extern "C" fn(*mut c_void, *const NativeRequest, *mut u32) -> c_int;
 type NativeEffect = unsafe extern "C" fn(*mut c_void) -> c_int;
+type NativeFailure = unsafe extern "C" fn(*mut c_void, u32);
 
+#[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct Callbacks {
     find_session: Option<NativeCall>,
@@ -50,19 +50,22 @@ pub(crate) struct Callbacks {
     change_page: Option<NativeCall>,
     tray_command: Option<NativeCall>,
     shutdown: Option<NativeEffect>,
+    listener_failed: Option<NativeFailure>,
 }
 
-struct NativeHost<'a> {
-    callbacks: &'a Callbacks,
+struct NativeHost {
+    callbacks: Callbacks,
     context: *mut c_void,
 }
 
-// SAFETY: the native caller retains the callback table and context until
-// all pipe workers join. Calls sharing mutable engine/UI state execute
-// under Dispatcher; shutdown only posts a message to the native host.
-unsafe impl Sync for NativeHost<'_> {}
+// SAFETY: the native caller keeps the context alive until Runtime::stop
+// joins every worker. Moving the copied callbacks is safe; native handler
+// calls run under Dispatcher, while shutdown/failure only notify the host.
+unsafe impl Send for NativeHost {}
+// SAFETY: concurrent callback access obeys the same serialization contract.
+unsafe impl Sync for NativeHost {}
 
-impl NativeHost<'_> {
+impl NativeHost {
     fn invoke(
         &self,
         invocation: Invocation,
@@ -70,7 +73,7 @@ impl NativeHost<'_> {
         reply: &mut ReplyWriter<'_>,
     ) -> io::Result<u32> {
         use Operation::*;
-        let callbacks = self.callbacks;
+        let callbacks = &self.callbacks;
         let call = match invocation.operation {
             FindSession => callbacks.find_session,
             StartSession => callbacks.start_session,
@@ -115,92 +118,26 @@ impl NativeHost<'_> {
             unsafe { shutdown(self.context) };
         }
     }
-}
 
-/// Return an owned dispatcher or null on panic.
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn weasel_server_dispatcher_create() -> *mut Dispatcher {
-    catch_unwind(|| Box::into_raw(Box::new(Dispatcher::default()))).unwrap_or(std::ptr::null_mut())
-}
-
-/// # Safety
-/// Release exactly once, after every listener and window callback returns.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn weasel_server_dispatcher_free(dispatcher: *mut Dispatcher) {
-    if !dispatcher.is_null() {
-        // SAFETY: ownership is returned from the native RAII holder.
-        drop(unsafe { Box::from_raw(dispatcher) });
-    }
-}
-
-/// # Safety
-/// The dispatcher and native context are live. Effect is synchronous and
-/// non-unwinding; it must not re-enter the same dispatcher.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn weasel_server_try_effect(
-    dispatcher: *const Dispatcher,
-    effect: Option<NativeEffect>,
-    context: *mut c_void,
-) -> c_int {
-    let (Some(dispatcher), Some(effect)) = (unsafe { dispatcher.as_ref() }, effect) else {
-        return -1;
-    };
-    match catch_unwind(AssertUnwindSafe(|| {
-        dispatcher.try_run(|| {
-            // SAFETY: the caller's native context lives through this invocation.
-            unsafe { effect(context) != 0 }
-        })
-    })) {
-        Ok(None) => 0,
-        Ok(Some(true)) => 1,
-        Ok(Some(false)) | Err(_) => -1,
-    }
-}
-
-/// # Safety
-/// Dispatcher, stop, name, callbacks and context stay live until all pipe
-/// workers are joined. Native callbacks are synchronous, non-unwinding
-/// and may not retain any request storage or reply writer.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn weasel_server_listen(
-    dispatcher: *const Dispatcher,
-    name: *const u16,
-    name_len: usize,
-    stop: *const Cancellation,
-    callbacks: *const Callbacks,
-    context: *mut c_void,
-) -> u32 {
-    if name.is_null() || name_len > isize::MAX as usize / 2 {
-        return ERROR_INVALID_PARAMETER;
-    }
-    // SAFETY: caller retains all three shared objects for this blocking call.
-    let (Some(dispatcher), Some(stop), Some(callbacks)) = (
-        unsafe { dispatcher.as_ref() },
-        unsafe { stop.as_ref() },
-        unsafe { callbacks.as_ref() },
-    ) else {
-        return ERROR_INVALID_PARAMETER;
-    };
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        // SAFETY: caller retains the UTF-16 name through the listener.
-        let name = unsafe { slice::from_raw_parts(name, name_len) };
-        let host = NativeHost { callbacks, context };
+    fn listen(&self, dispatcher: &Dispatcher, name: &[u16], stop: &Cancellation) -> io::Result<()> {
         server::listen(name, true, stop, |frame, reply| {
             dispatcher.handle(
                 frame.header,
                 reply,
                 || stop.requested(),
-                |invocation, reply| host.invoke(invocation, frame.body.as_bytes(), reply),
+                |invocation, reply| self.invoke(invocation, frame.body.as_bytes(), reply),
                 |ack, reply| reply.send(ReplyHeader(ack)),
-                || host.shutdown(),
+                || self.shutdown(),
             )
         })
-    }));
-    match result {
-        Ok(Ok(())) => 0,
-        Ok(Err(error)) => error
-            .raw_os_error()
-            .map_or(ERROR_GEN_FAILURE, |code| code as u32),
-        Err(_) => ERROR_GEN_FAILURE,
+    }
+
+    fn failure(&self, error: u32) {
+        if let Some(failed) = self.callbacks.listener_failed {
+            // SAFETY: NativeHost retains the context until this worker returns.
+            unsafe { failed(self.context, error) };
+        } else {
+            self.shutdown();
+        }
     }
 }

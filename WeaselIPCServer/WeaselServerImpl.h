@@ -1,8 +1,7 @@
 #pragma once
 #include <WeaselIPC.h>
 #include <map>
-#include <thread>
-#include <weasel_server_dispatch.h>
+#include <weasel_server_runtime.h>
 #include <weasel_server_startup.h>
 #include <wil/resource.h>
 
@@ -62,19 +61,16 @@ class ServerImpl {
                           UINT message,
                           WPARAM wParam,
                           LPARAM lParam);
-  void _Finailize();
-  void _StopPipeThread();
-  void listen_requests(std::stop_token stop);
+  void finalize();
+  void stop_listener() noexcept;
 
   HWND m_hWnd = nullptr;
   std::unique_ptr<weasel_server_instance,
                   decltype(&weasel_server_instance_free)>
       instance_guard_{nullptr, weasel_server_instance_free};
   std::wstring pipe_name_;
-  std::unique_ptr<weasel_server_dispatcher,
-                  decltype(&weasel_server_dispatcher_free)>
-      dispatcher_;
-  std::jthread pipeThread;
+  std::unique_ptr<weasel_server_runtime, decltype(&weasel_server_runtime_free)>
+      runtime_;
   RequestHandler* m_pRequestHandler;  // reference
   std::map<UINT, CommandHandler> m_MenuHandlers;
   std::function<void()> m_trayRefreshCallback;

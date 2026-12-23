@@ -245,6 +245,12 @@ TEST(ServerDispatch, WindowThreadPumpsSentMessagesWhileStopping) {
     return true;
   };
   server.AddMenuHandler(4243, menu);
+  std::atomic_bool posted_called{false};
+  weasel::CommandHandler posted = [&] {
+    posted_called.store(true);
+    return true;
+  };
+  server.AddMenuHandler(4244, posted);
   std::jthread watchdog([&] {
     if (::WaitForSingleObject(finished.get(), 10000) != WAIT_OBJECT_0)
       std::abort();
@@ -303,6 +309,8 @@ TEST(ServerDispatch, WindowThreadPumpsSentMessagesWhileStopping) {
     // Observing the idle peer close proves the listener has begun its stop.
     // Only then allow the first worker to send a synchronous window message.
     EXPECT_TRUE(stopped);
+    // A posted command must stay queued while Rust waits for sent messages.
+    EXPECT_TRUE(::PostMessageW(hwnd, WM_COMMAND, 4244, 0));
     ::SetEvent(release.get());
   });
 
@@ -311,6 +319,10 @@ TEST(ServerDispatch, WindowThreadPumpsSentMessagesWhileStopping) {
   client.join();
   EXPECT_TRUE(handler.sent.load());
   EXPECT_TRUE(menu_called.load());
+  EXPECT_FALSE(posted_called.load());
+  MSG queued{};
+  EXPECT_TRUE(::PeekMessageW(&queued, hwnd, WM_COMMAND, WM_COMMAND, PM_REMOVE));
+  EXPECT_EQ(queued.wParam, 4244u);
   EXPECT_TRUE(::DestroyWindow(hwnd));
 }
 
@@ -325,4 +337,48 @@ TEST(ServerDispatch, StartupDirectoryRoutesMatchNativeAbi) {
             weasel_startup_next::open_install_directory);
   EXPECT_EQ(weasel_server_startup(nullptr, 0, 40013, 40014),
             weasel_startup_next::failed);
+}
+
+TEST(ServerDispatch, ListenerFailureStopsNativeLoop) {
+  auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
+  // Invalid UTF-16 pipe name is deliberately rejected by the Rust listener.
+  const std::wstring invalid{L'a', wchar_t{}, L'b'};
+  weasel::ServerImpl server(invalid);
+  const HWND hwnd =
+      server.CreateMessageWindow(L"WeaselServerListenerFailureTestWindow");
+  ASSERT_NE(hwnd, nullptr);
+  wil::unique_handle finished(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  ASSERT_TRUE(finished);
+  std::jthread watchdog([&] {
+    if (::WaitForSingleObject(finished.get(), 5000) != WAIT_OBJECT_0)
+      std::abort();
+  });
+  auto signal = wil::scope_exit([&] { ::SetEvent(finished.get()); });
+  EXPECT_EQ(server.Run(), 0);
+  EXPECT_TRUE(::DestroyWindow(hwnd));
+}
+
+TEST(ServerDispatch, CloseBeforeAcceptAndRunAgain) {
+  auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
+  const auto pipe = L"\\\\.\\pipe\\WeaselServerEarlyCloseTest-" +
+                    std::to_wstring(::GetCurrentProcessId());
+  weasel::ServerImpl server(pipe);
+  const HWND hwnd =
+      server.CreateMessageWindow(L"WeaselServerEarlyCloseTestWindow");
+  ASSERT_NE(hwnd, nullptr);
+  wil::unique_handle finished(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  ASSERT_TRUE(finished);
+  std::jthread watchdog([&] {
+    if (::WaitForSingleObject(finished.get(), 5000) != WAIT_OBJECT_0)
+      std::abort();
+  });
+  auto signal = wil::scope_exit([&] { ::SetEvent(finished.get()); });
+  for (int repetition = 0; repetition < 5; ++repetition) {
+    ASSERT_TRUE(::PostMessageW(hwnd, WM_CLOSE, 0, 0));
+    EXPECT_EQ(server.Run(), 0);
+    // A stopped listener must not leave any pipe instances behind.
+    EXPECT_FALSE(::WaitNamedPipeW(pipe.c_str(), 0));
+    EXPECT_EQ(::GetLastError(), static_cast<DWORD>(ERROR_FILE_NOT_FOUND));
+  }
+  EXPECT_TRUE(::DestroyWindow(hwnd));
 }

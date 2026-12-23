@@ -5,6 +5,8 @@
 pub mod dispatch;
 #[cfg(all(windows, feature = "native-host"))]
 mod ffi;
+#[cfg(all(windows, feature = "native-host"))]
+mod runtime;
 pub mod startup;
 
 // Keep the native engine exports in the production server's single static

@@ -1,8 +1,11 @@
 #include <windows.h>
 #include "WeaselServerImpl.h"
 #include <WeaselPipeServer.h>
+#include <WeaselMessageLoop.h>
+#include <wil/resource.h>
 
 import std;
+import weasel.log;
 
 namespace weasel {
 namespace {
@@ -171,6 +174,14 @@ int shutdown(void* context) noexcept {
   return 1;
 }
 
+void listener_failed(void* context, std::uint32_t error) noexcept {
+  try {
+    weasel::log(weasel::log_level::error) << "IPC listener failed: " << error;
+  } catch (...) {
+  }
+  static_cast<native_context*>(context)->server.get().Stop();
+}
+
 constexpr weasel_server_callbacks callbacks{
     .find_session = session_call<&RequestHandler::FindSession>,
     .start_session = start_session,
@@ -189,23 +200,19 @@ constexpr weasel_server_callbacks callbacks{
     .change_page = change_page,
     .tray_command = tray_command,
     .shutdown = shutdown,
+    .listener_failed = listener_failed,
 };
 }  // namespace
 
-void ServerImpl::listen_requests(std::stop_token stop) {
+int ServerImpl::Run() {
   native_context context{*this, m_pRequestHandler};
-  WeaselPipeStop* raw_stop = nullptr;
-  if (const auto error = weasel_pipe_stop_create(&raw_stop))
+  if (const auto error =
+          weasel_server_start(runtime_.get(), pipe_name_.data(),
+                              pipe_name_.size(), &callbacks, &context))
     throw static_cast<DWORD>(error);
-  const std::unique_ptr<WeaselPipeStop, decltype(&weasel_pipe_stop_free)>
-      cancellation(raw_stop, weasel_pipe_stop_free);
-  const std::stop_callback wake(
-      stop, [&] { weasel_pipe_stop_request(cancellation.get()); });
-  // The native context and cancellation remain alive until every Rust
-  // worker has joined. ServerImpl still pumps sent messages during stop.
-  if (const auto error = weasel_server_listen(
-          dispatcher_.get(), pipe_name_.data(), pipe_name_.size(),
-          cancellation.get(), &callbacks, &context))
-    throw static_cast<DWORD>(error);
+  // Native context is borrowed by Rust until the worker and every request
+  // callback have joined, including on errors and session shutdown.
+  auto cleanup = wil::scope_exit([this] { stop_listener(); });
+  return RunMessageLoop();
 }
 }  // namespace weasel
