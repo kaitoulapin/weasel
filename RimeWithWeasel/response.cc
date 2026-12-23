@@ -1,126 +1,81 @@
 #include "stdafx.h"
 #include <RimeWithWeasel.h>
-#include <weasel_engine_snapshot.h>
-#include <weasel_engine_response.h>
 #include <weasel_archive.h>
+#include <weasel_engine_response.h>
+#include <exception>
 
-import weasel.text;
-
-using namespace weasel;
+namespace weasel::engine {
+bool BuildResponse(const WeaselEngine* engine,
+                   WeaselSessionRegistry* registry,
+                   uint32_t ipc_id,
+                   const UIStyle& style,
+                   std::wstring& header,
+                   std::wstring& body) {
+  static_assert(sizeof(wchar_t) == sizeof(uint16_t));
+  const WeaselAssemblyOptions options{
+      WideText(style.mark_text),  static_cast<int>(style.preedit_type),
+      style.label_font_point > 0, style.comment_font_point > 0,
+      style.inline_preedit,       style.reserve_mark_space};
+  struct State {
+    const UIStyle& style;
+    std::wstring& header;
+    std::wstring& body;
+    std::wstring encoded_style;
+    std::exception_ptr error;
+  } state{style, header, body, {}, nullptr};
+  const bool ok =
+      weasel_engine_build_response(
+          engine, registry, ipc_id, &options, &state,
+          // Keep the native printf label format, also used by WeaselUI. This
+          // bridge is only called for the PREVIEW_ALL mode with labels enabled.
+          [](void* user, const wchar_t* label, size_t len, wchar_t* out,
+             size_t capacity) noexcept {
+            auto& state = *static_cast<State*>(user);
+            try {
+              const std::wstring text =
+                  len ? std::wstring(label, len) : std::wstring();
+              return swprintf_s(out, capacity,
+                                state.style.label_text_format.c_str(),
+                                text.c_str());
+            } catch (...) {
+              state.error = std::current_exception();
+              return -1;
+            }
+          },
+          [](void* user, WeaselWideText* result) noexcept -> int {
+            auto& state = *static_cast<State*>(user);
+            try {
+              if (!archive::EncodeStyle(state.style, state.encoded_style))
+                return 0;
+              *result = WideText(state.encoded_style);
+              return 1;
+            } catch (...) {
+              state.error = std::current_exception();
+              return 0;
+            }
+          },
+          [](void* user, const wchar_t* header, size_t header_len,
+             const wchar_t* body, size_t body_len) noexcept -> int {
+            auto& state = *static_cast<State*>(user);
+            try {
+              state.header.assign(header, header_len);
+              state.body.assign(body, body_len);
+              return 1;
+            } catch (...) {
+              state.error = std::current_exception();
+              return 0;
+            }
+          }) != 0;
+  if (state.error)
+    std::rethrow_exception(state.error);
+  return ok;
+}
+}  // namespace weasel::engine
 
 bool RimeWithWeaselHandler::_Respond(WeaselSessionId ipc_id, EatLine eat) {
-  WeaselResponseView view{};
-  std::wstring commit_text, schema, preedit, suffix, candidates, style;
-  const auto& session_style = get_session_style(ipc_id);
-  const auto session_id = to_session_id(ipc_id);
-
-  engine::WithCommit(m_engine.get(), session_id,
-                     [&](const WeaselCommitView& commit) {
-                       commit_text = u8tow(commit.text ? commit.text : "");
-                       view.commit = engine::WideText(commit_text);
-                     });
-
-  bool is_composing = false;
-  bool archive_ok = true;
-  engine::WithStatus(
-      m_engine.get(), session_id, [&](const WeaselStatusView& status) {
-        is_composing = !!status.composing;
-        schema = u8tow(status.schema_id ? status.schema_id : "");
-        view.schema = engine::WideText(schema);
-        view.status_flags =
-            (!!status.ascii_mode ? 1u : 0u) | (is_composing ? 2u : 0u) |
-            (!!status.disabled ? 4u : 0u) | (!!status.full_shape ? 8u : 0u);
-        weasel_sessions_observe_ascii(m_sessions.get(), m_engine.get(), ipc_id,
-                                      status.ascii_mode);
-      });
-
-  engine::WithContext(
-      m_engine.get(), session_id, [&](const WeaselContextView& ctx) {
-        const bool has_candidates = ctx.num_candidates > 0;
-        CandidateInfo cinfo;
-        if (has_candidates)
-          _GetCandidateInfo(cinfo, ctx);
-        if (is_composing) {
-          view.context_action = true;
-          const char* text = ctx.preedit ? ctx.preedit : "";
-          const auto composition = [&] {
-            preedit = u8tow(text);
-            view.preedit = engine::WideText(preedit);
-            if (ctx.sel_start <= ctx.sel_end) {
-              view.cursor_present = true;
-              view.cursor[0] = utf8towcslen(text, ctx.sel_start);
-              view.cursor[1] = utf8towcslen(text, ctx.sel_end);
-              view.cursor[2] = utf8towcslen(text, ctx.cursor_pos);
-            }
-          };
-          switch (session_style.preedit_type) {
-            case UIStyle::PREVIEW:
-              if (ctx.commit_preview) {
-                const char* first = ctx.commit_preview;
-                preedit = u8tow(first);
-                view.preedit = engine::WideText(preedit);
-                view.cursor_present = true;
-                view.cursor[0] = utf8towcslen(first, 0);
-                view.cursor[1] = view.cursor[2] =
-                    utf8towcslen(first, static_cast<int>(std::strlen(first)));
-                break;
-              }
-              [[fallthrough]];
-            case UIStyle::COMPOSITION:
-              composition();
-              break;
-            case UIStyle::PREVIEW_ALL: {
-              composition();
-              // Keep Windows' native printf label formatting and the existing
-              // escaped CandidateInfo payload for the legacy archive format.
-              suffix = L"  [";
-              const bool label_valid = session_style.label_font_point > 0;
-              const bool comment_valid = session_style.comment_font_point > 0;
-              const std::wstring mark = session_style.mark_text.empty()
-                                            ? L"*"
-                                            : session_style.mark_text;
-              for (size_t i = 0; i < ctx.num_candidates; ++i) {
-                std::wstring label;
-                if (label_valid) {
-                  wchar_t buffer[128];
-                  swprintf_s<128>(buffer,
-                                  session_style.label_text_format.c_str(),
-                                  cinfo.labels.at(i).str.c_str());
-                  label = buffer;
-                }
-                suffix.append(L" ");
-                if (i == static_cast<size_t>(ctx.highlighted))
-                  suffix.append(mark);
-                suffix.append(escape_string(label))
-                    .append(cinfo.candies.at(i).str)
-                    .append(L" ");
-                if (comment_valid)
-                  suffix.append(escape_string(cinfo.comments.at(i).str));
-              }
-              suffix.append(L" ]");
-              view.suffix = engine::WideText(suffix);
-              break;
-            }
-          }
-        }
-        if (has_candidates) {
-          archive_ok = weasel::archive::EncodeCandidates(cinfo, candidates);
-          if (archive_ok)
-            view.candidates = engine::WideText(candidates);
-        }
-      });
-
-  if (!archive_ok)
-    return false;
-  view.inline_preedit = session_style.inline_preedit;
-  view.reserve_mark_space = session_style.reserve_mark_space;
-  if (!weasel_sessions_synced(m_sessions.get(), ipc_id)) {
-    if (!weasel::archive::EncodeStyle(session_style, style))
-      return false;
-    view.style = engine::WideText(style);
-    weasel_sessions_set_synced(m_sessions.get(), ipc_id, true);
-  }
-
   std::wstring header, body;
-  return engine::EncodeResponse(view, header, body) && eat(header) && eat(body);
+  return weasel::engine::BuildResponse(m_engine.get(), m_sessions.get(), ipc_id,
+                                       get_session_style(ipc_id), header,
+                                       body) &&
+         eat(header) && eat(body);
 }

@@ -7,29 +7,6 @@ import weasel.text;
 
 using namespace weasel;
 
-void RimeWithWeaselHandler::_GetCandidateInfo(CandidateInfo& cinfo,
-                                              const WeaselContextView& ctx) {
-  cinfo.candies.resize(ctx.num_candidates);
-  cinfo.comments.resize(ctx.num_candidates);
-  cinfo.labels.resize(ctx.num_candidates);
-  for (size_t i = 0; i < ctx.num_candidates; ++i) {
-    WeaselCandidateView candidate{};
-    if (!weasel_engine_candidate_at(&ctx, i, &candidate))
-      continue;
-    cinfo.candies[i].str =
-        escape_string(u8tow(candidate.text ? candidate.text : ""));
-    if (candidate.comment)
-      cinfo.comments[i].str = escape_string(u8tow(candidate.comment));
-    cinfo.labels[i].str =
-        candidate.label ? escape_string(u8tow(candidate.label))
-                        : escape_string(std::wstring(
-                              1, static_cast<wchar_t>(candidate.label_unit)));
-  }
-  cinfo.highlighted = ctx.highlighted;
-  cinfo.currentPage = ctx.page_no;
-  cinfo.is_last_page = ctx.is_last_page;
-}
-
 void RimeWithWeaselHandler::_UpdateUI(WeaselSessionId ipc_id) {
   // if m_ui nullptr, _UpdateUI meaningless
   if (!m_ui)
@@ -143,30 +120,6 @@ void RimeWithWeaselHandler::_GetStatus(Status& stat,
               m_ui->ShowWithTimeout(m_show_notifications_time);
             }
           }
-        }
-      });
-}
-
-void RimeWithWeaselHandler::_GetContext(Context& weasel_context,
-                                        RimeSessionId session_id) {
-  engine::WithContext(
-      m_engine.get(), session_id, [&](const WeaselContextView& ctx) {
-        if (ctx.length > 0) {
-          weasel_context.preedit.str = u8tow(ctx.preedit ? ctx.preedit : "");
-          if (ctx.sel_start < ctx.sel_end) {
-            TextAttribute attr;
-            attr.type = HIGHLIGHTED;
-            attr.range.start =
-                utf8towcslen(ctx.preedit ? ctx.preedit : "", ctx.sel_start);
-            attr.range.end =
-                utf8towcslen(ctx.preedit ? ctx.preedit : "", ctx.sel_end);
-
-            weasel_context.preedit.attributes.push_back(attr);
-          }
-        }
-        if (ctx.num_candidates) {
-          CandidateInfo& cinfo(weasel_context.cinfo);
-          _GetCandidateInfo(cinfo, ctx);
         }
       });
 }

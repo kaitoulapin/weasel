@@ -1,17 +1,27 @@
 //! Borrowed UTF-16 input and caller-owned output buffers.
-use crate::response::{Response, Status};
-use std::{ffi::c_int, slice};
+use super::NativeEngine;
+use crate::{
+    registry::{IpcId, SessionRegistry},
+    response::{
+        Response, Status,
+        assembly::{self, Options, PreeditMode},
+    },
+};
+use std::{
+    ffi::{c_int, c_void},
+    slice,
+};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct WideText {
+pub struct WideText {
     data: *const u16,
     len: usize,
 }
 
 impl WideText {
     // Null represents absence; a present empty string has a non-null pointer.
-    unsafe fn borrow<'a>(&self) -> Option<&'a [u16]> {
+    unsafe fn borrow(&self) -> Option<&[u16]> {
         if self.data.is_null() || self.len > isize::MAX as usize / 2 {
             return None;
         }
@@ -100,4 +110,105 @@ pub unsafe extern "C" fn weasel_response_encode(
     // SAFETY: caller supplies writable lengths.
     unsafe { lengths.write(ResponseLengths { header, body }) };
     1
+}
+
+#[repr(C)]
+pub struct AssemblyOptions {
+    mark: WideText,
+    preedit_type: c_int,
+    label_enabled: c_int,
+    comment_enabled: c_int,
+    inline_preedit: c_int,
+    reserve_mark_space: c_int,
+}
+
+type FormatLabel = unsafe extern "C" fn(*mut c_void, *const u16, usize, *mut u16, usize) -> c_int;
+type EncodeStyle = unsafe extern "C" fn(*mut c_void, *mut WideText) -> c_int;
+type Output = unsafe extern "C" fn(*mut c_void, *const u16, usize, *const u16, usize) -> c_int;
+
+/// # Safety
+/// Engine, registry, options and borrowed mark must remain live for the call.
+/// The registry is exclusively borrowed. Callbacks must not reenter either
+/// handle, retain buffers, or unwind across the ABI. The style callback must
+/// keep its returned text live until this call returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weasel_engine_build_response(
+    engine: *const NativeEngine,
+    registry: *mut SessionRegistry,
+    ipc_id: IpcId,
+    options: *const AssemblyOptions,
+    user: *mut c_void,
+    format_label: Option<FormatLabel>,
+    encode_style: Option<EncodeStyle>,
+    output: Option<Output>,
+) -> c_int {
+    // SAFETY: all three pointers are retained by the native caller.
+    let (Some(engine), Some(registry), Some(view), Some(format), Some(style), Some(output)) = (
+        unsafe { engine.as_ref() },
+        unsafe { registry.as_mut() },
+        unsafe { options.as_ref() },
+        format_label,
+        encode_style,
+        output,
+    ) else {
+        return 0;
+    };
+    // SAFETY: mark is immutable and retained until assembly returns.
+    let mark = unsafe { view.mark.borrow() }.unwrap_or_default();
+    let options = Options {
+        mark,
+        preedit_mode: match view.preedit_type {
+            0 => Some(PreeditMode::Composition),
+            1 => Some(PreeditMode::Preview),
+            2 => Some(PreeditMode::PreviewAll),
+            _ => None,
+        },
+        label_enabled: view.label_enabled != 0,
+        comment_enabled: view.comment_enabled != 0,
+        inline_preedit: view.inline_preedit != 0,
+        reserve_mark_space: view.reserve_mark_space != 0,
+    };
+    let Some(response) = assembly::assemble(
+        engine,
+        registry,
+        ipc_id,
+        &options,
+        |label, buffer| {
+            // SAFETY: input and output are valid and disjoint for the callback.
+            let len = unsafe {
+                format(
+                    user,
+                    label.as_ptr(),
+                    label.len(),
+                    buffer.as_mut_ptr(),
+                    buffer.len(),
+                )
+            };
+            usize::try_from(len).ok().filter(|&len| len < buffer.len())
+        },
+        || {
+            let mut result = WideText {
+                data: std::ptr::null(),
+                len: 0,
+            };
+            // SAFETY: callback writes a temporary borrowed view, owned by the caller.
+            if unsafe { style(user, &mut result) } == 0 {
+                return None;
+            }
+            // SAFETY: copy the returned bytes before invoking another callback.
+            unsafe { result.borrow() }.map(<[u16]>::to_vec)
+        },
+    ) else {
+        return 0;
+    };
+    // SAFETY: response owns the header and body for the callback duration.
+    unsafe {
+        output(
+            user,
+            response.header.as_ptr(),
+            response.header_len,
+            response.body.as_ptr(),
+            response.body.len(),
+        )
+    }
 }

@@ -21,8 +21,11 @@
 #include <optional>
 #include <variant>
 #include <stdexcept>
+#include "fixture.h"
+#include "snapshot_fixture.h"
 
 namespace {
+using namespace weasel::test;
 using EnginePtr = std::unique_ptr<WeaselEngine, decltype(&weasel_engine_free)>;
 
 bool LegacyProcess(RimeApi* api,
@@ -47,11 +50,6 @@ static_assert(ibus::RELEASE_MASK == (1 << 14));
 static_assert(ibus::CONTROL_MASK == 4 && ibus::Escape == 0xff1b);
 static_assert(ibus::XK_c == 0x63 && ibus::XK_C == 0x43 &&
               ibus::XK_bracketleft == 0x5b);
-
-std::string Utf8(const std::filesystem::path& path) {
-  const auto text = path.u8string();
-  return {text.begin(), text.end()};
-}
 
 struct Snapshot {
   bool has_commit = false;
@@ -183,102 +181,6 @@ Snapshot ReadMigrated(const WeaselEngine* engine,
       });
   return result;
 }
-
-class EngineFixture : public testing::Test {
- protected:
-  void SetUp() override {
-    // The test's entire runtime is disposable and never touches the live IME.
-    const auto suffix = std::to_wstring(GetCurrentProcessId()) + L"-" +
-                        std::to_wstring(GetTickCount64());
-    root =
-        std::filesystem::temp_directory_path() / (L"weasel-engine-" + suffix);
-    std::filesystem::create_directories(root / "shared");
-    std::filesystem::create_directories(root / "user");
-    std::filesystem::create_directories(root / "log");
-    std::ofstream(root / "shared/default.yaml") << R"yaml(config_version: '1.0'
-schema_list:
-  - schema: fixture
-menu:
-  page_size: 3
-fixture:
-  enabled: true
-  number: -42
-  text: "fixture value long enough"
-  empty: ""
-  empty_map: {}
-  nested:
-    alpha: true
-    beta: false
-  items: [one, two]
-app_options:
-  EXAMPLE.EXE:
-    ascii_mode: true
-    inline_preedit: false
-show_notifications: [ascii_mode, schema]
-style:
-  font_face: 'Segoe UI'
-  font_point: 17
-  inline_preedit: true
-  color_scheme: test
-preset_color_schemes:
-  test:
-    color_format: rgba
-    back_color: '#12345678'
-    text_color: '#112233'
-ascii_composer:
-  switch_key:
-    Shift_L: noop
-)yaml";
-    std::ofstream(root / "shared/fixture.schema.yaml") << R"yaml(schema:
-  schema_id: fixture
-  name: Fixture
-  version: '1.0'
-switches:
-  - name: ascii_mode
-    reset: 0
-    states: [Local, ASCII]
-  - name: vim_mode
-    reset: 1
-engine:
-  processors: [ascii_composer, speller, selector, navigator, express_editor]
-  segmentors: [ascii_segmentor, abc_segmentor, fallback_segmentor]
-  translators: [table_translator]
-speller:
-  alphabet: abcdefghijklmnopqrstuvwxyz
-translator:
-  dictionary: fixture
-  enable_user_dict: false
-style:
-  inline_preedit: true
-show_notifications: false
-menu:
-  page_size: 3
-)yaml";
-    std::ofstream(root / "shared/fixture.dict.yaml") << R"yaml(---
-name: fixture
-version: '1.0'
-sort: by_weight
-...
-一	yi	10
-衣	yi	9
-医	yi	8
-依	yi	7
-伊	yi	6
-移	yi	5
-意	yi	4
-你	ni	10
-好	hao	10
-)yaml";
-  }
-
-  void TearDown() override {
-    std::error_code error;
-    if (!root.empty())
-      std::filesystem::remove_all(root, error);
-  }
-
-  std::filesystem::path root;
-};
 
 class EngineParity : public EngineFixture {
  protected:
@@ -883,81 +785,6 @@ TEST(EngineBridge, PreservesModifierBitsAndVimFallback) {
 
 // Explicit labels, signed single-byte keys and numeric fallback all retain
 // the legacy label semantics; resource destruction happens even on exception.
-struct SnapshotFake {
-  bool available = true;
-  int labels = 0;
-  int commits = 0, contexts = 0, statuses = 0;
-  int freed_commits = 0, freed_contexts = 0, freed_statuses = 0;
-};
-SnapshotFake snapshots;
-char fake_preedit[] = "a\xE4\xB8\xAD";
-char fake_preview[] = "preview";
-char fake_label[] = "\xE4\xB8\x80";
-char fake_key[] = {static_cast<char>(0xe9), 0};
-char fake_text[] = "candidate\\\t";
-char fake_comment[] = "comment\n";
-char fake_schema[] = "fixture";
-RimeCandidate fake_candidates[] = {
-    {fake_text, fake_comment, nullptr},
-    {fake_text, nullptr, nullptr},
-};
-char* fake_labels[] = {fake_label, nullptr};
-Bool FakeGetContext(RimeSessionId, RimeContext* context) {
-  ++snapshots.contexts;
-  EXPECT_EQ(context->data_size,
-            sizeof(RimeContext) - sizeof(context->data_size));
-  if (!snapshots.available)
-    return False;
-  context->composition.preedit = fake_preedit;
-  context->composition.length = 4;
-  context->composition.sel_start = 1;
-  context->composition.sel_end = 4;
-  context->composition.cursor_pos = 4;
-  context->commit_text_preview = fake_preview;
-  context->menu.page_size = 2;
-  context->menu.num_candidates = 2;
-  context->menu.candidates = fake_candidates;
-  context->menu.highlighted_candidate_index = 1;
-  context->menu.page_no = 3;
-  context->menu.is_last_page = True;
-  context->select_labels = snapshots.labels == 0 ? fake_labels : nullptr;
-  context->menu.select_keys = snapshots.labels < 2 ? fake_key : nullptr;
-  return True;
-}
-Bool FakeFreeContext(RimeContext*) {
-  ++snapshots.freed_contexts;
-  return True;
-}
-Bool FakeGetCommit(RimeSessionId, RimeCommit* commit) {
-  ++snapshots.commits;
-  EXPECT_EQ(commit->data_size, sizeof(RimeCommit) - sizeof(commit->data_size));
-  if (!snapshots.available)
-    return False;
-  commit->text = fake_text;
-  return True;
-}
-Bool FakeFreeCommit(RimeCommit*) {
-  ++snapshots.freed_commits;
-  return True;
-}
-Bool FakeGetStatus(RimeSessionId, RimeStatus* status) {
-  ++snapshots.statuses;
-  EXPECT_EQ(status->data_size, sizeof(RimeStatus) - sizeof(status->data_size));
-  if (!snapshots.available)
-    return False;
-  status->schema_id = fake_schema;
-  status->schema_name = fake_schema;
-  status->is_ascii_mode = True;
-  status->is_composing = True;
-  status->is_simplified = True;
-  status->is_ascii_punct = True;
-  return True;
-}
-Bool FakeFreeStatus(RimeStatus*) {
-  ++snapshots.freed_statuses;
-  return True;
-}
-
 TEST(EngineBridge, SnapshotLabelsAndOwnership) {
   RimeApi api = *rime_get_api();
   api.get_context = FakeGetContext;

@@ -1,5 +1,6 @@
 //! The existing UTF-16 IPC text protocol. Candidate and style archive payloads
-//! are opaque here until both ends of the legacy Boost protocol are migrated.
+//! use the dedicated legacy archive codec.
+pub(crate) mod assembly;
 pub(crate) struct Status<'a> {
     pub schema: &'a [u16],
     pub ascii: bool,
