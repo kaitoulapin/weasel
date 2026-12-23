@@ -66,7 +66,9 @@ schemes and OpenCC data, and writes the installer and PDB archive under
 `output/archives/`. It does not stop or modify the installed input method.
 The installer ignores a single-architecture BOOST_ROOT override and uses Xrepo.
 Inno Setup handles packaging, installation and uninstallation. It selects the input region and calls the configuration CLI for TSF registration and deployment; the native x86 registration helper remains behind the CLI. Existing installations are upgraded in place to preserve their data and input profiles. This branch currently packages native x64
-Windows 11 or later; other platforms are deferred.
+Windows 10 1903 (Build 18362) or later. This is the installer version gate;
+Windows 10 runtime compatibility awaits real-machine validation. Other
+architectures are deferred for packaging.
 
 The installer supports English, Simplified Chinese, Traditional Chinese,
 Japanese and Korean. To select its own language explicitly use

@@ -1,6 +1,8 @@
 # Weasel settings UI
 
-The Xmake installer bundles Weasel Settings on native x64 Windows 11.
+The Xmake installer bundles Weasel Settings on native x64 Windows 10 1903
+(Build 18362) or later. Windows 10 runtime compatibility awaits real-machine
+validation; Windows 11 has been tested.
 Installation deploys the default or existing user configuration without
 opening Settings. Configure input schemes and themes whenever needed after
 installation.
