@@ -2,6 +2,7 @@
 mod config;
 mod policy;
 mod registry;
+mod response;
 mod runtime;
 mod session;
 mod snapshot;

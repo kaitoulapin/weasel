@@ -5,6 +5,7 @@ mod ffi;
 mod key;
 mod policy;
 mod registry;
+mod response;
 mod session;
 mod snapshot;
 
