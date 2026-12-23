@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 [features]
-config-api = ["dep:windows-sys", "dep:thiserror", "dep:weasel-core", "windows-sys/Win32_Globalization",
+config-api = ["dep:weasel-ipc", "dep:windows-sys", "dep:thiserror", "dep:weasel-core", "windows-sys/Win32_Globalization",
     "windows-sys/Win32_System_Registry", "windows-sys/Win32_System_WindowsProgramming",
     "windows-sys/Win32_System_Com", "windows-sys/Win32_System_SystemInformation", "windows-sys/Win32_UI_Shell", "windows-sys/Win32_UI_WindowsAndMessaging"]
 deploy-cli = ["config-api", "dep:clap", "dep:unicode-width", "dep:winresource",
@@ -21,6 +21,7 @@ clap = { version = "4.6.10", features = ["derive"], optional = true }
 thiserror = { version = "2.0.21", optional = true }
 unicode-width = { version = "0.2.2", default-features = false, optional = true }
 weasel-core = { path = "../weasel-core", optional = true }
+weasel-ipc = { path = "../weasel-ipc", optional = true }
 windows-sys = { version = "0.101.0", optional = true, features = [
     "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem",
     "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Threading"

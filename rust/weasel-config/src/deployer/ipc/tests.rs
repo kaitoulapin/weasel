@@ -80,8 +80,8 @@ fn sends_native_frames_and_accepts_zero_ack_on_one_connection() {
         flush(&fixture);
     });
     let mut client = MaintenanceClient::connect(&name).unwrap();
-    client.send(START).unwrap();
-    client.send(END).unwrap();
+    client.send(Command::StartMaintenance).unwrap();
+    client.send(Command::EndMaintenance).unwrap();
     worker.join().unwrap();
 }
 
@@ -96,7 +96,7 @@ fn reconnects_after_server_restart_between_start_and_end() {
         flush(&first);
     });
     let mut client = MaintenanceClient::connect(&name).unwrap();
-    client.send(START).unwrap();
+    client.send(Command::StartMaintenance).unwrap();
     worker.join().unwrap();
 
     let second = server(&name);
@@ -108,7 +108,7 @@ fn reconnects_after_server_restart_between_start_and_end() {
         write(&second, &[0; 4]).unwrap();
         flush(&second);
     });
-    client.send(END).unwrap();
+    client.send(Command::EndMaintenance).unwrap();
     worker.join().unwrap();
 }
 
@@ -124,7 +124,7 @@ fn drops_the_connection_on_a_short_reply() {
     });
     let mut client = MaintenanceClient::connect(&name).unwrap();
     assert_eq!(
-        client.send(START).unwrap_err().kind(),
+        client.send(Command::StartMaintenance).unwrap_err().kind(),
         io::ErrorKind::UnexpectedEof
     );
     assert!(client.pipe.is_none());

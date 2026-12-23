@@ -2,9 +2,8 @@ use std::io;
 
 use super::{ipc::MaintenanceClient, process::Exclusive};
 
-// Command IDs shared with the native server (see WeaselIPC.h).
-const ENTER: u32 = 0x8009;
-const LEAVE: u32 = 0x800a;
+use weasel_ipc::Command;
+
 const LOCK: windows_sys::core::PCWSTR = windows_sys::w!("WeaselDeployerMutex");
 
 // Keep the server's maintenance mutex name: the server checks it before
@@ -37,7 +36,7 @@ impl Maintenance {
         }))
     }
 
-    fn notify(&mut self, command: u32, required: bool) -> io::Result<()> {
+    fn notify(&mut self, command: Command, required: bool) -> io::Result<()> {
         if self.client.is_none() {
             match MaintenanceClient::connect(&self.name) {
                 Ok(client) => self.client = Some(client),
@@ -45,14 +44,18 @@ impl Maintenance {
                 Err(error) => return Err(error),
             }
         }
-        self.client.as_mut().expect("connected above").send(command)
+        self.client
+            .as_mut()
+            .expect("connected above")
+            .send(command)
+            .map(|_| ())
     }
 
     pub fn enter(&mut self, required: bool) -> io::Result<()> {
         // A lost reply doesn't tell us whether the server applied the
         // request. Arrange recovery even when reading the acknowledgement fails.
         self.resume = true;
-        self.notify(ENTER, required)
+        self.notify(Command::StartMaintenance, required)
     }
 
     pub fn finish(&mut self) -> io::Result<()> {
@@ -60,7 +63,7 @@ impl Maintenance {
         // choosing whether to leave maintenance.
         self.lock.take();
         if std::mem::take(&mut self.resume) {
-            self.notify(LEAVE, false)?;
+            self.notify(Command::EndMaintenance, false)?;
         }
         Ok(())
     }
@@ -68,7 +71,7 @@ impl Maintenance {
     #[cfg(feature = "deploy-cli")]
     pub fn leave_manual(mut self) -> io::Result<()> {
         self.lock.take();
-        self.notify(LEAVE, true)
+        self.notify(Command::EndMaintenance, true)
     }
 }
 

@@ -28,11 +28,11 @@ pub fn pipe_name() -> io::Result<Vec<u16>> {
     if unsafe { GetUserNameW(username.as_mut_ptr(), &mut len) } == 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(r"\\.\pipe\"
-        .encode_utf16()
-        .chain(username.into_iter().take_while(|unit| *unit != 0))
-        .chain(r"\WeaselNamedPipe".encode_utf16())
-        .collect())
+    let len = username
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(username.len());
+    Ok(weasel_ipc::pipe_name_for_user(&username[..len]))
 }
 
 pub(crate) fn user_dir() -> io::Result<PathBuf> {

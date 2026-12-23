@@ -2,6 +2,8 @@ use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::ptr::{null, null_mut};
 
+use weasel_ipc::{Command, REPLY_HEADER_BYTES, ReplyHeader, RequestHeader};
+
 use windows_sys::Win32::Foundation::{
     ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_NOT_CONNECTED, ERROR_SEM_TIMEOUT,
     GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE,
@@ -70,11 +72,8 @@ impl MaintenanceClient {
         }
     }
 
-    pub(crate) fn send(&mut self, command: u32) -> io::Result<()> {
-        // PipeMessage is three Windows DWORDs. Maintenance has no session,
-        // arguments or body; explicitly serialize the 12-byte wire header.
-        let mut request = [0; 12];
-        request[..4].copy_from_slice(&command.to_le_bytes());
+    pub(crate) fn send(&mut self, command: Command) -> io::Result<ReplyHeader> {
+        let request = RequestHeader::new(command, 0, 0).encode();
 
         let mut pipe = match self.pipe.take() {
             Some(pipe) => pipe,
@@ -98,9 +97,10 @@ impl MaintenanceClient {
 
         // The server writes one DWORD after handling the message (zero is
         // normal). Reading it is sufficient; a separate flush adds no ordering.
-        read(&pipe, &mut [0; 4])?;
+        let mut reply = [0; REPLY_HEADER_BYTES];
+        read(&pipe, &mut reply)?;
         self.pipe = Some(pipe);
-        Ok(())
+        Ok(ReplyHeader::decode(reply))
     }
 }
 

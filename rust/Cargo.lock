@@ -5598,6 +5598,7 @@ dependencies = [
  "thiserror",
  "unicode-width",
  "weasel-core",
+ "weasel-ipc",
  "windows-sys 0.101.0",
  "winresource",
 ]
@@ -5634,6 +5635,10 @@ dependencies = [
  "rime-api-xbuild",
  "weasel-core",
 ]
+
+[[package]]
+name = "weasel-ipc"
+version = "0.18.0"
 
 [[package]]
 name = "web-sys"
