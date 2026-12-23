@@ -58,6 +58,13 @@ jobs:
           }
           xmake test -v --output-on-failure -g native
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Check Rust workspace with Clippy
+        shell: pwsh
+        run: |
+          rustup component add clippy
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake clippy
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Test language profile helper
         shell: powershell
         run: ./test/TestWeaselLanguageProfile.ps1

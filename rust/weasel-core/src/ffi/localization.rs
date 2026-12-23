@@ -11,6 +11,7 @@ pub unsafe extern "C" fn weasel_native_language(preference: *const u16, windows:
     let preference = if preference.is_null() {
         None
     } else {
+        // SAFETY: a non-null preference points to three readable UTF-16 units.
         match unsafe { std::slice::from_raw_parts(preference, 3) } {
             [99, 104, 115] => Some("chs"),
             [99, 104, 116] => Some("cht"),

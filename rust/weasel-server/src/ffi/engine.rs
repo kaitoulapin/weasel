@@ -138,12 +138,10 @@ impl NativeHost {
             _ => {}
         }
 
-        // SAFETY: borrowed handles are stable and the dispatch gate
-        // serializes requests and native UI effects. The returned plan owns
-        // its values, so both borrows end before calling presentation.
         let plan = {
-            let engine = unsafe { &*self.engine() };
-            let registry = unsafe { &mut *self.registry() };
+            // SAFETY: the stable, disjoint handles are protected by the gate.
+            // The plan owns its values; borrows end before native presentation.
+            let (engine, registry) = unsafe { (&*self.engine(), &mut *self.registry()) };
             dispatch_session(engine, registry, invocation.session_id, command)
         };
         self.session_effects(

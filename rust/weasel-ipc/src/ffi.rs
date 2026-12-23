@@ -131,6 +131,7 @@ pub(crate) unsafe extern "C" fn weasel_pipe_listen(
     status(|| {
         // SAFETY: supplied by the native host for this entire blocking call.
         let name = unsafe { slice::from_raw_parts(name, name_len) };
+        // SAFETY: the native owner retains the cancellation token until listen returns.
         let stop = unsafe { &*stop };
         let callback = Callback { context, handler };
         server::listen(name, weasel_security != 0, stop, |frame, reply| {

@@ -60,6 +60,7 @@ pub(crate) unsafe extern "C" fn weasel_server_prepare_engine(
     {
         use std::cell::UnsafeCell;
         use weasel_engine::{EngineState, RuntimeTraitsView};
+        // SAFETY: preparation precedes all other access to the native-owned runtime.
         let Some(runtime) = (unsafe { runtime.as_mut() }) else {
             return EngineView::EMPTY;
         };
@@ -106,6 +107,7 @@ pub(crate) unsafe extern "C" fn weasel_server_try_effect(
     effect: Option<NativeEffect>,
     context: *mut c_void,
 ) -> c_int {
+    // SAFETY: the host retains the runtime for this synchronous effect.
     let (Some(runtime), Some(effect)) = (unsafe { runtime.as_ref() }, effect) else {
         return -1;
     };
@@ -140,8 +142,9 @@ pub(crate) unsafe extern "C" fn weasel_server_start(
     if name.is_null() || name_len > isize::MAX as usize / 2 {
         return ERROR_INVALID_PARAMETER;
     }
-    let (Some(runtime), Some(callbacks)) =
-        (unsafe { runtime.as_ref() }, unsafe { callbacks.as_ref() })
+    // SAFETY: both the runtime and the native callback table are borrowed
+    // during startup; the table is copied before the call returns.
+    let (Some(runtime), Some(callbacks)) = (unsafe { (runtime.as_ref(), callbacks.as_ref()) })
     else {
         return ERROR_INVALID_PARAMETER;
     };
@@ -185,6 +188,7 @@ pub(crate) unsafe extern "C" fn weasel_server_start(
 /// releasing the context. Repeated calls after a stop are harmless.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn weasel_server_stop(runtime: *const Runtime) -> u32 {
+    // SAFETY: the native owner remains live until all callbacks have joined.
     let Some(runtime) = (unsafe { runtime.as_ref() }) else {
         return ERROR_INVALID_PARAMETER;
     };

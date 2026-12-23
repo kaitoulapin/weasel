@@ -56,15 +56,21 @@ unsafe fn borrow<'a, T>(data: *const T, len: usize) -> Option<&'a [T]> {
     Some(unsafe { slice::from_raw_parts(data, len) })
 }
 
+/// # Safety
+/// The group and every nested text and attribute slice remain readable.
 unsafe fn group(view: &Group) -> Option<Vec<Text<'_>>> {
     // SAFETY: native wrapper retains the group and all of its children.
     unsafe { borrow(view.data, view.len)? }
         .iter()
         .map(|item| {
-            Some(Text {
-                units: unsafe { borrow(item.text.data, item.text.len)? },
-                attributes: unsafe { borrow(item.attributes, item.attribute_count)? },
-            })
+            // SAFETY: each child slice belongs to the same borrowed native group.
+            let (units, attributes) = unsafe {
+                (
+                    borrow(item.text.data, item.text.len)?,
+                    borrow(item.attributes, item.attribute_count)?,
+                )
+            };
+            Some(Text { units, attributes })
         })
         .collect()
 }
@@ -121,6 +127,7 @@ pub unsafe extern "C" fn weasel_archive_encode_style(
         .iter()
         .map(|field| match field.kind {
             0 => Some(StyleField::Number(field.number)),
+            // SAFETY: the caller retains the text for every text-kind field.
             1 => Some(StyleField::Text(unsafe {
                 borrow(field.text.data, field.text.len)?
             })),

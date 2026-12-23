@@ -33,7 +33,7 @@ if has_config("tests") then
   }})
 end
 
-includes("xmake/packages.lua", "xmake/version/sync-version.lua", "xmake/install/installer.lua", "xmake/install/portable.lua", "xmake/lint/format.lua", "xmake/lint/tidy.lua", "xmake/packages/plum.lua")
+includes("xmake/packages.lua", "xmake/version/sync-version.lua", "xmake/install/installer.lua", "xmake/install/portable.lua", "xmake/lint/format.lua", "xmake/lint/tidy.lua", "xmake/lint/clippy.lua", "xmake/packages/plum.lua")
 -- Keep MSVC-specific inline elimination explicit; the remaining switches
 -- come from Xmake policies or compiler defaults.
 add_cxflags("/Zc:inline")
@@ -52,7 +52,7 @@ if is_arch("arm64") then
 end
 
 if is_arch("x64", "x86", "arm64") then
-  includes("xmake/rust/rust-style.lua", "xmake/rust/engine.lua", "xmake/rust/config-cli.lua", "xmake/rust/ipc.lua", "xmake/rust/server.lua")
+  includes("xmake/rust/rust-style.lua", "xmake/rust/engine.lua", "xmake/rust/config-cli.lua", "xmake/rust/ipc.lua", "xmake/rust/server.lua", "xmake/rust/clippy.lua")
   if has_config("tests") then
     includes("test/TestRustStyle", "test/TestSystemTheme", "test/TestConfigMenu", "test/test_engine", "test/test_native_setup")
   end

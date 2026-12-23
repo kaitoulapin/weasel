@@ -330,10 +330,9 @@ mod tests {
     fn write_client(client: &OwnedHandle, byte: u8) {
         let mut written = 0;
         // SAFETY: synchronous client and one live initialized byte.
-        assert_ne!(
-            unsafe { WriteFile(client.as_raw_handle(), &byte, 1, &mut written, null_mut()) },
-            0
-        );
+        let result =
+            unsafe { WriteFile(client.as_raw_handle(), &byte, 1, &mut written, null_mut()) };
+        assert_ne!(result, 0);
         assert_eq!(written, 1);
     }
 

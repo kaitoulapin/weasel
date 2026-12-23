@@ -165,10 +165,9 @@ mod tests {
             assert!(!raw.is_null());
             // SAFETY: OpenMutexW returned a new owned handle.
             let handle = unsafe { OwnedHandle::from_raw_handle(raw) };
-            assert_eq!(
-                unsafe { WaitForSingleObject(handle.as_raw_handle(), 0) },
-                WAIT_OBJECT_0
-            );
+            // SAFETY: the owned mutex handle is live through the nonblocking wait.
+            let result = unsafe { WaitForSingleObject(handle.as_raw_handle(), 0) };
+            assert_eq!(result, WAIT_OBJECT_0);
             // SAFETY: this same thread acquired the mutex above.
             assert_ne!(unsafe { ReleaseMutex(handle.as_raw_handle()) }, 0);
         })

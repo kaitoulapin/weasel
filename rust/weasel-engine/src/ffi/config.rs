@@ -21,6 +21,7 @@ pub unsafe extern "C" fn weasel_engine_config_open(
     let Some(engine) = (unsafe { engine.as_ref() }) else {
         return ptr::null_mut();
     };
+    // SAFETY: the configuration ID is a live, NUL-terminated string.
     let id = unsafe { CStr::from_ptr(id) };
     let Some(runtime) = engine.runtime() else {
         return ptr::null_mut();
@@ -60,6 +61,7 @@ pub unsafe extern "C" fn weasel_engine_config_bool(
     let Some(config) = (unsafe { config.as_ref() }) else {
         return 0;
     };
+    // SAFETY: the caller retains a NUL-terminated key through the call.
     let key = unsafe { CStr::from_ptr(key) };
     let Ok(Some(value)) = config.boolean_cstr(key) else {
         return 0;
@@ -84,6 +86,7 @@ pub unsafe extern "C" fn weasel_engine_config_int(
     let Some(config) = (unsafe { config.as_ref() }) else {
         return 0;
     };
+    // SAFETY: the caller retains a NUL-terminated key through the call.
     let key = unsafe { CStr::from_ptr(key) };
     let Ok(Some(value)) = config.integer_cstr(key) else {
         return 0;
@@ -94,7 +97,8 @@ pub unsafe extern "C" fn weasel_engine_config_int(
 }
 
 /// # Safety
-/// Handle, key and writable buffer must be valid for their stated lengths.
+/// Handle and NUL-terminated key remain live. Buffer must be initialized,
+/// writable for capacity bytes, and disjoint from the other arguments.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_config_string(
     config: *const NativeConfig,
@@ -109,7 +113,9 @@ pub unsafe extern "C" fn weasel_engine_config_string(
     let Some(config) = (unsafe { config.as_ref() }) else {
         return 0;
     };
+    // SAFETY: the caller retains a NUL-terminated key through the call.
     let key = unsafe { CStr::from_ptr(key) };
+    // SAFETY: the initialized buffer is exclusively writable for capacity bytes.
     let buffer = unsafe { slice::from_raw_parts_mut(buffer.cast::<u8>(), capacity) };
     config.string_into(key, buffer).unwrap_or(false).into()
 }

@@ -21,9 +21,9 @@ pub fn wait_with_sent_messages(thread: &OwnedHandle) {
         if result == WAIT_OBJECT_0 {
             return;
         }
+        let mut message = MSG::default();
         // SAFETY: MSG is writable; this services synchronous sent messages
         // on the caller's thread only, leaving posted commands queued.
-        let mut message = MSG::default();
         unsafe {
             PeekMessageW(
                 &mut message,

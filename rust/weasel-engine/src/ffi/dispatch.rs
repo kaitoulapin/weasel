@@ -28,11 +28,12 @@ pub unsafe extern "C" fn weasel_engine_set_ascii_mode(
     enabled: c_int,
     target: *mut IpcId,
 ) -> c_int {
-    let (Some(engine), Some(registry), Some(target)) = (
-        unsafe { engine.as_ref() },
-        unsafe { registry.as_mut() },
-        unsafe { target.as_mut() },
-    ) else {
+    if target.is_null() {
+        return 0;
+    }
+    // SAFETY: the dispatch gate guarantees exclusive, nonoverlapping
+    // state access for this call.
+    let (Some(engine), Some(registry)) = (unsafe { (engine.as_ref(), registry.as_mut()) }) else {
         return 0;
     };
     let plan = dispatch::dispatch(
@@ -41,6 +42,8 @@ pub unsafe extern "C" fn weasel_engine_set_ascii_mode(
         id,
         Command::SetOption(c"ascii_mode", enabled != 0),
     );
-    *target = plan.target();
+    // SAFETY: the caller supplies independent writable output; it need not
+    // have been initialized by the caller.
+    unsafe { target.write(plan.target()) };
     1
 }

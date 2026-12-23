@@ -98,9 +98,12 @@ pub unsafe extern "C" fn weasel_presentation_schema(
     ) else {
         return;
     };
+    // SAFETY: schema_name maps null to a static empty C string; otherwise
+    // the caller retains the NUL-terminated name for this call.
+    let schema = unsafe { CStr::from_ptr(schema_name(schema)) };
     theme::schema(
         engine,
-        unsafe { CStr::from_ptr(schema_name(schema)) },
+        schema,
         state.dark,
         |config, layer, name| {
             // SAFETY: callback borrows the configuration and string only.

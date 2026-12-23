@@ -193,6 +193,7 @@ impl NativeHost {
         // SAFETY: called only with the dispatch gate held, and no native
         // effects or other borrows are live. Retire precisely this session.
         let engine = unsafe { &*self.engine() };
+        // SAFETY: the gate excludes all other registry access and it is disjoint from engine.
         unsafe { &mut *self.registry() }.discard_unpublished(
             engine,
             rollback.id,
@@ -239,11 +240,10 @@ impl NativeHost {
                 return Ok(Outcome::value(0));
             }
         }
-        // SAFETY: valid binding, exclusive gate. Native style callbacks
-        // may query registry entries, so release this mutable borrow first.
         let (id, previous_active) = {
-            let engine = unsafe { &*self.engine() };
-            let registry = unsafe { &mut *self.registry() };
+            // SAFETY: the valid binding and dispatch gate guarantee disjoint
+            // access. Neither borrow survives into native style callbacks.
+            let (engine, registry) = unsafe { (&*self.engine(), &mut *self.registry()) };
             (registry.create(engine), registry.active())
         };
         let Some(id) = id else {
@@ -266,12 +266,13 @@ impl NativeHost {
         Self::require_ok(unsafe { prepare(self.context, id, &mut inline_preedit) })?;
 
         let app = self.app_name(body)?;
-        // SAFETY: all native callbacks have returned; configuration operates
-        // under the same gate and does not re-enter the native presentation.
         {
-            let engine = unsafe { &*self.engine() };
-            let session = unsafe { &*self.registry() }.lookup(id);
-            unsafe { &*self.policy() }.configure_client(engine, session, &app, inline_preedit != 0);
+            // SAFETY: the native callbacks have returned. The gate protects
+            // all three disjoint owners, and configure_client does not re-enter
+            // native presentation.
+            let (engine, registry, policy) =
+                unsafe { (&*self.engine(), &*self.registry(), &*self.policy()) };
+            policy.configure_client(engine, registry.lookup(id), &app, inline_preedit != 0);
         }
         let finish = self.ui.finish_session;
         // SAFETY: response writer is scoped to this request; no engine borrow
@@ -284,6 +285,7 @@ impl NativeHost {
             )
         })?;
         // Preserve the native ordering: activation follows rendering.
+        // SAFETY: the synchronous rendering callback has returned; the gate is still held.
         unsafe { &mut *self.registry() }.set_active(id);
         Ok(announcement.into_outcome())
     }

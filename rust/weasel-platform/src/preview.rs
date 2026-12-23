@@ -115,12 +115,13 @@ impl NativePreview {
             System::Threading::GetCurrentThreadId,
             UI::WindowsAndMessaging::GetWindowThreadProcessId,
         };
-        // SAFETY: HWND is an opaque OS handle, not a pointer dereferenced by Rust.
+        // SAFETY: HWND is an opaque OS handle, not dereferenced by Rust.
+        // GetWindowThreadProcessId accepts a null process-ID output.
+        let on_ui_thread = unsafe {
+            GetWindowThreadProcessId(window as _, std::ptr::null_mut()) == GetCurrentThreadId()
+        };
         // Restrict subclass installation to windows on the calling UI thread.
-        if window == 0
-            || unsafe { GetWindowThreadProcessId(window as _, std::ptr::null_mut()) }
-                != unsafe { GetCurrentThreadId() }
-        {
+        if window == 0 || !on_ui_thread {
             return Err(PreviewError::WrongThread);
         }
         // SAFETY: native bridge validates the opaque HWND and catches exceptions.
@@ -157,12 +158,12 @@ impl NativePreview {
             .map(|value| value.as_ptr())
             .collect::<Vec<_>>();
         let mut colors = vec![0; color_count];
-        // SAFETY: the unique handle and all input strings/arrays stay alive
-        // throughout the call. The bridge writes only the supplied color capacity.
         let update: Update = match scope {
             PreviewScope::GlobalStyle => weasel_preview_update_style,
             PreviewScope::PresetColors => weasel_preview_update,
         };
+        // SAFETY: the unique handle and all input strings/arrays stay alive
+        // throughout the call. The bridge writes only the supplied color capacity.
         let ok = unsafe {
             update(
                 self.handle.as_ptr(),
