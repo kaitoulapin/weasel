@@ -7,6 +7,8 @@
 #include <stdexcept>
 #include <utility>
 
+import weasel.text;
+
 namespace legacy {
 using namespace weasel;
 static RimeApi* rime_api;

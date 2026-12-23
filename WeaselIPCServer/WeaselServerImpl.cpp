@@ -6,6 +6,8 @@
 #include <resource.h>
 #include <WeaselUtility.h>
 
+import weasel.process;
+
 using namespace weasel;
 
 static std::mutex g_api_mutex;
@@ -178,7 +180,7 @@ DWORD ServerImpl::OnCommand(WEASEL_IPC_COMMAND uMsg,
 
 HWND ServerImpl::Start() {
   std::wstring instanceName = L"(WEASEL)Furandōru-Sukāretto-";
-  instanceName += getUsername();
+  instanceName += weasel::get_username();
   HANDLE mutex = ::CreateMutexW(nullptr, FALSE, instanceName.c_str());
   const DWORD error = ::GetLastError();
   instanceMutex.reset(mutex);

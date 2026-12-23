@@ -1,10 +1,10 @@
 #include "stdafx.h"
 #include "WeaselServerApp.h"
 #include <WeaselConfigMenu.h>
-#include <WeaselConfigCli.h>
 #include <WeaselNativeLocalization.h>
-#include <WeaselProcess.h>
 #include <filesystem>
+
+import weasel.process;
 
 WeaselServerApp::WeaselServerApp()
     : m_handler(std::make_unique<RimeWithWeaselHandler>(&m_ui)),

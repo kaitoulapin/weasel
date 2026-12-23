@@ -2,13 +2,14 @@
 
 #include <WeaselIPCData.h>
 #include <wil/resource.h>
-#include <WeaselProcess.h>
 #include <tlhelp32.h>
 #include "WeaselTSF.h"
 #include "CandidateList.h"
 #include "LanguageBar.h"
 #include "Compartment.h"
 #include "ResponseParser.h"
+
+import weasel.process;
 
 WeaselTSF::WeaselTSF() = default;
 WeaselTSF::~WeaselTSF() {

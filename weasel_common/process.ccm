@@ -1,0 +1,91 @@
+module;
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+export module weasel.process;
+import std;
+
+export namespace weasel {
+std::wstring get_username() {
+  DWORD len = 0;
+  GetUserName(NULL, &len);
+
+  if (len <= 0) {
+    return L"";
+  }
+
+  std::wstring username(len, L'\0');
+  if (!GetUserNameW(username.data(), &len) || len == 0)
+    return {};
+  username.resize(len - 1);
+  return username;
+}
+
+BOOL is_wow64() {
+  DWORD errorCode;
+  if (GetSystemWow64DirectoryW(NULL, 0) == 0)
+    if ((errorCode = GetLastError()) == ERROR_CALL_NOT_IMPLEMENTED)
+      return FALSE;
+    else
+      ExitProcess((UINT)errorCode);
+  else
+    return TRUE;
+}
+
+// Start a sibling executable with the installation directory as its working
+// directory. The caller owns the returned process handle, if any.
+HANDLE StartLocalProgram(const std::filesystem::path& root,
+                         const wchar_t* filename,
+                         std::wstring_view arguments = {}) {
+  if (root.empty() || !root.is_absolute())
+    return nullptr;
+  const auto executable = root / filename;
+  std::wstring command = L"\"" + executable.wstring() + L"\"";
+  if (!arguments.empty()) {
+    command += L' ';
+    command += arguments;
+  }
+  STARTUPINFOW startup{};
+  startup.cb = sizeof(startup);
+  PROCESS_INFORMATION process{};
+  // No shell, inherited handles or transient command prompt.
+  if (!CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr,
+                      FALSE, CREATE_NO_WINDOW, nullptr, root.c_str(), &startup,
+                      &process)) {
+    return nullptr;
+  }
+  CloseHandle(process.hThread);
+  return process.hProcess;
+}
+
+bool LaunchLocalProgram(const std::filesystem::path& root,
+                        const wchar_t* filename,
+                        std::wstring_view arguments = {}) {
+  const HANDLE process = StartLocalProgram(root, filename, arguments);
+  if (!process)
+    return false;
+  CloseHandle(process);
+  return true;
+}
+
+enum class ConfigMaintenance { Deploy, Sync };
+
+// The caller owns the returned process handle. The CLI has its own
+// maintenance transaction, so do not wait for it on the IPC message thread.
+HANDLE StartConfigMaintenance(const std::filesystem::path& root,
+                              ConfigMaintenance action) {
+  const wchar_t* verb =
+      action == ConfigMaintenance::Deploy ? L"deploy" : L"sync";
+  return StartLocalProgram(root, L"weasel-config.exe", verb);
+}
+
+bool LaunchConfigMaintenance(const std::filesystem::path& root,
+                             ConfigMaintenance action) {
+  const HANDLE process = StartConfigMaintenance(root, action);
+  if (!process)
+    return false;
+  CloseHandle(process);
+  return true;
+}
+
+}  // namespace weasel

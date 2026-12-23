@@ -1,7 +1,6 @@
 #include "stdafx.h"
 #include <spanstream>
 #include <RimeWithWeasel.h>
-#include <StringAlgorithm.hpp>
 #include <WeaselConstants.h>
 #include <WeaselStyleColor.h>
 #include <WeaselUtility.h>
@@ -13,6 +12,8 @@
 #include <vector>
 #include <regex>
 #include <rime_api.h>
+
+import weasel.text;
 
 #define TRANSPARENT_COLOR 0x00000000
 
@@ -433,7 +434,7 @@ void RimeWithWeaselHandler::_ReadClientInfo(WeaselSessionId ipc_id,
     if (line == L".")
       break;
     const std::wstring kClientAppKey = L"session.client_app=";
-    if (starts_with(line, kClientAppKey)) {
+    if (line.starts_with(kClientAppKey)) {
       std::wstring lwr = line;
       to_lower(lwr);
       app_name = wtou8(lwr.substr(kClientAppKey.length()));

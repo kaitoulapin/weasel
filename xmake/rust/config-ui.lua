@@ -8,7 +8,7 @@ target("weasel-config-ui-native")
   set_basename("weasel_theme_preview")
   add_files("$(projectdir)/rust/weasel-config-ui/native/*.cpp")
   add_includedirs("$(projectdir)/rust/weasel-config-ui/native", {public = true})
-  add_deps("WeaselUI", "RimeWithWeasel")
+  add_deps("WeaselUI", "RimeWithWeasel", "weasel_common")
   add_packages("weasel-librime-sdk")
   add_rules("weasel.rime-sdk")
   add_links("gdi32", "comctl32", "d2d1", "dwrite", "dxgi", "d3d11", "dcomp", "windowscodecs", "Shlwapi", "dwmapi", "shcore")
@@ -34,7 +34,7 @@ rule("weasel.config-ui")
     -- Do not add the separate C++ consumer's Rust staticlib a second time.
     local preview = assert(buildtarget:dep("weasel-config-ui-native"))
     local inputs = {}
-    for _, dep in ipairs({preview, assert(preview:dep("WeaselUI")), assert(preview:dep("RimeWithWeasel"))}) do
+    for _, dep in ipairs({preview, assert(preview:dep("WeaselUI")), assert(preview:dep("RimeWithWeasel")), assert(preview:dep("weasel_common"))}) do
       table.insert(inputs, "file=" .. path.absolute(dep:targetfile()))
     end
     local boost = buildtarget:pkg("boost")

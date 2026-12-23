@@ -1,0 +1,129 @@
+module;
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <clocale>
+
+export module weasel.text;
+import std;
+
+namespace weasel {
+export int utf8towcslen(const char* utf8_str, int utf8_len) {
+  return MultiByteToWideChar(CP_UTF8, 0, utf8_str, utf8_len, NULL, 0);
+}
+
+std::wstring string_to_wstring(const std::string& str, int code_page = CP_ACP) {
+  // support CP_ACP and CP_UTF8 only
+  if (code_page != 0 && code_page != CP_UTF8)
+    return L"";
+  // calc len
+  int len =
+      MultiByteToWideChar(code_page, 0, str.c_str(), (int)str.size(), NULL, 0);
+  if (len <= 0)
+    return L"";
+  std::wstring result(len, L'\0');
+  if (!MultiByteToWideChar(code_page, 0, str.c_str(), (int)str.size(),
+                           result.data(), len))
+    return {};
+  result.resize(std::char_traits<wchar_t>::length(result.c_str()));
+  return result;
+}
+
+std::string wstring_to_string(const std::wstring& wstr,
+                              int code_page = CP_ACP) {
+  // support CP_ACP and CP_UTF8 only
+  if (code_page != 0 && code_page != CP_UTF8)
+    return "";
+  int len = WideCharToMultiByte(code_page, 0, wstr.c_str(), (int)wstr.size(),
+                                NULL, 0, NULL, NULL);
+  if (len <= 0)
+    return "";
+  std::string result(len, '\0');
+  if (!WideCharToMultiByte(code_page, 0, wstr.c_str(), (int)wstr.size(),
+                           result.data(), len, nullptr, nullptr))
+    return {};
+  result.resize(std::char_traits<char>::length(result.c_str()));
+  return result;
+}
+
+// Keep the legacy conversion rules, including the treatment of embedded NULs.
+export std::string wtou8(const std::wstring& value) {
+  return wstring_to_string(value, CP_UTF8);
+}
+export std::wstring u8tow(const std::string& value) {
+  return string_to_wstring(value, CP_UTF8);
+}
+export std::wstring acptow(const std::string& value) {
+  return string_to_wstring(value, CP_ACP);
+}
+
+template <typename CharT>
+struct EscapeChar {
+  static constexpr CharT escape = static_cast<CharT>('\\');
+  static constexpr CharT linefeed = static_cast<CharT>('\n');
+  static constexpr CharT tab = static_cast<CharT>('\t');
+  static constexpr CharT linefeed_escape = static_cast<CharT>('n');
+  static constexpr CharT tab_escape = static_cast<CharT>('t');
+};
+
+export template <typename CharT>
+inline std::basic_string<CharT> escape_string(
+    const std::basic_string<CharT>& input) {
+  using Esc = EscapeChar<CharT>;
+  std::basic_stringstream<CharT> res;
+  for (auto p = input.begin(); p != input.end(); ++p) {
+    if (*p == Esc::escape) {
+      res << Esc::escape << Esc::escape;
+    } else if (*p == Esc::linefeed) {
+      res << Esc::escape << Esc::linefeed_escape;
+    } else if (*p == Esc::tab) {
+      res << Esc::escape << Esc::tab_escape;
+    } else {
+      res << *p;
+    }
+  }
+  return res.str();
+}
+
+export template <typename CharT>
+inline std::basic_string<CharT> unescape_string(
+    const std::basic_string<CharT>& input) {
+  using Esc = EscapeChar<CharT>;
+  std::basic_stringstream<CharT> res;
+  for (auto p = input.begin(); p != input.end(); ++p) {
+    if (*p == Esc::escape) {
+      if (++p == input.end()) {
+        break;
+      } else if (*p == Esc::linefeed_escape) {
+        res << Esc::linefeed;
+      } else if (*p == Esc::tab_escape) {
+        res << Esc::tab;
+      } else {  // \a => a
+        res << *p;
+      }
+    } else {
+      res << *p;
+    }
+  }
+  return res.str();
+}
+
+export std::vector<std::wstring>& split(std::vector<std::wstring>& result,
+                                        const std::wstring& input,
+                                        const wchar_t* delim) {
+  result.clear();
+  size_t current = 0;
+  size_t next = std::wstring::npos;
+  do {
+    current = next + 1;
+    next = input.find_first_of(delim, next + 1);
+    result.push_back(input.substr(current, next - current));
+  } while (next != std::wstring::npos);
+  return result;
+}
+
+export void to_lower(std::wstring& wstr) {
+  std::setlocale(LC_ALL, "");
+  std::transform(wstr.begin(), wstr.end(), wstr.begin(), std::towlower);
+}
+
+}  // namespace weasel

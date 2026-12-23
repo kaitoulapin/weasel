@@ -1,0 +1,7 @@
+target("test_common")
+  set_kind("binary")
+  set_default(false)
+  add_files("*.cc")
+  add_deps("weasel_common")
+  add_rules("subcmd")
+target_end()

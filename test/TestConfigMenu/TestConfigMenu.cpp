@@ -1,14 +1,14 @@
 #include <WeaselConfigMenu.h>
 #include <WeaselNativeLocalization.h>
 #include <chrono>
-#include <WeaselConfigCli.h>
-#include <WeaselProcess.h>
 #include <WeaselIPC.h>
 #include <WeaselIPCData.h>
 #include <fstream>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+
+import weasel.process;
 
 namespace {
 

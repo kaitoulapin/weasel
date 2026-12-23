@@ -3,6 +3,8 @@
 #include "Committer.h"
 #include <WeaselUtility.h>
 
+import weasel.text;
+
 using namespace weasel;
 
 Deserializer::Ptr Committer::Create(ResponseParser* pTarget) {

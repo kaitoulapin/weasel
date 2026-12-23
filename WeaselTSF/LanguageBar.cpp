@@ -2,13 +2,14 @@
 #include <resource.h>
 #include <wil/resource.h>
 #include <shellapi.h>
-#include <WeaselProcess.h>
 #include "WeaselTSF.h"
 #include "LanguageBar.h"
 #include "CandidateList.h"
 #include <WeaselUtility.h>
 #include <WeaselConfigMenu.h>
 #include <WeaselNativeLocalization.h>
+
+import weasel.process;
 
 static const DWORD LANGBARITEMSINK_COOKIE = 0x42424242;
 
@@ -39,7 +40,7 @@ static void HMENU2ITfMenu(HMENU hMenu, ITfMenu* pTfMenu) {
 
 static LPCWSTR GetWeaselRegName() {
   LPCWSTR WEASEL_REG_NAME_;
-  if (is_wow64())
+  if (weasel::is_wow64())
     WEASEL_REG_NAME_ = L"Software\\WOW6432Node\\Rime\\Weasel";
   else
     WEASEL_REG_NAME_ = L"Software\\Rime\\Weasel";

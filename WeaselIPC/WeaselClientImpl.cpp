@@ -1,6 +1,7 @@
 ﻿#include "stdafx.h"
 #include "WeaselClientImpl.h"
-#include <StringAlgorithm.hpp>
+
+import weasel.text;
 
 using namespace weasel;
 

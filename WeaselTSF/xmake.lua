@@ -1,4 +1,5 @@
 target("WeaselTSF")
+  add_deps("weasel_common")
   set_kind("shared")
   add_files("./*.cpp", "WeaselTSF.def")
   add_rules("add_rcfiles")

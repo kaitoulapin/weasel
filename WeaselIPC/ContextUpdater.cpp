@@ -1,9 +1,10 @@
 #include "stdafx.h"
-#include <StringAlgorithm.hpp>
 #include <WeaselUtility.h>
 
 #include "Deserializer.h"
 #include "ContextUpdater.h"
+
+import weasel.text;
 
 using namespace weasel;
 

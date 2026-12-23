@@ -172,12 +172,5 @@ class Server {
   ServerImpl* m_pImpl;
 };
 
-inline std::wstring GetPipeName() {
-  std::wstring pipe_name;
-  pipe_name += L"\\\\.\\pipe\\";
-  pipe_name += getUsername();
-  pipe_name += L"\\";
-  pipe_name += WEASEL_IPC_PIPE_NAME;
-  return pipe_name;
-}
+std::wstring GetPipeName();
 }  // namespace weasel

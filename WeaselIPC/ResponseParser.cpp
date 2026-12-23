@@ -1,8 +1,9 @@
 #include "stdafx.h"
 #include <spanstream>
-#include <StringAlgorithm.hpp>
 #include <WeaselIPC.h>
 #include "Deserializer.h"
+
+import weasel.text;
 
 using namespace weasel;
 
