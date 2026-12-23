@@ -1,83 +1,62 @@
-#include <windows.h>
+#include "setup.h"
+#include "setup_profile.h"
 #include <msctf.h>
 #include <shellapi.h>
 #include <objbase.h>
 #include <cstdio>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <stdexcept>
 #include <vector>
+#include <array>
+#include <limits>
+#include <span>
+#include <cstddef>
+#include <wil/com.h>
+#include <wil/resource.h>
 
 #include <WeaselConstants.h>
 
 namespace {
 namespace fs = std::filesystem;
-constexpr wchar_t kWerKey[] =
+constexpr wchar_t wer_key[] =
     L"SOFTWARE\\Microsoft\\Windows\\Windows Error "
     L"Reporting\\LocalDumps\\WeaselServer.exe";
-constexpr GUID kTextService = {0xa3f4cded,
+constexpr GUID text_service = {0xa3f4cded,
                                0xb1e9,
                                0x41ee,
                                {0x9c, 0xa6, 0x7b, 0x4d, 0xd, 0xe6, 0xcb, 0xa}};
-constexpr GUID kProfile = {0x3d02cab6,
-                           0x2b8e,
-                           0x4781,
-                           {0xba, 0x20, 0x1c, 0x92, 0x67, 0x52, 0x94, 0x67}};
+constexpr GUID profile_id = {0x3d02cab6,
+                             0x2b8e,
+                             0x4781,
+                             {0xba, 0x20, 0x1c, 0x92, 0x67, 0x52, 0x94, 0x67}};
 
-struct Handle {
-  HANDLE value = nullptr;
-  ~Handle() {
-    if (value)
-      CloseHandle(value);
-  }
-};
-struct ComApartment {
-  HRESULT status = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-  ~ComApartment() {
-    if (SUCCEEDED(status))
-      CoUninitialize();
-  }
-};
+using weasel::setup::profile_name;
 
 int error(const wchar_t* operation, DWORD code) {
   fwprintf(stderr, L"%ls failed (Windows error %lu)\n", operation, code);
   return 1;
 }
 
-const wchar_t* profile_name(LANGID language) {
-  switch (language) {
-    case 0x0804:
-      return L"hans";
-    case 0x0404:
-      return L"hant";
-    case 0x0c04:
-      return L"hongkong";
-    case 0x1404:
-      return L"macau";
-    case 0x1004:
-      return L"singapore";
-    default:
-      return nullptr;
-  }
-}
-
 fs::path module_path() {
-  wchar_t path[32768];
-  const DWORD length = GetModuleFileNameW(nullptr, path, ARRAYSIZE(path));
-  if (!length || length >= ARRAYSIZE(path))
+  std::array<wchar_t, 32768> path{};
+  const auto length =
+      GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+  if (!length || length >= path.size())
     throw std::runtime_error("Cannot determine executable path");
-  return fs::path(path);
+  return fs::path(path.data(), path.data() + length);
 }
 
 fs::path system_directory(UINT(WINAPI* query)(LPWSTR, UINT)) {
-  wchar_t path[MAX_PATH];
-  const UINT length = query(path, ARRAYSIZE(path));
-  if (!length || length >= ARRAYSIZE(path))
+  std::array<wchar_t, MAX_PATH> path{};
+  const auto length = query(path.data(), static_cast<UINT>(path.size()));
+  if (!length || length >= path.size())
     throw std::runtime_error("Cannot determine Windows system directory");
-  return fs::path(path);
+  return fs::path(path.data(), path.data() + length);
 }
 
-struct SystemTarget {
+struct system_target {
   fs::path access_directory;     // Path as seen by this process.
   fs::path canonical_directory;  // Path as seen by the matching regsvr32.
   std::wstring suffix;
@@ -86,7 +65,7 @@ struct SystemTarget {
 
 // Query the host, not the CLI's PE architecture. Native 64-bit CLI builds
 // must still register the x86 DLL, and a WOW64 CLI must reach System32.
-std::vector<SystemTarget> system_targets() {
+std::vector<system_target> system_targets() {
   USHORT process_machine = IMAGE_FILE_MACHINE_UNKNOWN;
   USHORT native_machine = IMAGE_FILE_MACHINE_UNKNOWN;
   if (!IsWow64Process2(GetCurrentProcess(), &process_machine, &native_machine))
@@ -98,20 +77,25 @@ std::vector<SystemTarget> system_targets() {
   const auto x86 = system_directory(GetSystemWow64DirectoryW);
   const auto native_access =
       sizeof(void*) == 4 ? windows / L"Sysnative" : canonical;
-  std::vector<SystemTarget> targets = {{x86, x86, L""}};
+  std::vector<system_target> targets = {{x86, x86, L""}};
   if (native_machine == IMAGE_FILE_MACHINE_ARM64) {
-    using GuestSupported = HRESULT(WINAPI*)(USHORT, BOOL*);
-    using GuestDirectory = UINT(WINAPI*)(LPWSTR, UINT, WORD);
-    const auto supported = reinterpret_cast<GuestSupported>(GetProcAddress(
+    using guest_supported = HRESULT(WINAPI*)(USHORT, BOOL*);
+    using guest_directory = UINT(WINAPI*)(LPWSTR, UINT, WORD);
+    const auto supported = reinterpret_cast<guest_supported>(GetProcAddress(
         GetModuleHandleW(L"kernel32.dll"), "IsWow64GuestMachineSupported"));
-    const auto directory = reinterpret_cast<GuestDirectory>(GetProcAddress(
+    const auto directory = reinterpret_cast<guest_directory>(GetProcAddress(
         GetModuleHandleW(L"kernelbase.dll"), "GetSystemWow64Directory2W"));
     BOOL arm32 = FALSE;
-    wchar_t path[MAX_PATH];
+    std::array<wchar_t, MAX_PATH> path{};
     if (supported && directory &&
-        supported(IMAGE_FILE_MACHINE_ARMNT, &arm32) == S_OK && arm32 &&
-        directory(path, ARRAYSIZE(path), IMAGE_FILE_MACHINE_ARMNT) > 0)
-      targets.push_back({path, path, L"ARM"});
+        supported(IMAGE_FILE_MACHINE_ARMNT, &arm32) == S_OK && arm32) {
+      const auto length = directory(path.data(), static_cast<UINT>(path.size()),
+                                    IMAGE_FILE_MACHINE_ARMNT);
+      if (length > 0 && length < path.size()) {
+        const fs::path arm_path(path.data(), path.data() + length);
+        targets.push_back({arm_path, arm_path, L"ARM"});
+      }
+    }
     targets.push_back({native_access, canonical, L"ARM64X", true});
   } else {
     targets.push_back({native_access, canonical, L"x64"});
@@ -135,9 +119,14 @@ bool retire_file(const fs::path& file, const fs::path& canonical) {
         void* previous = nullptr;
         if (!Wow64DisableWow64FsRedirection(&previous))
           return false;
-        const BOOL queued =
-            MoveFileExW(pending.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
-        const BOOL restored = Wow64RevertWow64FsRedirection(previous);
+        BOOL queued = FALSE;
+        BOOL restored = FALSE;
+        {
+          const auto restore = wil::scope_exit(
+              [&] { restored = Wow64RevertWow64FsRedirection(previous); });
+          queued = MoveFileExW(pending.c_str(), nullptr,
+                               MOVEFILE_DELAY_UNTIL_REBOOT);
+        }
         return queued && restored;
       }
       return MoveFileExW(pending.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
@@ -156,23 +145,21 @@ bool copy_file(const fs::path& source,
 }
 
 void enable_profile(LANGID language, bool enable) {
-  ITfInputProcessorProfiles* profiles = nullptr;
+  wil::com_ptr_nothrow<ITfInputProcessorProfiles> profiles;
   if (SUCCEEDED(CoCreateInstance(CLSID_TF_InputProcessorProfiles, nullptr,
                                  CLSCTX_INPROC_SERVER,
-                                 IID_ITfInputProcessorProfiles,
-                                 reinterpret_cast<void**>(&profiles)))) {
+                                 IID_PPV_ARGS(profiles.put())))) {
     if (enable) {
-      profiles->EnableLanguageProfile(kTextService, language, kProfile, TRUE);
-      profiles->EnableLanguageProfileByDefault(kTextService, language, kProfile,
-                                               TRUE);
+      profiles->EnableLanguageProfile(text_service, language, profile_id, TRUE);
+      profiles->EnableLanguageProfileByDefault(text_service, language,
+                                               profile_id, TRUE);
     } else {
-      profiles->RemoveLanguageProfile(kTextService, language, kProfile);
+      profiles->RemoveLanguageProfile(text_service, language, profile_id);
     }
-    profiles->Release();
   }
 }
 
-int register_dll(const SystemTarget& target, LANGID language, bool install) {
+int register_dll(const system_target& target, LANGID language, bool install) {
   if (!SetEnvironmentVariableW(L"TEXTSERVICE_PROFILE", profile_name(language)))
     return error(L"SetEnvironmentVariableW", GetLastError());
   const auto app = target.access_directory / L"regsvr32.exe";
@@ -186,11 +173,11 @@ int register_dll(const SystemTarget& target, LANGID language, bool install) {
   if (!CreateProcessW(app.c_str(), command.data(), nullptr, nullptr, FALSE,
                       CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process))
     return error(L"regsvr32", GetLastError());
-  Handle thread{process.hThread};
-  Handle child{process.hProcess};
+  const wil::unique_handle thread{process.hThread};
+  const wil::unique_handle child{process.hProcess};
   DWORD code = 1;
-  if (WaitForSingleObject(child.value, INFINITE) != WAIT_OBJECT_0 ||
-      !GetExitCodeProcess(child.value, &code))
+  if (WaitForSingleObject(child.get(), INFINITE) != WAIT_OBJECT_0 ||
+      !GetExitCodeProcess(child.get(), &code))
     return error(L"Wait for regsvr32", GetLastError());
   return code == 0 ? 0 : error(L"regsvr32", code);
 }
@@ -198,20 +185,20 @@ int register_dll(const SystemTarget& target, LANGID language, bool install) {
 LSTATUS set_value(HKEY root,
                   const wchar_t* key,
                   const wchar_t* name,
-                  const void* value,
-                  DWORD size,
+                  std::span<const std::byte> value,
                   DWORD type,
                   REGSAM view = 0) {
-  HKEY handle = nullptr;
+  if (value.size() > (std::numeric_limits<DWORD>::max)())
+    return ERROR_ARITHMETIC_OVERFLOW;
+  wil::unique_hkey handle;
   const auto result =
       RegCreateKeyExW(root, key, 0, nullptr, 0, KEY_SET_VALUE | view, nullptr,
-                      &handle, nullptr);
+                      handle.put(), nullptr);
   if (result != ERROR_SUCCESS)
     return result;
-  const auto status = RegSetValueExW(handle, name, 0, type,
-                                     static_cast<const BYTE*>(value), size);
-  RegCloseKey(handle);
-  return status;
+  return RegSetValueExW(handle.get(), name, 0, type,
+                        reinterpret_cast<const BYTE*>(value.data()),
+                        static_cast<DWORD>(value.size()));
 }
 
 LSTATUS set_string(HKEY root,
@@ -219,8 +206,10 @@ LSTATUS set_string(HKEY root,
                    const wchar_t* name,
                    const std::wstring& value,
                    REGSAM view = 0) {
-  return set_value(root, key, name, value.c_str(),
-                   static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)),
+  if (value.size() >= (std::numeric_limits<DWORD>::max)() / sizeof(wchar_t))
+    return ERROR_ARITHMETIC_OVERFLOW;
+  return set_value(root, key, name,
+                   std::as_bytes(std::span{value.c_str(), value.size() + 1}),
                    REG_SZ, view);
 }
 
@@ -229,7 +218,8 @@ LSTATUS set_dword(HKEY root,
                   const wchar_t* name,
                   DWORD value,
                   REGSAM view = 0) {
-  return set_value(root, key, name, &value, sizeof(value), REG_DWORD, view);
+  return set_value(root, key, name, std::as_bytes(std::span{&value, 1}),
+                   REG_DWORD, view);
 }
 
 int install(LANGID language) {
@@ -277,19 +267,19 @@ int install(LANGID language) {
   if (status != ERROR_SUCCESS)
     return error(L"Write setup metadata", status);
 
-  wchar_t temp[MAX_PATH];
-  const DWORD length =
-      ExpandEnvironmentStringsW(L"%TEMP%\\rime.weasel", temp, ARRAYSIZE(temp));
-  if (length > 0 && length <= ARRAYSIZE(temp)) {
+  std::array<wchar_t, MAX_PATH> temp{};
+  const auto length = ExpandEnvironmentStringsW(
+      L"%TEMP%\\rime.weasel", temp.data(), static_cast<DWORD>(temp.size()));
+  if (length > 0 && length <= temp.size()) {
     std::error_code ignored;
-    fs::create_directories(temp, ignored);
-    set_string(HKEY_LOCAL_MACHINE, kWerKey, L"DumpFolder", temp,
+    fs::create_directories(temp.data(), ignored);
+    set_string(HKEY_LOCAL_MACHINE, wer_key, L"DumpFolder", temp.data(),
                KEY_WOW64_64KEY);
   }
-  set_dword(HKEY_LOCAL_MACHINE, kWerKey, L"DumpType", 0, KEY_WOW64_64KEY);
-  set_dword(HKEY_LOCAL_MACHINE, kWerKey, L"CustomDumpFlags", 0,
+  set_dword(HKEY_LOCAL_MACHINE, wer_key, L"DumpType", 0, KEY_WOW64_64KEY);
+  set_dword(HKEY_LOCAL_MACHINE, wer_key, L"CustomDumpFlags", 0,
             KEY_WOW64_64KEY);
-  set_dword(HKEY_LOCAL_MACHINE, kWerKey, L"DumpCount", 10, KEY_WOW64_64KEY);
+  set_dword(HKEY_LOCAL_MACHINE, wer_key, L"DumpCount", 10, KEY_WOW64_64KEY);
   return 0;
 }
 
@@ -321,21 +311,21 @@ int uninstall(LANGID language, bool clean_legacy) {
   }
   RegDeleteKeyExW(HKEY_LOCAL_MACHINE, WEASEL_REG_KEY, KEY_WOW64_32KEY, 0);
   RegDeleteKeyExW(HKEY_LOCAL_MACHINE, RIME_REG_KEY, KEY_WOW64_32KEY, 0);
-  RegDeleteKeyExW(HKEY_LOCAL_MACHINE, kWerKey, KEY_WOW64_64KEY, 0);
+  RegDeleteKeyExW(HKEY_LOCAL_MACHINE, wer_key, KEY_WOW64_64KEY, 0);
   return result;
 }
 }  // namespace
 
 extern "C" int weasel_setup_is_admin() noexcept {
   SID_IDENTIFIER_AUTHORITY authority = SECURITY_NT_AUTHORITY;
-  PSID administrators = nullptr;
+  wil::unique_sid administrators;
   if (!AllocateAndInitializeSid(&authority, 2, SECURITY_BUILTIN_DOMAIN_RID,
                                 DOMAIN_ALIAS_RID_ADMINS, 0, 0, 0, 0, 0, 0,
-                                &administrators))
+                                administrators.put()))
     return -1;
   BOOL member = FALSE;
-  const BOOL success = CheckTokenMembership(nullptr, administrators, &member);
-  FreeSid(administrators);
+  const BOOL success =
+      CheckTokenMembership(nullptr, administrators.get(), &member);
   return success ? (member ? 1 : 0) : -1;
 }
 
@@ -351,10 +341,10 @@ extern "C" int weasel_setup_elevate(const wchar_t* arguments) noexcept {
     info.nShow = SW_SHOWNORMAL;
     if (!ShellExecuteExW(&info) || !info.hProcess)
       return error(L"Request administrator permission", GetLastError());
-    Handle child{info.hProcess};
+    const wil::unique_handle child{info.hProcess};
     DWORD code = 1;
-    if (WaitForSingleObject(child.value, INFINITE) != WAIT_OBJECT_0 ||
-        !GetExitCodeProcess(child.value, &code))
+    if (WaitForSingleObject(child.get(), INFINITE) != WAIT_OBJECT_0 ||
+        !GetExitCodeProcess(child.get(), &code))
       return error(L"Wait for elevated setup", GetLastError());
     return static_cast<int>(code);
   } catch (...) {
@@ -368,9 +358,10 @@ extern "C" int weasel_setup_register(unsigned short language,
   try {
     if (!profile_name(language) || weasel_setup_is_admin() != 1)
       return 1;
-    ComApartment com;
-    if (FAILED(com.status))
-      return error(L"Initialize COM", com.status);
+    const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    const wil::unique_couninitialize_call apartment{SUCCEEDED(initialized)};
+    if (FAILED(initialized))
+      return error(L"Initialize COM", static_cast<DWORD>(initialized));
     return installing ? install(language)
                       : uninstall(language, clean_legacy != 0);
   } catch (const std::exception& exception) {
@@ -382,13 +373,13 @@ extern "C" int weasel_setup_register(unsigned short language,
 }
 
 extern "C" unsigned short weasel_setup_saved_language() noexcept {
-  wchar_t profile[32]{};
+  std::array<wchar_t, 32> profile{};
   DWORD size = sizeof(profile);
   if (RegGetValueW(HKEY_CURRENT_USER, WEASEL_REG_KEY, L"Profile", RRF_RT_REG_SZ,
-                   nullptr, profile, &size) == ERROR_SUCCESS) {
-    for (const LANGID language : {0x0804, 0x0404, 0x0c04, 0x1404, 0x1004})
-      if (wcscmp(profile, profile_name(language)) == 0)
-        return language;
+                   nullptr, profile.data(), &size) == ERROR_SUCCESS) {
+    for (const auto& entry : weasel::setup::profiles)
+      if (std::wstring_view(profile.data()) == entry.name)
+        return entry.language;
   }
   DWORD hant = 0;
   size = sizeof(hant);

@@ -54,7 +54,7 @@ end
 if is_arch("x64", "x86", "arm64") then
   includes("xmake/rust/rust-style.lua", "xmake/rust/engine.lua", "xmake/rust/config-cli.lua")
   if has_config("tests") then
-    includes("test/TestRustStyle", "test/TestSystemTheme", "test/TestConfigMenu", "test/test_engine")
+    includes("test/TestRustStyle", "test/TestSystemTheme", "test/TestConfigMenu", "test/test_engine", "test/test_native_setup")
   end
   includes("RimeWithWeasel", "WeaselIPCServer", "WeaselServer")
 end

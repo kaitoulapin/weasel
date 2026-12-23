@@ -1,0 +1,12 @@
+target("test_native_setup")
+  set_kind("binary")
+  -- Avoid Windows installer-detection heuristics for 32-bit test executables.
+  set_basename("test_native_bridge")
+  set_default(false)
+  add_packages("gtest")
+  add_tests("native", {group = "native"})
+  add_deps("weasel-config-native")
+  add_includedirs("$(projectdir)/rust/weasel-config/native")
+  add_files("../gtest_main.cc", "setup_test.cc")
+  add_links("oleaut32")
+target_end()

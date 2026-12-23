@@ -105,7 +105,7 @@ void RunGeometryFixture(int variant) {
   auto device = std::make_shared<D2D>(style);
   device->InitDirectWriteResources();
   ASSERT_TRUE(device->pTextFormat);
-  auto make_layout = [&]() -> std::unique_ptr<Layout> {
+  const auto make_layout = [&]() -> std::unique_ptr<Layout> {
     switch (style.layout_type) {
       case UIStyle::LAYOUT_VERTICAL:
       case UIStyle::LAYOUT_VERTICAL_FULLSCREEN:
@@ -131,13 +131,13 @@ void RunGeometryFixture(int variant) {
   std::cout << "geometry " << variant << " " << fingerprint << '\n';
   if (variant < 3 || variant == 6) {
     constexpr int repeats = 100;
-    auto start = std::chrono::steady_clock::now();
+    const auto start = std::chrono::steady_clock::now();
     for (int i = 0; i < repeats; ++i) {
       auto fresh = make_layout();
       fresh->DoLayout();
       ASSERT_EQ(Fingerprint(*fresh, 5), fingerprint);
     }
-    auto elapsed = std::chrono::duration<double, std::micro>(
+    const auto elapsed = std::chrono::duration<double, std::micro>(
         std::chrono::steady_clock::now() - start);
     std::cout << "layout-us " << variant << " " << elapsed.count() / repeats
               << '\n';
@@ -147,10 +147,10 @@ void RunGeometryFixture(int variant) {
 class LayoutGeometry : public testing::TestWithParam<int> {};
 
 TEST_P(LayoutGeometry, Stable) {
-  auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
+  const auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
   {
     // Drain graphics objects before the apartment and DXGI process detach.
-    auto cleanup = wil::scope_exit([] {
+    const auto cleanup = wil::scope_exit([] {
       D2D::ReleaseDeferred();
       DeviceResources::Get().Reset();
     });

@@ -5,7 +5,9 @@
 #include <cstdint>
 
 // The settings UI and native tests use the same static C ABI. Exceptions must
-// never cross this boundary.
+// never cross this boundary. The handle owns a preview on the creating UI
+// thread; destroy it on that thread. Other pointers borrow input/output buffers
+// for the call only, and the caller supplies the indicated element counts.
 extern "C" void* weasel_preview_create(HWND editor, HWND owner) noexcept;
 extern "C" int weasel_preview_update(void* handle,
                                      const char* yaml,

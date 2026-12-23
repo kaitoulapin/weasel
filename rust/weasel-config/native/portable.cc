@@ -1,13 +1,13 @@
-#include <windows.h>
+#include "setup.h"
 #include <exdisp.h>
 #include <shlobj.h>
 #include <shldisp.h>
 #include <oleauto.h>
 #include <wil/com.h>
 #include <wil/resource.h>
+#include <wil/token_helpers.h>
 #include <filesystem>
 #include <string>
-#include <vector>
 
 namespace {
 // Read the owner of the actual desktop shell, not an arbitrary explorer.exe
@@ -25,47 +25,47 @@ wil::unique_handle desktop_token(DWORD access) {
   return token;
 }
 
-std::vector<BYTE> token_user(HANDLE token) {
-  DWORD size = 0;
-  GetTokenInformation(token, TokenUser, nullptr, 0, &size);
-  if (!size)
-    return {};
-  std::vector<BYTE> data(size);
-  if (!GetTokenInformation(token, TokenUser, data.data(), size, &size))
-    return {};
-  return data;
-}
-
 // 0: same user, ordinary desktop; 1: same user, elevated desktop;
 // -1: query failed; -2: different user.
-int desktop_state(HANDLE shell) {
+enum class desktop_status : int {
+  query_failed = -1,
+  different_user = -2,
+  no_shell = -3,
+  ordinary = 0,
+  elevated = 1
+};
+
+desktop_status desktop_state(HANDLE shell) {
   wil::unique_handle current;
   if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, current.put()))
-    return -1;
-  const auto ours = token_user(current.get());
-  const auto theirs = token_user(shell);
-  if (ours.empty() || theirs.empty())
-    return -1;
-  if (!EqualSid(reinterpret_cast<const TOKEN_USER*>(ours.data())->User.Sid,
-                reinterpret_cast<const TOKEN_USER*>(theirs.data())->User.Sid))
-    return -2;
+    return desktop_status::query_failed;
+  wil::unique_tokeninfo_ptr<TOKEN_USER> ours;
+  wil::unique_tokeninfo_ptr<TOKEN_USER> theirs;
+  if (FAILED(wil::get_token_information_nothrow(ours, current.get())) ||
+      FAILED(wil::get_token_information_nothrow(theirs, shell)))
+    return desktop_status::query_failed;
+  if (!EqualSid(ours->User.Sid, theirs->User.Sid))
+    return desktop_status::different_user;
   TOKEN_ELEVATION elevation{};
   DWORD size = 0;
   if (!GetTokenInformation(shell, TokenElevation, &elevation, sizeof(elevation),
                            &size))
-    return -1;
-  return elevation.TokenIsElevated ? 1 : 0;
+    return desktop_status::query_failed;
+  return elevation.TokenIsElevated ? desktop_status::elevated
+                                   : desktop_status::ordinary;
 }
 }  // namespace
 
 extern "C" int weasel_portable_desktop_state() noexcept {
   try {
     if (!GetShellWindow())
-      return -3;  // No desktop shell (e.g. a non-interactive session).
+      return static_cast<int>(
+          desktop_status::no_shell);  // Non-interactive session.
     const auto shell = desktop_token(TOKEN_QUERY);
-    return shell ? desktop_state(shell.get()) : -1;
+    return static_cast<int>(shell ? desktop_state(shell.get())
+                                  : desktop_status::query_failed);
   } catch (...) {
-    return -1;
+    return static_cast<int>(desktop_status::query_failed);
   }
 }
 
@@ -73,16 +73,18 @@ extern "C" int weasel_portable_desktop_state() noexcept {
 // Unlike copying a process token, this uses the supported shell broker and
 // needs no access to the shell's token beyond the read-only identity check.
 extern "C" HRESULT weasel_portable_start_server(const wchar_t* root) noexcept {
+  if (!root || !*root)
+    return E_INVALIDARG;
   try {
     const auto shell = desktop_token(TOKEN_QUERY);
-    if (!shell || desktop_state(shell.get()) != 0)
+    if (!shell || desktop_state(shell.get()) != desktop_status::ordinary)
       return E_ACCESSDENIED;
 
     const HRESULT initialized =
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     if (FAILED(initialized))
       return initialized;
-    wil::unique_couninitialize_call apartment;
+    const wil::unique_couninitialize_call apartment{true};
 
     wil::com_ptr_nothrow<IShellWindows> windows;
     RETURN_IF_FAILED(CoCreateInstance(CLSID_ShellWindows, nullptr,
