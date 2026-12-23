@@ -10,10 +10,9 @@
 #define _WIN32_WINNT	0x0603
 #define _WIN32_IE	0x0600
 #define NTDDI_VERSION  NTDDI_WINBLUE
-#include <atlbase.h>
-#include <atlwin.h>
-#include <tchar.h>
 #include <windows.h>
+#include <tchar.h>
+#include <commctrl.h>
 
 #include <VersionHelpers.hpp>
 

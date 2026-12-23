@@ -11,5 +11,4 @@
 
 #include <windows.h>
 
-#include <atlbase.h>
-#include <atlwin.h>
+#include <tchar.h>

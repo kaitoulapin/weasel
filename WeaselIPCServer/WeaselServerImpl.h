@@ -12,29 +12,8 @@
 namespace weasel {
 class PipeServer;
 
-typedef CWinTraits<WS_DISABLED, WS_EX_TRANSPARENT> ServerWinTraits;
-
-class ServerImpl : public CWindowImpl<ServerImpl, CWindow, ServerWinTraits>
-// class ServerImpl
-{
+class ServerImpl {
  public:
-  DECLARE_WND_CLASS(WEASEL_IPC_WINDOW)
-
-  BEGIN_MSG_MAP(WEASEL_IPC_WINDOW)
-  MESSAGE_HANDLER(WM_CREATE, OnCreate)
-  MESSAGE_HANDLER(WM_DESTROY, OnDestroy)
-  MESSAGE_HANDLER(WM_CLOSE, OnClose)
-  MESSAGE_HANDLER(WM_QUERYENDSESSION, OnQueryEndSystemSession)
-  MESSAGE_HANDLER(WM_ENDSESSION, OnEndSystemSession)
-  MESSAGE_HANDLER(WM_DWMCOLORIZATIONCOLORCHANGED, OnColorChange)
-  MESSAGE_HANDLER(WM_SETTINGCHANGE, OnColorChange)
-  MESSAGE_HANDLER(WM_SYSCOLORCHANGE, OnColorChange)
-  MESSAGE_HANDLER(WM_WEASEL_SERVICE_NOTIFY + 1, OnColorChange)
-  MESSAGE_HANDLER(WM_TIMER, OnColorChange)
-  MESSAGE_HANDLER(WM_COMMAND, OnCommand)
-  MESSAGE_HANDLER(WM_WEASEL_SERVICE_NOTIFY, OnServiceNotifyMessage)
-  END_MSG_MAP()
-
   LRESULT OnColorChange(UINT uMsg,
                         WPARAM wParam,
                         LPARAM lParam,
@@ -95,6 +74,10 @@ class ServerImpl : public CWindowImpl<ServerImpl, CWindow, ServerWinTraits>
   ~ServerImpl();
 
   HWND Start();
+  // The private server implementation can use a distinct class for isolated
+  // tests.
+  HWND CreateMessageWindow(const wchar_t* class_name);
+  HWND GetHWnd() const noexcept { return m_hWnd; }
   int Stop();
   int Run();
 
@@ -109,10 +92,19 @@ class ServerImpl : public CWindowImpl<ServerImpl, CWindow, ServerWinTraits>
   }
 
  private:
+  static LRESULT CALLBACK WindowProc(HWND hwnd,
+                                     UINT message,
+                                     WPARAM wParam,
+                                     LPARAM lParam);
+  LRESULT DispatchMessage(HWND hwnd,
+                          UINT message,
+                          WPARAM wParam,
+                          LPARAM lParam);
   void _Finailize();
   void _StopPipeThread();
   DWORD HandlePipeMessage(PipeMessage msg, PipeConnection& connection);
 
+  HWND m_hWnd = nullptr;
   SecurityAttribute sa;
   wil::unique_handle instanceMutex;
   std::unique_ptr<PipeServer> channel;

@@ -41,8 +41,8 @@ void ServerImpl::_StopPipeThread() {
 
 void ServerImpl::_Finailize() {
   _StopPipeThread();
-  if (IsWindow())
-    DestroyWindow();
+  if (m_hWnd && ::IsWindow(m_hWnd))
+    ::DestroyWindow(m_hWnd);
 }
 
 LRESULT ServerImpl::OnColorChange(UINT uMsg,
@@ -50,7 +50,7 @@ LRESULT ServerImpl::OnColorChange(UINT uMsg,
                                   LPARAM lParam,
                                   BOOL& bHandled) {
   if (uMsg == WM_TIMER && wParam == kTrayRefreshTimer) {
-    KillTimer(kTrayRefreshTimer);
+    ::KillTimer(m_hWnd, kTrayRefreshTimer);
     if (m_trayRefreshCallback)
       m_trayRefreshCallback();
     return 0;
@@ -63,10 +63,10 @@ LRESULT ServerImpl::OnColorChange(UINT uMsg,
   // Retry via a timer rather than block the message loop on its mutex.
   std::unique_lock<std::mutex> guard(g_api_mutex, std::try_to_lock);
   if (!guard.owns_lock()) {
-    SetTimer(kColorRefreshTimer, 30);
+    ::SetTimer(m_hWnd, kColorRefreshTimer, 30, nullptr);
     return 0;
   }
-  KillTimer(kColorRefreshTimer);
+  ::KillTimer(m_hWnd, kColorRefreshTimer);
   const bool palette_changed = m_system_colors && m_system_colors->Refresh();
   const BOOL dark_mode = IsUserDarkMode();
   if (m_pRequestHandler && (dark_mode != m_darkMode || palette_changed)) {
@@ -80,8 +80,7 @@ LRESULT ServerImpl::OnCreate(UINT uMsg,
                              WPARAM wParam,
                              LPARAM lParam,
                              BOOL& bHandled) {
-  // not neccessary...
-  ::SetWindowText(m_hWnd, WEASEL_IPC_WINDOW);
+  // The title is set at creation, including for the isolated test window.
   m_system_colors = std::make_unique<system_theme::Observer>(
       m_hWnd, WM_WEASEL_SERVICE_NOTIFY + 1);
   return 0;
@@ -99,8 +98,8 @@ LRESULT ServerImpl::OnDestroy(UINT uMsg,
                               WPARAM wParam,
                               LPARAM lParam,
                               BOOL& bHandled) {
-  KillTimer(kColorRefreshTimer);
-  KillTimer(kTrayRefreshTimer);
+  ::KillTimer(m_hWnd, kColorRefreshTimer);
+  ::KillTimer(m_hWnd, kTrayRefreshTimer);
   m_system_colors.reset();
   bHandled = FALSE;
   return 1;
@@ -160,9 +159,9 @@ LRESULT ServerImpl::OnServiceNotifyMessage(UINT uMsg,
   // update can never deadlock against the taskbar UI thread.
   if (wParam) {
     // The Explorer workaround delays applying the newest captured snapshot.
-    SetTimer(kTrayRefreshTimer, 100);
+    ::SetTimer(m_hWnd, kTrayRefreshTimer, 100, nullptr);
   } else {
-    KillTimer(kTrayRefreshTimer);
+    ::KillTimer(m_hWnd, kTrayRefreshTimer);
     if (m_trayRefreshCallback)
       m_trayRefreshCallback();
   }
@@ -191,7 +190,7 @@ HWND ServerImpl::Start() {
     return 0;  // assure single instance
   }
 
-  HWND hwnd = Create(NULL);
+  HWND hwnd = CreateMessageWindow(WEASEL_IPC_WINDOW);
   if (!hwnd)
     LOG(ERROR) << "ServerImpl::Create failed, error: " << GetLastError();
 
@@ -201,7 +200,7 @@ HWND ServerImpl::Start() {
 int ServerImpl::Stop() {
   // DO NOT exit process or finalize here
   // Let WeaselServer handle this
-  PostMessage(WM_QUIT);
+  ::PostMessageW(m_hWnd, WM_QUIT, 0, 0);
   return 0;
 }
 
@@ -506,5 +505,5 @@ void Server::SetTrayRefreshCallback(std::function<void()> callback) {
 }
 
 HWND Server::GetHWnd() {
-  return m_pImpl->m_hWnd;
+  return m_pImpl->GetHWnd();
 }
