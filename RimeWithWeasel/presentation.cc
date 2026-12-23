@@ -27,7 +27,7 @@ void RimeWithWeaselHandler::_UpdateUI(WeaselSessionId ipc_id, bool adding) {
   _GetStatus(weasel_status, ipc_id, session_id, weasel_context);
 
   auto& session_style = get_session_style(ipc_id);
-  if (weasel_engine_option(m_engine.get(), session_id, "inline_preedit"))
+  if (weasel_engine_option(m_state.engine, session_id, "inline_preedit"))
     session_style.client_caps |= INLINE_PREEDIT_CAPABLE;
   else
     session_style.client_caps &= ~INLINE_PREEDIT_CAPABLE;
@@ -46,7 +46,7 @@ bool RimeWithWeaselHandler::_ShowMessage(Context& ctx,
   bool show = false;
   int timeout = 0;
   const auto counter = m_ui->IsCountingDown();
-  engine::WithNotice(m_presentation.get(), m_policy.get(), m_engine.get(),
+  engine::WithNotice(m_state.presentation, m_state.policy, m_state.engine,
                      adding, counter,
                      [&](const WeaselNoticeView& notification) {
                        show = notification.show != 0;
@@ -97,7 +97,7 @@ void RimeWithWeaselHandler::_GetStatus(Status& stat,
                                        Context& ctx) {
   auto& session_style = get_session_style(ipc_id);
   engine::WithPresentationStatus(
-      m_presentation.get(), m_sessions.get(), m_engine.get(), ipc_id,
+      m_state.presentation, m_state.registry, m_state.engine, ipc_id,
       session_id,
       [&](const WeaselStatusView& status, WeaselSchemaChange change) {
         stat.schema_name = u8tow(status.schema_name ? status.schema_name : "");
@@ -117,7 +117,7 @@ void RimeWithWeaselHandler::_GetStatus(Status& stat,
           _RefreshTrayIcon(session_id);
           m_ui->style() = session_style;
           const int timeout = weasel_presentation_schema_timeout(
-              m_presentation.get(), m_policy.get());
+              m_state.presentation, m_state.policy);
           if (timeout) {
             ctx.aux.str = stat.schema_name;
             m_ui->Update(ctx, stat);

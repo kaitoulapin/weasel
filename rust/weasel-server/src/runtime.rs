@@ -17,6 +17,8 @@ use listener::Listener;
 pub(crate) struct Runtime {
     dispatcher: Arc<Dispatcher>,
     listener: Mutex<Option<Arc<Listener>>>,
+    #[cfg(feature = "native-engine")]
+    pub(crate) engine: Option<Box<std::cell::UnsafeCell<weasel_engine::EngineState>>>,
 }
 
 impl Runtime {

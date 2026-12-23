@@ -62,6 +62,6 @@ void RimeWithWeaselHandler::SetOption(WeaselSessionId ipc_id,
                                       .value = val,
                                       .name = opt.c_str()};
   WeaselDispatchResult result{};
-  if (weasel_dispatch(m_engine.get(), m_sessions.get(), &request, &result))
+  if (weasel_dispatch(m_state.engine, m_state.registry, &request, &result))
     apply_engine_effects(result.target, result.effects, {});
 }

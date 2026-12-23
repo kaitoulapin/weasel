@@ -337,14 +337,12 @@ constexpr weasel_server_callbacks callbacks{
 
 int ServerImpl::Run() {
   native_context context{*this, m_pRequestHandler};
-  auto binding = m_pRequestHandler ? m_pRequestHandler->engine_binding()
-                                   : weasel_engine_binding{};
-  binding.trace_requests = weasel::get_log_level() > 0 ? 1u : 0u;
-  binding.ascii_enable = ID_WEASELTRAY_ENABLE_ASCII;
-  binding.ascii_disable = ID_WEASELTRAY_DISABLE_ASCII;
+  const weasel_server_options options{weasel::get_log_level() > 0 ? 1u : 0u,
+                                      ID_WEASELTRAY_ENABLE_ASCII,
+                                      ID_WEASELTRAY_DISABLE_ASCII};
   if (const auto error =
           weasel_server_start(runtime_.get(), pipe_name_.data(),
-                              pipe_name_.size(), &callbacks, binding, &context))
+                              pipe_name_.size(), &callbacks, options, &context))
     throw static_cast<DWORD>(error);
   // Native context is borrowed by Rust until the worker and every request
   // callback have joined, including on errors and session shutdown.

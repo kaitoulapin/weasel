@@ -8,7 +8,7 @@ use std::{
 };
 use windows_sys::Win32::Foundation::{ERROR_GEN_FAILURE, ERROR_INVALID_PARAMETER};
 
-use super::{Callbacks, EngineBinding, NativeEffect, NativeHost};
+use super::{Callbacks, EngineView, NativeEffect, NativeHost, ServerOptions};
 use crate::runtime::Runtime;
 
 fn status(run: impl FnOnce() -> io::Result<()>) -> u32 {
@@ -24,6 +24,66 @@ fn status(run: impl FnOnce() -> io::Result<()>) -> u32 {
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn weasel_server_runtime_create() -> *mut Runtime {
     catch_unwind(|| Box::into_raw(Box::new(Runtime::default()))).unwrap_or(ptr::null_mut())
+}
+
+// The stable allocation is owned exclusively by Runtime, and is only
+// accessed under the dispatch gate (or before start / after stop).
+#[cfg(feature = "native-engine")]
+fn engine_view(runtime: &Runtime) -> EngineView {
+    let Some(owner) = &runtime.engine else {
+        return EngineView::EMPTY;
+    };
+    let state = owner.get();
+    // SAFETY: obtain disjoint raw field addresses without forming references.
+    // UnsafeCell permits native presentation to reborrow the fields only
+    // after the corresponding Rust operation has returned.
+    unsafe {
+        EngineView {
+            engine: ptr::addr_of_mut!((*state).engine).cast(),
+            registry: ptr::addr_of_mut!((*state).registry).cast(),
+            policy: ptr::addr_of_mut!((*state).policy).cast(),
+            presentation: ptr::addr_of_mut!((*state).presentation).cast(),
+        }
+    }
+}
+
+/// # Safety
+/// Called once, before any listener or other access to Runtime. Traits are
+/// copied synchronously. Returned pointers are borrowed until runtime_free.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn weasel_server_prepare_engine(
+    runtime: *mut Runtime,
+    traits: *const c_void,
+    pid: u32,
+) -> EngineView {
+    #[cfg(feature = "native-engine")]
+    {
+        use std::cell::UnsafeCell;
+        use weasel_engine::{EngineState, RuntimeTraitsView};
+        let Some(runtime) = (unsafe { runtime.as_mut() }) else {
+            return EngineView::EMPTY;
+        };
+        if runtime.engine.is_some() {
+            return EngineView::EMPTY;
+        }
+        catch_unwind(AssertUnwindSafe(|| {
+            // SAFETY: the caller supplies a valid traits view and its strings.
+            let Some(traits) = (unsafe { RuntimeTraitsView::copy_traits(traits.cast()) }) else {
+                return EngineView::EMPTY;
+            };
+            let Ok(state) = EngineState::prepare(traits, pid) else {
+                return EngineView::EMPTY;
+            };
+            runtime.engine = Some(Box::new(UnsafeCell::new(state)));
+            engine_view(runtime)
+        }))
+        .unwrap_or(EngineView::EMPTY)
+    }
+    #[cfg(not(feature = "native-engine"))]
+    {
+        let _ = (runtime, traits, pid);
+        EngineView::EMPTY
+    }
 }
 
 /// # Safety
@@ -65,8 +125,8 @@ pub(crate) unsafe extern "C" fn weasel_server_try_effect(
 /// Runtime, name and callbacks remain live during this call. The name and
 /// callback table are copied; the native context must remain live and safe
 /// for synchronous, non-unwinding callbacks until weasel_server_stop returns.
-/// The optional engine/registry handles are also borrowed until stop and may
-/// only be accessed under the runtime dispatch gate after startup.
+/// Engine state is owned by Runtime; native presentation borrows its view
+/// only under the dispatch gate after startup.
 /// Requests and reply writers cannot be retained by native callbacks.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn weasel_server_start(
@@ -74,7 +134,7 @@ pub(crate) unsafe extern "C" fn weasel_server_start(
     name: *const u16,
     name_len: usize,
     callbacks: *const Callbacks,
-    binding: EngineBinding,
+    options: ServerOptions,
     context: *mut c_void,
 ) -> u32 {
     if name.is_null() || name_len > isize::MAX as usize / 2 {
@@ -85,7 +145,17 @@ pub(crate) unsafe extern "C" fn weasel_server_start(
     else {
         return ERROR_INVALID_PARAMETER;
     };
-    if !binding.valid(callbacks) {
+    #[cfg(feature = "native-engine")]
+    let view = engine_view(runtime);
+    #[cfg(feature = "native-engine")]
+    let has_engine = !view.engine.is_null();
+    #[cfg(feature = "native-engine")]
+    if !has_engine {
+        return ERROR_INVALID_PARAMETER;
+    }
+    #[cfg(not(feature = "native-engine"))]
+    let has_engine = false;
+    if !options.valid(callbacks, has_engine) {
         return ERROR_INVALID_PARAMETER;
     }
     status(|| {
@@ -95,7 +165,9 @@ pub(crate) unsafe extern "C" fn weasel_server_start(
             callbacks: *callbacks,
             context,
             #[cfg(feature = "native-engine")]
-            binding,
+            view,
+            #[cfg(feature = "native-engine")]
+            options,
         };
         runtime.start(move |dispatcher, stop| {
             let error = status(|| host.listen(dispatcher, &name, stop));

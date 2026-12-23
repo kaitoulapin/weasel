@@ -5,7 +5,7 @@ mod policy;
 mod presentation;
 mod registry;
 mod response;
-mod runtime;
+pub(crate) mod runtime;
 mod service;
 mod session;
 mod snapshot;

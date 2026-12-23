@@ -100,28 +100,37 @@ impl NativeUi {
 
 #[derive(Clone, Copy)]
 #[repr(C)]
-pub(crate) struct EngineBinding {
+pub(crate) struct EngineView {
     engine: *mut c_void,
     registry: *mut c_void,
     policy: *mut c_void,
     presentation: *mut c_void,
+}
+
+impl EngineView {
+    const EMPTY: Self = Self {
+        engine: std::ptr::null_mut(),
+        registry: std::ptr::null_mut(),
+        policy: std::ptr::null_mut(),
+        presentation: std::ptr::null_mut(),
+    };
+}
+
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct ServerOptions {
     trace_requests: u32,
     ascii_enable: u32,
     ascii_disable: u32,
 }
 
-impl EngineBinding {
-    fn valid(&self, callbacks: &Callbacks) -> bool {
-        let handles = [self.engine, self.registry, self.policy, self.presentation];
-        if handles.iter().all(|ptr| ptr.is_null()) {
-            return true;
-        }
-        cfg!(feature = "native-engine")
-            && handles.iter().all(|ptr| !ptr.is_null())
-            && callbacks.ui.complete()
-            && self.ascii_enable != 0
-            && self.ascii_disable != 0
-            && self.ascii_enable != self.ascii_disable
+impl ServerOptions {
+    fn valid(&self, callbacks: &Callbacks, has_engine: bool) -> bool {
+        !has_engine
+            || (callbacks.ui.complete()
+                && self.ascii_enable != 0
+                && self.ascii_disable != 0
+                && self.ascii_enable != self.ascii_disable)
     }
 }
 
@@ -152,7 +161,9 @@ struct NativeHost {
     callbacks: Callbacks,
     context: *mut c_void,
     #[cfg(feature = "native-engine")]
-    binding: EngineBinding,
+    view: EngineView,
+    #[cfg(feature = "native-engine")]
+    options: ServerOptions,
 }
 
 // SAFETY: the native caller keeps the context alive until Runtime::stop
@@ -173,26 +184,37 @@ impl NativeHost {
         if let Some(result) = self.dispatch_engine(invocation, body, reply) {
             return result;
         }
-        use Operation::*;
-        let callbacks = &self.callbacks;
+        // Only the separate native-host test adapter can dispatch legacy
+        // requests. A production server may delegate non-engine tray actions,
+        // but never fall back to the old virtual engine interface.
+        #[cfg(feature = "native-engine")]
         let call = match invocation.operation {
-            FindSession => callbacks.find_session,
-            StartSession => callbacks.start_session,
-            EndSession => callbacks.end_session,
-            ProcessKey => callbacks.process_key,
-            FocusIn => callbacks.focus_in,
-            FocusOut => callbacks.focus_out,
-            InputPosition => callbacks.input_position,
-            StartMaintenance => callbacks.start_maintenance,
-            EndMaintenance => callbacks.end_maintenance,
-            CommitComposition => callbacks.commit_composition,
-            ClearComposition => callbacks.clear_composition,
-            SelectCandidate => callbacks.select_candidate,
-            HighlightCandidate => callbacks.highlight_candidate,
-            ChangePage => callbacks.change_page,
-            TrayCommand => callbacks.tray_command,
-        }
-        .ok_or(io::ErrorKind::InvalidInput)?;
+            Operation::TrayCommand => self.callbacks.tray_command,
+            _ => None,
+        };
+        #[cfg(not(feature = "native-engine"))]
+        let call = {
+            use Operation::*;
+            let callbacks = &self.callbacks;
+            match invocation.operation {
+                FindSession => callbacks.find_session,
+                StartSession => callbacks.start_session,
+                EndSession => callbacks.end_session,
+                ProcessKey => callbacks.process_key,
+                FocusIn => callbacks.focus_in,
+                FocusOut => callbacks.focus_out,
+                InputPosition => callbacks.input_position,
+                StartMaintenance => callbacks.start_maintenance,
+                EndMaintenance => callbacks.end_maintenance,
+                CommitComposition => callbacks.commit_composition,
+                ClearComposition => callbacks.clear_composition,
+                SelectCandidate => callbacks.select_candidate,
+                HighlightCandidate => callbacks.highlight_candidate,
+                ChangePage => callbacks.change_page,
+                TrayCommand => callbacks.tray_command,
+            }
+        };
+        let call = call.ok_or(io::ErrorKind::InvalidInput)?;
         let request = NativeRequest::new(invocation, body, reply);
         let mut value = 0;
         // SAFETY: scoped borrowed body/reply and writable return storage;

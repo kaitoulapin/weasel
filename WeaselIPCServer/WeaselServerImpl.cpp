@@ -254,6 +254,10 @@ int Server::Run() {
   return m_pImpl->Run();
 }
 
+weasel_engine_view Server::prepare_engine(const WeaselRuntimeTraits& traits) {
+  return m_pImpl->prepare_engine(traits);
+}
+
 void Server::SetRequestHandler(RequestHandler* pHandler) {
   m_pImpl->SetRequestHandler(pHandler);
 }

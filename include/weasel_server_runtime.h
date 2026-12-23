@@ -73,6 +73,10 @@ struct weasel_server_callbacks {
 
 weasel_server_runtime* weasel_server_runtime_create();
 void weasel_server_runtime_free(weasel_server_runtime*);
+// Only before starting the listener; prepares and owns all engine state.
+weasel_engine_view weasel_server_prepare_engine(weasel_server_runtime*,
+                                                const WeaselRuntimeTraits*,
+                                                std::uint32_t pid);
 int weasel_server_try_effect(const weasel_server_runtime*,
                              weasel_native_effect,
                              void* context);
@@ -81,7 +85,7 @@ std::uint32_t weasel_server_start(const weasel_server_runtime*,
                                   const wchar_t* name,
                                   std::size_t name_len,
                                   const weasel_server_callbacks*,
-                                  weasel_engine_binding binding,
+                                  weasel_server_options options,
                                   void* context);
 // Cancels and joins the listener, pumping sent window messages on the caller.
 std::uint32_t weasel_server_stop(const weasel_server_runtime*);

@@ -41,6 +41,10 @@ class ServerImpl {
   HWND GetHWnd() const noexcept { return m_hWnd; }
   int Stop();
   int Run();
+  weasel_engine_view prepare_engine(const WeaselRuntimeTraits& traits) {
+    return weasel_server_prepare_engine(runtime_.get(), &traits,
+                                        GetCurrentProcessId());
+  }
 
   void SetRequestHandler(RequestHandler* pHandler) {
     m_pRequestHandler = pHandler;

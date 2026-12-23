@@ -28,35 +28,38 @@ pub unsafe extern "C" fn weasel_engine_prepare(
     view: *const RuntimeTraitsView,
 ) -> *mut NativeEngine {
     // SAFETY: caller retains the view and its strings throughout this call.
-    let Some(view) = (unsafe { view.as_ref() }) else {
-        return ptr::null_mut();
-    };
-    let mut traits = Traits::new();
-    macro_rules! copy_field {
-        ($field:ident, $setter:ident) => {
-            if !view.$field.is_null() {
-                // SAFETY: the view contract guarantees a live C string.
-                let text = unsafe { CStr::from_ptr(view.$field) };
-                let Ok(text) = text.to_str() else {
-                    return ptr::null_mut();
-                };
-                if traits.$setter(text).is_err() {
-                    return ptr::null_mut();
-                }
-            }
-        };
-    }
-    copy_field!(shared_data_dir, set_shared_data_dir);
-    copy_field!(user_data_dir, set_user_data_dir);
-    copy_field!(prebuilt_data_dir, set_prebuilt_data_dir);
-    copy_field!(distribution_name, set_distribution_name);
-    copy_field!(distribution_code_name, set_distribution_code_name);
-    copy_field!(distribution_version, set_distribution_version);
-    copy_field!(app_name, set_app_name);
-    copy_field!(log_dir, set_log_dir);
-    NativeEngine::prepare(traits)
+    unsafe { RuntimeTraitsView::copy_traits(view) }
+        .and_then(|traits| NativeEngine::prepare(traits).ok())
         .map(|engine| Box::into_raw(Box::new(engine)))
         .unwrap_or(ptr::null_mut())
+}
+
+impl RuntimeTraitsView {
+    /// # Safety
+    /// All non-null pointers must point to live NUL-terminated UTF-8 strings.
+    pub unsafe fn copy_traits(view: *const Self) -> Option<Traits> {
+        // SAFETY: the caller retains the view and strings.
+        let view = unsafe { view.as_ref() }?;
+        let mut traits = Traits::new();
+        macro_rules! copy_field {
+            ($field:ident, $setter:ident) => {
+                if !view.$field.is_null() {
+                    // SAFETY: the view contract guarantees a live C string.
+                    let text = unsafe { CStr::from_ptr(view.$field) }.to_str().ok()?;
+                    traits.$setter(text).ok()?;
+                }
+            };
+        }
+        copy_field!(shared_data_dir, set_shared_data_dir);
+        copy_field!(user_data_dir, set_user_data_dir);
+        copy_field!(prebuilt_data_dir, set_prebuilt_data_dir);
+        copy_field!(distribution_name, set_distribution_name);
+        copy_field!(distribution_code_name, set_distribution_code_name);
+        copy_field!(distribution_version, set_distribution_version);
+        copy_field!(app_name, set_app_name);
+        copy_field!(log_dir, set_log_dir);
+        Some(traits)
+    }
 }
 
 /// Starts or resumes the service, checking for workspace modifications.

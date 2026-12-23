@@ -17,7 +17,7 @@ import weasel.localization;
 
 using namespace weasel;
 
-RimeWithWeaselHandler::RimeWithWeaselHandler(UI* ui)
+RimeWithWeaselHandler::RimeWithWeaselHandler(Server& server, UI* ui)
     : m_ui(ui), _UpdateUICallback(NULL) {
   // Resolve static deploy notifications once, never while processing keys.
   const auto language = native_ui_language();
@@ -27,22 +27,20 @@ RimeWithWeaselHandler::RimeWithWeaselHandler(UI* ui)
   weasel::log(weasel::log_level::info) << "constructing RimeWithWeaselHandler";
   m_ui->InServer() = true;
   weasel::log(weasel::log_level::info) << "setting up Rime traits";
-  _Setup();
+  _Setup(server);
   weasel::log(weasel::log_level::info) << "RimeWithWeaselHandler constructed";
 }
 
-RimeWithWeaselHandler::~RimeWithWeaselHandler() {
-  weasel_service_stop(m_engine.get(), m_sessions.get());
-}
+RimeWithWeaselHandler::~RimeWithWeaselHandler() = default;
 
 void RimeWithWeaselHandler::_RefreshTrayIcon(RimeSessionId session_id) {
   if (!_UpdateUICallback)
     return;
   // Rust decides whether the native tray refresh needs the Explorer delay.
-  _UpdateUICallback(weasel_tray_refresh_delayed(m_engine.get(), session_id));
+  _UpdateUICallback(weasel_tray_refresh_delayed(m_state.engine, session_id));
 }
 
-void RimeWithWeaselHandler::_Setup() {
+void RimeWithWeaselHandler::_Setup(Server& server) {
   const auto shared_dir = wtou8(weasel::shared_data_path().wstring());
   const auto user_dir = wtou8(weasel::user_data_path().wstring());
   const auto distribution_name = wtou8(weasel::ime_display_name());
@@ -52,8 +50,8 @@ void RimeWithWeaselHandler::_Setup() {
       shared_dir.c_str(), distribution_name.c_str(),
       WEASEL_CODE_NAME,   WEASEL_VERSION,
       "rime.weasel",      log_dir.c_str()};
-  m_engine.reset(weasel_engine_prepare(&traits));
-  if (!m_engine)
+  m_state = server.prepare_engine(traits);
+  if (!m_state.engine)
     throw std::runtime_error("Cannot prepare librime runtime");
 }
 
@@ -71,7 +69,7 @@ void RimeWithWeaselHandler::Initialize() {
                                      environment.render, environment.dark};
   auto state = WeaselServiceState::Stopped;
   const auto result = engine::StartService(
-      m_engine.get(), m_sessions.get(), m_policy.get(), m_presentation.get(),
+      m_state.engine, m_state.registry, m_state.policy, m_state.presentation,
       options, state,
       [&](const WeaselConfig* config, WeaselStyleLayer layer,
           const char* name) { apply_base_layer(config, layer, name); });
@@ -91,7 +89,7 @@ void RimeWithWeaselHandler::warmup_base_style() {
 
 void RimeWithWeaselHandler::Finalize() {
   weasel::log(weasel::log_level::info) << "Finalizing la rime.";
-  weasel_service_stop(m_engine.get(), m_sessions.get());
+  weasel_service_stop(m_state.engine, m_state.registry);
   clear_session_styles();
 }
 

@@ -10,6 +10,10 @@ mod registry;
 mod response;
 mod service;
 mod session;
+mod state;
+
+pub use ffi::runtime::RuntimeTraitsView;
+pub use state::EngineState;
 
 pub use dispatch::{
     Command as SessionCommand, Plan as SessionPlan, REFRESH as REFRESH_EFFECT,

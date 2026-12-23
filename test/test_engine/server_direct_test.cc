@@ -198,33 +198,30 @@ style:
                                    "1.0",
                                    "rime.weasel.direct.test",
                                    log.c_str()};
-  std::unique_ptr<WeaselEngine, decltype(&weasel_engine_free)> engine(
-      weasel_engine_prepare(&traits), weasel_engine_free);
-  ASSERT_TRUE(engine);
-  std::unique_ptr<WeaselSessionRegistry, decltype(&weasel_sessions_free)>
-      registry(weasel_sessions_new(42), weasel_sessions_free);
-  std::unique_ptr<WeaselEnginePolicy, decltype(&weasel_policy_free)> policy(
-      weasel_policy_new(), weasel_policy_free);
-  std::unique_ptr<WeaselPresentation, decltype(&weasel_presentation_free)>
-      presentation(weasel_presentation_new(), weasel_presentation_free);
+  std::unique_ptr<weasel_server_runtime, decltype(&weasel_server_runtime_free)>
+      runtime(weasel_server_runtime_create(), weasel_server_runtime_free);
+  ASSERT_TRUE(runtime);
+  const auto view = weasel_server_prepare_engine(runtime.get(), &traits, 42);
+  ASSERT_TRUE(view.engine);
+  ASSERT_TRUE(view.registry);
+  ASSERT_TRUE(view.policy);
+  ASSERT_TRUE(view.presentation);
+  EXPECT_FALSE(weasel_server_prepare_engine(runtime.get(), &traits, 42).engine);
   auto state = WeaselServiceState::Stopped;
   auto start = [&] {
-    return engine::StartService(
-               engine.get(), registry.get(), policy.get(), presentation.get(),
-               {false, false, false, false}, state, [](auto, auto, auto) {})
+    return engine::StartService(view.engine, view.registry, view.policy,
+                                view.presentation, {false, false, false, false},
+                                state, [](auto, auto, auto) {})
         .state;
   };
   ASSERT_EQ(start(), WeaselServiceState::MaintenanceFinished);
   ASSERT_EQ(start(), WeaselServiceState::Ready);
-  const auto ipc_id = weasel_sessions_create(registry.get(), engine.get());
+  const auto ipc_id = weasel_sessions_create(view.registry, view.engine);
   ASSERT_NE(ipc_id, 0u);
-  const auto session_id = weasel_sessions_lookup(registry.get(), ipc_id);
-  ASSERT_TRUE(weasel_engine_select_schema(engine.get(), session_id, "fixture"));
+  const auto session_id = weasel_sessions_lookup(view.registry, ipc_id);
+  ASSERT_TRUE(weasel_engine_select_schema(view.engine, session_id, "fixture"));
 
-  effect_context context{engine.get(), registry.get(), {}};
-  std::unique_ptr<weasel_server_runtime, decltype(&weasel_server_runtime_free)>
-      runtime(weasel_server_runtime_create(), weasel_server_runtime_free);
-  ASSERT_TRUE(runtime);
+  effect_context context{view.engine, view.registry, {}};
   weasel_server_callbacks callbacks{};
   // Every legacy engine-operation callback is null: any accidental round
   // trip through the native handler would disconnect the pipe.
@@ -240,9 +237,7 @@ style:
       .apply_base_layer = apply_base,
       .warmup_base_style = record_native<warmup_name>,
   };
-  const weasel_engine_binding binding{
-      engine.get(), registry.get(), policy.get(), presentation.get(), 0,
-      40013,        40014};
+  const weasel_server_options options{0, 40013, 40014};
   const auto pipe = L"\\\\.\\pipe\\WeaselDirectEngineTest-" +
                     std::to_wstring(::GetCurrentProcessId());
   wil::unique_handle finished(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
@@ -256,7 +251,7 @@ style:
 
   auto begin_pipe = [&] {
     return weasel_server_start(runtime.get(), pipe.data(), pipe.size(),
-                               &callbacks, binding, &context);
+                               &callbacks, options, &context);
   };
   ASSERT_EQ(begin_pipe(), 0u);
   ASSERT_TRUE(wait_for_pipe(pipe));
@@ -288,7 +283,7 @@ style:
     EXPECT_EQ(weasel_server_stop(runtime.get()), 0u);
   }
   std::string committed;
-  engine::WithCommit(engine.get(), session_id, [&](const auto& view) {
+  engine::WithCommit(view.engine, session_id, [&](const auto& view) {
     if (view.text)
       committed = view.text;
   });
@@ -303,7 +298,7 @@ style:
     EXPECT_EQ(event.target, ipc_id);
     EXPECT_EQ(event.effects & WeaselDispatchEffect::Activate, 0u);
   }
-  EXPECT_TRUE(weasel_sessions_synced(registry.get(), ipc_id));
+  EXPECT_TRUE(weasel_sessions_synced(view.registry, ipc_id));
 
   context.events.clear();
   ASSERT_EQ(begin_pipe(), 0u);
@@ -361,9 +356,9 @@ style:
     EXPECT_EQ(context.events[i].effects,
               WeaselDispatchEffect::Respond | WeaselDispatchEffect::Refresh);
   EXPECT_EQ(context.probes, 2u);
-  EXPECT_EQ(weasel_service_state(engine.get()),
+  EXPECT_EQ(weasel_service_state(view.engine),
             WeaselServiceState::DeployerRunning);
-  EXPECT_EQ(weasel_sessions_lookup(registry.get(), ipc_id), 0u);
+  EXPECT_EQ(weasel_sessions_lookup(view.registry, ipc_id), 0u);
 
   // Session creation implicitly resumes the service, then initializes
   // style, client metadata, response and activation in that exact order.
@@ -390,31 +385,29 @@ style:
     EXPECT_EQ(weasel_server_stop(runtime.get()), 0u);
   }
   EXPECT_EQ(context.active_at_finish, 0u);
-  EXPECT_EQ(weasel_sessions_active(registry.get()), created);
-  EXPECT_EQ(weasel_service_state(engine.get()), WeaselServiceState::Ready);
-  const auto new_session = weasel_sessions_lookup(registry.get(), created);
+  EXPECT_EQ(weasel_sessions_active(view.registry), created);
+  EXPECT_EQ(weasel_service_state(view.engine), WeaselServiceState::Ready);
+  const auto new_session = weasel_sessions_lookup(view.registry, created);
   ASSERT_NE(new_session, 0u);
   char app[256]{};
-  EXPECT_TRUE(weasel_engine_get_property(engine.get(), new_session,
-                                         "client_app", app, sizeof(app)));
+  EXPECT_TRUE(weasel_engine_get_property(view.engine, new_session, "client_app",
+                                         app, sizeof(app)));
   EXPECT_STREQ(app, "example.exe");
   // Compare with the original create/configure/echo chain before a
   // schema has initialized its own ASCII defaults. Do not assume that
   // a just-created raw Rime session already has its final schema state.
-  const auto legacy = weasel_engine_create(engine.get());
+  const auto legacy = weasel_engine_create(view.engine);
   ASSERT_NE(legacy, 0u);
-  weasel_policy_configure_client(policy.get(), engine.get(), legacy,
+  weasel_policy_configure_client(view.policy, view.engine, legacy,
                                  "example.exe", true);
-  ASSERT_TRUE(weasel_engine_find(engine.get(), legacy));
-  EXPECT_EQ(weasel_engine_option(engine.get(), new_session, "ascii_mode"),
-            weasel_engine_option(engine.get(), legacy, "ascii_mode"));
-  EXPECT_TRUE(weasel_engine_destroy(engine.get(), legacy));
-  ASSERT_TRUE(
-      weasel_engine_select_schema(engine.get(), new_session, "fixture"));
-  weasel_engine_set_option(engine.get(), new_session, "ascii_mode", false);
-  EXPECT_TRUE(
-      weasel_engine_option(engine.get(), new_session, "inline_preedit"));
-  EXPECT_FALSE(weasel_engine_option(engine.get(), new_session, "soft_cursor"));
+  ASSERT_TRUE(weasel_engine_find(view.engine, legacy));
+  EXPECT_EQ(weasel_engine_option(view.engine, new_session, "ascii_mode"),
+            weasel_engine_option(view.engine, legacy, "ascii_mode"));
+  EXPECT_TRUE(weasel_engine_destroy(view.engine, legacy));
+  ASSERT_TRUE(weasel_engine_select_schema(view.engine, new_session, "fixture"));
+  weasel_engine_set_option(view.engine, new_session, "ascii_mode", false);
+  EXPECT_TRUE(weasel_engine_option(view.engine, new_session, "inline_preedit"));
+  EXPECT_FALSE(weasel_engine_option(view.engine, new_session, "soft_cursor"));
   EXPECT_GE(context.lifecycle.size(), 6u);
   ASSERT_GE(context.lifecycle.size(), 3u);
   EXPECT_EQ(context.lifecycle[context.lifecycle.size() - 3], "prepare");
@@ -464,7 +457,19 @@ style:
   EXPECT_EQ(context.events[2].active, 0u);
   EXPECT_EQ(context.events[3].command, WEASEL_IPC_END_SESSION);
   EXPECT_EQ(context.events[3].effects, WeaselDispatchEffect::EraseStyle);
-  EXPECT_EQ(weasel_sessions_lookup(registry.get(), created), 0u);
-  EXPECT_EQ(weasel_sessions_active(registry.get()), 0u);
+  EXPECT_EQ(weasel_sessions_lookup(view.registry, created), 0u);
+  EXPECT_EQ(weasel_sessions_active(view.registry), 0u);
+
+  // Destroy the owner with a live logical session, without an additional
+  // native service-stop call. A new owner must acquire the process runtime.
+  ASSERT_NE(weasel_sessions_create(view.registry, view.engine), 0u);
+  stop.release();
+  runtime.reset();
+  runtime.reset(weasel_server_runtime_create());
+  ASSERT_TRUE(runtime);
+  const auto next = weasel_server_prepare_engine(runtime.get(), &traits, 42);
+  ASSERT_TRUE(next.engine);
+  EXPECT_EQ(weasel_sessions_active(next.registry), 0u);
+  EXPECT_EQ(weasel_service_state(next.engine), WeaselServiceState::Stopped);
 }
 }  // namespace

@@ -59,9 +59,6 @@ struct RequestHandler {
   virtual ~RequestHandler() {}
   virtual void Initialize() {}
   virtual void Finalize() {}
-  // Production provides the Rust engine handles; independent native test
-  // handlers use the existing virtual request interface.
-  virtual weasel_engine_binding engine_binding() const noexcept { return {}; }
   virtual void apply_engine_effects(DWORD, std::uint32_t, EatLine) {}
   virtual void hide_candidates() {}
   virtual void move_candidates(const RECT&) {}
@@ -174,6 +171,7 @@ class Server {
   // 消息循环
   int Run();
 
+  weasel_engine_view prepare_engine(const WeaselRuntimeTraits& traits);
   void SetRequestHandler(RequestHandler* pHandler);
   void AddMenuHandler(UINT uID, CommandHandler handler);
   HWND GetHWnd();

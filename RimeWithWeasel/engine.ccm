@@ -25,14 +25,10 @@ export bool LoadWeaselUIStyleColors(RimeConfig* config,
 
 export class RimeWithWeaselHandler : public weasel::RequestHandler {
  public:
-  RimeWithWeaselHandler(weasel::UI* ui);
+  RimeWithWeaselHandler(weasel::Server& server, weasel::UI* ui);
   virtual ~RimeWithWeaselHandler();
   virtual void Initialize();
   virtual void Finalize();
-  weasel_engine_binding engine_binding() const noexcept override {
-    return {m_engine.get(), m_sessions.get(), m_policy.get(),
-            m_presentation.get()};
-  }
   void apply_engine_effects(DWORD ipc_id,
                             std::uint32_t effects,
                             EatLine eat) override;
@@ -54,10 +50,10 @@ export class RimeWithWeaselHandler : public weasel::RequestHandler {
   void OnUpdateUI(std::function<void(bool)> const& cb);
 
  private:
-  void _Setup();
+  void _Setup(weasel::Server& server);
   bool _IsDeployerRunning();
   bool _IsDisabled() const {
-    return weasel_service_state(m_engine.get()) != WeaselServiceState::Ready;
+    return weasel_service_state(m_state.engine) != WeaselServiceState::Ready;
   }
   void _UpdateUI(WeaselSessionId ipc_id, bool adding = false);
   void _LoadSchemaSpecificSettings(WeaselSessionId ipc_id,
@@ -75,33 +71,25 @@ export class RimeWithWeaselHandler : public weasel::RequestHandler {
   void _UpdateInlinePreeditStatus(WeaselSessionId ipc_id);
 
   RimeSessionId to_session_id(WeaselSessionId id) const {
-    return weasel_sessions_lookup(m_sessions.get(), id);
+    return weasel_sessions_lookup(m_state.registry, id);
   }
   weasel::UIStyle& get_session_style(WeaselSessionId id) {
     return m_session_styles[id];
   }
   WeaselSessionId active_session() const {
-    return weasel_sessions_active(m_sessions.get());
+    return weasel_sessions_active(m_state.registry);
   }
 
   void _RefreshTrayIcon(RimeSessionId session_id);
   void _LoadBaseStyle(const WeaselConfig*, bool dark);
 
-  std::unique_ptr<WeaselEngine, decltype(&weasel_engine_free)> m_engine{
-      nullptr, weasel_engine_free};
-  std::unique_ptr<WeaselSessionRegistry, decltype(&weasel_sessions_free)>
-      m_sessions{weasel_sessions_new(GetCurrentProcessId()),
-                 weasel_sessions_free};
-  std::unique_ptr<WeaselEnginePolicy, decltype(&weasel_policy_free)> m_policy{
-      weasel_policy_new(), weasel_policy_free};
+  weasel_engine_view m_state{};
   weasel::UI* m_ui;  // reference
   weasel::UIStyle m_base_style;
   std::function<void(bool)> _UpdateUICallback;
 
   // Windows-only presentation, keyed by the Rust registry's IPC IDs.
   std::map<WeaselSessionId, weasel::UIStyle> m_session_styles;
-  std::unique_ptr<WeaselPresentation, decltype(&weasel_presentation_free)>
-      m_presentation{weasel_presentation_new(), weasel_presentation_free};
   const wchar_t* m_deploy_start;
   const wchar_t* m_deploy_success;
   const wchar_t* m_deploy_failure;

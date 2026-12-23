@@ -1,4 +1,4 @@
-//! Direct Rust-to-Rust session dispatch. A temporary native owner lends
+//! Direct Rust-to-Rust session dispatch. The Rust runtime owns the
 //! stable engine state; C++ receives only actual presentation effects.
 
 mod lifecycle;
@@ -16,19 +16,19 @@ use crate::dispatch::{Invocation, Operation};
 
 impl NativeHost {
     fn engine(&self) -> *mut SessionEngine<'static> {
-        self.binding.engine.cast()
+        self.view.engine.cast()
     }
 
     fn registry(&self) -> *mut SessionRegistry {
-        self.binding.registry.cast()
+        self.view.registry.cast()
     }
 
     fn policy(&self) -> *mut EnginePolicy {
-        self.binding.policy.cast()
+        self.view.policy.cast()
     }
 
     fn presentation(&self) -> *mut Presentation {
-        self.binding.presentation.cast()
+        self.view.presentation.cast()
     }
 
     // Only called with a validated nonempty binding, under the dispatch
@@ -39,9 +39,6 @@ impl NativeHost {
         body: &[u8],
         reply: &mut ReplyWriter<'_>,
     ) -> Option<io::Result<u32>> {
-        if self.binding.engine.is_null() {
-            return None;
-        }
         use Operation as Op;
         let command = match invocation.operation {
             Op::StartSession => return Some(self.start_session(invocation, body, reply)),
@@ -64,9 +61,9 @@ impl NativeHost {
             Op::TrayCommand => {
                 // Native OnCommand interprets LOWORD(wParam), even on x64.
                 let menu = invocation.parameter & 0xffff;
-                let enabled = if menu == self.binding.ascii_enable {
+                let enabled = if menu == self.options.ascii_enable {
                     true
-                } else if menu == self.binding.ascii_disable {
+                } else if menu == self.options.ascii_disable {
                     false
                 } else {
                     // Opening windows/folders, updating, etc. are native
@@ -154,7 +151,7 @@ impl NativeHost {
         handled: bool,
         reply: &mut ReplyWriter<'_>,
     ) -> io::Result<()> {
-        if effects == 0 && self.binding.trace_requests == 0 {
+        if effects == 0 && self.options.trace_requests == 0 {
             return Ok(());
         }
         let callback = self.callbacks.ui.session_effects.expect("validated UI");
