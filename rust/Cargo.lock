@@ -5628,6 +5628,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "weasel-engine"
+version = "0.18.0"
+dependencies = [
+ "librime-sys-xbuild",
+ "weasel-core",
+]
+
+[[package]]
 name = "web-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"

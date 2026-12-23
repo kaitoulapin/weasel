@@ -46,6 +46,8 @@ GoogleTest (the same release as librime) handles the native regression suite.
 Run `xmake test -g native` for the native test targets and add `-v` to see
 individual test cases and timing output.
 Use `xmake run test_common --gtest_filter=Text.*` to filter within a suite.
+Run `xmake test test_engine/native` to compare the Rust session adapter against
+the original native librime calls using a disposable dictionary and all modifier masks.
 To configure without the GoogleTest targets or dependency, pass `--tests=n`.
 The system palette screenshot test is manual: pass an existing output directory
 to `xmake run TestSystemTheme <directory>`. It is skipped in automated CI.

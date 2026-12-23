@@ -1,0 +1,17 @@
+-- One Rust archive for the server, including the shared core exports.
+target("weasel_engine")
+  set_kind("static")
+  set_default(false)
+  add_packages("weasel-librime-sdk")
+  on_build(function(target)
+    import("rust-native", {alias = "rust_native", rootdir = path.join(os.projectdir(), "xmake", "rust")})
+    rust_native.build(target, "weasel-engine")
+  end)
+target_end()
+
+rule("weasel.link-rust-engine")
+  after_load(function(target)
+    import("rust-native", {alias = "rust_native", rootdir = path.join(os.projectdir(), "xmake", "rust")})
+    rust_native.link(target, "weasel_engine")
+  end)
+rule_end()

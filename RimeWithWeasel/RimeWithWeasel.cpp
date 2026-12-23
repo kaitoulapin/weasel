@@ -11,6 +11,7 @@
 #include <array>
 #include <vector>
 #include <regex>
+#include <stdexcept>
 #include <rime_api.h>
 
 import weasel.text;
@@ -24,10 +25,6 @@ WeaselSessionId _GenerateNewWeaselSessionId(SessionStatusMap sm, DWORD pid) {
   if (sm.empty())
     return (WeaselSessionId)(pid + 1);
   return (WeaselSessionId)(sm.rbegin()->first + 1);
-}
-
-int expand_ibus_modifier(int m) {
-  return (m & 0xff) | ((m & 0xff00) << 16);
 }
 
 RimeWithWeaselHandler::RimeWithWeaselHandler(UI* ui)
@@ -47,6 +44,9 @@ RimeWithWeaselHandler::RimeWithWeaselHandler(UI* ui)
   m_ui->InServer() = true;
   rime_api = rime_get_api();
   assert(rime_api);
+  m_engine.reset(weasel_engine_new(rime_api));
+  if (!m_engine)
+    throw std::runtime_error("Incompatible librime session API");
   m_pid = GetCurrentProcessId();
   uint16_t msbit = 0;
   for (auto i = 31; i >= 0; i--) {
@@ -162,7 +162,7 @@ void RimeWithWeaselHandler::Finalize() {
 DWORD RimeWithWeaselHandler::FindSession(WeaselSessionId ipc_id) {
   if (m_disabled)
     return 0;
-  Bool found = rime_api->find_session(to_session_id(ipc_id));
+  Bool found = weasel_engine_find(m_engine.get(), to_session_id(ipc_id));
   DLOG(INFO) << "Find session: session_id = " << to_session_id(ipc_id)
              << ", found = " << found;
   return found ? (ipc_id) : 0;
@@ -175,12 +175,13 @@ DWORD RimeWithWeaselHandler::AddSession(LPWSTR buffer, EatLine eat) {
     if (m_disabled)
       return 0;
   }
-  RimeSessionId session_id = (RimeSessionId)rime_api->create_session();
+  RimeSessionId session_id =
+      (RimeSessionId)weasel_engine_create(m_engine.get());
   if (m_global_ascii_mode) {
     for (const auto& pair : m_session_status_map) {
       if (pair.first) {
-        rime_api->set_option(session_id, "ascii_mode",
-                             !!pair.second.status.is_ascii_mode);
+        weasel_engine_set_option(m_engine.get(), session_id, "ascii_mode",
+                                 !!pair.second.status.is_ascii_mode);
         break;
       }
     }
@@ -226,7 +227,7 @@ DWORD RimeWithWeaselHandler::RemoveSession(WeaselSessionId ipc_id) {
     return 0;
   DLOG(INFO) << "Remove session: session_id = " << to_session_id(ipc_id);
   // TODO: force committing? otherwise current composition would be lost
-  rime_api->destroy_session(to_session_id(ipc_id));
+  weasel_engine_destroy(m_engine.get(), to_session_id(ipc_id));
   m_session_status_map.erase(ipc_id);
   m_active_session = 0;
   return 0;
@@ -282,22 +283,8 @@ BOOL RimeWithWeaselHandler::ProcessKeyEvent(KeyEvent keyEvent,
   if (m_disabled)
     return FALSE;
   RimeSessionId session_id = to_session_id(ipc_id);
-  Bool handled = rime_api->process_key(session_id, keyEvent.keycode,
-                                       expand_ibus_modifier(keyEvent.mask));
-  // vim_mode when keydown only
-  if (!handled && !(keyEvent.mask & ibus::Modifier::RELEASE_MASK)) {
-    bool isVimBackInCommandMode =
-        (keyEvent.keycode == ibus::Keycode::Escape) ||
-        ((keyEvent.mask & (1 << 2)) &&
-         (keyEvent.keycode == ibus::Keycode::XK_c ||
-          keyEvent.keycode == ibus::Keycode::XK_C ||
-          keyEvent.keycode == ibus::Keycode::XK_bracketleft));
-    if (isVimBackInCommandMode &&
-        rime_api->get_option(session_id, "vim_mode") &&
-        !rime_api->get_option(session_id, "ascii_mode")) {
-      rime_api->set_option(session_id, "ascii_mode", True);
-    }
-  }
+  Bool handled = weasel_engine_process_key(m_engine.get(), session_id,
+                                           keyEvent.keycode, keyEvent.mask);
   _Respond(ipc_id, eat);
   _UpdateUI(ipc_id);
   m_active_session = ipc_id;
@@ -308,7 +295,7 @@ void RimeWithWeaselHandler::CommitComposition(WeaselSessionId ipc_id) {
   DLOG(INFO) << "Commit composition: ipc_id = " << ipc_id;
   if (m_disabled)
     return;
-  rime_api->commit_composition(to_session_id(ipc_id));
+  weasel_engine_commit(m_engine.get(), to_session_id(ipc_id));
   _UpdateUI(ipc_id);
   m_active_session = ipc_id;
 }
@@ -317,7 +304,7 @@ void RimeWithWeaselHandler::ClearComposition(WeaselSessionId ipc_id) {
   DLOG(INFO) << "Clear composition: ipc_id = " << ipc_id;
   if (m_disabled)
     return;
-  rime_api->clear_composition(to_session_id(ipc_id));
+  weasel_engine_clear(m_engine.get(), to_session_id(ipc_id));
   _UpdateUI(ipc_id);
   m_active_session = ipc_id;
 }
@@ -329,7 +316,7 @@ void RimeWithWeaselHandler::SelectCandidateOnCurrentPage(
              << ", index = " << index;
   if (m_disabled)
     return;
-  rime_api->select_candidate_on_current_page(to_session_id(ipc_id), index);
+  weasel_engine_select(m_engine.get(), to_session_id(ipc_id), index);
 }
 
 bool RimeWithWeaselHandler::HighlightCandidateOnCurrentPage(
@@ -338,8 +325,8 @@ bool RimeWithWeaselHandler::HighlightCandidateOnCurrentPage(
     EatLine eat) {
   DLOG(INFO) << "highlight candidate on current page, ipc_id = " << ipc_id
              << ", index = " << index;
-  bool res = rime_api->highlight_candidate_on_current_page(
-      to_session_id(ipc_id), index);
+  bool res =
+      weasel_engine_highlight(m_engine.get(), to_session_id(ipc_id), index);
   _Respond(ipc_id, eat);
   _UpdateUI(ipc_id);
   return res;
@@ -350,7 +337,8 @@ bool RimeWithWeaselHandler::ChangePage(bool backward,
                                        EatLine eat) {
   DLOG(INFO) << "change page, ipc_id = " << ipc_id
              << (backward ? "backward" : "foreward");
-  bool res = rime_api->change_page(to_session_id(ipc_id), backward);
+  bool res = weasel_engine_change_page(m_engine.get(), to_session_id(ipc_id),
+                                       backward);
   _Respond(ipc_id, eat);
   _UpdateUI(ipc_id);
   return res;
@@ -370,8 +358,8 @@ void RimeWithWeaselHandler::FocusOut(DWORD param, WeaselSessionId ipc_id) {
   if (m_ui)
     m_ui->Hide();
   m_active_session = 0;
-  if (!m_disabled && RIME_API_AVAILABLE(rime_api, cleanup_stale_sessions))
-    rime_api->cleanup_stale_sessions();
+  if (!m_disabled)
+    weasel_engine_cleanup_stale_sessions(m_engine.get());
 }
 
 void RimeWithWeaselHandler::UpdateInputPosition(RECT const& rc,
@@ -451,15 +439,18 @@ void RimeWithWeaselHandler::_ReadClientInfo(WeaselSessionId ipc_id,
       AppOptions& options(m_app_options[it->first]);
       for (const auto& pair : options) {
         DLOG(INFO) << "set app option: " << pair.first << " = " << pair.second;
-        rime_api->set_option(session_id, pair.first.c_str(), Bool(pair.second));
+        weasel_engine_set_option(m_engine.get(), session_id, pair.first.c_str(),
+                                 Bool(pair.second));
       }
     }
   }
   // inline preedit
   bool inline_preedit = session_status.style.inline_preedit;
-  rime_api->set_option(session_id, "inline_preedit", Bool(inline_preedit));
+  weasel_engine_set_option(m_engine.get(), session_id, "inline_preedit",
+                           Bool(inline_preedit));
   // show soft cursor on weasel panel but not inline
-  rime_api->set_option(session_id, "soft_cursor", Bool(!inline_preedit));
+  weasel_engine_set_option(m_engine.get(), session_id, "soft_cursor",
+                           Bool(!inline_preedit));
 }
 
 void RimeWithWeaselHandler::_GetCandidateInfo(CandidateInfo& cinfo,
@@ -508,12 +499,15 @@ void RimeWithWeaselHandler::SetOption(WeaselSessionId ipc_id,
   if (!ipc_id) {
     if (m_global_ascii_mode && opt == "ascii_mode") {
       for (auto& pair : m_session_status_map)
-        rime_api->set_option(to_session_id(pair.first), "ascii_mode", val);
+        weasel_engine_set_option(m_engine.get(), to_session_id(pair.first),
+                                 "ascii_mode", val);
     } else {
-      rime_api->set_option(to_session_id(m_active_session), opt.c_str(), val);
+      weasel_engine_set_option(m_engine.get(), to_session_id(m_active_session),
+                               opt.c_str(), val);
     }
   } else {
-    rime_api->set_option(to_session_id(ipc_id), opt.c_str(), val);
+    weasel_engine_set_option(m_engine.get(), to_session_id(ipc_id), opt.c_str(),
+                             val);
   }
   // refresh UI (and tray icon) so the option change takes effect immediately,
   // e.g. when toggling ascii_mode from the TSF language bar
@@ -549,7 +543,7 @@ void RimeWithWeaselHandler::_UpdateUI(WeaselSessionId ipc_id) {
   _GetStatus(weasel_status, ipc_id, weasel_context);
 
   SessionStatus& session_status = get_session_status(ipc_id);
-  if (rime_api->get_option(session_id, "inline_preedit"))
+  if (weasel_engine_option(m_engine.get(), session_id, "inline_preedit"))
     session_status.style.client_caps |= INLINE_PREEDIT_CAPABLE;
   else
     session_status.style.client_caps &= ~INLINE_PREEDIT_CAPABLE;
@@ -654,8 +648,8 @@ void RimeWithWeaselHandler::_LoadAppInlinePreeditSet(WeaselSessionId ipc_id,
       AppOptions& options(m_app_options[it->first]);
       for (const auto& pair : options) {
         if (pair.first == "inline_preedit") {
-          rime_api->set_option(session_id, pair.first.c_str(),
-                               Bool(pair.second));
+          weasel_engine_set_option(m_engine.get(), session_id,
+                                   pair.first.c_str(), Bool(pair.second));
           session_status.style.inline_preedit = Bool(pair.second);
           found = true;
           break;
@@ -773,8 +767,8 @@ bool RimeWithWeaselHandler::_Respond(WeaselSessionId ipc_id, EatLine eat) {
         (session_status.status.is_ascii_mode != status.is_ascii_mode)) {
       for (auto& pair : m_session_status_map) {
         if (pair.first != ipc_id)
-          rime_api->set_option(to_session_id(pair.first), "ascii_mode",
-                               !!status.is_ascii_mode);
+          weasel_engine_set_option(m_engine.get(), to_session_id(pair.first),
+                                   "ascii_mode", !!status.is_ascii_mode);
       }
     }
     session_status.status = status;
@@ -1096,7 +1090,9 @@ void RimeWithWeaselHandler::_UpdateInlinePreeditStatus(WeaselSessionId ipc_id) {
   RimeSessionId session_id = session_status.session_id;
   // set inline_preedit option
   bool inline_preedit = session_status.style.inline_preedit;
-  rime_api->set_option(session_id, "inline_preedit", Bool(inline_preedit));
+  weasel_engine_set_option(m_engine.get(), session_id, "inline_preedit",
+                           Bool(inline_preedit));
   // show soft cursor on weasel panel but not inline
-  rime_api->set_option(session_id, "soft_cursor", Bool(!inline_preedit));
+  weasel_engine_set_option(m_engine.get(), session_id, "soft_cursor",
+                           Bool(!inline_preedit));
 }

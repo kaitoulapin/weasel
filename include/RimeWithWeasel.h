@@ -4,6 +4,8 @@
 #include <map>
 #include <string>
 #include <mutex>
+#include <memory>
+#include <weasel_engine.h>
 
 #include <rime_api.h>
 
@@ -101,6 +103,8 @@ class RimeWithWeaselHandler : public weasel::RequestHandler {
     return m_session_status_map[ipc_id] = SessionStatus();
   }
 
+  std::unique_ptr<WeaselEngine, decltype(&weasel_engine_free)> m_engine{
+      nullptr, weasel_engine_free};
   AppOptionsByAppName m_app_options;
   weasel::UI* m_ui;  // reference
   DWORD m_active_session;
