@@ -2,7 +2,6 @@
 #include <gtest/gtest.h>
 #include <rime_api.h>
 #include <WeaselIPCData.h>
-#include <WeaselStyleColor.h>
 
 #include <regex>
 #include <stdexcept>
@@ -10,9 +9,14 @@
 
 import weasel.text;
 import weasel.engine;
+import weasel.style.color;
 
 namespace legacy {
 using namespace weasel;
+using ColorFormat = color_format;
+constexpr auto COLOR_ABGR = color_format::abgr;
+constexpr auto COLOR_ARGB = color_format::argb;
+constexpr auto COLOR_RGBA = color_format::rgba;
 static RimeApi* rime_api;
 #include "WeaselStyleLegacy.inl"
 }  // namespace legacy

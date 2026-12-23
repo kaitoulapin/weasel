@@ -10,11 +10,12 @@
 #include <stdexcept>
 #include <vector>
 
-#include <WeaselStyleColor.h>
 #include <WeaselUI.h>
 #include <rime_api.h>
 
 import weasel.engine;
+import weasel.style.color;
+import weasel.system_theme;
 
 namespace {
 using namespace weasel;
@@ -77,34 +78,30 @@ preset_color_schemes:
     hilited_candidate_back_color: system.unknown
 )yaml";
 
-void PublishTestPalette(const std::optional<system_theme::Palette>& palette) {
-  std::lock_guard<std::mutex> guard(system_theme::cache_mutex);
-  system_theme::cached_palette = palette;
-}
-
-void TestResolution(const system_theme::Palette& real_palette) {
-  system_theme::Palette fixture;
+void TestResolution(const system_theme::palette& real_palette) {
+  system_theme::palette fixture;
   for (size_t i = 0; i < fixture.size(); ++i)
     fixture[i] = 0xa0193711 + static_cast<unsigned int>(i * 0x010201);
-  std::optional<system_theme::Palette> snapshot(fixture);
+  std::optional<system_theme::palette> snapshot(fixture);
   for (size_t i = 0; i < fixture.size(); ++i) {
-    for (auto format : {COLOR_ABGR, COLOR_ARGB, COLOR_RGBA}) {
+    for (auto format :
+         {color_format::abgr, color_format::argb, color_format::rgba}) {
       unsigned int actual = 0;
-      const auto name = std::string(system_theme::kColors[i].name);
-      ASSERT_TRUE(ResolveThemeColor(name, format, &actual, snapshot))
+      const auto name = std::string(system_theme::color_names[i]);
+      ASSERT_TRUE(resolve_theme_color(name, format, &actual, snapshot))
           << "known system color did not resolve";
       ASSERT_TRUE(actual == fixture[i])
           << "system color must keep ABGR and alpha";
     }
   }
   unsigned int unchanged = 42;
-  ASSERT_TRUE(
-      !ResolveThemeColor("system.unknown", COLOR_RGBA, &unchanged, snapshot) &&
-      unchanged == 42)
+  ASSERT_TRUE(!resolve_theme_color("system.unknown", color_format::rgba,
+                                   &unchanged, snapshot) &&
+              unchanged == 42)
       << "unknown token should not assign a color";
 
   Config config(kThemeYaml);
-  PublishTestPalette(fixture);
+  system_theme::scoped_palette_override cache(fixture);
   UIStyle light;
   LoadWeaselUIStyle(&config.config, light, true, "light");
   ASSERT_TRUE(static_cast<unsigned int>(light.back_color) == 0xfff9f9f9 &&
@@ -116,7 +113,7 @@ void TestResolution(const system_theme::Palette& real_palette) {
 
   auto changed = fixture;
   changed[0] = 0xff114488;
-  PublishTestPalette(changed);
+  cache.update(changed);
   // Reuse the same parsed YAML, as when Windows sends a color change.
   LoadWeaselUIStyle(&config.config, light, true, "light");
   ASSERT_TRUE(static_cast<unsigned int>(light.hilited_mark_color) == changed[0])
@@ -128,7 +125,7 @@ void TestResolution(const system_theme::Palette& real_palette) {
                   0xff275ec4 &&
               fixed.hilited_candidate_back_color == fixed.back_color)
       << "literal color or unknown-token fallback changed";
-  PublishTestPalette(real_palette);
+  cache.update(real_palette);
   LoadWeaselUIStyle(&config.config, fixed, true, "static");
   ASSERT_TRUE(static_cast<unsigned int>(fixed.hilited_mark_color) ==
                   0xff275ec4 &&
@@ -198,10 +195,10 @@ void Capture(HWND hwnd, const fs::path& path, unsigned int expected) {
 }
 
 void ShowAndCapture(const fs::path& directory,
-                    const system_theme::Palette& palette) {
+                    const system_theme::palette& palette) {
   // Synthetic candidates rendered by the real WeaselUI library. No live
   // Weasel server, user profile, theme settings or clipboard are modified.
-  PublishTestPalette(palette);
+  system_theme::scoped_palette_override cache(palette);
   Config config(kThemeYaml);
   Context context;
   context.preedit = Text(L"mo fa shao nv");
@@ -243,7 +240,7 @@ void ShowAndCapture(const fs::path& directory,
   auto alternate = palette;
   alternate[0] = 0xff559620;
   alternate[3] = 0xffd8f3c5;
-  PublishTestPalette(alternate);
+  cache.update(alternate);
   LoadWeaselUIStyle(&config.config, ui.style(), true, "light");
   capture(L"system-accent-alternate.bmp");
   ui.Hide();
@@ -251,25 +248,39 @@ void ShowAndCapture(const fs::path& directory,
 
 std::optional<fs::path> captureDirectory;
 
+TEST(SystemTheme, ScopedPaletteOverridesRestorePreviousValue) {
+  system_theme::palette outer{};
+  outer.fill(0xff123456);
+  system_theme::scoped_palette_override first(outer);
+  EXPECT_EQ(system_theme::snapshot(), outer);
+  {
+    auto inner = outer;
+    inner[0] = 0xff654321;
+    system_theme::scoped_palette_override second(inner);
+    EXPECT_EQ(system_theme::snapshot(), inner);
+    unsigned int result = 0;
+    EXPECT_TRUE(system_theme::resolve(inner, "system.accent", &result));
+    EXPECT_EQ(result, inner[0]);
+    EXPECT_FALSE(system_theme::resolve(inner, "system.accent", nullptr));
+  }
+  EXPECT_EQ(system_theme::snapshot(), outer);
+}
+
 TEST(SystemTheme, TokensFormatsFallbacksAndRefresh) {
-  const system_theme::RuntimeApartment apartment;
-  auto settings = system_theme::OpenSettings();
-  ASSERT_TRUE(settings);
-  const auto palette = system_theme::ReadPalette(settings.Get());
+  const auto queried = system_theme::query_system_palette();
+  ASSERT_TRUE(queried);
+  const auto& palette = *queried;
   std::cout << "Windows runtime palette: " << std::hex << palette[0] << ", "
             << palette[3] << ", " << palette[6] << std::dec << "\n";
-  const auto reset = wil::scope_exit([] { PublishTestPalette(std::nullopt); });
   TestResolution(palette);
 }
 
 TEST(SystemTheme, CaptureFrames) {
   if (!captureDirectory)
     GTEST_SKIP() << "Pass an output directory for the manual screenshot test";
-  const system_theme::RuntimeApartment apartment;
-  auto settings = system_theme::OpenSettings();
-  ASSERT_TRUE(settings);
-  const auto palette = system_theme::ReadPalette(settings.Get());
-  const auto reset = wil::scope_exit([] { PublishTestPalette(std::nullopt); });
+  const auto queried = system_theme::query_system_palette();
+  ASSERT_TRUE(queried);
+  const auto& palette = *queried;
   ShowAndCapture(*captureDirectory, palette);
 }
 }  // namespace

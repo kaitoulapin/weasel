@@ -1,12 +1,14 @@
 #include "FullScreenLayout.h"
 
+import weasel.geometry;
+
 using namespace weasel;
 
 void weasel::FullScreenLayout::DoLayout() {
   if (_context.empty()) {
     int width = 0, height = 0;
     _UpdateStatusIconLayout(&width, &height);
-    SetSize(_contentSize, _statusIconRect.right, _statusIconRect.bottom);
+    set_size(_contentSize, _statusIconRect.right, _statusIconRect.bottom);
     return;
   }
 
@@ -34,8 +36,8 @@ void weasel::FullScreenLayout::DoLayout() {
   mark_height = m_layout->mark_height;
   mark_width = m_layout->mark_width;
   mark_gap = m_layout->mark_gap;
-  int offsetx = (RectWidth(workArea) - m_layout->GetContentSize().cx) / 2;
-  int offsety = (RectHeight(workArea) - m_layout->GetContentSize().cy) / 2;
+  int offsetx = (rect_width(workArea) - m_layout->GetContentSize().cx) / 2;
+  int offsety = (rect_height(workArea) - m_layout->GetContentSize().cy) / 2;
   _preeditRect = m_layout->GetPreeditRect();
   ::OffsetRect(&_preeditRect, offsetx, offsety);
   _auxiliaryRect = m_layout->GetAuxiliaryRect();
@@ -46,8 +48,8 @@ void weasel::FullScreenLayout::DoLayout() {
       !_context.aux.str.empty()) {
     int aux_center_x = (_auxiliaryRect.left + _auxiliaryRect.right) / 2;
     int aux_center_y = (_auxiliaryRect.top + _auxiliaryRect.bottom) / 2;
-    int target_x = RectWidth(workArea) / 2;
-    int target_y = RectHeight(workArea) / 2;
+    int target_x = rect_width(workArea) / 2;
+    int target_y = rect_height(workArea) / 2;
     int delta_x = target_x - aux_center_x;
     int delta_y = target_y - aux_center_y;
     ::OffsetRect(&_auxiliaryRect, delta_x, delta_y);
@@ -79,7 +81,7 @@ void weasel::FullScreenLayout::DoLayout() {
   _statusIconRect = m_layout->GetStatusIconRect();
   // VERTICAL_TEXT_FULLSCREEN with non-empty aux hides the icon;
   // only offset if it wasn't hidden.
-  if (!RectIsNull(_statusIconRect))
+  if (!rect_is_null(_statusIconRect))
     ::OffsetRect(&_statusIconRect, offsetx, offsety);
 
   // Get precomputed preedit sub-rectangles from m_layout and apply offset
@@ -98,9 +100,9 @@ void weasel::FullScreenLayout::DoLayout() {
   _auxAfterRect = m_layout->GetAuxAfterRect();
   ::OffsetRect(&_auxAfterRect, offsetx, offsety);
 
-  SetSize(_contentSize, RectWidth(workArea), RectHeight(workArea));
-  ::SetRect(&_contentRect, 0, 0, RectWidth(workArea), RectHeight(workArea));
-  DeflateRect(_contentRect, offsetX, offsetY);
+  set_size(_contentSize, rect_width(workArea), rect_height(workArea));
+  ::SetRect(&_contentRect, 0, 0, rect_width(workArea), rect_height(workArea));
+  deflate_rect(_contentRect, offsetX, offsetY);
 }
 
 bool FullScreenLayout::AdjustFontPoint(const RECT& workArea, int& step) {
@@ -127,8 +129,8 @@ bool FullScreenLayout::AdjustFontPoint(const RECT& workArea, int& step) {
     else
       fontPointComment = 0;
     SIZE sz = m_layout->GetContentSize();
-    if (sz.cx > RectWidth(workArea) - offsetX * 2 ||
-        sz.cy > RectHeight(workArea) - offsetY * 2) {
+    if (sz.cx > rect_width(workArea) - offsetX * 2 ||
+        sz.cy > rect_height(workArea) - offsetY * 2) {
       if (step > 0) {
         step = -(step >> 1);
       }
@@ -145,8 +147,8 @@ bool FullScreenLayout::AdjustFontPoint(const RECT& workArea, int& step) {
                              _style.font_face, fontPoint,
                              _style.comment_font_face, fontPointComment);
       return true;
-    } else if (sz.cx <= (RectWidth(workArea) - offsetX * 2) * 31 / 32 &&
-               sz.cy <= (RectHeight(workArea) - offsetY * 2) * 31 / 32) {
+    } else if (sz.cx <= (rect_width(workArea) - offsetX * 2) * 31 / 32 &&
+               sz.cy <= (rect_height(workArea) - offsetY * 2) * 31 / 32) {
       if (step < 0) {
         step = -step >> 1;
       }

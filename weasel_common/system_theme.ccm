@@ -1,0 +1,80 @@
+module;
+#include <windows.h>
+#include <roapi.h>
+#include <winstring.h>
+#include <windows.ui.viewmanagement.h>
+#include <wrl.h>
+
+export module weasel.system_theme;
+import std;
+
+namespace weasel::system_theme {
+export inline constexpr std::array<std::string_view, 9> color_names{
+    "system.accent",        "system.accent_light1", "system.accent_light2",
+    "system.accent_light3", "system.accent_dark1",  "system.accent_dark2",
+    "system.accent_dark3",  "system.foreground",    "system.background"};
+export using palette = std::array<unsigned int, color_names.size()>;
+
+export bool is_reference(std::string_view value) noexcept;
+export bool resolve(const palette& colors,
+                    std::string_view value,
+                    unsigned int* result) noexcept;
+export palette snapshot();
+// Read Windows directly, bypassing the service cache. No result when the
+// WinRT settings object is not available.
+export std::optional<palette> query_system_palette();
+
+class runtime_apartment {
+ public:
+  runtime_apartment();
+  ~runtime_apartment();
+  runtime_apartment(const runtime_apartment&) = delete;
+  runtime_apartment& operator=(const runtime_apartment&) = delete;
+  runtime_apartment(runtime_apartment&&) = delete;
+  runtime_apartment& operator=(runtime_apartment&&) = delete;
+
+ private:
+  HRESULT result_;
+};
+
+export class observer {
+ public:
+  observer(HWND window, UINT message);
+  ~observer();
+  observer(const observer&) = delete;
+  observer& operator=(const observer&) = delete;
+  observer(observer&&) = delete;
+  observer& operator=(observer&&) = delete;
+  bool refresh() const;
+
+ private:
+  // Keep WinRT apartment alive until the COM resources have been released.
+  struct target {
+    explicit target(HWND hwnd) : window(hwnd) {}
+    HWND window;
+    std::mutex mutex;
+  };
+  runtime_apartment apartment_;
+  Microsoft::WRL::ComPtr<ABI::Windows::UI::ViewManagement::IUISettings3>
+      settings_;
+  std::shared_ptr<target> target_;
+  EventRegistrationToken token_{};
+  bool subscribed_ = false;
+};
+
+// A scoped, isolated palette override for deterministic theme previews/tests.
+// Restores the previous cache even when an assertion fails.
+export class scoped_palette_override {
+ public:
+  explicit scoped_palette_override(palette colors);
+  ~scoped_palette_override();
+  scoped_palette_override(const scoped_palette_override&) = delete;
+  scoped_palette_override& operator=(const scoped_palette_override&) = delete;
+  scoped_palette_override(scoped_palette_override&&) = delete;
+  scoped_palette_override& operator=(scoped_palette_override&&) = delete;
+  void update(palette colors);
+
+ private:
+  std::optional<palette> previous_;
+};
+}  // namespace weasel::system_theme

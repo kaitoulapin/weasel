@@ -1,6 +1,5 @@
 #pragma once
 #include <WeaselIPC.h>
-#include <WeaselSystemTheme.h>
 #include <map>
 #include <Winnt.h>   // for security attributes constants
 #include <aclapi.h>  // for ACL
@@ -114,7 +113,8 @@ class ServerImpl {
   std::function<void()> m_trayRefreshCallback;
   HMODULE m_hUser32Module;
   BOOL m_darkMode;
-  std::unique_ptr<system_theme::Observer> m_system_colors;
+  struct theme_observer;
+  std::unique_ptr<theme_observer> m_system_colors;
 };
 
 }  // namespace weasel

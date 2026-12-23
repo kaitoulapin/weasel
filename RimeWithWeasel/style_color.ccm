@@ -1,42 +1,42 @@
-#pragma once
-
+module;
 #include <WeaselIPCData.h>
 #include <WeaselStyleRust.h>
-#include <WeaselSystemTheme.h>
-#include <array>
-#include <string>
 
-namespace weasel {
+export module weasel.style.color;
+import std;
+import weasel.system_theme;
 
-enum ColorFormat { COLOR_ABGR = 0, COLOR_ARGB, COLOR_RGBA };
+export namespace weasel {
 
-inline bool ParseColorValue(const std::string& text,
-                            ColorFormat fmt,
-                            unsigned int* out) {
+enum class color_format : std::int32_t { abgr = 0, argb, rgba };
+
+inline bool parse_color_value(std::string_view text,
+                              color_format fmt,
+                              unsigned int* out) {
   return weasel_style_parse_color(
              reinterpret_cast<const std::uint8_t*>(text.data()), text.size(),
-             fmt, out) != 0;
+             static_cast<std::int32_t>(fmt), out) != 0;
 }
 
-inline bool ResolveThemeColor(const std::string& text,
-                              ColorFormat format,
-                              unsigned int* out,
-                              std::optional<system_theme::Palette>& palette) {
+inline bool resolve_theme_color(std::string_view text,
+                                color_format format,
+                                unsigned int* out,
+                                std::optional<system_theme::palette>& palette) {
   if (!out)
     return false;
-  if (!system_theme::IsReference(text))
-    return ParseColorValue(text, format, out);
+  if (!system_theme::is_reference(text))
+    return parse_color_value(text, format, out);
   // Use one consistent palette for the whole style, including fallback colors.
   if (!palette)
-    palette = system_theme::Snapshot();
-  return system_theme::Resolve(*palette, text, out);
+    palette = system_theme::snapshot();
+  return system_theme::resolve(*palette, text, out);
 }
 
 // The canonical list of user-editable color keys, in display order.
-inline const std::array<const char*, 22>& GetColorKeys() {
+inline const std::array<const char*, 22>& get_color_keys() {
   static const std::array<const char*, 22> keys = {
 #define THEME_COLOR(name) #name,
-#include "WeaselThemeColorKeys.inc"
+#include "../include/WeaselThemeColorKeys.inc"
 #undef THEME_COLOR
   };
   return keys;
@@ -44,8 +44,8 @@ inline const std::array<const char*, 22>& GetColorKeys() {
 
 // Maps a color key to the corresponding UIStyle field, or nullptr when the key
 // is unknown. This is the single source of truth for key-to-field resolution.
-inline const int* GetStyleColorField(const UIStyle& style,
-                                     const std::string& key) {
+inline const int* get_style_color_field(const UIStyle& style,
+                                        std::string_view key) {
   if (key == "back_color")
     return &style.back_color;
   if (key == "shadow_color")
@@ -91,11 +91,6 @@ inline const int* GetStyleColorField(const UIStyle& style,
   if (key == "hilited_mark_color")
     return &style.hilited_mark_color;
   return nullptr;
-}
-
-inline int* GetStyleColorField(UIStyle& style, const std::string& key) {
-  return const_cast<int*>(
-      GetStyleColorField(static_cast<const UIStyle&>(style), key));
 }
 
 }  // namespace weasel

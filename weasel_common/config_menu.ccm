@@ -1,0 +1,59 @@
+module;
+#include <windows.h>
+#include <resource.h>
+
+export module weasel.config_menu;
+import std;
+
+export namespace weasel {
+
+inline std::filesystem::path config_ui_path(const std::filesystem::path& root) {
+  return root / L"weasel-config-ui.exe";
+}
+
+inline bool has_config_ui(const std::filesystem::path& root) {
+  if (root.empty())
+    return false;
+  std::error_code error;
+  return std::filesystem::is_regular_file(config_ui_path(root), error);
+}
+
+inline constexpr std::array<UINT, 4> config_menu_commands{
+    ID_WEASELTRAY_SETTINGS, ID_WEASELTRAY_INPUT_SCHEMES,
+    ID_WEASELTRAY_APPEARANCE, ID_WEASELTRAY_DICT_MANAGEMENT};
+
+struct config_menu_launch {
+  std::filesystem::path executable;
+  std::wstring arguments;
+};
+
+inline std::optional<config_menu_launch> resolve_config_menu_command(
+    const std::filesystem::path& root,
+    UINT command) {
+  if (!has_config_ui(root))
+    return std::nullopt;
+
+  const auto ui = config_ui_path(root);
+  switch (command) {
+    case ID_WEASELTRAY_SETTINGS:
+      return config_menu_launch{ui, L""};
+    case ID_WEASELTRAY_INPUT_SCHEMES:
+      return config_menu_launch{ui, L"--page schemes"};
+    case ID_WEASELTRAY_APPEARANCE:
+      return config_menu_launch{ui, L"--page themes"};
+    case ID_WEASELTRAY_DICT_MANAGEMENT:
+      return config_menu_launch{ui, L"--page dictionaries"};
+    default:
+      return std::nullopt;
+  }
+}
+
+// Local builds may omit the settings application; hide unusable entries.
+inline void prune_config_menu(HMENU menu, const std::filesystem::path& root) {
+  if (has_config_ui(root))
+    return;
+  for (const auto command : config_menu_commands)
+    DeleteMenu(menu, command, MF_BYCOMMAND);
+}
+
+}  // namespace weasel

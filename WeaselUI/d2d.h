@@ -2,7 +2,6 @@
 #ifndef D2D_H
 #define D2D_H
 
-#include "Geometry.h"
 #include <WeaselIPCData.h>
 #include <cstdint>
 #include <d2d1.h>

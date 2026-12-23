@@ -1,6 +1,8 @@
 #include "VHorizontalLayout.h"
 #include <vector>
 
+import weasel.geometry;
+
 using namespace weasel;
 
 void VHorizontalLayout::DoLayout() {
@@ -72,7 +74,7 @@ void VHorizontalLayout::DoLayout() {
       }
       wids[i] = wid;
       max_comment_heihgt =
-          MAX(max_comment_heihgt, RectHeight(_candidateCommentRects[i]));
+          MAX(max_comment_heihgt, rect_height(_candidateCommentRects[i]));
       w += wid + _style.candidate_spacing;
     }
     w -= _style.candidate_spacing;
@@ -86,19 +88,19 @@ void VHorizontalLayout::DoLayout() {
     for (auto i = 0; i < candidates_count && i < MAX_CANDIDATES_COUNT; ++i) {
       int ol = 0, ot = 0, oc = 0;
       if (_style.align_type == UIStyle::ALIGN_CENTER) {
-        ol = (wids[i] - RectWidth(_candidateLabelRects[i])) / 2;
-        ot = (wids[i] - RectWidth(_candidateTextRects[i])) / 2;
-        oc = (wids[i] - RectWidth(_candidateCommentRects[i])) / 2;
+        ol = (wids[i] - rect_width(_candidateLabelRects[i])) / 2;
+        ot = (wids[i] - rect_width(_candidateTextRects[i])) / 2;
+        oc = (wids[i] - rect_width(_candidateCommentRects[i])) / 2;
       } else if ((_style.align_type == UIStyle::ALIGN_BOTTOM) &&
                  _style.vertical_text_left_to_right) {
-        ol = (wids[i] - RectWidth(_candidateLabelRects[i]));
-        ot = (wids[i] - RectWidth(_candidateTextRects[i]));
-        oc = (wids[i] - RectWidth(_candidateCommentRects[i]));
+        ol = (wids[i] - rect_width(_candidateLabelRects[i]));
+        ot = (wids[i] - rect_width(_candidateTextRects[i]));
+        oc = (wids[i] - rect_width(_candidateCommentRects[i]));
       } else if ((_style.align_type == UIStyle::ALIGN_TOP) &&
                  (!_style.vertical_text_left_to_right)) {
-        ol = (wids[i] - RectWidth(_candidateLabelRects[i]));
-        ot = (wids[i] - RectWidth(_candidateTextRects[i]));
-        oc = (wids[i] - RectWidth(_candidateCommentRects[i]));
+        ol = (wids[i] - rect_width(_candidateLabelRects[i]));
+        ot = (wids[i] - rect_width(_candidateTextRects[i]));
+        oc = (wids[i] - rect_width(_candidateCommentRects[i]));
       }
       // offset rects
       ::OffsetRect(&_candidateLabelRects[i], ol, 0);
@@ -117,7 +119,7 @@ void VHorizontalLayout::DoLayout() {
           _candidateCommentRects[i].top + max_comment_heihgt;
     }
     height =
-        MAX(height, offsetY + RectHeight(_candidateRects[0]) + real_margin_y);
+        MAX(height, offsetY + rect_height(_candidateRects[0]) + real_margin_y);
     if ((_candidateRects[0].top - real_margin_y + height) >
         _candidateRects[0].bottom)
       for (auto i = 0; i < candidates_count && i < MAX_CANDIDATES_COUNT; ++i)
@@ -173,7 +175,7 @@ void VHorizontalLayout::DoLayout() {
   }
 
   _highlightRect = _candidateRects[id];
-  SetSize(_contentSize, width + offsetX, height + offsetY);
+  set_size(_contentSize, width + offsetX, height + offsetY);
 
   // calc page indicator
   if (_pageEnabled && candidates_count && !_style.inline_preedit) {
@@ -196,7 +198,7 @@ void VHorizontalLayout::DoLayout() {
   ::SetRect(&_contentRect, 0, 0, _contentSize.cx, _contentSize.cy);
   // background rect prepare for Hemispherical calculation
   _bgRect = _contentRect;
-  DeflateRect(_bgRect, offsetX + 1, offsetY + 1);
+  deflate_rect(_bgRect, offsetX + 1, offsetY + 1);
 
   // Precompute preedit sub-rectangles
   _PrecomputePreeditRects(_preeditRect, _context.preedit, _preeditBeforeRect,
@@ -210,7 +212,7 @@ void VHorizontalLayout::DoLayout() {
   _PrepareRoundInfo();
 
   // truely draw content size calculation
-  DeflateRect(_contentRect, offsetX, offsetY);
+  deflate_rect(_contentRect, offsetX, offsetY);
 }
 
 void VHorizontalLayout::DoLayoutWithWrap() {
@@ -339,9 +341,9 @@ void VHorizontalLayout::DoLayoutWithWrap() {
         max_height_of_cols = MAX(max_height_of_cols, h);
       minleft_of_cols[col_cnt] = width;
       width_of_cols[col_cnt] =
-          MAX(width_of_cols[col_cnt], RectWidth(_candidateLabelRects[i]),
-              RectWidth(_candidateTextRects[i]),
-              RectWidth(_candidateCommentRects[i]));
+          MAX(width_of_cols[col_cnt], rect_width(_candidateLabelRects[i]),
+              rect_width(_candidateTextRects[i]),
+              rect_width(_candidateCommentRects[i]));
       col_of_candidate[i] = col_cnt;
     }
 
@@ -356,30 +358,30 @@ void VHorizontalLayout::DoLayoutWithWrap() {
       int ol = 0, ot = 0, oc = 0;
       if (_style.align_type == UIStyle::ALIGN_CENTER) {
         ol = (width_of_cols[col_of_candidate[i]] -
-              RectWidth(_candidateLabelRects[i])) /
+              rect_width(_candidateLabelRects[i])) /
              2;
         ot = (width_of_cols[col_of_candidate[i]] -
-              RectWidth(_candidateTextRects[i])) /
+              rect_width(_candidateTextRects[i])) /
              2;
         oc = (width_of_cols[col_of_candidate[i]] -
-              RectWidth(_candidateCommentRects[i])) /
+              rect_width(_candidateCommentRects[i])) /
              2;
       } else if ((_style.align_type == UIStyle::ALIGN_BOTTOM) &&
                  _style.vertical_text_left_to_right) {
         ol = (width_of_cols[col_of_candidate[i]] -
-              RectWidth(_candidateLabelRects[i]));
+              rect_width(_candidateLabelRects[i]));
         ot = (width_of_cols[col_of_candidate[i]] -
-              RectWidth(_candidateTextRects[i]));
+              rect_width(_candidateTextRects[i]));
         oc = (width_of_cols[col_of_candidate[i]] -
-              RectWidth(_candidateCommentRects[i]));
+              rect_width(_candidateCommentRects[i]));
       } else if ((_style.align_type == UIStyle::ALIGN_TOP) &&
                  (!_style.vertical_text_left_to_right)) {
         ol = (width_of_cols[col_of_candidate[i]] -
-              RectWidth(_candidateLabelRects[i]));
+              rect_width(_candidateLabelRects[i]));
         ot = (width_of_cols[col_of_candidate[i]] -
-              RectWidth(_candidateTextRects[i]));
+              rect_width(_candidateTextRects[i]));
         oc = (width_of_cols[col_of_candidate[i]] -
-              RectWidth(_candidateCommentRects[i]));
+              rect_width(_candidateCommentRects[i]));
       }
       ::OffsetRect(&_candidateLabelRects[i], ol, 0);
       ::OffsetRect(&_candidateTextRects[i], ot, 0);
@@ -459,7 +461,7 @@ void VHorizontalLayout::DoLayoutWithWrap() {
   }
   _highlightRect = _candidateRects[id];
   _UpdateStatusIconLayout(&width, &height);
-  SetSize(_contentSize, width + 2 * offsetX, height + offsetY);
+  set_size(_contentSize, width + 2 * offsetX, height + offsetY);
   ::SetRect(&_contentRect, 0, 0, _contentSize.cx, _contentSize.cy);
 
   // calc page indicator
@@ -482,7 +484,7 @@ void VHorizontalLayout::DoLayoutWithWrap() {
 
   // prepare temp rect _bgRect for roundinfo calculation
   _bgRect = _contentRect;
-  DeflateRect(_bgRect, offsetX + 1, offsetY + 1);
+  deflate_rect(_bgRect, offsetX + 1, offsetY + 1);
   _PrepareRoundInfo();
   if (_style.vertical_text_left_to_right) {
     for (auto i = 0; i < candidates_count; i++) {
@@ -556,5 +558,5 @@ void VHorizontalLayout::DoLayoutWithWrap() {
                           _auxHiliteRect, _auxAfterRect);
 
   // truely draw content size calculation
-  DeflateRect(_contentRect, offsetX, offsetY);
+  deflate_rect(_contentRect, offsetX, offsetY);
 }

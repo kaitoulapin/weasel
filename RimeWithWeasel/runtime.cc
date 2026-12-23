@@ -6,7 +6,6 @@ module;
 #include <weasel_engine_runtime.h>
 #include <weasel_engine_service.h>
 #include <WeaselConstants.h>
-#include <WeaselNativeLocalization.h>
 #include <wil/resource.h>
 
 module weasel.engine;
@@ -14,16 +13,17 @@ import std;
 import weasel.text;
 import weasel.log;
 import weasel.system;
+import weasel.localization;
 
 using namespace weasel;
 
 RimeWithWeaselHandler::RimeWithWeaselHandler(UI* ui)
     : m_ui(ui), _UpdateUICallback(NULL) {
   // Resolve static deploy notifications once, never while processing keys.
-  const auto language = NativeUiLanguage();
-  m_deploy_start = NativeText(language, NativeMessage::DeployStart);
-  m_deploy_success = NativeText(language, NativeMessage::DeploySuccess);
-  m_deploy_failure = NativeText(language, NativeMessage::DeployFailure);
+  const auto language = native_ui_language();
+  m_deploy_start = native_text(language, native_message::DeployStart);
+  m_deploy_success = native_text(language, native_message::DeploySuccess);
+  m_deploy_failure = native_text(language, native_message::DeployFailure);
   weasel::log(weasel::log_level::info) << "constructing RimeWithWeaselHandler";
   m_ui->InServer() = true;
   weasel::log(weasel::log_level::info) << "setting up Rime traits";

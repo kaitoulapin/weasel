@@ -1,0 +1,95 @@
+module;
+#include <windows.h>
+#include <resource.h>
+#include <cstdint>
+
+module weasel.localization;
+import std;
+
+namespace weasel {
+namespace {
+extern "C" uint16_t weasel_native_language(const wchar_t* preference,
+                                           uint16_t windows) noexcept;
+extern "C" const wchar_t* weasel_native_text(uint16_t language,
+                                             uint32_t key) noexcept;
+
+}  // namespace
+
+LANGID resolve_native_language(const wchar_t* preference,
+                               LANGID windows) noexcept {
+  return weasel_native_language(preference, windows);
+}
+
+// Read the user's preference only at UI initialization or menu creation.
+// The lookup itself uses immutable UTF-16 storage generated from Fluent.
+LANGID native_ui_language(HKEY root) {
+  std::array<wchar_t, 4> preference{};
+  DWORD size = sizeof(preference);
+  const auto status =
+      RegGetValueW(root, L"Software\\Rime\\Weasel", L"Language", RRF_RT_REG_SZ,
+                   nullptr, preference.data(), &size);
+  return resolve_native_language(status == ERROR_SUCCESS &&
+                                         size == sizeof(preference) &&
+                                         preference.back() == 0
+                                     ? preference.data()
+                                     : nullptr,
+                                 GetUserDefaultUILanguage());
+}
+
+const wchar_t* native_text(LANGID language, native_message message) noexcept {
+  return weasel_native_text(language, static_cast<uint32_t>(message));
+}
+
+const wchar_t* native_menu_text(LANGID language, UINT id, bool tsf) noexcept {
+  using M = native_message;
+  switch (id) {
+    case ID_WEASELTRAY_SETTINGS:
+      return native_text(language, M::Settings);
+    case ID_WEASELTRAY_INPUT_SCHEMES:
+      return native_text(language, M::InputSchemes);
+    case ID_WEASELTRAY_APPEARANCE:
+      return native_text(language, M::Appearance);
+    case ID_WEASELTRAY_DICT_MANAGEMENT:
+      return native_text(language, M::DictionaryManager);
+    case ID_WEASELTRAY_SYNC:
+      return native_text(language, M::Sync);
+    case ID_WEASELTRAY_USERCONFIG:
+      return native_text(language, M::UserFolder);
+    case ID_WEASELTRAY_INSTALLDIR:
+      return native_text(language,
+                         tsf ? M::ProgramFolderTsf : M::ProgramFolder);
+    case ID_WEASELTRAY_LOGDIR:
+      return native_text(language, M::LogFolder);
+    case ID_WEASELTRAY_WIKI:
+      return native_text(language, M::Help);
+    case ID_WEASELTRAY_FORUM:
+      return native_text(language, M::Forum);
+    case ID_WEASELTRAY_CHECKUPDATE:
+      return native_text(language, M::CheckUpdate);
+    case ID_WEASELTRAY_DEPLOY:
+      return native_text(language, M::Deploy);
+    case ID_WEASELTRAY_RERUN_SERVICE:
+      return native_text(language, M::Restart);
+    case ID_WEASELTRAY_QUIT:
+      return native_text(language, tsf ? M::ExitTsf : M::Exit);
+    default:
+      return nullptr;
+  }
+}
+
+// Preserve command IDs, separators, default item and state. Win32 copies text
+// into the menu; it never takes ownership of the catalog's static storage.
+void localize_native_menu(HMENU menu, LANGID language, bool tsf) {
+  const int count = GetMenuItemCount(menu);
+  for (int i = 0; i < count; ++i) {
+    const auto* text = native_menu_text(language, GetMenuItemID(menu, i), tsf);
+    if (!text)
+      continue;
+    MENUITEMINFOW item{sizeof(item)};
+    item.fMask = MIIM_STRING;
+    item.dwTypeData = const_cast<wchar_t*>(text);
+    SetMenuItemInfoW(menu, i, TRUE, &item);
+  }
+}
+
+}  // namespace weasel

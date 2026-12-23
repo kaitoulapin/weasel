@@ -4,7 +4,8 @@
 #include <oleauto.h>
 #include "DisplayAttributeInfo.h"
 #include "Globals.h"
-#include <WeaselNativeLocalization.h>
+
+import weasel.localization;
 
 const WCHAR _daiInputName[] = L"DisplayAttributeInput";
 
@@ -90,8 +91,8 @@ STDMETHODIMP CDisplayAttributeInfoInput::GetDescription(_Out_ BSTR* pbstrDesc) {
   *pbstrDesc = nullptr;
 
   // Querying metadata is not part of composition or attribute lookup.
-  static const auto* description = weasel::NativeText(
-      weasel::NativeUiLanguage(), weasel::NativeMessage::DisplayAttribute);
+  static const auto* description = weasel::native_text(
+      weasel::native_ui_language(), weasel::native_message::DisplayAttribute);
   if ((tempDesc = SysAllocString(description)) == nullptr) {
     return E_OUTOFMEMORY;
   }

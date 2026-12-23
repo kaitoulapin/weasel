@@ -1,7 +1,5 @@
 #include <windows.h>
 #include "WeaselTrayIcon.h"
-#include <WeaselConfigMenu.h>
-#include <WeaselNativeLocalization.h>
 
 // nasty
 #include <resource.h>
@@ -9,6 +7,8 @@
 import std;
 import weasel.server.app;
 import weasel.system;
+import weasel.config_menu;
+import weasel.localization;
 
 static UINT mode_icon[] = {IDI_ZH, IDI_ZH, IDI_EN, IDI_RELOAD};
 
@@ -20,12 +20,12 @@ WeaselTrayIcon::WeaselTrayIcon(weasel::UI& ui)
       m_schema_ascii_icon(),
       m_disabled(false),
       m_maintenance_text(
-          weasel::NativeText(weasel::NativeUiLanguage(),
-                             weasel::NativeMessage::Maintenance)) {}
+          weasel::native_text(weasel::native_ui_language(),
+                              weasel::native_message::Maintenance)) {}
 
 void WeaselTrayIcon::CustomizeMenu(HMENU hMenu) {
-  weasel::LocalizeNativeMenu(hMenu, weasel::NativeUiLanguage(), false);
-  weasel::PruneConfigMenu(hMenu, WeaselServerApp::install_dir());
+  weasel::localize_native_menu(hMenu, weasel::native_ui_language(), false);
+  weasel::prune_config_menu(hMenu, WeaselServerApp::install_dir());
 }
 
 BOOL WeaselTrayIcon::Create(HWND hTargetWnd) {

@@ -8,12 +8,18 @@ import std;
 import weasel.process;
 import weasel.log;
 import weasel.system;
+import weasel.system_theme;
 
 using namespace weasel;
 
 static std::mutex g_api_mutex;
 static constexpr UINT_PTR kColorRefreshTimer = 1;
 static constexpr UINT_PTR kTrayRefreshTimer = 2;
+
+struct ServerImpl::theme_observer {
+  theme_observer(HWND window, UINT message) : value(window, message) {}
+  system_theme::observer value;
+};
 
 ServerImpl::ServerImpl()
     : channel(std::make_unique<PipeServer>(GetPipeName(), sa.get_attr())),
@@ -70,7 +76,8 @@ LRESULT ServerImpl::OnColorChange(UINT uMsg,
     return 0;
   }
   ::KillTimer(m_hWnd, kColorRefreshTimer);
-  const bool palette_changed = m_system_colors && m_system_colors->Refresh();
+  const bool palette_changed =
+      m_system_colors && m_system_colors->value.refresh();
   const BOOL dark_mode = weasel::is_user_dark_mode();
   if (m_pRequestHandler && (dark_mode != m_darkMode || palette_changed)) {
     m_darkMode = dark_mode;
@@ -84,8 +91,8 @@ LRESULT ServerImpl::OnCreate(UINT uMsg,
                              LPARAM lParam,
                              BOOL& bHandled) {
   // The title is set at creation, including for the isolated test window.
-  m_system_colors = std::make_unique<system_theme::Observer>(
-      m_hWnd, WM_WEASEL_SERVICE_NOTIFY + 1);
+  m_system_colors =
+      std::make_unique<theme_observer>(m_hWnd, WM_WEASEL_SERVICE_NOTIFY + 1);
   return 0;
 }
 

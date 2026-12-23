@@ -6,11 +6,11 @@
 #include "WeaselTSF.h"
 #include "CandidateList.h"
 #include <KeyEvent.h>
-#include <WeaselNativeLocalization.h>
 #include <math.h>
 #include <wil/resource.h>
 
 import std;
+import weasel.localization;
 
 using namespace std;
 using namespace weasel;
@@ -19,7 +19,7 @@ CCandidateList::CCandidateList(WeaselTSF* pTextService)
     : _ui(make_unique<UI>()), _tsf(pTextService), _pbShow(TRUE) {
   _cRef = 1;
   _localized_description =
-      NativeText(NativeUiLanguage(), NativeMessage::CandidateList);
+      native_text(native_ui_language(), native_message::CandidateList);
 }
 
 CCandidateList::~CCandidateList() {}

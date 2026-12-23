@@ -12,6 +12,7 @@
 #include <wrl/client.h>
 
 import weasel.log;
+import weasel.geometry;
 
 namespace fs = std::filesystem;
 
@@ -513,9 +514,9 @@ void WeaselPanel::_UpdateOffsetY(RECT& arc, RECT& prc) {
                         : 0;
     int base_gap =
         !m_ctx.aux.str.empty()
-            ? RectHeight(arc) + DPI_SCALE(m_style.spacing)
+            ? rect_height(arc) + DPI_SCALE(m_style.spacing)
             : (!m_layout->IsInlinePreedit() && !m_ctx.preedit.str.empty()
-                   ? RectHeight(prc) + DPI_SCALE(m_style.spacing)
+                   ? rect_height(prc) + DPI_SCALE(m_style.spacing)
                    : 0);
     for (int i = 0; i < m_candidateCount && i < MAX_CANDIDATES_COUNT; ++i) {
       m_offsetys[i] = i == 0 ? btmys.back() - base_gap - rects[i].bottom
@@ -654,11 +655,11 @@ bool WeaselPanel::_DrawPreedit(const Text& text, bool isPreedit) {
       auto padx = DPI_SCALE(m_style.hilite_padding_x);
       auto pady = DPI_SCALE(m_style.hilite_padding_y);
 
-      if (range.start > 0 && !RectIsNull(rc_before)) {
+      if (range.start > 0 && !rect_is_null(rc_before)) {
         _TextOut(rc_before, before_str, before_str.length(), m_style.text_color,
                  pTextFormat);
       }
-      if (!RectIsNull(rc_hi)) {
+      if (!rect_is_null(rc_hi)) {
         // zzz[yyy]
         RECT rc_hib = rc_hi;
         ::InflateRect(&rc_hib, padx, pady);
@@ -669,7 +670,7 @@ bool WeaselPanel::_DrawPreedit(const Text& text, bool isPreedit) {
         _TextOut(rc_hi, hilited_str, hilited_str.length(),
                  m_style.hilited_text_color, pTextFormat);
       }
-      if (range.end < static_cast<int>(t.length()) && !RectIsNull(rc_after)) {
+      if (range.end < static_cast<int>(t.length()) && !rect_is_null(rc_after)) {
         // zzz[yyy]xxx
         _TextOut(rc_after, after_str, after_str.length(), m_style.text_color,
                  pTextFormat);
@@ -774,7 +775,7 @@ bool WeaselPanel::_DrawCandidates() {
     if (i < 0 || i >= (int)texts.size())
       return;
     const auto& text = texts[i].str;
-    if (COLORTRANSPARENT(color) || RectIsNull(rc) || text.empty() ||
+    if (COLORTRANSPARENT(color) || rect_is_null(rc) || text.empty() ||
         !textFormat.Get())
       return;
     if (m_istorepos)
@@ -798,7 +799,7 @@ bool WeaselPanel::_DrawCandidates() {
       auto rc = m_layout->GetCandidateLabelRect(i);
       auto label = FormatCandidateLabel(labels[i].str,
                                         m_style.label_text_format.c_str());
-      if (!COLORTRANSPARENT(label_text_color) && !RectIsNull(rc) &&
+      if (!COLORTRANSPARENT(label_text_color) && !rect_is_null(rc) &&
           !label.empty() && labeltxtFormat.Get()) {
         if (m_istorepos)
           ::OffsetRect(&rc, 0, m_offsetys[i]);
@@ -816,10 +817,11 @@ bool WeaselPanel::_DrawCandidates() {
     RECT rc = _GetInflatedCandRect(highlighted);
     if (!m_style.mark_text.empty()) {
       int vgap = m_layout->mark_height
-                     ? (RectHeight(rc) - m_layout->mark_height) / 2
+                     ? (rect_height(rc) - m_layout->mark_height) / 2
                      : 0;
-      int hgap =
-          m_layout->mark_width ? (RectWidth(rc) - m_layout->mark_width) / 2 : 0;
+      int hgap = m_layout->mark_width
+                     ? (rect_width(rc) - m_layout->mark_width) / 2
+                     : 0;
       RECT hlRc{};
       if (m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
           m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN)
@@ -832,12 +834,12 @@ bool WeaselPanel::_DrawCandidates() {
       _TextOut(hlRc, m_style.mark_text.c_str(), m_style.mark_text.length(),
                m_style.hilited_mark_color, txtFormat);
     } else {
-      int height = MIN(RectHeight(rc) - pady * 2,
-                       RectHeight(rc) - DPI_SCALE(m_style.round_corner) * 2);
-      int width = MIN(RectWidth(rc) - padx * 2,
-                      RectWidth(rc) - DPI_SCALE(m_style.round_corner) * 2);
-      width = MIN(width, static_cast<int>(RectWidth(rc) * 0.618));
-      height = MIN(height, static_cast<int>(RectHeight(rc) * 0.618));
+      int height = MIN(rect_height(rc) - pady * 2,
+                       rect_height(rc) - DPI_SCALE(m_style.round_corner) * 2);
+      int width = MIN(rect_width(rc) - padx * 2,
+                      rect_width(rc) - DPI_SCALE(m_style.round_corner) * 2);
+      width = MIN(width, static_cast<int>(rect_width(rc) * 0.618));
+      height = MIN(height, static_cast<int>(rect_height(rc) * 0.618));
       if (m_bar_scale != 1.0f) {
         width = static_cast<int>(width * m_bar_scale);
         height = static_cast<int>(height * m_bar_scale);
@@ -847,13 +849,13 @@ bool WeaselPanel::_DrawCandidates() {
       int mark_radius;
       if (m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
           m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN) {
-        int x = rc.left + (RectWidth(rc) - width) / 2;
+        int x = rc.left + (rect_width(rc) - width) / 2;
         mkrc = RECT(x, rc.top, x + width, rc.top + m_layout->mark_height);
-        mark_radius = RectHeight(mkrc) / 2;
+        mark_radius = rect_height(mkrc) / 2;
       } else {
-        int y = rc.top + (RectHeight(rc) - height) / 2;
+        int y = rc.top + (rect_height(rc) - height) / 2;
         mkrc = RECT(rc.left, y, rc.left + m_layout->mark_width, y + height);
-        mark_radius = RectWidth(mkrc) / 2;
+        mark_radius = rect_width(mkrc) / 2;
       }
       IsToRoundStruct roundInfo;
       _HighlightRect(mkrc, mark_radius, 0, m_style.hilited_mark_color, 0, 0,
@@ -873,8 +875,8 @@ void WeaselPanel::_TextOut(RECT& rc,
   m_pD2D->SetBrushColor(color);
 
   ComPtr<IDWriteTextLayout> pTextLayout;
-  HRESULT hr = m_pD2D->CreateTextLayout(text, cch, pTextFormat, RectWidth(rc),
-                                        RectHeight(rc), pTextLayout);
+  HRESULT hr = m_pD2D->CreateTextLayout(text, cch, pTextFormat, rect_width(rc),
+                                        rect_height(rc), pTextLayout);
   if (FAILED(hr) || !pTextLayout)
     return;
   if (m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
@@ -958,8 +960,8 @@ void WeaselPanel::_Reposition(bool adj) {
   }
   RECT rcWindow{};
   GetWindowRect(m_hWnd, &rcWindow);
-  int width = RectWidth(rcWindow);
-  int height = RectHeight(rcWindow);
+  int width = rect_width(rcWindow);
+  int height = rect_height(rcWindow);
   rcWorkArea.right -= width;
   rcWorkArea.bottom -= height;
   int x = m_inputPos.left;
@@ -1096,7 +1098,7 @@ LRESULT WeaselPanel::OnMouseMove(UINT uMsg, WPARAM wParam, LPARAM lParam) {
   bool hover_index_change = false;
   POINT ptScreen = point;
   ClientToScreen(m_hWnd, &ptScreen);
-  if (PointsEqual(ptScreen, m_lastCursorPos))
+  if (points_equal(ptScreen, m_lastCursorPos))
     return 0;
   m_lastCursorPos = ptScreen;
   for (int i = 0; i < m_candidateCount; i++) {
@@ -1225,7 +1227,7 @@ LRESULT WeaselPanel::OnLeftClickDown(UINT uMsg, WPARAM wParam, LPARAM lParam) {
                       ? pady + abs(DPI_SCALE(m_style.shadow_offset_y)) +
                             shadow_gap - abs(DPI_SCALE(m_style.margin_y))
                       : 0;
-        DeflateRect(crc, m_layout->offsetX - ofx, m_layout->offsetY - ofy);
+        deflate_rect(crc, m_layout->offsetX - ofx, m_layout->offsetY - ofy);
       }
       _CaptureRect(crc);
     }

@@ -5,14 +5,14 @@ module;
 #include <WeaselUI.h>
 #include <winsparkle.h>
 #include "WeaselTrayIcon.h"
-#include <WeaselConfigMenu.h>
-#include <WeaselNativeLocalization.h>
 
 module weasel.server.app;
 import std;
 import weasel.process;
 import weasel.log;
 import weasel.system;
+import weasel.config_menu;
+import weasel.localization;
 
 WeaselServerApp::WeaselServerApp()
     : m_handler(std::make_unique<RimeWithWeaselHandler>(&m_ui)),
@@ -37,7 +37,7 @@ int WeaselServerApp::Run(bool check_updates) {
   win_sparkle_set_registry_path("Software\\Rime\\Weasel\\Updates");
   // WinSparkle captures its UI locale at initialization. A Windows thread
   // locale may fall back if the selected display language is not installed.
-  m_update_language = weasel::NativeUiLanguage();
+  m_update_language = weasel::native_ui_language();
   win_sparkle_set_langid(m_update_language);
   if (check_updates)
     ConfigureManualUpdateFeed();
@@ -96,7 +96,7 @@ void WeaselServerApp::ConfigureManualUpdateFeed() {
 bool WeaselServerApp::CheckForUpdates() {
   // The SDK cannot switch locale after init. Only an explicit update request
   // with a changed preference uses the existing /update restart path.
-  if (weasel::NativeUiLanguage() != m_update_language)
+  if (weasel::native_ui_language() != m_update_language)
     return weasel::LaunchLocalProgram(install_dir(), L"WeaselServer.exe",
                                       L"/update");
   ConfigureManualUpdateFeed();
@@ -112,9 +112,9 @@ void WeaselServerApp::SetupMenuHandlers() {
     return weasel::LaunchConfigMaintenance(dir,
                                            weasel::ConfigMaintenance::Deploy);
   });
-  for (const auto command : weasel::kConfigMenuCommands) {
+  for (const auto command : weasel::config_menu_commands) {
     m_server.AddMenuHandler(command, [dir, command] {
-      const auto launch = weasel::ResolveConfigMenuCommand(dir, command);
+      const auto launch = weasel::resolve_config_menu_command(dir, command);
       return launch && execute(launch->executable, launch->arguments);
     });
   }

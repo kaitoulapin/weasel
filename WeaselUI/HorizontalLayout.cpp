@@ -1,6 +1,8 @@
 #include "HorizontalLayout.h"
 #include <vector>
 
+import weasel.geometry;
+
 using namespace weasel;
 
 void HorizontalLayout::DoLayout() {
@@ -191,15 +193,17 @@ void HorizontalLayout::DoLayout() {
       } else if (_style.align_type != UIStyle::ALIGN_TOP) {
         int ol = 0, ot = 0, oc = 0;
         if (_style.align_type == UIStyle::ALIGN_CENTER) {
-          ol =
-              (height_of_current_raw - RectHeight(_candidateLabelRects[i])) / 2;
-          ot = (height_of_current_raw - RectHeight(_candidateTextRects[i])) / 2;
-          oc = (height_of_current_raw - RectHeight(_candidateCommentRects[i])) /
+          ol = (height_of_current_raw - rect_height(_candidateLabelRects[i])) /
                2;
+          ot =
+              (height_of_current_raw - rect_height(_candidateTextRects[i])) / 2;
+          oc =
+              (height_of_current_raw - rect_height(_candidateCommentRects[i])) /
+              2;
         } else if (_style.align_type == UIStyle::ALIGN_BOTTOM) {
-          ol = (height_of_current_raw - RectHeight(_candidateLabelRects[i]));
-          ot = (height_of_current_raw - RectHeight(_candidateTextRects[i]));
-          oc = (height_of_current_raw - RectHeight(_candidateCommentRects[i]));
+          ol = (height_of_current_raw - rect_height(_candidateLabelRects[i]));
+          ot = (height_of_current_raw - rect_height(_candidateTextRects[i]));
+          oc = (height_of_current_raw - rect_height(_candidateCommentRects[i]));
         }
         ::OffsetRect(&_candidateLabelRects[i], 0, ol);
         ::OffsetRect(&_candidateTextRects[i], 0, ot);
@@ -235,7 +239,7 @@ void HorizontalLayout::DoLayout() {
   }
   _highlightRect = _candidateRects[id];
   _UpdateStatusIconLayout(&width, &height);
-  SetSize(_contentSize, width + offsetX, height + 2 * offsetY);
+  set_size(_contentSize, width + offsetX, height + 2 * offsetY);
   ::SetRect(&_contentRect, 0, 0, _contentSize.cx, _contentSize.cy);
 
   // calc page indicator
@@ -257,7 +261,7 @@ void HorizontalLayout::DoLayout() {
 
   // prepare temp rect _bgRect for roundinfo calculation
   _bgRect = _contentRect;
-  DeflateRect(_bgRect, offsetX + 1, offsetY + 1);
+  deflate_rect(_bgRect, offsetX + 1, offsetY + 1);
   // prepare round info for single row status, only for single row situation
   _PrepareRoundInfo();
   // readjust for multi rows
@@ -291,5 +295,5 @@ void HorizontalLayout::DoLayout() {
                           _auxHiliteRect, _auxAfterRect);
 
   // truely draw content size calculation
-  DeflateRect(_contentRect, offsetX, offsetY);
+  deflate_rect(_contentRect, offsetX, offsetY);
 }

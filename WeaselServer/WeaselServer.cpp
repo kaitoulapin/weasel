@@ -11,12 +11,12 @@
 #include <WinUser.h>
 #include <commctrl.h>
 #include <wil/resource.h>
-#include <WeaselNativeLocalization.h>
 
 import std;
 import weasel.server.app;
 import weasel.log;
 import weasel.system;
+import weasel.localization;
 #pragma comment(lib, "Shcore.lib")
 
 int WINAPI _tWinMain(HINSTANCE /*hInstance*/,
@@ -24,7 +24,7 @@ int WINAPI _tWinMain(HINSTANCE /*hInstance*/,
                      LPTSTR lpstrCmdLine,
                      int nCmdShow) {
   weasel::load_log_level();
-  LANGID langId = weasel::NativeUiLanguage();
+  LANGID langId = weasel::native_ui_language();
   SetThreadUILanguage(langId);
   SetThreadLocale(langId);
 

@@ -1,5 +1,5 @@
-#include <WeaselConfigMenu.h>
-#include <WeaselNativeLocalization.h>
+#include <windows.h>
+#include <resource.h>
 #include <gtest/gtest.h>
 #include <wil/resource.h>
 #include <WeaselIPC.h>
@@ -7,6 +7,8 @@
 
 import std;
 import weasel.process;
+import weasel.config_menu;
+import weasel.localization;
 
 namespace {
 
@@ -59,15 +61,15 @@ void CheckRegistryLanguages() {
                                                          {L"jpn", 0x0411},
                                                          {L"kor", 0x0412}}}) {
     fixture.Set(entry.first);
-    ASSERT_TRUE(weasel::NativeUiLanguage(fixture.root) == entry.second)
+    ASSERT_TRUE(weasel::native_ui_language(fixture.root) == entry.second)
         << "native registry language resolution failed";
   }
   ASSERT_TRUE(RegDeleteValueW(fixture.preferences, L"Language") ==
               ERROR_SUCCESS)
       << "could not reset fixture preference";
   ASSERT_TRUE(
-      weasel::NativeUiLanguage(fixture.root) ==
-      weasel::weasel_native_language(nullptr, GetUserDefaultUILanguage()))
+      weasel::native_ui_language(fixture.root) ==
+      weasel::resolve_native_language(nullptr, GetUserDefaultUILanguage()))
       << "native system language fallback failed";
 }
 
@@ -82,17 +84,17 @@ void CheckMenu(HMENU menu,
   ASSERT_NE(menu, nullptr) << "missing menu";
   HMENU popup = GetSubMenu(menu, 0);
   ASSERT_TRUE(popup != nullptr) << "missing menu popup";
-  for (size_t i = 0; i < weasel::kConfigMenuCommands.size(); ++i) {
+  for (size_t i = 0; i < weasel::config_menu_commands.size(); ++i) {
     ASSERT_TRUE(GetMenuItemID(popup, static_cast<int>(i)) ==
-                weasel::kConfigMenuCommands[i])
+                weasel::config_menu_commands[i])
         << "configuration entries must be first, in page order";
   }
-  weasel::LocalizeNativeMenu(popup, language, tsf);
+  weasel::localize_native_menu(popup, language, tsf);
   for (int pos = 0; pos < GetMenuItemCount(popup); ++pos) {
     const auto id = GetMenuItemID(popup, pos);
     if (id == UINT(-1) || id == 0)
       continue;
-    const auto* expected = weasel::NativeMenuText(language, id, tsf);
+    const auto* expected = weasel::native_menu_text(language, id, tsf);
     wchar_t actual[128]{};
     ASSERT_TRUE(expected &&
                 GetMenuStringW(popup, pos, actual, _countof(actual),
@@ -100,8 +102,8 @@ void CheckMenu(HMENU menu,
                 wcscmp(actual, expected) == 0)
         << "native menu text did not match its Fluent catalog";
   }
-  weasel::PruneConfigMenu(popup, missing_root);
-  for (const auto id : weasel::kConfigMenuCommands) {
+  weasel::prune_config_menu(popup, missing_root);
+  for (const auto id : weasel::config_menu_commands) {
     ASSERT_TRUE(GetMenuState(popup, id, MF_BYCOMMAND) == UINT(-1))
         << "unavailable GPUI page shortcut was not removed";
   }
@@ -142,7 +144,7 @@ struct TemporaryRoot {
   }
   ~TemporaryRoot() {
     std::error_code error;
-    std::filesystem::remove(weasel::ConfigUIPath(path), error);
+    std::filesystem::remove(weasel::config_ui_path(path), error);
     std::filesystem::remove(path / L"weasel-config.exe", error);
     std::filesystem::remove(path / L"WeaselServer.exe", error);
     std::filesystem::remove(path / L"server.received", error);
@@ -201,25 +203,25 @@ void CheckServerLaunch(const std::filesystem::path& root,
 }
 
 void CheckLaunchRoutes(const std::filesystem::path& root) {
-  for (const auto id : weasel::kConfigMenuCommands)
-    ASSERT_TRUE(!weasel::ResolveConfigMenuCommand(root, id))
+  for (const auto id : weasel::config_menu_commands)
+    ASSERT_TRUE(!weasel::resolve_config_menu_command(root, id))
         << "configuration entry must be unavailable without GPUI";
-  std::ofstream(weasel::ConfigUIPath(root)) << "fixture, never executed";
+  std::ofstream(weasel::config_ui_path(root)) << "fixture, never executed";
   const std::array<const wchar_t*, 4> arguments{
       L"", L"--page schemes", L"--page themes", L"--page dictionaries"};
-  for (size_t i = 0; i < weasel::kConfigMenuCommands.size(); ++i) {
-    const auto launch =
-        weasel::ResolveConfigMenuCommand(root, weasel::kConfigMenuCommands[i]);
-    ASSERT_TRUE(launch && launch->executable == weasel::ConfigUIPath(root) &&
+  for (size_t i = 0; i < weasel::config_menu_commands.size(); ++i) {
+    const auto launch = weasel::resolve_config_menu_command(
+        root, weasel::config_menu_commands[i]);
+    ASSERT_TRUE(launch && launch->executable == weasel::config_ui_path(root) &&
                 launch->arguments == arguments[i])
         << "incorrect GPUI launch route";
   }
   HMENU popup = CreatePopupMenu();
   ASSERT_NE(popup, nullptr);
   const auto destroy = wil::scope_exit([&] { DestroyMenu(popup); });
-  for (const auto id : weasel::kConfigMenuCommands)
+  for (const auto id : weasel::config_menu_commands)
     AppendMenuW(popup, MF_STRING, id, L"fixture");
-  weasel::PruneConfigMenu(popup, root);
+  weasel::prune_config_menu(popup, root);
   ASSERT_TRUE(GetMenuItemCount(popup) == 4)
       << "available GPUI links were removed";
 }
@@ -240,33 +242,33 @@ TEST(ConfigMenu, LocalizedResources) {
 }
 
 TEST(ConfigMenu, CatalogStrings) {
-  using weasel::NativeMessage;
+  using weasel::native_message;
   ASSERT_TRUE(
-      wcscmp(weasel::NativeText(0x0409, NativeMessage::LangBarTooltip),
+      wcscmp(weasel::native_text(0x0409, native_message::LangBarTooltip),
              L"Left-click to switch modes\n\nRight-click for more options") ==
       0)
       << "tooltip changed";
-  ASSERT_TRUE(wcscmp(weasel::NativeText(0x0804, NativeMessage::ProgramFolder),
+  ASSERT_TRUE(wcscmp(weasel::native_text(0x0804, native_message::ProgramFolder),
                      L"程序文件夹(&P)") == 0)
       << "original tray label changed";
   ASSERT_TRUE(
-      wcscmp(weasel::NativeText(0x0804, NativeMessage::ProgramFolderTsf),
+      wcscmp(weasel::native_text(0x0804, native_message::ProgramFolderTsf),
              L"程序文件夹 (&P)") == 0)
       << "original TSF label changed";
-  ASSERT_TRUE(weasel::weasel_native_language(L"jpn", 0x0409) == 0x0411 &&
-              weasel::weasel_native_language(L"kor", 0x0409) == 0x0412)
+  ASSERT_TRUE(weasel::resolve_native_language(L"jpn", 0x0409) == 0x0411 &&
+              weasel::resolve_native_language(L"kor", 0x0409) == 0x0412)
       << "language overrides failed";
 }
 
 TEST(ConfigMenu, NativeLookupPerformance) {
-  using weasel::NativeMessage;
+  using weasel::native_message;
   // Include FFI dispatch in the measurement; cached UI strings do not call
   // it.
   constexpr int iterations = 1000000;
   volatile size_t total = 0;
   auto start = std::chrono::steady_clock::now();
   for (int i = 0; i < iterations; ++i) {
-    const auto* value = weasel::NativeText(0x0409, NativeMessage::Settings);
+    const auto* value = weasel::native_text(0x0409, native_message::Settings);
     total = total + value[0];
   }
   auto elapsed = std::chrono::duration<double, std::nano>(

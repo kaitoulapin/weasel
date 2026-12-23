@@ -10,12 +10,12 @@
 #include "WeaselTSF.h"
 #include "LanguageBar.h"
 #include "CandidateList.h"
-#include <WeaselConfigMenu.h>
-#include <WeaselNativeLocalization.h>
 
 import std;
 import weasel.process;
 import weasel.system;
+import weasel.config_menu;
+import weasel.localization;
 
 static const DWORD LANGBARITEMSINK_COOKIE = 0x42424242;
 
@@ -61,9 +61,9 @@ static HMENU LoadLanguageBarMenu() {
   std::wstring dir;
   weasel::read_registry_string(HKEY_LOCAL_MACHINE, GetWeaselRegName(),
                                L"WeaselRoot", dir);
-  weasel::LocalizeNativeMenu(GetSubMenu(menu, 0), weasel::NativeUiLanguage(),
-                             true);
-  weasel::PruneConfigMenu(GetSubMenu(menu, 0), dir);
+  weasel::localize_native_menu(GetSubMenu(menu, 0),
+                               weasel::native_ui_language(), true);
+  weasel::prune_config_menu(GetSubMenu(menu, 0), dir);
   return menu;
 }
 
@@ -85,11 +85,11 @@ CLangBarItemButton::CLangBarItemButton(WeaselTSF* pTextService,
   _cRef = 1;
   _guid = guid;
   ascii_mode = false;
-  const auto language = weasel::NativeUiLanguage();
+  const auto language = weasel::native_ui_language();
   _localized_label =
-      weasel::NativeText(language, weasel::NativeMessage::LangBarLabel);
+      weasel::native_text(language, weasel::native_message::LangBarLabel);
   _localized_tooltip =
-      weasel::NativeText(language, weasel::NativeMessage::LangBarTooltip);
+      weasel::native_text(language, weasel::native_message::LangBarTooltip);
 }
 
 CLangBarItemButton::~CLangBarItemButton() = default;
@@ -328,13 +328,13 @@ void WeaselTSF::_HandleLangBarMenuSelect(UINT wID) {
       if (!dir.empty() && std::filesystem::exists(dir))
         open(dir);
       else
-        MessageBoxW(
-            NULL,
-            (std::wstring(weasel::NativeText(weasel::NativeUiLanguage(),
-                                             weasel::NativeMessage::NotFound)) +
-             dir)
-                .c_str(),
-            L"RimeUserDir", MB_ICONERROR | MB_OK);
+        MessageBoxW(NULL,
+                    (std::wstring(weasel::native_text(
+                         weasel::native_ui_language(),
+                         weasel::native_message::NotFound)) +
+                     dir)
+                        .c_str(),
+                    L"RimeUserDir", MB_ICONERROR | MB_OK);
       break;
     case ID_WEASELTRAY_LOGDIR:
       open(weasel::log_path().wstring());

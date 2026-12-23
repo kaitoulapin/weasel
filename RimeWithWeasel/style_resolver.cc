@@ -2,7 +2,6 @@
 #include <rime_api.h>
 #include <WeaselIPCData.h>
 #include <WeaselStyleRust.h>
-#include <WeaselSystemTheme.h>
 #include <cstdio>
 
 #include <cstdint>
@@ -11,6 +10,9 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
+
+import std;
+import weasel.system_theme;
 
 namespace {
 struct RawValues {
@@ -39,7 +41,7 @@ struct RawConfig {
 
 struct ConfigContext {
   const weasel::StyleConfigReader& reader;
-  std::optional<weasel::system_theme::Palette> palette;
+  std::optional<weasel::system_theme::palette> palette;
 };
 
 static_assert(sizeof(wchar_t) == sizeof(std::uint16_t));
@@ -99,14 +101,14 @@ std::intptr_t ReadText(void* context,
   if (path.size() <= prefix.size() + suffix.size() ||
       path.substr(0, prefix.size()) != prefix ||
       path.substr(path.size() - suffix.size()) != suffix ||
-      !IsReference(value)) {
+      !is_reference(value)) {
     return end - text;
   }
 
   if (!cfg.palette)
-    cfg.palette = Snapshot();
+    cfg.palette = snapshot();
   unsigned int color = 0;
-  if (!Resolve(*cfg.palette, value, &color))
+  if (!resolve(*cfg.palette, value, &color))
     return -1;
   constexpr char format_key[] = "/color_format";
   std::array<char, 512> format_path{};
@@ -217,6 +219,7 @@ bool Resolve(const weasel::StyleConfigReader& config,
 #define STYLE_ENUM(name) STYLE_INT(name)
 #define STYLE_COLOR(name) STYLE_INT(name)
 #include "../rust/weasel-core/fields.inc"
+
 #undef STYLE_COLOR
 #undef STYLE_ENUM
 #undef STYLE_FLAG

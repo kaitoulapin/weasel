@@ -1,5 +1,7 @@
 #include "VerticalLayout.h"
 
+import weasel.geometry;
+
 using namespace weasel;
 
 void weasel::VerticalLayout::DoLayout() {
@@ -78,13 +80,13 @@ void weasel::VerticalLayout::DoLayout() {
     if (_style.align_type != UIStyle::ALIGN_TOP) {
       int ol = 0, ot = 0, oc = 0;
       if (_style.align_type == UIStyle::ALIGN_CENTER) {
-        ol = (h - RectHeight(_candidateLabelRects[i])) / 2;
-        ot = (h - RectHeight(_candidateTextRects[i])) / 2;
-        oc = (h - RectHeight(_candidateCommentRects[i])) / 2;
+        ol = (h - rect_height(_candidateLabelRects[i])) / 2;
+        ot = (h - rect_height(_candidateTextRects[i])) / 2;
+        oc = (h - rect_height(_candidateCommentRects[i])) / 2;
       } else if (_style.align_type == UIStyle::ALIGN_BOTTOM) {
-        ol = (h - RectHeight(_candidateLabelRects[i]));
-        ot = (h - RectHeight(_candidateTextRects[i]));
-        oc = (h - RectHeight(_candidateCommentRects[i]));
+        ol = (h - rect_height(_candidateLabelRects[i]));
+        ot = (h - rect_height(_candidateTextRects[i]));
+        oc = (h - rect_height(_candidateCommentRects[i]));
       }
       ::OffsetRect(&_candidateLabelRects[i], 0, ol);
       ::OffsetRect(&_candidateTextRects[i], 0, ot);
@@ -93,12 +95,12 @@ void weasel::VerticalLayout::DoLayout() {
 
     int hlTop = _candidateTextRects[i].top;
     int hlBot = _candidateTextRects[i].bottom;
-    if (RectHeight(_candidateLabelRects[i]) > 0) {
+    if (rect_height(_candidateLabelRects[i]) > 0) {
       hlTop = MIN(_candidateLabelRects[i].top, hlTop);
       hlBot =
           MAX(_candidateLabelRects[i].bottom, _candidateTextRects[i].bottom);
     }
-    if (RectHeight(_candidateCommentRects[i]) > 0) {
+    if (rect_height(_candidateCommentRects[i]) > 0) {
       hlTop = MIN(hlTop, _candidateCommentRects[i].top);
       hlBot = MAX(hlBot, _candidateCommentRects[i].bottom);
     }
@@ -121,12 +123,12 @@ void weasel::VerticalLayout::DoLayout() {
 
     ::OffsetRect(&_candidateCommentRects[i],
                  real_margin_x + comment_shift_width, 0);
-    if (RectHeight(_candidateLabelRects[i]) > 0) {
+    if (rect_height(_candidateLabelRects[i]) > 0) {
       hlTop = MIN(_candidateLabelRects[i].top, hlTop);
       hlBot =
           MAX(_candidateLabelRects[i].bottom, _candidateTextRects[i].bottom);
     }
-    if (RectHeight(_candidateCommentRects[i]) > 0) {
+    if (rect_height(_candidateCommentRects[i]) > 0) {
       hlTop = MIN(hlTop, _candidateCommentRects[i].top);
       hlBot = MAX(hlBot, _candidateCommentRects[i].bottom);
     }
@@ -158,7 +160,7 @@ void weasel::VerticalLayout::DoLayout() {
     _candidateRects[i].right = right;
   }
 
-  SetSize(_contentSize, width + offsetX * 2, height + offsetY * 2);
+  set_size(_contentSize, width + offsetX * 2, height + offsetY * 2);
 
   /* Highlighted Candidate */
 
@@ -204,10 +206,10 @@ void weasel::VerticalLayout::DoLayout() {
   ::SetRect(&_contentRect, 0, 0, _contentSize.cx, _contentSize.cy);
   // background rect prepare for Hemispherical calculation
   _bgRect = _contentRect;
-  DeflateRect(_bgRect, offsetX + 1, offsetY + 1);
+  deflate_rect(_bgRect, offsetX + 1, offsetY + 1);
 
   _PrepareRoundInfo();
 
   // truely draw content size calculation
-  DeflateRect(_contentRect, offsetX, offsetY);
+  deflate_rect(_contentRect, offsetX, offsetY);
 }

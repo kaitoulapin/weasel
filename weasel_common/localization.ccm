@@ -1,0 +1,20 @@
+module;
+#include <windows.h>
+
+export module weasel.localization;
+import std;
+
+export namespace weasel {
+enum class native_message : std::uint32_t {
+#define NATIVE_MESSAGE(name, id) name,
+#include "../rust/weasel-core/native-messages.inc"
+#undef NATIVE_MESSAGE
+};
+
+LANGID resolve_native_language(const wchar_t* preference,
+                               LANGID windows) noexcept;
+LANGID native_ui_language(HKEY root = HKEY_CURRENT_USER);
+const wchar_t* native_text(LANGID language, native_message message) noexcept;
+const wchar_t* native_menu_text(LANGID language, UINT id, bool tsf) noexcept;
+void localize_native_menu(HMENU menu, LANGID language, bool tsf);
+}  // namespace weasel

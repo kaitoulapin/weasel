@@ -1,6 +1,7 @@
 #include "StandardLayout.h"
 
 import weasel.log;
+import weasel.geometry;
 
 using namespace weasel;
 
@@ -127,10 +128,10 @@ void StandardLayout::_UpdateStatusIconLayout(int* width, int* height) {
     if (_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
         _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN) {
       int top = 0, middle = 0;
-      if (!RectIsNull(_preeditRect)) {
+      if (!rect_is_null(_preeditRect)) {
         top = _preeditRect.bottom + _style.spacing;
         middle = (_preeditRect.left + _preeditRect.right) / 2;
-      } else if (!RectIsNull(_auxiliaryRect)) {
+      } else if (!rect_is_null(_auxiliaryRect)) {
         top = _auxiliaryRect.bottom + _style.spacing;
         middle = (_auxiliaryRect.left + _auxiliaryRect.right) / 2;
       }
@@ -153,10 +154,10 @@ void StandardLayout::_UpdateStatusIconLayout(int* width, int* height) {
       }
     } else {
       int left = 0, middle = 0;
-      if (!RectIsNull(_preeditRect)) {
+      if (!rect_is_null(_preeditRect)) {
         left = _preeditRect.right + _style.spacing;
         middle = (_preeditRect.top + _preeditRect.bottom) / 2;
-      } else if (!RectIsNull(_auxiliaryRect)) {
+      } else if (!rect_is_null(_auxiliaryRect)) {
         left = _auxiliaryRect.right + _style.spacing;
         middle = (_auxiliaryRect.top + _auxiliaryRect.bottom) / 2;
       }

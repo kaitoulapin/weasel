@@ -1,6 +1,5 @@
 #include <preview.h>
 #include <WeaselUI.h>
-#include <WeaselStyleColor.h>
 #include <WeaselStyleKeys.h>
 #include <commctrl.h>
 #include <rime_api.h>
@@ -8,6 +7,8 @@
 
 import std;
 import weasel.engine;
+import weasel.style.color;
+import weasel.system_theme;
 
 namespace {
 
@@ -174,10 +175,10 @@ class theme_preview {
                            format_buffer.data(), format_buffer.size());
     const std::string_view format_name(format_buffer.begin(),
                                        std::ranges::find(format_buffer, '\0'));
-    const auto format = format_name == "rgba"   ? weasel::COLOR_RGBA
-                        : format_name == "argb" ? weasel::COLOR_ARGB
-                                                : weasel::COLOR_ABGR;
-    std::optional<weasel::system_theme::Palette> palette;
+    const auto format = format_name == "rgba"   ? weasel::color_format::rgba
+                        : format_name == "argb" ? weasel::color_format::argb
+                                                : weasel::color_format::abgr;
+    std::optional<weasel::system_theme::palette> palette;
     for (size_t i = 0; i < keys.size(); ++i) {
       if (!keys[i] || !values[i])
         return false;
@@ -186,13 +187,13 @@ class theme_preview {
           return false;
         continue;
       }
-      const auto& allowed = weasel::GetColorKeys();
+      const auto& allowed = weasel::get_color_keys();
       if (std::none_of(allowed.begin(), allowed.end(), [&](const char* key) {
             return std::string_view(key) == keys[i];
           }))
         return false;
       unsigned int parsed = 0;
-      if (!weasel::ResolveThemeColor(values[i], format, &parsed, palette) ||
+      if (!weasel::resolve_theme_color(values[i], format, &parsed, palette) ||
           !api->config_set_string(&config, (prefix + keys[i]).c_str(),
                                   values[i]))
         return false;
@@ -218,8 +219,8 @@ class theme_preview {
     if (style.layout_type == weasel::UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN)
       style.layout_type = weasel::UIStyle::LAYOUT_VERTICAL_TEXT;
     for (size_t i = 0; i < resolved.size(); ++i) {
-      const auto* field = weasel::GetStyleColorField(std::as_const(style),
-                                                     weasel::GetColorKeys()[i]);
+      const auto* field = weasel::get_style_color_field(
+          std::as_const(style), weasel::get_color_keys()[i]);
       if (!field)
         return false;
       resolved[i] = static_cast<std::uint32_t>(*field);
@@ -292,8 +293,8 @@ int update_preview(void* handle,
   if (!handle || !yaml || !preset || (!keys && count) || (!values && count) ||
       count > (scope == preview_scope::global_style
                    ? global_style_fields.size()
-                   : weasel::GetColorKeys().size()) ||
-      !resolved || capacity != weasel::GetColorKeys().size())
+                   : weasel::get_color_keys().size()) ||
+      !resolved || capacity != weasel::get_color_keys().size())
     return 0;
   try {
     return static_cast<theme_preview*>(handle)->update(
