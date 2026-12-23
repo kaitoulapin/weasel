@@ -24,6 +24,7 @@ class Layout {
          const Context& context,
          const Status& status,
          an<D2D>& pD2D);
+  virtual ~Layout() = default;
   virtual void DoLayout() = 0;
   virtual SIZE& GetContentSize() = 0;
   virtual RECT& GetPreeditRect() = 0;

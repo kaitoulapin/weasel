@@ -11,6 +11,8 @@ import std;
 namespace {
 using namespace weasel;
 
+static_assert(std::has_virtual_destructor_v<Layout>);
+
 std::uint64_t Fingerprint(Layout& layout, int count) {
   std::uint64_t hash = 14695981039346656037ULL;
   auto add = [&](LONG item) {

@@ -572,12 +572,14 @@ void WeaselPanel::DoPaint() {
     }
     if (m_layout->ShouldDisplayStatusIcon()) {
       ComPtr<ID2D1Bitmap1> pBitmap;
-#define LOADICON(x, icon, id) LoadIconIfNeed(m_##x, m_style.##x, icon, id)
-      LOADICON(current_ascii_icon, m_iconAlpha, IDI_EN);
-      LOADICON(current_zhung_icon, m_iconEnabled, IDI_ZH);
-      LOADICON(current_full_icon, m_iconFull, IDI_FULL_SHAPE);
-      LOADICON(current_half_icon, m_iconHalf, IDI_HALF_SHAPE);
-#undef LOADICON
+      LoadIconIfNeed(m_current_ascii_icon, m_style.current_ascii_icon,
+                     m_iconAlpha, IDI_EN);
+      LoadIconIfNeed(m_current_zhung_icon, m_style.current_zhung_icon,
+                     m_iconEnabled, IDI_ZH);
+      LoadIconIfNeed(m_current_full_icon, m_style.current_full_icon, m_iconFull,
+                     IDI_FULL_SHAPE);
+      LoadIconIfNeed(m_current_half_icon, m_style.current_half_icon, m_iconHalf,
+                     IDI_HALF_SHAPE);
 
       HICON& ico =
           m_status.disabled ? m_iconDisabled
