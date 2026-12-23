@@ -12,11 +12,7 @@ import weasel.text;
 using namespace weasel;
 
 RimeWithWeaselHandler::RimeWithWeaselHandler(UI* ui)
-    : m_ui(ui),
-      m_disabled(true),
-      m_current_dark_mode(false),
-      m_show_notifications_time(1200),
-      _UpdateUICallback(NULL) {
+    : m_ui(ui), m_disabled(true), _UpdateUICallback(NULL) {
   // Resolve static deploy notifications once, never while processing keys.
   const auto language = NativeUiLanguage();
   m_deploy_start = NativeText(language, NativeMessage::DeployStart);
@@ -80,19 +76,7 @@ void RimeWithWeaselHandler::Initialize() {
   auto config = engine::OpenConfig(m_engine.get(), "weasel");
   if (config) {
     if (m_ui) {
-      _UpdateUIStyle(config.get(), m_ui, true);
-      _UpdateShowNotifications(config.get(), true);
-      m_current_dark_mode = IsUserDarkMode();
-      if (m_current_dark_mode) {
-        const int BUF_SIZE = 255;
-        char buffer[BUF_SIZE + 1] = {0};
-        if (weasel_engine_config_string(config.get(), "style/color_scheme_dark",
-                                        buffer, BUF_SIZE)) {
-          std::string color_name(buffer);
-          _UpdateUIStyleColor(config.get(), m_ui->style(), color_name);
-        }
-      }
-      m_base_style = m_ui->style();
+      _LoadBaseStyle(config.get(), IsUserDarkMode(), true);
       // Warm up UI resources with finalized style to avoid first-show latency.
       m_ui->Refresh();
       m_ui->Hide();
@@ -100,13 +84,11 @@ void RimeWithWeaselHandler::Initialize() {
     Bool global_ascii = false;
     if (weasel_engine_config_bool(config.get(), "global_ascii", &global_ascii))
       weasel_sessions_set_global_ascii(m_sessions.get(), global_ascii);
-    if (!weasel_engine_config_int(config.get(), "show_notifications_time",
-                                  &m_show_notifications_time))
-      m_show_notifications_time = 1200;
+    weasel_presentation_configure(m_presentation.get(), config.get());
     weasel_policy_load_apps(m_policy.get(), config.get());
     config.reset();
   }
-  m_last_schema_id.clear();
+  weasel_presentation_remember_schema(m_presentation.get(), "");
 }
 
 void RimeWithWeaselHandler::Finalize() {

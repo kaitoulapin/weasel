@@ -58,6 +58,9 @@ ascii_composer:
 )yaml";
     std::ofstream(root / "shared/fixture.schema.yaml") << R"yaml(schema:
   schema_id: fixture
+  zhung_icon: native.ico
+  ascii_icon: ascii.ico
+  half_icon: half.ico
   name: Fixture
   version: '1.0'
 switches:
@@ -77,6 +80,11 @@ translator:
   enable_user_dict: false
 style:
   inline_preedit: true
+  color_scheme: schema_light
+  color_scheme_dark: global_dark
+preset_color_schemes:
+  schema_light:
+    back_color: '0x987654'
 show_notifications: false
 menu:
   page_size: 3

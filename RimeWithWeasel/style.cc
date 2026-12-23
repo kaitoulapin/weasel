@@ -17,20 +17,7 @@ void RimeWithWeaselHandler::UpdateColorTheme(BOOL darkMode) {
     return;
   auto config = engine::OpenConfig(m_engine.get(), "weasel");
   if (config) {
-    if (m_ui) {
-      _UpdateUIStyle(config.get(), m_ui, true);
-      m_current_dark_mode = darkMode;
-      if (darkMode) {
-        const int BUF_SIZE = 255;
-        char buffer[BUF_SIZE + 1] = {0};
-        if (weasel_engine_config_string(config.get(), "style/color_scheme_dark",
-                                        buffer, BUF_SIZE)) {
-          std::string color_name(buffer);
-          _UpdateUIStyleColor(config.get(), m_ui->style(), color_name);
-        }
-      }
-      m_base_style = m_ui->style();
-    }
+    _LoadBaseStyle(config.get(), darkMode, false);
     config.reset();
   }
 
@@ -55,68 +42,72 @@ void RimeWithWeaselHandler::UpdateColorTheme(BOOL darkMode) {
     m_ui->Refresh();
 }
 
-void RimeWithWeaselHandler::_LoadSchemaSpecificSettings(
-    WeaselSessionId ipc_id,
-    const std::string& schema_id) {
+void RimeWithWeaselHandler::_LoadBaseStyle(const WeaselConfig* config,
+                                           bool dark,
+                                           bool initialize_notifications) {
+  engine::BaseStyle(
+      m_presentation.get(), config, dark,
+      [&](const WeaselConfig* layer, WeaselStyleLayer kind, const char* name) {
+        if (kind == WeaselStyleLayer::Base) {
+          ResolveUIStyle(engine::StyleReader(layer), m_ui->style(), true, {},
+                         false);
+          if (initialize_notifications)
+            _UpdateShowNotifications(layer, true);
+        } else {
+          ResolveUIStyle(engine::StyleReader(layer), m_ui->style(), false, name,
+                         true);
+        }
+      });
+  m_base_style = m_ui->style();
+}
+
+void RimeWithWeaselHandler::_LoadSchemaSpecificSettings(WeaselSessionId ipc_id,
+                                                        const char* schema_id) {
   if (!m_ui)
     return;
-  auto config = engine::OpenSchema(m_engine.get(), schema_id.c_str());
-  if (!config)
-    return;
-  _UpdateShowNotifications(config.get());
-  m_ui->style() = m_base_style;
-  _UpdateUIStyle(config.get(), m_ui, false);
-  auto& session_style = get_session_style(ipc_id);
-  session_style = m_ui->style();
-  UIStyle& style = session_style;
-  // load schema color style config
-  const int BUF_SIZE = 255;
-  char buffer[BUF_SIZE + 1] = {0};
-  const auto update_color_scheme = [&]() {
-    std::string color_name(buffer);
-    if (weasel_engine_config_is_map(
-            config.get(), ("preset_color_schemes/" + color_name).c_str())) {
-      _UpdateUIStyleColor(config.get(), style, color_name);
-    } else {
-      auto weaselconfig = engine::OpenConfig(m_engine.get(), "weasel");
-      if (weaselconfig) {
-        _UpdateUIStyleColor(weaselconfig.get(), style, color_name);
-        weaselconfig.reset();
-      }
-    }
-  };
-  const char* key =
-      m_current_dark_mode ? "style/color_scheme_dark" : "style/color_scheme";
-  if (weasel_engine_config_string(config.get(), key, buffer, BUF_SIZE))
-    update_color_scheme();
-  // load schema icon start
-  {
-    const auto load_icon = [](const WeaselConfig* config, const char* key1,
-                              const char* key2) {
-      const auto user_dir = WeaselUserDataPath();
-      const auto shared_dir = WeaselSharedDataPath();
-      const int BUF_SIZE = 255;
-      char buffer[BUF_SIZE + 1] = {0};
-      if (weasel_engine_config_string(config, key1, buffer, BUF_SIZE) ||
-          (key2 != NULL &&
-           weasel_engine_config_string(config, key2, buffer, BUF_SIZE))) {
-        auto resource = u8tow(buffer);
-        if (fs::is_regular_file(user_dir / resource))
-          return (user_dir / resource).wstring();
-        else if (fs::is_regular_file(shared_dir / resource))
-          return (shared_dir / resource).wstring();
-      }
-      return std::wstring();
-    };
-    style.current_zhung_icon =
-        load_icon(config.get(), "schema/icon", "schema/zhung_icon");
-    style.current_ascii_icon =
-        load_icon(config.get(), "schema/ascii_icon", NULL);
-    style.current_full_icon = load_icon(config.get(), "schema/full_icon", NULL);
-    style.current_half_icon = load_icon(config.get(), "schema/half_icon", NULL);
-  }
-  // load schema icon end
-  config.reset();
+  engine::SchemaStyle(
+      m_presentation.get(), m_engine.get(), schema_id,
+      [&](const WeaselConfig* config, WeaselStyleLayer layer,
+          const char* name) {
+        if (layer == WeaselStyleLayer::Schema) {
+          _UpdateShowNotifications(config);
+          m_ui->style() = m_base_style;
+          ResolveUIStyle(engine::StyleReader(config), m_ui->style(), false, {},
+                         false);
+          get_session_style(ipc_id) = m_ui->style();
+        } else {
+          ResolveUIStyle(engine::StyleReader(config), get_session_style(ipc_id),
+                         false, name, true);
+        }
+      },
+      [&](WeaselSchemaIcon kind, const char* name) {
+        // Keep Windows data paths and native wide path semantics here.
+        std::wstring path;
+        if (name) {
+          const auto user_dir = WeaselUserDataPath();
+          const auto shared_dir = WeaselSharedDataPath();
+          const auto resource = u8tow(name);
+          if (fs::is_regular_file(user_dir / resource))
+            path = (user_dir / resource).wstring();
+          else if (fs::is_regular_file(shared_dir / resource))
+            path = (shared_dir / resource).wstring();
+        }
+        auto& style = get_session_style(ipc_id);
+        switch (kind) {
+          case WeaselSchemaIcon::Native:
+            style.current_zhung_icon = std::move(path);
+            break;
+          case WeaselSchemaIcon::Ascii:
+            style.current_ascii_icon = std::move(path);
+            break;
+          case WeaselSchemaIcon::Full:
+            style.current_full_icon = std::move(path);
+            break;
+          case WeaselSchemaIcon::Half:
+            style.current_half_icon = std::move(path);
+            break;
+        }
+      });
 }
 
 void RimeWithWeaselHandler::_LoadAppInlinePreeditSet(WeaselSessionId ipc_id,
@@ -134,19 +125,6 @@ void RimeWithWeaselHandler::_LoadAppInlinePreeditSet(WeaselSessionId ipc_id,
 void RimeWithWeaselHandler::_UpdateShowNotifications(const WeaselConfig* config,
                                                      bool initialize) {
   weasel_policy_load_notifications(m_policy.get(), config, initialize);
-}
-
-bool RimeWithWeaselHandler::_UpdateUIStyleColor(const WeaselConfig* config,
-                                                UIStyle& style,
-                                                const std::string& color) {
-  return ResolveUIStyle(engine::StyleReader(config), style, false, color, true);
-}
-
-void RimeWithWeaselHandler::_UpdateUIStyle(const WeaselConfig* config,
-                                           UI* ui,
-                                           bool initialize) {
-  ResolveUIStyle(engine::StyleReader(config), ui->style(), initialize, {},
-                 false);
 }
 
 void RimeWithWeaselHandler::_UpdateInlinePreeditStatus(WeaselSessionId ipc_id) {

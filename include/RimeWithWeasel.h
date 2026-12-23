@@ -7,6 +7,7 @@
 #include <weasel_engine.h>
 #include <weasel_engine_config.h>
 #include <weasel_engine_policy.h>
+#include <weasel_engine_presentation.h>
 #include <weasel_engine_runtime.h>
 #include <weasel_session_registry.h>
 
@@ -54,12 +55,12 @@ class RimeWithWeaselHandler : public weasel::RequestHandler {
  private:
   void _Setup();
   bool _IsDeployerRunning();
-  void _UpdateUI(WeaselSessionId ipc_id);
+  void _UpdateUI(WeaselSessionId ipc_id, bool adding = false);
   void _LoadSchemaSpecificSettings(WeaselSessionId ipc_id,
-                                   const std::string& schema_id);
+                                   const char* schema_id);
   void _LoadAppInlinePreeditSet(WeaselSessionId ipc_id,
                                 bool ignore_app_name = false);
-  bool _ShowMessage(weasel::Context& ctx, weasel::Status& status);
+  bool _ShowMessage(weasel::Context& ctx, weasel::Status& status, bool adding);
   bool _Respond(WeaselSessionId ipc_id, EatLine eat);
   void _ReadClientInfo(WeaselSessionId ipc_id, LPWSTR buffer);
   void _GetStatus(weasel::Status& stat,
@@ -88,10 +89,9 @@ class RimeWithWeaselHandler : public weasel::RequestHandler {
   }
 
   void _RefreshTrayIcon(RimeSessionId session_id);
-  static void _UpdateUIStyle(const WeaselConfig*, weasel::UI*, bool);
-  static bool _UpdateUIStyleColor(const WeaselConfig*,
-                                  weasel::UIStyle&,
-                                  const std::string& color = std::string());
+  void _LoadBaseStyle(const WeaselConfig*,
+                      bool dark,
+                      bool initialize_notifications);
 
   std::unique_ptr<WeaselEngine, decltype(&weasel_engine_free)> m_engine{
       nullptr, weasel_engine_free};
@@ -102,15 +102,13 @@ class RimeWithWeaselHandler : public weasel::RequestHandler {
       weasel_policy_new(), weasel_policy_free};
   weasel::UI* m_ui;  // reference
   bool m_disabled;
-  std::string m_last_schema_id;
   weasel::UIStyle m_base_style;
   std::function<void(bool)> _UpdateUICallback;
 
   // Windows-only presentation, keyed by the Rust registry's IPC IDs.
   std::map<WeaselSessionId, weasel::UIStyle> m_session_styles;
-  bool m_current_dark_mode;
-  bool m_adding_session = false;
-  int m_show_notifications_time;
+  std::unique_ptr<WeaselPresentation, decltype(&weasel_presentation_free)>
+      m_presentation{weasel_presentation_new(), weasel_presentation_free};
   const wchar_t* m_deploy_start;
   const wchar_t* m_deploy_success;
   const wchar_t* m_deploy_failure;

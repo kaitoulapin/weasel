@@ -42,9 +42,9 @@ DWORD RimeWithWeaselHandler::AddSession(LPWSTR buffer, EatLine eat) {
 
   engine::WithStatus(
       m_engine.get(), session_id, [&](const WeaselStatusView& status) {
-        std::string schema_id = status.schema_id ? status.schema_id : "";
-        m_last_schema_id = schema_id;
-        _LoadSchemaSpecificSettings(ipc_id, schema_id);
+        weasel_presentation_remember_schema(m_presentation.get(),
+                                            status.schema_id);
+        _LoadSchemaSpecificSettings(ipc_id, status.schema_id);
         _LoadAppInlinePreeditSet(ipc_id, true);
         _UpdateInlinePreeditStatus(ipc_id);
         _RefreshTrayIcon(session_id);
@@ -57,9 +57,7 @@ DWORD RimeWithWeaselHandler::AddSession(LPWSTR buffer, EatLine eat) {
   if (eat) {
     _Respond(ipc_id, eat);
   }
-  m_adding_session = true;
-  _UpdateUI(ipc_id);
-  m_adding_session = false;
+  _UpdateUI(ipc_id, true);
   set_active_session(ipc_id);
   return ipc_id;
 }

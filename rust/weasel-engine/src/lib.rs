@@ -4,6 +4,7 @@
 mod ffi;
 mod key;
 mod policy;
+mod presentation;
 mod registry;
 mod response;
 mod session;
