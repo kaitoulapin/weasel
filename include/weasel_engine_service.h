@@ -32,6 +32,7 @@ int weasel_service_initialize(WeaselEngine*,
                               void*,
                               WeaselApplyStyle);
 WeaselServiceState weasel_service_stop(WeaselEngine*, WeaselSessionRegistry*);
+WeaselServiceState weasel_service_state(const WeaselEngine*);
 }
 
 namespace weasel::engine {

@@ -57,55 +57,42 @@ void RimeWithWeaselHandler::_Setup() {
     throw std::runtime_error("Cannot prepare librime runtime");
 }
 
-void RimeWithWeaselHandler::Initialize() {
-  _InitializeService(false);
+weasel_service_environment RimeWithWeaselHandler::service_environment() {
+  const bool blocked = _IsDeployerRunning();
+  return {blocked, m_ui != nullptr,
+          !blocked && m_ui && weasel::is_user_dark_mode()};
 }
 
-bool RimeWithWeaselHandler::_InitializeService(bool resume_only) {
-  // An ordinary resume of an already-enabled service does not probe the
-  // deployer lock or read UI settings. Rust decides whether startup is needed.
-  const bool probe = !resume_only || _IsDisabled();
-  const bool blocked = probe && _IsDeployerRunning();
-  const WeaselServiceOptions options{
-      blocked, resume_only, m_ui != nullptr,
-      probe && !blocked && m_ui && weasel::is_user_dark_mode()};
-  if (probe && !blocked)
-    weasel::log(weasel::log_level::info)
-        << "Starting Rime runtime and checking maintenance";
+void RimeWithWeaselHandler::Initialize() {
+  // Initial startup precedes the listener. IPC maintenance uses the same
+  // Rust service API directly, with the pure Windows environment effects.
+  const auto environment = service_environment();
+  const WeaselServiceOptions options{environment.deployer_running, false,
+                                     environment.render, environment.dark};
+  auto state = WeaselServiceState::Stopped;
   const auto result = engine::StartService(
       m_engine.get(), m_sessions.get(), m_policy.get(), m_presentation.get(),
-      options, m_service_state,
+      options, state,
       [&](const WeaselConfig* config, WeaselStyleLayer layer,
-          const char* name) { _ApplyBaseLayer(config, layer, name); });
+          const char* name) { apply_base_layer(config, layer, name); });
   if (result.state == WeaselServiceState::Failed)
     weasel::log(weasel::log_level::error) << "Cannot start the Rime runtime";
   else if (result.state == WeaselServiceState::MaintenanceFinished)
     weasel::log(weasel::log_level::info) << "Rime maintenance finished";
-  if (result.style_loaded) {
-    m_base_style = m_ui->style();
-    // Warm up native resources with the final style.
-    m_ui->Refresh();
-    m_ui->Hide();
-  }
-  return result.attempted != 0;
+  if (result.style_loaded)
+    warmup_base_style();
+}
+
+void RimeWithWeaselHandler::warmup_base_style() {
+  m_base_style = m_ui->style();
+  m_ui->Refresh();
+  m_ui->Hide();
 }
 
 void RimeWithWeaselHandler::Finalize() {
   weasel::log(weasel::log_level::info) << "Finalizing la rime.";
-  m_service_state = weasel_service_stop(m_engine.get(), m_sessions.get());
-  m_session_styles.clear();
-}
-
-void RimeWithWeaselHandler::StartMaintenance() {
-  Finalize();
-  _UpdateUI(0);
-}
-
-void RimeWithWeaselHandler::EndMaintenance() {
-  if (_InitializeService(true))
-    _UpdateUI(0);
-  // Preserve the original invalidation after the native status update.
-  clear_sessions();
+  weasel_service_stop(m_engine.get(), m_sessions.get());
+  clear_session_styles();
 }
 
 void RimeWithWeaselHandler::OnUpdateUI(std::function<void(bool)> const& cb) {

@@ -15,7 +15,7 @@ use crate::registry::SessionRegistry;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(i32)]
-pub(crate) enum ServiceState {
+pub enum ServiceState {
     #[default]
     Stopped,
     Ready,
@@ -30,23 +30,23 @@ impl ServiceState {
     }
 }
 
-pub(crate) struct StartupOptions {
-    pub(crate) deployer_running: bool,
-    pub(crate) resume_only: bool,
-    pub(crate) render: bool,
-    pub(crate) dark: bool,
+pub struct StartupOptions {
+    pub deployer_running: bool,
+    pub resume_only: bool,
+    pub render: bool,
+    pub dark: bool,
 }
 
-pub(crate) struct StartupResult {
-    pub(crate) state: ServiceState,
-    pub(crate) attempted: bool,
-    pub(crate) style_loaded: bool,
+pub struct StartupResult {
+    pub state: ServiceState,
+    pub attempted: bool,
+    pub style_loaded: bool,
 }
 
 /// Keep service policy separate from the lifetime of the raw runtime. After
 /// a completed maintenance check the old frontend remains disabled until a
 /// later resume request, even though the native runtime is already running.
-pub(crate) fn initialize(
+pub fn initialize(
     engine: &mut SessionEngine<'_>,
     sessions: &mut SessionRegistry,
     policy: &mut Policy,
@@ -109,7 +109,7 @@ pub(crate) fn initialize(
     result
 }
 
-pub(crate) fn stop(engine: &mut SessionEngine<'_>, sessions: &mut SessionRegistry) -> ServiceState {
+pub fn stop(engine: &mut SessionEngine<'_>, sessions: &mut SessionRegistry) -> ServiceState {
     // The IPC registry's logical sessions must be retired before the API
     // finalizes any remaining native resources. Repeated calls are harmless.
     sessions.close_all(engine);

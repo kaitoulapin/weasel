@@ -63,6 +63,16 @@ struct RequestHandler {
   // handlers use the existing virtual request interface.
   virtual weasel_engine_binding engine_binding() const noexcept { return {}; }
   virtual void apply_engine_effects(DWORD, std::uint32_t, EatLine) {}
+  virtual void hide_candidates() {}
+  virtual void move_candidates(const RECT&) {}
+  virtual bool prepare_session_style(DWORD) { return false; }
+  virtual void finish_session_style(DWORD, EatLine) {}
+  virtual void clear_session_styles() {}
+  virtual weasel_service_environment service_environment() { return {}; }
+  virtual void apply_base_layer(const WeaselConfig*,
+                                WeaselStyleLayer,
+                                const char*) {}
+  virtual void warmup_base_style() {}
   virtual DWORD FindSession(DWORD session_id) { return 0; }
   virtual DWORD AddSession(LPWSTR buffer, EatLine eat = 0) { return 0; }
   virtual DWORD RemoveSession(DWORD session_id) { return 0; }

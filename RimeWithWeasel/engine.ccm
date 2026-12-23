@@ -30,17 +30,22 @@ export class RimeWithWeaselHandler : public weasel::RequestHandler {
   virtual void Initialize();
   virtual void Finalize();
   weasel_engine_binding engine_binding() const noexcept override {
-    return {m_engine.get(), m_sessions.get()};
+    return {m_engine.get(), m_sessions.get(), m_policy.get(),
+            m_presentation.get()};
   }
   void apply_engine_effects(DWORD ipc_id,
                             std::uint32_t effects,
                             EatLine eat) override;
-  virtual DWORD AddSession(LPWSTR buffer, EatLine eat = 0);
-  virtual DWORD RemoveSession(WeaselSessionId ipc_id);
-  virtual void FocusOut(DWORD param, WeaselSessionId ipc_id);
-  virtual void UpdateInputPosition(RECT const& rc, WeaselSessionId ipc_id);
-  virtual void StartMaintenance();
-  virtual void EndMaintenance();
+  void hide_candidates() override;
+  void move_candidates(const RECT& rc) override;
+  bool prepare_session_style(DWORD ipc_id) override;
+  void finish_session_style(DWORD ipc_id, EatLine eat) override;
+  void clear_session_styles() override;
+  weasel_service_environment service_environment() override;
+  void apply_base_layer(const WeaselConfig*,
+                        WeaselStyleLayer,
+                        const char*) override;
+  void warmup_base_style() override;
   virtual void SetOption(WeaselSessionId ipc_id,
                          const std::string& opt,
                          bool val);
@@ -51,9 +56,8 @@ export class RimeWithWeaselHandler : public weasel::RequestHandler {
  private:
   void _Setup();
   bool _IsDeployerRunning();
-  bool _InitializeService(bool resume_only);
   bool _IsDisabled() const {
-    return m_service_state != WeaselServiceState::Ready;
+    return weasel_service_state(m_engine.get()) != WeaselServiceState::Ready;
   }
   void _UpdateUI(WeaselSessionId ipc_id, bool adding = false);
   void _LoadSchemaSpecificSettings(WeaselSessionId ipc_id,
@@ -62,8 +66,6 @@ export class RimeWithWeaselHandler : public weasel::RequestHandler {
                                 bool ignore_app_name = false);
   bool _ShowMessage(weasel::Context& ctx, weasel::Status& status, bool adding);
   bool _Respond(WeaselSessionId ipc_id, EatLine eat);
-  bool _Dispatch(const WeaselDispatchRequest&, EatLine eat = 0);
-  void _ReadClientInfo(WeaselSessionId ipc_id, LPWSTR buffer);
   void _GetStatus(weasel::Status& stat,
                   WeaselSessionId ipc_id,
                   RimeSessionId session_id,
@@ -81,17 +83,9 @@ export class RimeWithWeaselHandler : public weasel::RequestHandler {
   WeaselSessionId active_session() const {
     return weasel_sessions_active(m_sessions.get());
   }
-  void set_active_session(WeaselSessionId id) {
-    weasel_sessions_set_active(m_sessions.get(), id);
-  }
-  void clear_sessions() {
-    weasel_sessions_clear(m_sessions.get(), m_engine.get());
-    m_session_styles.clear();
-  }
 
   void _RefreshTrayIcon(RimeSessionId session_id);
   void _LoadBaseStyle(const WeaselConfig*, bool dark);
-  void _ApplyBaseLayer(const WeaselConfig*, WeaselStyleLayer, const char*);
 
   std::unique_ptr<WeaselEngine, decltype(&weasel_engine_free)> m_engine{
       nullptr, weasel_engine_free};
@@ -101,8 +95,6 @@ export class RimeWithWeaselHandler : public weasel::RequestHandler {
   std::unique_ptr<WeaselEnginePolicy, decltype(&weasel_policy_free)> m_policy{
       weasel_policy_new(), weasel_policy_free};
   weasel::UI* m_ui;  // reference
-  // Snapshot of the Rust lifecycle result: no extra FFI on input hot paths.
-  WeaselServiceState m_service_state = WeaselServiceState::Stopped;
   weasel::UIStyle m_base_style;
   std::function<void(bool)> _UpdateUICallback;
 

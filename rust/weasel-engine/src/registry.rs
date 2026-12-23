@@ -72,7 +72,7 @@ impl SessionRegistry {
         id
     }
 
-    pub(crate) fn create(&mut self, engine: &SessionEngine<'_>) -> IpcId {
+    pub fn create(&mut self, engine: &SessionEngine<'_>) -> IpcId {
         let session_id = engine.create();
         // The API retires a logical ID when its native allocation is reused
         // or found expired. Remove the corresponding IPC state without
@@ -96,7 +96,7 @@ impl SessionRegistry {
         id
     }
 
-    pub(crate) fn lookup(&self, id: IpcId) -> SessionId {
+    pub fn lookup(&self, id: IpcId) -> SessionId {
         self.entries.get(&id).map_or(0, |entry| entry.session_id)
     }
 
@@ -107,7 +107,7 @@ impl SessionRegistry {
         self.active = 0;
     }
 
-    pub(crate) fn close_all(&mut self, engine: &SessionEngine<'_>) {
+    pub fn close_all(&mut self, engine: &SessionEngine<'_>) {
         for entry in self.entries.values() {
             engine.destroy(entry.session_id);
         }
@@ -124,7 +124,7 @@ impl SessionRegistry {
         self.active
     }
 
-    pub(crate) fn set_active(&mut self, id: IpcId) {
+    pub fn set_active(&mut self, id: IpcId) {
         self.active = if self.entries.contains_key(&id) {
             id
         } else {

@@ -25,6 +25,31 @@ using weasel_native_call = int (*)(void*,
                                    std::uint32_t*);
 using weasel_native_effect = int (*)(void*);
 
+struct weasel_native_ui {
+  int (*session_effects)(void*,
+                         const weasel_native_request*,
+                         std::uint32_t,
+                         std::uint32_t,
+                         int);
+  weasel_native_effect hide_candidates;
+  weasel_native_call move_candidates;
+  int (*prepare_session)(void*, std::uint32_t, int*);
+  int (*normalize_app)(void*,
+                       const wchar_t*,
+                       std::size_t,
+                       char*,
+                       std::size_t,
+                       std::size_t*);
+  int (*finish_session)(void*, std::uint32_t, void*);
+  weasel_native_effect clear_styles;
+  int (*service_environment)(void*, weasel_service_environment*);
+  int (*apply_base_layer)(void*,
+                          const WeaselConfig*,
+                          WeaselStyleLayer,
+                          const char*);
+  weasel_native_effect warmup_base_style;
+};
+
 struct weasel_server_callbacks {
   weasel_native_call find_session;
   weasel_native_call start_session;
@@ -43,11 +68,7 @@ struct weasel_server_callbacks {
   weasel_native_call tray_command;
   weasel_native_effect shutdown;
   void (*listener_failed)(void*, std::uint32_t);
-  int (*session_effects)(void*,
-                         const weasel_native_request*,
-                         std::uint32_t,
-                         std::uint32_t,
-                         int);
+  weasel_native_ui ui;
 };
 
 weasel_server_runtime* weasel_server_runtime_create();

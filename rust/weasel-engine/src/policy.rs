@@ -10,7 +10,7 @@ use crate::SessionEngine;
 type Options = BTreeMap<CString, bool>;
 
 #[derive(Default)]
-pub(crate) struct Policy {
+pub struct Policy {
     app_options: BTreeMap<Vec<u8>, Options>,
     last_app: Vec<u8>,
     notifications: BTreeSet<Vec<u8>>,
@@ -205,7 +205,7 @@ impl Policy {
 
     /// Decide what to present independently of the window. A deployment
     /// notice bypasses the option filter, not the existing countdown.
-    pub fn notice(
+    pub(crate) fn notice(
         &self,
         kind: &[u8],
         value: &[u8],

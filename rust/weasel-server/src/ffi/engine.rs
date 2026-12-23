@@ -1,18 +1,42 @@
-//! Direct Rust-to-Rust session dispatch. The temporary native owner lends
-//! the opaque state; C++ is only called for actual presentation effects.
+//! Direct Rust-to-Rust session dispatch. A temporary native owner lends
+//! stable engine state; C++ receives only actual presentation effects.
 
-use std::io;
+mod lifecycle;
 
-use weasel_engine::{KeyEvent, SessionCommand, SessionEngine, SessionRegistry, dispatch_session};
+use std::{ffi::c_int, io};
+
+use weasel_engine::{
+    EnginePolicy, KeyEvent, Presentation, SessionCommand, SessionEngine, SessionRegistry,
+    dispatch_session,
+};
 use weasel_ipc::server::ReplyWriter;
 
-use super::{NativeHost, NativeRequest};
+use super::{NativeEffect, NativeHost, NativeRequest};
 use crate::dispatch::{Invocation, Operation};
 
 impl NativeHost {
+    fn engine(&self) -> *mut SessionEngine<'static> {
+        self.binding.engine.cast()
+    }
+
+    fn registry(&self) -> *mut SessionRegistry {
+        self.binding.registry.cast()
+    }
+
+    fn policy(&self) -> *mut EnginePolicy {
+        self.binding.policy.cast()
+    }
+
+    fn presentation(&self) -> *mut Presentation {
+        self.binding.presentation.cast()
+    }
+
+    // Only called with a validated nonempty binding, under the dispatch
+    // gate. Never hold an engine/registry borrow across a UI effect.
     pub(super) fn dispatch_engine(
         &self,
         invocation: Invocation,
+        body: &[u8],
         reply: &mut ReplyWriter<'_>,
     ) -> Option<io::Result<u32>> {
         if self.binding.engine.is_null() {
@@ -20,7 +44,11 @@ impl NativeHost {
         }
         use Operation as Op;
         let command = match invocation.operation {
+            Op::StartSession => return Some(self.start_session(invocation, body, reply)),
+            Op::StartMaintenance => return Some(self.enter_maintenance(invocation, reply)),
+            Op::EndMaintenance => return Some(self.resume_service(invocation, reply).map(|()| 0)),
             Op::FindSession => SessionCommand::Find,
+            Op::EndSession => SessionCommand::Remove,
             Op::ProcessKey => SessionCommand::Key(KeyEvent {
                 code: invocation.keycode,
                 modifiers: invocation.modifiers,
@@ -31,56 +59,110 @@ impl NativeHost {
             Op::HighlightCandidate => SessionCommand::Highlight(invocation.parameter as usize),
             Op::ChangePage => SessionCommand::Page(invocation.parameter != 0),
             Op::FocusIn => SessionCommand::FocusIn,
-            // Session initialization, maintenance and operations with native
-            // pre-effects stay in the existing adapter for now.
-            _ => return None,
+            Op::FocusOut => SessionCommand::FocusOut,
+            Op::InputPosition => SessionCommand::Position,
+            Op::TrayCommand => {
+                // Native OnCommand interprets LOWORD(wParam), even on x64.
+                let menu = invocation.parameter & 0xffff;
+                let enabled = if menu == self.binding.ascii_enable {
+                    true
+                } else if menu == self.binding.ascii_disable {
+                    false
+                } else {
+                    // Opening windows/folders, updating, etc. are native
+                    // shell effects, not engine operations.
+                    return None;
+                };
+                SessionCommand::SetOption(c"ascii_mode", enabled)
+            }
         };
 
-        let engine = self.binding.engine.cast::<SessionEngine<'static>>();
-        let registry = self.binding.registry.cast::<SessionRegistry>();
-        // SAFETY: start validates both handles. Dispatcher serializes every
-        // request and native theme effect; the host owns these allocations
-        // until stop joins. End the borrows before invoking native effects,
-        // which may call engine snapshot APIs or mutate registry state.
+        Some(self.run_session_command(invocation, command, reply))
+    }
+
+    fn run_session_command(
+        &self,
+        invocation: Invocation,
+        command: SessionCommand<'_>,
+        reply: &mut ReplyWriter<'_>,
+    ) -> io::Result<u32> {
+        use Operation as Op;
+        // Hiding/moving the native window precedes engine dispatch, even
+        // when maintenance disables the requested session operation.
+        match invocation.operation {
+            Op::EndSession | Op::FocusOut => self.ui_effect(self.callbacks.ui.hide_candidates)?,
+            Op::InputPosition => {
+                let request = NativeRequest::new(invocation, &[], reply);
+                let callback = self.callbacks.ui.move_candidates.expect("validated UI");
+                let mut unused = 0;
+                // SAFETY: no engine references exist, and the callback owns
+                // only a scoped request and writable return word.
+                Self::require_ok(unsafe { callback(self.context, &request, &mut unused) })?;
+            }
+            _ => {}
+        }
+
+        // SAFETY: borrowed handles are stable and the dispatch gate
+        // serializes requests and native UI effects. The returned plan owns
+        // its values, so both borrows end before calling presentation.
         let plan = {
-            let engine = unsafe { &*engine };
-            let registry = unsafe { &mut *registry };
+            let engine = unsafe { &*self.engine() };
+            let registry = unsafe { &mut *self.registry() };
             dispatch_session(engine, registry, invocation.session_id, command)
         };
+        self.session_effects(
+            invocation,
+            plan.target(),
+            plan.native_effects(),
+            plan.handled(),
+            reply,
+        )?;
+        // SAFETY: native presentation has completed, and the gate is held.
+        plan.finish_activation(unsafe { &mut *self.registry() });
+        Ok(match invocation.operation {
+            Op::FindSession => {
+                if plan.handled() {
+                    invocation.session_id
+                } else {
+                    0
+                }
+            }
+            Op::TrayCommand => 1, // Native OnCommand acknowledged ASCII mode.
+            _ => u32::from(plan.handled()),
+        })
+    }
 
-        let effects = plan.native_effects();
-        if effects != 0 || self.binding.trace_requests != 0 {
-            let callback = self
-                .callbacks
-                .session_effects
-                .expect("validated engine binding");
-            let request = NativeRequest::new(invocation, &[], reply);
-            // SAFETY: temporary request/reply storage and native context are
-            // live. No Rust references into the engine/registry are held.
-            if unsafe {
-                callback(
-                    self.context,
-                    &request,
-                    plan.target(),
-                    effects,
-                    plan.handled().into(),
-                )
-            } == 0
-            {
-                return Some(Err(io::ErrorKind::Other.into()));
-            }
-        }
-        // SAFETY: native callback has returned; regain the exclusive registry
-        // borrow and preserve activation after the response and refresh.
-        plan.finish_activation(unsafe { &mut *registry });
-        Some(Ok(if invocation.operation == Op::FindSession {
-            if plan.handled() {
-                invocation.session_id
-            } else {
-                0
-            }
+    fn require_ok(result: c_int) -> io::Result<()> {
+        if result == 0 {
+            Err(io::Error::other("native presentation effect failed"))
         } else {
-            u32::from(plan.handled())
-        }))
+            Ok(())
+        }
+    }
+
+    fn ui_effect(&self, callback: Option<NativeEffect>) -> io::Result<()> {
+        let callback = callback.expect("validated UI");
+        // SAFETY: no engine borrow escapes; the native context is live.
+        Self::require_ok(unsafe { callback(self.context) })
+    }
+
+    fn session_effects(
+        &self,
+        invocation: Invocation,
+        target: u32,
+        effects: u32,
+        handled: bool,
+        reply: &mut ReplyWriter<'_>,
+    ) -> io::Result<()> {
+        if effects == 0 && self.binding.trace_requests == 0 {
+            return Ok(());
+        }
+        let callback = self.callbacks.ui.session_effects.expect("validated UI");
+        let request = NativeRequest::new(invocation, &[], reply);
+        // SAFETY: native presentation may use the existing FFI for temporary
+        // engine snapshots; no Rust references into the state are held.
+        Self::require_ok(unsafe {
+            callback(self.context, &request, target, effects, handled.into())
+        })
     }
 }

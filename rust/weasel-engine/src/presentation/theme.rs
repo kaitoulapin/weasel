@@ -8,7 +8,7 @@ use crate::SessionEngine;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
-pub(crate) enum Layer {
+pub enum Layer {
     Base,
     Schema,
     Colors,

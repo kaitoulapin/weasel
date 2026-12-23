@@ -49,9 +49,9 @@ void RimeWithWeaselHandler::_RefreshSessionStyle(WeaselSessionId ipc_id,
                        });
 }
 
-void RimeWithWeaselHandler::_ApplyBaseLayer(const WeaselConfig* config,
-                                            WeaselStyleLayer layer,
-                                            const char* name) {
+void RimeWithWeaselHandler::apply_base_layer(const WeaselConfig* config,
+                                             WeaselStyleLayer layer,
+                                             const char* name) {
   const bool base = layer == WeaselStyleLayer::Base;
   ResolveUIStyle(engine::StyleReader(config), m_ui->style(), base, name, !base);
 }
@@ -61,7 +61,7 @@ void RimeWithWeaselHandler::_LoadBaseStyle(const WeaselConfig* config,
   engine::BaseStyle(
       m_presentation.get(), config, dark,
       [&](const WeaselConfig* layer, WeaselStyleLayer kind, const char* name) {
-        _ApplyBaseLayer(layer, kind, name);
+        apply_base_layer(layer, kind, name);
       });
   m_base_style = m_ui->style();
 }

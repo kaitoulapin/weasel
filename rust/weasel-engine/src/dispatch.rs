@@ -10,7 +10,7 @@ use crate::registry::{IpcId, SessionRegistry};
 use crate::service::ServiceState;
 
 pub(crate) const RESPOND: u32 = 1;
-pub(crate) const REFRESH: u32 = 2;
+pub const REFRESH: u32 = 2;
 pub(crate) const ACTIVATE: u32 = 4;
 pub(crate) const ERASE_STYLE: u32 = 8;
 
@@ -137,7 +137,7 @@ pub fn dispatch(
 /// wispanstream ignored a final line without a newline and did not strip CR
 /// or embedded NULs; preserve that behavior. Windows case conversion remains
 /// in the native text adapter rather than changing its Unicode semantics.
-pub(crate) fn client_app(input: &[u16]) -> Option<Range<usize>> {
+pub fn client_app(input: &[u16]) -> Option<Range<usize>> {
     const PREFIX: &[u8] = b"session.client_app=";
     let mut offset = 0;
     let mut result = None;

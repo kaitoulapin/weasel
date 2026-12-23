@@ -3,9 +3,11 @@
 #include <WeaselPipeServer.h>
 #include <WeaselMessageLoop.h>
 #include <wil/resource.h>
+#include <resource.h>
 
 import std;
 import weasel.log;
+import weasel.text;
 
 namespace weasel {
 namespace {
@@ -206,6 +208,98 @@ int session_effects(void* context,
   }
 }
 
+template <auto Method>
+int ui_effect(void* context) noexcept {
+  std::uint32_t unused{};
+  return invoke_native(context, &unused, [](native_context& native) {
+    if (native.handler)
+      (native.handler->*Method)();
+  });
+}
+
+int move_candidates(void* context,
+                    const weasel_native_request* request,
+                    std::uint32_t* output) noexcept {
+  return invoke_native(context, output, [&](native_context& native) {
+    if (!native.handler)
+      return;
+    POINT lt{request->position.left, request->position.top};
+    POINT rb{request->position.right, request->position.bottom};
+    ::PhysicalToLogicalPointForPerMonitorDPI(nullptr, &lt);
+    ::PhysicalToLogicalPointForPerMonitorDPI(nullptr, &rb);
+    native.handler->move_candidates({lt.x, lt.y, rb.x, rb.y});
+  });
+}
+
+int prepare_session(void* context,
+                    std::uint32_t id,
+                    int* inline_preedit) noexcept {
+  try {
+    auto& native = *static_cast<native_context*>(context);
+    if (!native.handler)
+      return 0;
+    *inline_preedit = native.handler->prepare_session_style(id) ? 1 : 0;
+    return 1;
+  } catch (...) {
+    return 0;
+  }
+}
+
+int normalize_app(void*,
+                  const wchar_t* text,
+                  std::size_t length,
+                  char* output,
+                  std::size_t capacity,
+                  std::size_t* written) noexcept {
+  try {
+    std::wstring name(text, length);
+    // Preserve the existing Windows CRT locale-sensitive UTF-16 folding.
+    to_lower(name);
+    const auto utf8 = wtou8(name);
+    if (utf8.size() > capacity)
+      return 0;
+    std::copy(utf8.begin(), utf8.end(), output);
+    *written = utf8.size();
+    return 1;
+  } catch (...) {
+    return 0;
+  }
+}
+
+int finish_session(void* context, std::uint32_t id, void* reply) noexcept {
+  std::uint32_t unused{};
+  return invoke_native(context, &unused, [&](native_context& native) {
+    if (native.handler) {
+      PipeConnection connection(reply, {});
+      native.handler->finish_session_style(id, eat_line(connection));
+    }
+  });
+}
+
+int service_environment(void* context,
+                        weasel_service_environment* output) noexcept {
+  try {
+    auto& native = *static_cast<native_context*>(context);
+    if (!native.handler)
+      return 0;
+    *output = native.handler->service_environment();
+    return 1;
+  } catch (...) {
+    return 0;
+  }
+}
+
+int apply_base_layer(void* context,
+                     const WeaselConfig* config,
+                     WeaselStyleLayer layer,
+                     const char* name) noexcept {
+  std::uint32_t unused{};
+  return invoke_native(context, &unused, [&](native_context& native) {
+    if (native.handler)
+      native.handler->apply_base_layer(config, layer, name);
+  });
+}
+
 constexpr weasel_server_callbacks callbacks{
     .find_session = session_call<&RequestHandler::FindSession>,
     .start_session = start_session,
@@ -225,7 +319,19 @@ constexpr weasel_server_callbacks callbacks{
     .tray_command = tray_command,
     .shutdown = shutdown,
     .listener_failed = listener_failed,
-    .session_effects = session_effects,
+    .ui =
+        {
+            .session_effects = session_effects,
+            .hide_candidates = ui_effect<&RequestHandler::hide_candidates>,
+            .move_candidates = move_candidates,
+            .prepare_session = prepare_session,
+            .normalize_app = normalize_app,
+            .finish_session = finish_session,
+            .clear_styles = ui_effect<&RequestHandler::clear_session_styles>,
+            .service_environment = service_environment,
+            .apply_base_layer = apply_base_layer,
+            .warmup_base_style = ui_effect<&RequestHandler::warmup_base_style>,
+        },
 };
 }  // namespace
 
@@ -234,6 +340,8 @@ int ServerImpl::Run() {
   auto binding = m_pRequestHandler ? m_pRequestHandler->engine_binding()
                                    : weasel_engine_binding{};
   binding.trace_requests = weasel::get_log_level() > 0 ? 1u : 0u;
+  binding.ascii_enable = ID_WEASELTRAY_ENABLE_ASCII;
+  binding.ascii_disable = ID_WEASELTRAY_DISABLE_ASCII;
   if (const auto error =
           weasel_server_start(runtime_.get(), pipe_name_.data(),
                               pipe_name_.size(), &callbacks, binding, &context))

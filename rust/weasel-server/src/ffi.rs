@@ -7,7 +7,7 @@ mod engine;
 mod runtime;
 mod startup;
 
-use std::ffi::{c_int, c_void};
+use std::ffi::{c_char, c_int, c_void};
 use std::io;
 
 use weasel_ipc::{
@@ -52,23 +52,76 @@ type NativeFailure = unsafe extern "C" fn(*mut c_void, u32);
 type SessionEffects =
     unsafe extern "C" fn(*mut c_void, *const NativeRequest, u32, u32, c_int) -> c_int;
 
+type PrepareSession = unsafe extern "C" fn(*mut c_void, u32, *mut c_int) -> c_int;
+type NormalizeApp =
+    unsafe extern "C" fn(*mut c_void, *const u16, usize, *mut c_char, usize, *mut usize) -> c_int;
+type FinishSession = unsafe extern "C" fn(*mut c_void, u32, *mut c_void) -> c_int;
+type ServiceEnvironment = unsafe extern "C" fn(*mut c_void, *mut EnvironmentView) -> c_int;
+type ApplyBaseLayer =
+    unsafe extern "C" fn(*mut c_void, *const c_void, c_int, *const c_char) -> c_int;
+
+#[derive(Default)]
+#[repr(C)]
+struct EnvironmentView {
+    deployer_running: c_int,
+    render: c_int,
+    dark: c_int,
+}
+
+#[derive(Clone, Copy)]
+#[repr(C)]
+struct NativeUi {
+    session_effects: Option<SessionEffects>,
+    hide_candidates: Option<NativeEffect>,
+    move_candidates: Option<NativeCall>,
+    prepare_session: Option<PrepareSession>,
+    normalize_app: Option<NormalizeApp>,
+    finish_session: Option<FinishSession>,
+    clear_styles: Option<NativeEffect>,
+    service_environment: Option<ServiceEnvironment>,
+    apply_base_layer: Option<ApplyBaseLayer>,
+    warmup_base_style: Option<NativeEffect>,
+}
+
+impl NativeUi {
+    fn complete(&self) -> bool {
+        self.session_effects.is_some()
+            && self.hide_candidates.is_some()
+            && self.move_candidates.is_some()
+            && self.prepare_session.is_some()
+            && self.normalize_app.is_some()
+            && self.finish_session.is_some()
+            && self.clear_styles.is_some()
+            && self.service_environment.is_some()
+            && self.apply_base_layer.is_some()
+            && self.warmup_base_style.is_some()
+    }
+}
+
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct EngineBinding {
-    engine: *const c_void,
+    engine: *mut c_void,
     registry: *mut c_void,
+    policy: *mut c_void,
+    presentation: *mut c_void,
     trace_requests: u32,
+    ascii_enable: u32,
+    ascii_disable: u32,
 }
 
 impl EngineBinding {
     fn valid(&self, callbacks: &Callbacks) -> bool {
-        if self.engine.is_null() && self.registry.is_null() {
+        let handles = [self.engine, self.registry, self.policy, self.presentation];
+        if handles.iter().all(|ptr| ptr.is_null()) {
             return true;
         }
         cfg!(feature = "native-engine")
-            && !self.engine.is_null()
-            && !self.registry.is_null()
-            && callbacks.session_effects.is_some()
+            && handles.iter().all(|ptr| !ptr.is_null())
+            && callbacks.ui.complete()
+            && self.ascii_enable != 0
+            && self.ascii_disable != 0
+            && self.ascii_enable != self.ascii_disable
     }
 }
 
@@ -92,7 +145,7 @@ pub(crate) struct Callbacks {
     tray_command: Option<NativeCall>,
     shutdown: Option<NativeEffect>,
     listener_failed: Option<NativeFailure>,
-    session_effects: Option<SessionEffects>,
+    ui: NativeUi,
 }
 
 struct NativeHost {
@@ -117,7 +170,7 @@ impl NativeHost {
         reply: &mut ReplyWriter<'_>,
     ) -> io::Result<u32> {
         #[cfg(feature = "native-engine")]
-        if let Some(result) = self.dispatch_engine(invocation, reply) {
+        if let Some(result) = self.dispatch_engine(invocation, body, reply) {
             return result;
         }
         use Operation::*;

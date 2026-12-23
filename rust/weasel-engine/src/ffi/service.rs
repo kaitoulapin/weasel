@@ -96,3 +96,11 @@ pub unsafe extern "C" fn weasel_service_stop(
         _ => ServiceState::Failed,
     }
 }
+
+/// # Safety
+/// Engine is live, and the caller serializes access to it.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weasel_service_state(engine: *const NativeEngine) -> ServiceState {
+    // SAFETY: the native owner retains the engine during the read.
+    unsafe { engine.as_ref() }.map_or(ServiceState::Failed, NativeEngine::service_state)
+}

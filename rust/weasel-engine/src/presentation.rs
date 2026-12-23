@@ -17,7 +17,7 @@ pub(crate) enum SchemaChange {
     Reload,
 }
 
-pub(crate) struct Presentation {
+pub struct Presentation {
     pub(crate) dark: bool,
     last_schema: Vec<u8>,
     notification_time: i32,

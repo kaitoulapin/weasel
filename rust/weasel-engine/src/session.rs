@@ -41,6 +41,10 @@ impl SessionEngine<'static> {
 }
 
 impl<'a> SessionEngine<'a> {
+    pub fn service_state(&self) -> ServiceState {
+        self.service_state
+    }
+
     pub fn borrow(runtime: RuntimeRef<'a>) -> Self {
         Self {
             runtime: Runtime::Borrowed(runtime),
