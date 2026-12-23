@@ -37,9 +37,15 @@ compiled without LTO while their final link inherits it from IPC/UI archives.
 ```powershell
 xmake lint
 xmake lint --fix
+xmake test --output-on-failure
 xmake build weasel-config-test
 xmake build weasel-config-ui-test
 ```
+
+GoogleTest (the same release as librime) handles the new native tests. Use
+`xmake test -v test_common/common` to see individual test cases; use
+`xmake run test_common --gtest_filter=Text.*` to filter within the suite.
+To configure without the GoogleTest targets or dependency, pass `--tests=n`.
 
 ## Build script layout
 

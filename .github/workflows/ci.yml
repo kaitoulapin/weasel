@@ -59,12 +59,14 @@ jobs:
             xmake build $target
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
-          foreach ($target in 'TestRustStyle','TestSystemTheme','TestThemePreview','TestConfigMenu','TestTsfLifecycle','test_common') {
+          foreach ($target in 'TestRustStyle','TestSystemTheme','TestThemePreview','TestConfigMenu','TestTsfLifecycle') {
             xmake build $target
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             xmake run $target
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
+          xmake test -v --output-on-failure test_common/common
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Test language profile helper
         shell: powershell
         run: ./test/TestWeaselLanguageProfile.ps1
@@ -108,12 +110,14 @@ jobs:
         run: |
           xmake build weasel-config-test
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($target in 'TestRustStyle','TestSystemTheme','TestConfigMenu','TestTsfLifecycle','test_common') {
+          foreach ($target in 'TestRustStyle','TestSystemTheme','TestConfigMenu','TestTsfLifecycle') {
             xmake build $target
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             xmake run $target
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
+          xmake test -v --output-on-failure test_common/common
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v7
         with:
           name: weasel-x86-build-${{ github.sha }}
@@ -169,12 +173,14 @@ jobs:
             xmake build $target
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
-          foreach ($target in 'TestRustStyle','TestSystemTheme','TestThemePreview','TestConfigMenu','TestTsfLifecycle','test_common') {
+          foreach ($target in 'TestRustStyle','TestSystemTheme','TestThemePreview','TestConfigMenu','TestTsfLifecycle') {
             xmake build $target
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             xmake run $target
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
+          xmake test -v --output-on-failure test_common/common
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v7
         with:
           name: weasel-arm64-build-${{ github.sha }}

@@ -1,4 +1,8 @@
 set_project("weasel")
+option("tests")
+  set_default(true)
+  set_description("Enable GoogleTest suites")
+option_end()
 set_xmakever("3.1.3")
 set_languages("c++23")
 set_runtimes("MT")
@@ -44,7 +48,10 @@ add_packages("weasel-wil")
 
 add_links("shell32", "advapi32", "gdi32", "user32", "uuid", "ole32")
 
-includes("weasel_common", "WeaselIPC", "WeaselUI", "WeaselTSF", "test/TestTsfLifecycle", "test/test_common")
+includes("weasel_common", "WeaselIPC", "WeaselUI", "WeaselTSF", "test/TestTsfLifecycle")
+if has_config("tests") then
+  includes("test/test_common")
+end
 if is_arch("arm64") then
   includes("xmake/windows/arm64x.lua")
 end
