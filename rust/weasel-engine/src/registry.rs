@@ -2,7 +2,7 @@
 use std::collections::BTreeMap;
 use std::ffi::CStr;
 
-use librime_sys::RimeSessionId;
+use rime_api::SessionId;
 
 use crate::SessionEngine;
 
@@ -10,7 +10,7 @@ pub(crate) type IpcId = u32;
 
 #[derive(Default)]
 struct Entry {
-    native_id: RimeSessionId,
+    native_id: SessionId,
     ascii_mode: bool,
     style_synced: bool,
 }
@@ -43,7 +43,7 @@ impl SessionRegistry {
         }
     }
 
-    fn allocate(&mut self, native_id: RimeSessionId) -> IpcId {
+    fn allocate(&mut self, native_id: SessionId) -> IpcId {
         if native_id == 0 {
             return 0;
         }
@@ -92,7 +92,7 @@ impl SessionRegistry {
         id
     }
 
-    pub(crate) fn lookup(&self, id: IpcId) -> RimeSessionId {
+    pub(crate) fn lookup(&self, id: IpcId) -> SessionId {
         self.entries.get(&id).map_or(0, |entry| entry.native_id)
     }
 

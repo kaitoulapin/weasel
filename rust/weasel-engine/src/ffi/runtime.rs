@@ -108,7 +108,7 @@ pub struct NotificationView {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_visit_notification(
     engine: *const NativeEngine,
-    _id: librime_sys::RimeSessionId,
+    _id: rime_api::SessionId,
     user: *mut c_void,
     visitor: Option<unsafe extern "C" fn(*mut c_void, *const NotificationView)>,
 ) -> c_int {

@@ -4,6 +4,7 @@
 #include <weasel_engine_config.h>
 #include <WeaselConstants.h>
 #include <WeaselStyleColor.h>
+#include <WeaselStyleRust.h>
 #include <WeaselUtility.h>
 #include <filesystem>
 
@@ -135,21 +136,17 @@ void RimeWithWeaselHandler::_UpdateShowNotifications(const WeaselConfig* config,
   weasel_policy_load_notifications(m_policy.get(), config, initialize);
 }
 
-bool LoadWeaselUIStyleColors(RimeConfig* config,
-                             UIStyle& style,
-                             const std::string& theme);
-
 bool RimeWithWeaselHandler::_UpdateUIStyleColor(const WeaselConfig* config,
                                                 UIStyle& style,
                                                 const std::string& color) {
-  return LoadWeaselUIStyleColors(weasel_engine_config_raw(config), style,
-                                 color);
+  return ResolveUIStyle(engine::StyleReader(config), style, false, color, true);
 }
 
 void RimeWithWeaselHandler::_UpdateUIStyle(const WeaselConfig* config,
                                            UI* ui,
                                            bool initialize) {
-  LoadWeaselUIStyle(weasel_engine_config_raw(config), ui->style(), initialize);
+  ResolveUIStyle(engine::StyleReader(config), ui->style(), initialize, {},
+                 false);
 }
 
 void RimeWithWeaselHandler::_UpdateInlinePreeditStatus(WeaselSessionId ipc_id) {

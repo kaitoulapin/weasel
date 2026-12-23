@@ -4,6 +4,7 @@
 #include <weasel_engine.h>
 #include <weasel_engine_snapshot.h>
 #include <weasel_engine_config.h>
+#include <RimeWithWeasel.h>
 #include <weasel_engine_policy.h>
 #include <weasel_engine_runtime.h>
 #include <weasel_session_registry.h>
@@ -214,6 +215,16 @@ app_options:
     ascii_mode: true
     inline_preedit: false
 show_notifications: [ascii_mode, schema]
+style:
+  font_face: 'Segoe UI'
+  font_point: 17
+  inline_preedit: true
+  color_scheme: test
+preset_color_schemes:
+  test:
+    color_format: rgba
+    back_color: '#12345678'
+    text_color: '#112233'
 ascii_composer:
   switch_key:
     Shift_L: noop
@@ -525,13 +536,9 @@ TEST_F(EngineParity, ConfigAndPropertyParity) {
                                      throw std::runtime_error("nested visitor");
                                    }),
       std::runtime_error);
-  // The legacy native style resolver borrows the same open Config, without
-  // taking its ownership.
   char theme[256]{};
-  RimeConfig* raw = weasel_engine_config_raw(config.get());
-  ASSERT_NE(raw, nullptr);
-  EXPECT_TRUE(
-      api->config_get_string(raw, "fixture/text", theme, sizeof(theme)));
+  EXPECT_TRUE(weasel_engine_config_string(config.get(), "fixture/text", theme,
+                                          sizeof(theme)));
   EXPECT_STREQ(theme, "fixture value long enough");
   auto schema = weasel::engine::OpenSchema(engine.get(), "fixture");
   ASSERT_NE(schema, nullptr);
@@ -553,6 +560,38 @@ TEST_F(EngineParity, ConfigAndPropertyParity) {
                 std::string_view(actual, sizeof(actual)));
     }
   }
+}
+
+TEST_F(EngineParity, StyleReaderUsesSafeConfigAndMatchesNative) {
+  auto config = weasel::engine::OpenConfig(engine.get(), "default");
+  ASSERT_NE(config, nullptr);
+  RimeConfig native{};
+  ASSERT_TRUE(api->config_open("default", &native));
+  struct NativeClose {
+    RimeApi* api;
+    RimeConfig* config;
+    ~NativeClose() { api->config_close(config); }
+  } close{api, &native};
+  weasel::UIStyle expected, actual;
+  LoadWeaselUIStyle(&native, expected, true, "");
+  ASSERT_TRUE(weasel::ResolveUIStyle(weasel::engine::StyleReader(config.get()),
+                                     actual, true, {}, false));
+#define CHECK(field) EXPECT_EQ(expected.field, actual.field) << #field;
+#define STYLE_INT(field) CHECK(field)
+#define STYLE_FLAG(field) CHECK(field)
+#define STYLE_ENUM(field) CHECK(field)
+#define STYLE_COLOR(field) CHECK(field)
+#include "../../rust/weasel-core/fields.inc"
+#undef STYLE_COLOR
+#undef STYLE_ENUM
+#undef STYLE_FLAG
+#undef STYLE_INT
+  CHECK(font_face)
+  CHECK(label_font_face)
+  CHECK(comment_font_face)
+  CHECK(label_text_format)
+  CHECK(mark_text)
+#undef CHECK
 }
 
 TEST_F(EngineParity, ApplicationPolicyAndNotificationConfig) {

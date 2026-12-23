@@ -2,8 +2,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{CStr, CString};
 
-use librime_sys::RimeSessionId;
 use rime_api::Config;
+use rime_api::SessionId;
 
 use crate::SessionEngine;
 
@@ -71,7 +71,7 @@ impl Policy {
     pub fn configure_client(
         &self,
         engine: &SessionEngine<'_>,
-        id: RimeSessionId,
+        id: SessionId,
         app: &CStr,
         inline: bool,
     ) {
@@ -88,7 +88,7 @@ impl Policy {
         Self::set_inline(engine, id, inline);
     }
 
-    pub fn set_inline(engine: &SessionEngine<'_>, id: RimeSessionId, inline: bool) {
+    pub fn set_inline(engine: &SessionEngine<'_>, id: SessionId, inline: bool) {
         engine.set_option(id, c"inline_preedit", inline);
         engine.set_option(id, c"soft_cursor", !inline);
     }
@@ -98,7 +98,7 @@ impl Policy {
     pub fn inline(
         &mut self,
         engine: &SessionEngine<'_>,
-        id: RimeSessionId,
+        id: SessionId,
         force: bool,
         base: bool,
     ) -> Option<bool> {
@@ -121,7 +121,7 @@ impl Policy {
         let value = engine
             .status(id)
             .and_then(|status| {
-                let schema = status.schema_id()?.as_c_str();
+                let schema = status.schema_id_view()?.as_c_str();
                 let config = runtime.open_schema_cstr(schema).ok().flatten()?;
                 config.boolean_cstr(c"style/inline_preedit").ok().flatten()
             })

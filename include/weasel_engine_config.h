@@ -1,5 +1,6 @@
 #pragma once
 #include <weasel_engine.h>
+#include <WeaselStyleRust.h>
 #include <memory>
 #include <exception>
 #include <type_traits>
@@ -11,7 +12,6 @@ WeaselConfig* weasel_engine_config_open(const WeaselEngine*,
                                         const char*,
                                         int schema);
 void weasel_engine_config_free(WeaselConfig*);
-RimeConfig* weasel_engine_config_raw(const WeaselConfig*);
 int weasel_engine_config_bool(const WeaselConfig*, const char*, int*);
 int weasel_engine_config_int(const WeaselConfig*, const char*, int*);
 int weasel_engine_config_string(const WeaselConfig*,
@@ -48,6 +48,23 @@ inline ConfigPtr OpenConfig(const WeaselEngine* engine, const char* id) {
 inline ConfigPtr OpenSchema(const WeaselEngine* engine, const char* id) {
   return ConfigPtr(weasel_engine_config_open(engine, id, 1),
                    weasel_engine_config_free);
+}
+
+// Keep native configuration ownership and all reads within the safe API.
+inline StyleConfigReader StyleReader(const WeaselConfig* config) {
+  return {config,
+          [](const void* context, const char* key, char* buffer, size_t size) {
+            return !!weasel_engine_config_string(
+                static_cast<const WeaselConfig*>(context), key, buffer, size);
+          },
+          [](const void* context, const char* key, int* output) {
+            return !!weasel_engine_config_int(
+                static_cast<const WeaselConfig*>(context), key, output);
+          },
+          [](const void* context, const char* key, int* output) {
+            return !!weasel_engine_config_bool(
+                static_cast<const WeaselConfig*>(context), key, output);
+          }};
 }
 
 // Entries are copied in Rust before the visitor runs. Never let C++ exceptions

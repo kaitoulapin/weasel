@@ -1,8 +1,8 @@
 //! Narrow C ABI used by the existing Windows request handler.
-use std::ffi::{CStr, c_char, c_int};
+use std::ffi::{CStr, c_char, c_int, c_void};
 use std::ptr;
 
-use librime_sys::{RimeApi, RimeSessionId};
+use rime_api::{RuntimeRef, SessionId};
 
 use crate::{KeyEvent, SessionEngine};
 
@@ -13,18 +13,12 @@ use super::NativeEngine;
 /// The table must be valid for the opaque handle's lifetime and contain
 /// at least the version word. The host owns the loaded librime DLL.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weasel_engine_new(api: *const RimeApi) -> *mut NativeEngine {
-    if api.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: only read the version field until the complete size is checked.
-    let size = unsafe { ptr::addr_of!((*api).data_size).read() };
-    if size < (size_of::<RimeApi>() - size_of::<c_int>()) as c_int {
-        return ptr::null_mut();
-    }
-    // SAFETY: the caller owns the immutable API table and serializes calls.
-    unsafe { SessionEngine::from_api(&*api) }
-        .map(|engine| Box::into_raw(Box::new(engine)))
+pub unsafe extern "C" fn weasel_engine_new(api: *const c_void) -> *mut NativeEngine {
+    // SAFETY: the native test host retains the table and serializes access.
+    // API validates the native ABI and required frontend slots.
+    unsafe { RuntimeRef::from_raw(api) }
+        .ok()
+        .map(|runtime| Box::into_raw(Box::new(SessionEngine::borrow(runtime))))
         .unwrap_or(ptr::null_mut())
 }
 
@@ -44,7 +38,7 @@ pub unsafe extern "C" fn weasel_engine_free(engine: *mut NativeEngine) {
 /// # Safety
 /// Non-null handle and any string argument must be valid for the call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weasel_engine_create(engine: *const NativeEngine) -> RimeSessionId {
+pub unsafe extern "C" fn weasel_engine_create(engine: *const NativeEngine) -> SessionId {
     // SAFETY: the native owner retains the handle through this call.
     let Some(engine) = (unsafe { engine.as_ref() }) else {
         return 0;
@@ -55,10 +49,7 @@ pub unsafe extern "C" fn weasel_engine_create(engine: *const NativeEngine) -> Ri
 /// # Safety
 /// Non-null handle and any string argument must be valid for the call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weasel_engine_find(
-    engine: *const NativeEngine,
-    id: RimeSessionId,
-) -> c_int {
+pub unsafe extern "C" fn weasel_engine_find(engine: *const NativeEngine, id: SessionId) -> c_int {
     // SAFETY: the native owner retains the handle through this call.
     let Some(engine) = (unsafe { engine.as_ref() }) else {
         return 0;
@@ -71,7 +62,7 @@ pub unsafe extern "C" fn weasel_engine_find(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_destroy(
     engine: *const NativeEngine,
-    id: RimeSessionId,
+    id: SessionId,
 ) -> c_int {
     // SAFETY: the native owner retains the handle through this call.
     let Some(engine) = (unsafe { engine.as_ref() }) else {
@@ -83,10 +74,7 @@ pub unsafe extern "C" fn weasel_engine_destroy(
 /// # Safety
 /// Non-null handle and any string argument must be valid for the call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weasel_engine_commit(
-    engine: *const NativeEngine,
-    id: RimeSessionId,
-) -> c_int {
+pub unsafe extern "C" fn weasel_engine_commit(engine: *const NativeEngine, id: SessionId) -> c_int {
     // SAFETY: the native owner retains the handle through this call.
     let Some(engine) = (unsafe { engine.as_ref() }) else {
         return 0;
@@ -97,7 +85,7 @@ pub unsafe extern "C" fn weasel_engine_commit(
 /// # Safety
 /// Non-null handle and any string argument must be valid for the call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weasel_engine_clear(engine: *const NativeEngine, id: RimeSessionId) {
+pub unsafe extern "C" fn weasel_engine_clear(engine: *const NativeEngine, id: SessionId) {
     // SAFETY: the native owner retains the handle through this call.
     let Some(engine) = (unsafe { engine.as_ref() }) else {
         return;
@@ -110,7 +98,7 @@ pub unsafe extern "C" fn weasel_engine_clear(engine: *const NativeEngine, id: Ri
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_select(
     engine: *const NativeEngine,
-    id: RimeSessionId,
+    id: SessionId,
     index: usize,
 ) -> c_int {
     // SAFETY: the native owner retains the handle through this call.
@@ -125,7 +113,7 @@ pub unsafe extern "C" fn weasel_engine_select(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_highlight(
     engine: *const NativeEngine,
-    id: RimeSessionId,
+    id: SessionId,
     index: usize,
 ) -> c_int {
     // SAFETY: the native owner retains the handle through this call.
@@ -140,7 +128,7 @@ pub unsafe extern "C" fn weasel_engine_highlight(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_change_page(
     engine: *const NativeEngine,
-    id: RimeSessionId,
+    id: SessionId,
     backward: c_int,
 ) -> c_int {
     // SAFETY: the native owner retains the handle through this call.
@@ -155,7 +143,7 @@ pub unsafe extern "C" fn weasel_engine_change_page(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_option(
     engine: *const NativeEngine,
-    id: RimeSessionId,
+    id: SessionId,
     name: *const c_char,
 ) -> c_int {
     if name.is_null() {
@@ -175,7 +163,7 @@ pub unsafe extern "C" fn weasel_engine_option(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_set_option(
     engine: *const NativeEngine,
-    id: RimeSessionId,
+    id: SessionId,
     name: *const c_char,
     enabled: c_int,
 ) {
@@ -206,7 +194,7 @@ pub unsafe extern "C" fn weasel_engine_cleanup_stale_sessions(engine: *const Nat
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_process_key(
     engine: *const NativeEngine,
-    id: RimeSessionId,
+    id: SessionId,
     code: u16,
     modifiers: u16,
 ) -> c_int {

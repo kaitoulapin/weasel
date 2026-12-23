@@ -38,8 +38,7 @@ struct RawConfig {
 };
 
 struct ConfigContext {
-  RimeApi* api;
-  RimeConfig* config;
+  const weasel::StyleConfigReader& reader;
   std::optional<weasel::system_theme::Palette> palette;
 };
 
@@ -83,7 +82,7 @@ std::intptr_t ReadText(void* context,
                        std::size_t capacity) noexcept {
   auto& cfg = *static_cast<ConfigContext*>(context);
   auto* text = reinterpret_cast<char*>(buffer);
-  if (!cfg.api->config_get_string(cfg.config, key, text, capacity))
+  if (!cfg.reader.string(cfg.reader.context, key, text, capacity))
     return -1;
   const auto* end = static_cast<const char*>(std::memchr(text, 0, capacity));
   if (!end)
@@ -117,8 +116,8 @@ std::intptr_t ReadText(void* context,
   std::memcpy(format_path.data(), path.data(), slash);
   std::memcpy(format_path.data() + slash, format_key, sizeof(format_key));
   char format[8]{};
-  if (cfg.api->config_get_string(cfg.config, format_path.data(), format,
-                                 sizeof(format) - 1) &&
+  if (cfg.reader.string(cfg.reader.context, format_path.data(), format,
+                        sizeof(format) - 1) &&
       (std::strcmp(format, "rgba") == 0 || std::strcmp(format, "argb") == 0)) {
     // The native palette is ABGR. Encode a full literal in the requested
     // format so the Rust parser reconstructs all four bytes, including alpha.
@@ -135,7 +134,7 @@ std::uint8_t ReadInt(void* context,
                      std::int32_t* output) noexcept {
   auto& cfg = *static_cast<ConfigContext*>(context);
   int value = 0;
-  if (!cfg.api->config_get_int(cfg.config, key, &value))
+  if (!cfg.reader.integer(cfg.reader.context, key, &value))
     return 0;
   *output = value;
   return 1;
@@ -145,10 +144,10 @@ std::uint8_t ReadBool(void* context,
                       const char* key,
                       std::int32_t* output) noexcept {
   auto& cfg = *static_cast<ConfigContext*>(context);
-  Bool value = False;
-  if (!cfg.api->config_get_bool(cfg.config, key, &value))
+  int value = 0;
+  if (!cfg.reader.boolean(cfg.reader.context, key, &value))
     return 0;
-  *output = value != False;
+  *output = value != 0;
   return 1;
 }
 
@@ -192,26 +191,25 @@ void ApplyValues(weasel::UIStyle& style, const RawValues& values) {
 #undef STYLE_INT
 }
 
-bool Resolve(RimeConfig* config,
+bool Resolve(const weasel::StyleConfigReader& config,
              weasel::UIStyle& style,
              bool initialize,
              std::string_view theme,
              bool colors_only) {
-  auto* api = rime_get_api();
-  if (!api || !config)
+  if (!config.context || !config.string || !config.integer || !config.boolean)
     return false;
 
   // The server asks for colors even when a schema has no theme. On that
   // common no-op path, avoid building a style snapshot or calling Rust.
   char configured_theme[256]{};
   if (colors_only && theme.empty()) {
-    if (!api->config_get_string(config, "style/color_scheme", configured_theme,
-                                sizeof(configured_theme) - 1))
+    if (!config.string(config.context, "style/color_scheme", configured_theme,
+                       sizeof(configured_theme) - 1))
       return false;
     theme = configured_theme;
   }
 
-  ConfigContext context{api, config, std::nullopt};
+  ConfigContext context{config, std::nullopt};
   const RawConfig reader{&context, ReadText, ReadInt, ReadBool};
   RawValues values{
 #define STYLE_INT(name) static_cast<std::int32_t>(style.name),
@@ -249,17 +247,51 @@ bool Resolve(RimeConfig* config,
   style = std::move(updated);
   return true;
 }
+// The old native preview/test entry point still receives a RimeConfig. The
+// actual Server uses the typed Rust-owned configuration reader instead.
+struct NativeReader {
+  RimeApi* api;
+  RimeConfig* config;
+};
+
+weasel::StyleConfigReader ReadNative(const NativeReader& context) {
+  return {&context,
+          [](const void* ptr, const char* key, char* buffer, size_t size) {
+            const auto& ctx = *static_cast<const NativeReader*>(ptr);
+            return !!ctx.api->config_get_string(ctx.config, key, buffer, size);
+          },
+          [](const void* ptr, const char* key, int* output) {
+            const auto& ctx = *static_cast<const NativeReader*>(ptr);
+            return !!ctx.api->config_get_int(ctx.config, key, output);
+          },
+          [](const void* ptr, const char* key, int* output) {
+            const auto& ctx = *static_cast<const NativeReader*>(ptr);
+            return !!ctx.api->config_get_bool(ctx.config, key, output);
+          }};
+}
 }  // namespace
+
+bool weasel::ResolveUIStyle(const StyleConfigReader& config,
+                            UIStyle& style,
+                            bool initialize,
+                            std::string_view theme,
+                            bool colors_only) {
+  return Resolve(config, style, initialize, theme, colors_only);
+}
 
 void LoadWeaselUIStyle(RimeConfig* config,
                        weasel::UIStyle& style,
                        bool initialize,
                        const std::string& theme) {
-  Resolve(config, style, initialize, theme, false);
+  const NativeReader reader{rime_get_api(), config};
+  if (reader.api && config)
+    weasel::ResolveUIStyle(ReadNative(reader), style, initialize, theme, false);
 }
 
 bool LoadWeaselUIStyleColors(RimeConfig* config,
                              weasel::UIStyle& style,
                              const std::string& theme) {
-  return Resolve(config, style, false, theme, true);
+  const NativeReader reader{rime_get_api(), config};
+  return reader.api && config &&
+         weasel::ResolveUIStyle(ReadNative(reader), style, false, theme, true);
 }

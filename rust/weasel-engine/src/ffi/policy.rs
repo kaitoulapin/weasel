@@ -2,8 +2,8 @@
 //! the runtime, so calling it from a native snapshot visitor is valid.
 use super::NativeEngine;
 use crate::policy::Policy;
-use librime_sys::RimeSessionId;
 use rime_api::Config;
+use rime_api::SessionId;
 use std::ffi::{CStr, c_char, c_int};
 
 #[unsafe(no_mangle)]
@@ -40,7 +40,7 @@ pub unsafe extern "C" fn weasel_policy_load_apps(
 pub unsafe extern "C" fn weasel_policy_configure_client(
     policy: *const Policy,
     engine: *const NativeEngine,
-    id: RimeSessionId,
+    id: SessionId,
     app: *const c_char,
     inline: c_int,
 ) {
@@ -57,7 +57,7 @@ pub unsafe extern "C" fn weasel_policy_configure_client(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_policy_set_inline(
     engine: *const NativeEngine,
-    id: RimeSessionId,
+    id: SessionId,
     inline: c_int,
 ) {
     // SAFETY: the caller retains the runtime handle.
@@ -73,7 +73,7 @@ pub unsafe extern "C" fn weasel_policy_set_inline(
 pub unsafe extern "C" fn weasel_policy_inline(
     policy: *mut Policy,
     engine: *const NativeEngine,
-    id: RimeSessionId,
+    id: SessionId,
     force: c_int,
     base: c_int,
 ) -> c_int {

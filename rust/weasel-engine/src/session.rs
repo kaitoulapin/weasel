@@ -1,13 +1,12 @@
-use librime_sys::{RimeApi, RimeSessionId};
-use std::{ffi::CStr, marker::PhantomData};
+use std::ffi::{CStr, CString};
 
 use crate::key::KeyEvent;
 
 use rime_api::{
-    EngineRuntime, MaintenanceOutcome, Traits,
+    Commit, Context, EngineRuntime, KeyStatus, MaintenanceOutcome, PageDirection, RuntimeRef,
+    SessionId, Status, Traits,
     errors::{Error, Result},
 };
-use std::ffi::CString;
 
 /// Most recent visible notification, preserving the legacy label and option
 /// selection within a batch. Strings are owned until the C++ visitor returns.
@@ -18,94 +17,59 @@ pub(crate) struct NotificationMessage {
     pub option_name: CString,
 }
 
+enum Runtime<'a> {
+    Owned(Box<EngineRuntime>),
+    Borrowed(RuntimeRef<'a>),
+}
+
+/// Weasel's session policy over a safe librime runtime reference.
+/// Native parity tests may borrow an existing host runtime; production owns
+/// a restartable runtime. No native API table is exposed here.
+pub struct SessionEngine<'a> {
+    runtime: Runtime<'a>,
+}
+
 impl SessionEngine<'static> {
     pub(crate) fn prepare(traits: Traits) -> Result<Self> {
-        let owner = EngineRuntime::prepare(traits, true)?;
-        // SAFETY: EngineRuntime reserved the process-wide runtime and
-        // validated this immutable table. The SDK remains loaded for the
-        // lifetime of the Rust crate's native import.
-        let api = unsafe { &*librime_sys::rime_get_api() };
-        let mut engine = unsafe { Self::from_api(api) }.ok_or(Error::IncompatibleApi)?;
-        engine.owner = Some(owner);
-        Ok(engine)
-    }
-}
-
-/// Session operations against the process's existing librime runtime.
-///
-/// Production owns the process-wide runtime. Native parity tests can instead
-/// borrow an existing API table without initializing a second runtime.
-pub struct SessionEngine<'api> {
-    api: &'api RimeApi,
-    owner: Option<EngineRuntime>,
-    // Native server dispatch is serialized. Do not expose cross-thread
-    // sharing to Rust callers as a safe operation.
-    _not_send_sync: PhantomData<*mut ()>,
-}
-
-impl<'api> SessionEngine<'api> {
-    /// # Safety
-    /// The native API table must remain valid and immutable for 'api. Calls
-    /// must be serialized with the host's session and runtime transitions.
-    pub unsafe fn from_api(api: &'api RimeApi) -> Option<Self> {
-        if api.create_session.is_none()
-            || api.find_session.is_none()
-            || api.destroy_session.is_none()
-            || api.process_key.is_none()
-            || api.commit_composition.is_none()
-            || api.clear_composition.is_none()
-            || api.select_candidate_on_current_page.is_none()
-            || api.highlight_candidate_on_current_page.is_none()
-            || api.change_page.is_none()
-            || api.get_option.is_none()
-            || api.set_option.is_none()
-            || api.get_context.is_none()
-            || api.free_context.is_none()
-            || api.get_status.is_none()
-            || api.free_status.is_none()
-            || api.get_commit.is_none()
-            || api.free_commit.is_none()
-        {
-            return None;
-        }
-        Some(Self {
-            api,
-            owner: None,
-            _not_send_sync: PhantomData,
+        Ok(Self {
+            runtime: Runtime::Owned(Box::new(EngineRuntime::prepare(traits, true)?)),
         })
     }
+}
 
-    pub(crate) fn api(&self) -> &RimeApi {
-        self.api
-    }
-
-    pub(crate) fn runtime(&self) -> Option<rime_api::RuntimeRef<'_>> {
-        if !self.running() {
-            return None;
+impl<'a> SessionEngine<'a> {
+    pub fn borrow(runtime: RuntimeRef<'a>) -> Self {
+        Self {
+            runtime: Runtime::Borrowed(runtime),
         }
-        // SAFETY: the runtime is live and native dispatch serializes all
-        // accesses and transitions.
-        Some(unsafe { rime_api::RuntimeRef::from_api(self.api) })
     }
 
-    pub(crate) fn running(&self) -> bool {
-        self.owner.as_ref().is_none_or(EngineRuntime::is_running)
+    #[inline]
+    pub(crate) fn runtime(&self) -> Option<RuntimeRef<'_>> {
+        match &self.runtime {
+            Runtime::Owned(owner) => owner.runtime_ref().ok(),
+            Runtime::Borrowed(runtime) => Some(*runtime),
+        }
     }
 
     pub(crate) fn start(&mut self) -> Result<MaintenanceOutcome> {
-        let owner = self.owner.as_mut().ok_or(Error::EngineNotRunning)?;
+        let Runtime::Owned(owner) = &mut self.runtime else {
+            return Err(Error::EngineNotRunning);
+        };
         owner.start();
         owner.maintenance_and_wait(false)
     }
 
     pub(crate) fn stop(&mut self) {
-        if let Some(owner) = self.owner.as_mut() {
+        if let Runtime::Owned(owner) = &mut self.runtime {
             owner.stop();
         }
     }
 
     pub(crate) fn take_notification(&self) -> Option<NotificationMessage> {
-        let owner = self.owner.as_ref()?;
+        let Runtime::Owned(owner) = &self.runtime else {
+            return None;
+        };
         let mut latest = None;
         let mut label = String::new();
         let mut option_name = String::new();
@@ -124,7 +88,6 @@ impl<'api> SessionEngine<'api> {
             latest = Some(event);
         }
         let event = latest?;
-        // C strings are copied from a native NUL-terminated notification.
         Some(NotificationMessage {
             kind: CString::new(event.kind).ok()?,
             value: CString::new(event.value).ok()?,
@@ -133,122 +96,113 @@ impl<'api> SessionEngine<'api> {
         })
     }
 
-    pub fn create(&self) -> RimeSessionId {
-        if !self.running() {
-            return 0;
-        }
-        // SAFETY: the runtime owner guarantees the lifetime and serialized access;
-        // required function slots were checked when constructing this adapter.
-        unsafe { self.api.create_session.unwrap()() }
+    pub fn create(&self) -> SessionId {
+        self.runtime()
+            .and_then(|runtime| runtime.create_session_id().ok())
+            .unwrap_or(0)
     }
 
-    pub fn find(&self, id: RimeSessionId) -> bool {
-        if !self.running() {
-            return false;
-        }
-        // SAFETY: the runtime owner guarantees the lifetime and serialized access;
-        // required function slots were checked when constructing this adapter.
-        unsafe { self.api.find_session.unwrap()(id) != 0 }
+    pub fn find(&self, id: SessionId) -> bool {
+        self.runtime()
+            .is_some_and(|runtime| runtime.find_session(id).unwrap_or(false))
     }
 
-    pub fn destroy(&self, id: RimeSessionId) -> bool {
-        if !self.running() {
-            return false;
-        }
-        // SAFETY: the runtime owner guarantees the lifetime and serialized access;
-        // required function slots were checked when constructing this adapter.
-        unsafe { self.api.destroy_session.unwrap()(id) != 0 }
+    pub fn destroy(&self, id: SessionId) -> bool {
+        self.runtime()
+            .is_some_and(|runtime| runtime.destroy_session(id).unwrap_or(false))
     }
 
-    pub fn commit(&self, id: RimeSessionId) -> bool {
-        if !self.running() {
-            return false;
-        }
-        // SAFETY: the runtime owner guarantees the lifetime and serialized access;
-        // required function slots were checked when constructing this adapter.
-        unsafe { self.api.commit_composition.unwrap()(id) != 0 }
+    pub fn commit(&self, id: SessionId) -> bool {
+        self.runtime()
+            .is_some_and(|runtime| runtime.commit_composition(id).unwrap_or(false))
     }
 
-    pub fn clear(&self, id: RimeSessionId) {
-        if !self.running() {
-            return;
+    pub fn clear(&self, id: SessionId) {
+        if let Some(runtime) = self.runtime() {
+            let _ = runtime.clear_composition(id);
         }
-        // SAFETY: the runtime owner guarantees the lifetime and serialized access;
-        // required function slots were checked when constructing this adapter.
-        unsafe { self.api.clear_composition.unwrap()(id) }
     }
 
-    pub fn select(&self, id: RimeSessionId, index: usize) -> bool {
-        if !self.running() {
-            return false;
-        }
-        // SAFETY: the runtime owner guarantees the lifetime and serialized access;
-        // required function slots were checked when constructing this adapter.
-        unsafe { self.api.select_candidate_on_current_page.unwrap()(id, index) != 0 }
+    pub fn select(&self, id: SessionId, index: usize) -> bool {
+        self.runtime().is_some_and(|runtime| {
+            runtime
+                .select_candidate_on_current_page(id, index)
+                .unwrap_or(false)
+        })
     }
 
-    pub fn highlight(&self, id: RimeSessionId, index: usize) -> bool {
-        if !self.running() {
-            return false;
-        }
-        // SAFETY: the runtime owner guarantees the lifetime and serialized access;
-        // required function slots were checked when constructing this adapter.
-        unsafe { self.api.highlight_candidate_on_current_page.unwrap()(id, index) != 0 }
+    pub fn highlight(&self, id: SessionId, index: usize) -> bool {
+        self.runtime().is_some_and(|runtime| {
+            runtime
+                .highlight_candidate_on_current_page(id, index)
+                .unwrap_or(false)
+        })
     }
 
-    pub fn change_page(&self, id: RimeSessionId, backward: bool) -> bool {
-        if !self.running() {
-            return false;
-        }
-        // SAFETY: the runtime owner guarantees the lifetime and serialized access;
-        // required function slots were checked when constructing this adapter.
-        unsafe { self.api.change_page.unwrap()(id, i32::from(backward)) != 0 }
+    pub fn change_page(&self, id: SessionId, backward: bool) -> bool {
+        let direction = if backward {
+            PageDirection::Previous
+        } else {
+            PageDirection::Next
+        };
+        self.runtime().is_some_and(|runtime| {
+            runtime
+                .move_highlight_by_page(id, direction)
+                .unwrap_or(false)
+        })
     }
 
-    pub fn option(&self, id: RimeSessionId, name: &CStr) -> bool {
-        if !self.running() {
-            return false;
-        }
-        // SAFETY: the runtime owner guarantees the lifetime and serialized access;
-        // required function slots were checked when constructing this adapter.
-        unsafe { self.api.get_option.unwrap()(id, name.as_ptr()) != 0 }
+    pub fn option(&self, id: SessionId, name: &CStr) -> bool {
+        self.runtime()
+            .is_some_and(|runtime| runtime.option_cstr(id, name).unwrap_or(false))
     }
 
-    pub fn set_option(&self, id: RimeSessionId, name: &CStr, enabled: bool) {
-        if !self.running() {
-            return;
+    pub fn set_option(&self, id: SessionId, name: &CStr, enabled: bool) {
+        if let Some(runtime) = self.runtime() {
+            let _ = runtime.set_option_cstr(id, name, enabled);
         }
-        // SAFETY: the runtime owner guarantees the lifetime and serialized access;
-        // required function slots were checked when constructing this adapter.
-        unsafe { self.api.set_option.unwrap()(id, name.as_ptr(), i32::from(enabled)) }
     }
 
     pub fn cleanup_stale_sessions(&self) {
-        if !self.running() {
-            return;
-        }
-        if let Some(cleanup) = self.api.cleanup_stale_sessions {
-            // SAFETY: optional slot checked; runtime access is serialized.
-            unsafe { cleanup() };
+        if let Some(runtime) = self.runtime() {
+            let _ = runtime.cleanup_stale_sessions();
         }
     }
 
-    /// Process a physical key, then preserve the legacy Vim escape behavior.
+    pub fn take_commit(&self, id: SessionId) -> Option<Commit<'_>> {
+        self.runtime()?.take_commit(id).ok().flatten()
+    }
+
+    pub fn status(&self, id: SessionId) -> Option<Status<'_>> {
+        self.runtime()?.status(id).ok().flatten()
+    }
+
+    pub fn context(&self, id: SessionId) -> Option<Context<'_>> {
+        self.runtime()?.context(id).ok().flatten()
+    }
+
+    /// Expand the IPC modifiers and preserve the legacy Vim escape behavior.
     /// A fallback option change never turns an unhandled key into a handled key.
-    pub fn process_key(&self, id: RimeSessionId, key: KeyEvent) -> bool {
-        if !self.running() {
+    pub fn process_key(&self, id: SessionId, key: KeyEvent) -> bool {
+        let Some(runtime) = self.runtime() else {
             return false;
-        }
-        // SAFETY: native slot validated and arguments are numeric values.
-        let handled = unsafe {
-            self.api.process_key.unwrap()(id, i32::from(key.code), key.rime_modifiers()) != 0
         };
+        let handled = matches!(
+            runtime.process_key(
+                id,
+                rime_api::KeyEvent {
+                    key_code: i32::from(key.code),
+                    modifiers: key.rime_modifiers(),
+                }
+            ),
+            Ok(KeyStatus::Accept)
+        );
         if !handled
             && key.exits_vim_insert_mode()
-            && self.option(id, c"vim_mode")
-            && !self.option(id, c"ascii_mode")
+            && runtime.option_cstr(id, c"vim_mode").unwrap_or(false)
+            && !runtime.option_cstr(id, c"ascii_mode").unwrap_or(false)
         {
-            self.set_option(id, c"ascii_mode", true);
+            let _ = runtime.set_option_cstr(id, c"ascii_mode", true);
         }
         handled
     }

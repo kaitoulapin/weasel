@@ -3,8 +3,8 @@
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::{ptr, slice};
 
-use librime_sys::{RimeConfig, RimeSessionId};
 use rime_api::Config;
+use rime_api::SessionId;
 
 use super::NativeEngine;
 type NativeConfig = Config<'static>;
@@ -38,7 +38,9 @@ pub unsafe extern "C" fn weasel_engine_config_open(
     config
         .ok()
         .flatten()
-        .map(|config| Box::into_raw(Box::new(config)))
+        // Erase the borrowed lifetime only here at the foreign ABI. The C++
+        // RAII handle must be released before its owning runtime stops.
+        .map(|config| Box::into_raw(Box::new(config)).cast::<NativeConfig>())
         .unwrap_or(ptr::null_mut())
 }
 
@@ -49,19 +51,6 @@ pub unsafe extern "C" fn weasel_engine_config_free(config: *mut NativeConfig) {
     if !config.is_null() {
         // SAFETY: the C++ RAII owner transfers ownership back exactly once.
         drop(unsafe { Box::from_raw(config) });
-    }
-}
-
-/// # Safety
-/// The returned pointer is a temporary read-only borrow for the existing
-/// native style resolver. It must not be freed, mutated, or retained.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn weasel_engine_config_raw(config: *const NativeConfig) -> *mut RimeConfig {
-    // SAFETY: the caller guarantees the borrow lifetime and read-only access.
-    unsafe {
-        config
-            .as_ref()
-            .map_or(ptr::null_mut(), |config| config.as_raw())
     }
 }
 
@@ -203,7 +192,7 @@ pub unsafe extern "C" fn weasel_engine_config_visit_entries(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_get_property(
     engine: *const NativeEngine,
-    id: RimeSessionId,
+    id: SessionId,
     name: *const c_char,
     buffer: *mut c_char,
     capacity: usize,
@@ -231,7 +220,7 @@ pub unsafe extern "C" fn weasel_engine_get_property(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_set_property(
     engine: *const NativeEngine,
-    id: RimeSessionId,
+    id: SessionId,
     name: *const c_char,
     value: *const c_char,
 ) {

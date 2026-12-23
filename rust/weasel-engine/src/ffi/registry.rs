@@ -1,6 +1,6 @@
 //! Synchronous C ABI for the native window adapter's independent session registry.
 use crate::registry::{IpcId, SessionRegistry};
-use librime_sys::RimeSessionId;
+use rime_api::SessionId;
 use std::ffi::{CStr, c_char, c_int};
 
 use super::NativeEngine;
@@ -45,7 +45,7 @@ pub unsafe extern "C" fn weasel_sessions_create(
 pub unsafe extern "C" fn weasel_sessions_lookup(
     registry: *const SessionRegistry,
     id: IpcId,
-) -> RimeSessionId {
+) -> SessionId {
     // SAFETY: native dispatch serializes access to this independent owner.
     let Some(registry) = (unsafe { registry.as_ref() }) else {
         return 0;

@@ -3,15 +3,15 @@
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr;
 
-use librime_sys::RimeSessionId;
+use rime_api::SessionId;
 
-use crate::{CandidateLabel, Context, NativeText};
+use rime_api::{Context, SnapshotText};
 
 use super::NativeEngine;
 type Visitor<T> = unsafe extern "C" fn(*mut c_void, *const T);
 
-fn c_str(value: Option<NativeText<'_>>) -> *const c_char {
-    value.map_or(ptr::null(), NativeText::as_ptr)
+fn c_str(value: Option<SnapshotText<'_>>) -> *const c_char {
+    value.map_or(ptr::null(), SnapshotText::as_ptr)
 }
 
 #[repr(C)]
@@ -58,7 +58,7 @@ pub struct CandidateView {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_visit_commit(
     engine: *const NativeEngine,
-    id: RimeSessionId,
+    id: SessionId,
     user: *mut c_void,
     visitor: Option<Visitor<CommitView>>,
 ) -> c_int {
@@ -70,7 +70,7 @@ pub unsafe extern "C" fn weasel_engine_visit_commit(
         return 0;
     };
     let view = CommitView {
-        text: c_str(commit.text()),
+        text: c_str(commit.text_view()),
     };
     // SAFETY: commit owns the string and both it and view outlive the callback.
     unsafe { visit(user, &view) };
@@ -83,7 +83,7 @@ pub unsafe extern "C" fn weasel_engine_visit_commit(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_visit_status(
     engine: *const NativeEngine,
-    id: RimeSessionId,
+    id: SessionId,
     user: *mut c_void,
     visitor: Option<Visitor<StatusView>>,
 ) -> c_int {
@@ -95,15 +95,15 @@ pub unsafe extern "C" fn weasel_engine_visit_status(
         return 0;
     };
     let view = StatusView {
-        schema_id: c_str(status.schema_id()),
-        schema_name: c_str(status.schema_name()),
-        ascii_mode: status.ascii_mode().into(),
-        composing: status.composing().into(),
-        disabled: status.disabled().into(),
-        full_shape: status.full_shape().into(),
-        simplified: status.simplified().into(),
-        traditional: status.traditional().into(),
-        ascii_punct: status.ascii_punct().into(),
+        schema_id: c_str(status.schema_id_view()),
+        schema_name: c_str(status.schema_name_view()),
+        ascii_mode: status.is_ascii_mode.into(),
+        composing: status.is_composing.into(),
+        disabled: status.is_disabled.into(),
+        full_shape: status.is_full_shape.into(),
+        simplified: status.is_simplified.into(),
+        traditional: status.is_traditional.into(),
+        ascii_punct: status.is_ascii_punct.into(),
     };
     // SAFETY: status owns all strings until the visitor returns.
     unsafe { visit(user, &view) };
@@ -116,7 +116,7 @@ pub unsafe extern "C" fn weasel_engine_visit_status(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_visit_context(
     engine: *const NativeEngine,
-    id: RimeSessionId,
+    id: SessionId,
     user: *mut c_void,
     visitor: Option<Visitor<ContextView>>,
 ) -> c_int {
@@ -127,8 +127,8 @@ pub unsafe extern "C" fn weasel_engine_visit_context(
     let Some(context) = engine.context(id) else {
         return 0;
     };
-    let composition = context.composition();
-    let menu = context.menu();
+    let composition = context.composition_view();
+    let menu = context.menu_info();
     let view = ContextView {
         preedit: c_str(composition.preedit),
         commit_preview: c_str(context.commit_preview()),
@@ -168,12 +168,20 @@ pub unsafe extern "C" fn weasel_engine_candidate_at(
     let Some(context) = (unsafe { view.snapshot.cast::<Context<'_>>().as_ref() }) else {
         return 0;
     };
-    let Some(candidate) = context.candidate(index) else {
+    let Some(candidate) = context.candidate_at(index) else {
         return 0;
     };
+    // Weasel's legacy wire fallback is a single selection-key byte
+    // promoted as native char, or the numbered default label.
     let (label, label_unit) = match candidate.label {
-        CandidateLabel::Text(label) => (label.as_ptr(), 0),
-        CandidateLabel::Unit(unit) => (ptr::null(), unit),
+        Some(label) => (label.as_ptr(), 0),
+        None => (
+            ptr::null(),
+            candidate.selection_key.map_or_else(
+                || u16::from(b'0') + ((index + 1) % 10) as u16,
+                |byte| (byte as c_char) as u16,
+            ),
+        ),
     };
     // SAFETY: caller provides writable output; borrowed strings remain in Context.
     unsafe {
