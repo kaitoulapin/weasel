@@ -60,49 +60,42 @@ void RimeWithWeaselHandler::_UpdateUI(WeaselSessionId ipc_id) {
 }
 
 bool RimeWithWeaselHandler::_ShowMessage(Context& ctx, Status& status) {
-  std::string message_type, message_value, message_label, option_name;
-  if (!engine::WithNotification(
-          m_engine.get(),
-          [&](const WeaselNotificationView& notification) {
-            message_type = notification.kind;
-            message_value = notification.value;
-            message_label = notification.label;
-            option_name = notification.option_name;
-          }) ||
-      message_type.empty() || message_value.empty())
-    return m_ui->IsCountingDown();
-  // show as auxiliary string
-  std::wstring& tips(ctx.aux.str);
-  bool show_icon = false;
-  if (message_type == "deploy") {
-    if (message_value == "start")
-      tips = m_deploy_start;
-    else if (message_value == "success")
-      tips = m_deploy_success;
-    else if (message_value == "failure")
-      tips = m_deploy_failure;
-  } else if (message_type == "schema") {
-    tips = /*L"【" + */ status.schema_name /* + L"】"*/;
-  } else if (message_type == "option") {
-    status.type = SCHEMA;
-    if (message_value == "!ascii_mode") {
-      show_icon = true;
-    } else if (message_value == "ascii_mode") {
-      show_icon = true;
-    } else
-      tips = u8tow(message_label);
-
-    if (message_value == "full_shape" || message_value == "!full_shape")
-      status.type = FULL_SHAPE;
-  }
-  auto counter = m_ui->IsCountingDown();
-  if (!show_icon && counter)
-    return counter;
-  auto foption = m_show_notifications.find(option_name);
-  auto falways = m_show_notifications.find("always");
-  if ((!m_adding_session && (foption != m_show_notifications.end() ||
-                             falways != m_show_notifications.end())) ||
-      message_type == "deploy") {
+  int show = 0;
+  const auto counter = m_ui->IsCountingDown();
+  engine::WithNotification(
+      m_engine.get(), [&](const WeaselNotificationView& notification) {
+        const auto notice = weasel_policy_notice(
+            m_policy.get(), notification.kind, notification.value,
+            notification.option_name, m_adding_session, counter, &show);
+        switch (notice) {
+          case WeaselNotice::DeployStart:
+            ctx.aux.str = m_deploy_start;
+            break;
+          case WeaselNotice::DeploySuccess:
+            ctx.aux.str = m_deploy_success;
+            break;
+          case WeaselNotice::DeployFailure:
+            ctx.aux.str = m_deploy_failure;
+            break;
+          case WeaselNotice::Schema:
+            ctx.aux.str = status.schema_name;
+            break;
+          case WeaselNotice::Option:
+            status.type = SCHEMA;
+            ctx.aux.str = u8tow(notification.label);
+            break;
+          case WeaselNotice::Ascii:
+            status.type = SCHEMA;
+            break;
+          case WeaselNotice::FullShape:
+            status.type = FULL_SHAPE;
+            ctx.aux.str = u8tow(notification.label);
+            break;
+          case WeaselNotice::None:
+            break;
+        }
+      });
+  if (show) {
     m_ui->Update(ctx, status);
     // For icon-only notifications, status/context may be unchanged and Update()
     // can early-return; force a refresh before showing timeout tip.
@@ -143,8 +136,7 @@ void RimeWithWeaselHandler::_GetStatus(Status& stat,
             // refresh icon after schema changed
             _RefreshTrayIcon(session_id);
             m_ui->style() = session_style;
-            if (m_show_notifications.find("schema") !=
-                    m_show_notifications.end() &&
+            if (weasel_policy_schema_notice(m_policy.get()) &&
                 m_show_notifications_time > 0) {
               ctx.aux.str = stat.schema_name;
               m_ui->Update(ctx, stat);

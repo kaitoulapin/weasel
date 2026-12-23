@@ -120,101 +120,19 @@ void RimeWithWeaselHandler::_LoadSchemaSpecificSettings(
 
 void RimeWithWeaselHandler::_LoadAppInlinePreeditSet(WeaselSessionId ipc_id,
                                                      bool ignore_app_name) {
-  auto& session_style = get_session_style(ipc_id);
-  RimeSessionId session_id = to_session_id(ipc_id);
-  char _app_name[50] = {};
-  weasel_engine_get_property(m_engine.get(), session_id, "client_app",
-                             _app_name, sizeof(_app_name) - 1);
-  std::string app_name(_app_name);
-  if (!ignore_app_name && m_last_app_name == app_name)
-    return;
-  m_last_app_name = app_name;
-  bool inline_preedit = session_style.inline_preedit;
-  bool found = false;
-  if (!app_name.empty()) {
-    auto it = m_app_options.find(app_name);
-    if (it != m_app_options.end()) {
-      AppOptions& options(m_app_options[it->first]);
-      for (const auto& pair : options) {
-        if (pair.first == "inline_preedit") {
-          weasel_engine_set_option(m_engine.get(), session_id,
-                                   pair.first.c_str(), Bool(pair.second));
-          session_style.inline_preedit = Bool(pair.second);
-          found = true;
-          break;
-        }
-      }
-    }
-  }
-  if (!found) {
-    session_style.inline_preedit = m_base_style.inline_preedit;
-    // load from schema.
-    engine::WithStatus(
-        m_engine.get(), session_id, [&](const WeaselStatusView& status) {
-          std::string schema_id = status.schema_id ? status.schema_id : "";
-          auto config = engine::OpenSchema(m_engine.get(), schema_id.c_str());
-          if (config) {
-            Bool value = False;
-            if (weasel_engine_config_bool(config.get(), "style/inline_preedit",
-                                          &value)) {
-              session_style.inline_preedit = value;
-            }
-            config.reset();
-          }
-        });
-  }
-  if (session_style.inline_preedit != inline_preedit)
+  auto& style = get_session_style(ipc_id);
+  const int value = weasel_policy_inline(m_policy.get(), m_engine.get(),
+                                         to_session_id(ipc_id), ignore_app_name,
+                                         m_base_style.inline_preedit);
+  if (value >= 0 && style.inline_preedit != !!value) {
+    style.inline_preedit = !!value;
     _UpdateInlinePreeditStatus(ipc_id);
-}
-
-// Read paths through the Rust-owned configuration. Each iterator is released
-// before any nested lookup is made by the callback.
-static void ForEachRimeMap(
-    const WeaselConfig* config,
-    const std::string& path,
-    const std::function<void(const char* key, const char* child_path)>& cb) {
-  engine::ForEachEntry(config, path.c_str(), false, cb);
-}
-
-static void ForEachRimeList(
-    const WeaselConfig* config,
-    const std::string& path,
-    const std::function<void(const char* item_path)>& cb) {
-  engine::ForEachEntry(
-      config, path.c_str(), true,
-      [&](const char*, const char* item_path) { cb(item_path); });
+  }
 }
 
 void RimeWithWeaselHandler::_UpdateShowNotifications(const WeaselConfig* config,
                                                      bool initialize) {
-  Bool show_notifications = true;
-  if (initialize)
-    m_show_notifications_base.clear();
-  m_show_notifications.clear();
-
-  if (weasel_engine_config_bool(config, "show_notifications",
-                                &show_notifications)) {
-    // config read as bool, for global all on or off
-    if (show_notifications)
-      m_show_notifications["always"] = true;
-    if (initialize)
-      m_show_notifications_base = m_show_notifications;
-  } else {
-    // read as list using helper
-    ForEachRimeList(config, "show_notifications", [&](const char* item_path) {
-      char buffer[256] = {0};
-      if (weasel_engine_config_string(config, item_path, buffer, 256))
-        m_show_notifications[std::string(buffer)] = true;
-    });
-    if (initialize)
-      m_show_notifications_base = m_show_notifications;
-    if (m_show_notifications.empty()) {
-      // not configured, or incorrect type
-      if (initialize)
-        m_show_notifications_base["always"] = true;
-      m_show_notifications = m_show_notifications_base;
-    }
-  }
+  weasel_policy_load_notifications(m_policy.get(), config, initialize);
 }
 
 bool LoadWeaselUIStyleColors(RimeConfig* config,
@@ -234,32 +152,11 @@ void RimeWithWeaselHandler::_UpdateUIStyle(const WeaselConfig* config,
   LoadWeaselUIStyle(weasel_engine_config_raw(config), ui->style(), initialize);
 }
 
-void RimeWithWeaselHandler::_LoadAppOptions(const WeaselConfig* config,
-                                            AppOptionsByAppName& app_options) {
-  app_options.clear();
-  ForEachRimeMap(
-      config, "app_options", [&](const char* app_key, const char* app_path) {
-        AppOptions& options(app_options[app_key]);
-        ForEachRimeMap(
-            config, app_path, [&](const char* opt_key, const char* opt_path) {
-              Bool value = False;
-              if (weasel_engine_config_bool(config, opt_path, &value)) {
-                options[opt_key] = !!value;
-              }
-            });
-      });
-}
-
 void RimeWithWeaselHandler::_UpdateInlinePreeditStatus(WeaselSessionId ipc_id) {
   if (!m_ui)
     return;
   auto& session_style = get_session_style(ipc_id);
   RimeSessionId session_id = to_session_id(ipc_id);
-  // set inline_preedit option
-  bool inline_preedit = session_style.inline_preedit;
-  weasel_engine_set_option(m_engine.get(), session_id, "inline_preedit",
-                           Bool(inline_preedit));
-  // show soft cursor on weasel panel but not inline
-  weasel_engine_set_option(m_engine.get(), session_id, "soft_cursor",
-                           Bool(!inline_preedit));
+  weasel_policy_set_inline(m_engine.get(), session_id,
+                           session_style.inline_preedit);
 }

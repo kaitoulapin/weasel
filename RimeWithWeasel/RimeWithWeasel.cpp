@@ -30,9 +30,7 @@ RimeWithWeaselHandler::RimeWithWeaselHandler(UI* ui)
 }
 
 RimeWithWeaselHandler::~RimeWithWeaselHandler() {
-  m_show_notifications.clear();
   clear_sessions();
-  m_app_options.clear();
 }
 
 void RimeWithWeaselHandler::_RefreshTrayIcon(RimeSessionId session_id) {
@@ -105,7 +103,7 @@ void RimeWithWeaselHandler::Initialize() {
     if (!weasel_engine_config_int(config.get(), "show_notifications_time",
                                   &m_show_notifications_time))
       m_show_notifications_time = 1200;
-    _LoadAppOptions(config.get(), m_app_options);
+    weasel_policy_load_apps(m_policy.get(), config.get());
     config.reset();
   }
   m_last_schema_id.clear();

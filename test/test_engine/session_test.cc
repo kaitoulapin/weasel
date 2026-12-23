@@ -4,6 +4,7 @@
 #include <weasel_engine.h>
 #include <weasel_engine_snapshot.h>
 #include <weasel_engine_config.h>
+#include <weasel_engine_policy.h>
 #include <weasel_engine_runtime.h>
 #include <weasel_session_registry.h>
 #include <KeyEvent.h>
@@ -208,6 +209,11 @@ fixture:
     alpha: true
     beta: false
   items: [one, two]
+app_options:
+  EXAMPLE.EXE:
+    ascii_mode: true
+    inline_preedit: false
+show_notifications: [ascii_mode, schema]
 ascii_composer:
   switch_key:
     Shift_L: noop
@@ -231,6 +237,9 @@ speller:
 translator:
   dictionary: fixture
   enable_user_dict: false
+style:
+  inline_preedit: true
+show_notifications: false
 menu:
   page_size: 3
 )yaml";
@@ -544,6 +553,56 @@ TEST_F(EngineParity, ConfigAndPropertyParity) {
                 std::string_view(actual, sizeof(actual)));
     }
   }
+}
+
+TEST_F(EngineParity, ApplicationPolicyAndNotificationConfig) {
+  std::unique_ptr<WeaselEnginePolicy, decltype(&weasel_policy_free)> policy(
+      weasel_policy_new(), weasel_policy_free);
+  auto config = weasel::engine::OpenConfig(engine.get(), "default");
+  ASSERT_NE(config, nullptr);
+  weasel_policy_load_apps(policy.get(), config.get());
+  weasel_policy_load_notifications(policy.get(), config.get(), true);
+  int show = 0;
+  EXPECT_TRUE(weasel_policy_schema_notice(policy.get()));
+  EXPECT_EQ(weasel_policy_notice(policy.get(), "option", "!ascii_mode",
+                                 "ascii_mode", false, true, &show),
+            WeaselNotice::Ascii);
+  EXPECT_TRUE(show);
+  EXPECT_EQ(weasel_policy_notice(policy.get(), "option", "full_shape",
+                                 "full_shape", false, false, &show),
+            WeaselNotice::FullShape);
+  EXPECT_FALSE(show);
+
+  // Client setup applies general options, then the initial base inline mode.
+  weasel_policy_configure_client(policy.get(), engine.get(), migrated,
+                                 "example.exe", true);
+  EXPECT_TRUE(api->get_option(migrated, "ascii_mode"));
+  EXPECT_TRUE(api->get_option(migrated, "inline_preedit"));
+  EXPECT_FALSE(api->get_option(migrated, "soft_cursor"));
+  // An app override wins over the schema and base.
+  EXPECT_EQ(
+      weasel_policy_inline(policy.get(), engine.get(), migrated, true, true),
+      0);
+  EXPECT_FALSE(api->get_option(migrated, "inline_preedit"));
+  weasel_policy_set_inline(engine.get(), migrated, false);
+  EXPECT_TRUE(api->get_option(migrated, "soft_cursor"));
+  EXPECT_EQ(
+      weasel_policy_inline(policy.get(), engine.get(), migrated, false, true),
+      -1);
+  api->set_property(migrated, "client_app", "unconfigured.exe");
+  EXPECT_EQ(
+      weasel_policy_inline(policy.get(), engine.get(), migrated, false, false),
+      1);
+  auto schema = weasel::engine::OpenSchema(engine.get(), "fixture");
+  ASSERT_NE(schema, nullptr);
+  weasel_policy_load_notifications(policy.get(), schema.get(), false);
+  EXPECT_FALSE(weasel_policy_schema_notice(policy.get()));
+  weasel_policy_notice(policy.get(), "option", "ascii_mode", "ascii_mode",
+                       false, false, &show);
+  EXPECT_FALSE(show);
+  weasel_policy_notice(policy.get(), "deploy", "success", "", true, false,
+                       &show);
+  EXPECT_TRUE(show);
 }
 
 TEST_F(EngineParity, PropertyLookupBenchmark) {

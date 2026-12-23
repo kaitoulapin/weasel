@@ -198,30 +198,9 @@ void RimeWithWeaselHandler::_ReadClientInfo(WeaselSessionId ipc_id,
       app_name = wtou8(lwr.substr(kClientAppKey.length()));
     }
   }
-  auto& session_style = get_session_style(ipc_id);
-  RimeSessionId session_id = to_session_id(ipc_id);
-  // set app specific options
-  if (!app_name.empty()) {
-    weasel_engine_set_property(m_engine.get(), session_id, "client_app",
-                               app_name.c_str());
-
-    auto it = m_app_options.find(app_name);
-    if (it != m_app_options.end()) {
-      AppOptions& options(m_app_options[it->first]);
-      for (const auto& pair : options) {
-        DLOG(INFO) << "set app option: " << pair.first << " = " << pair.second;
-        weasel_engine_set_option(m_engine.get(), session_id, pair.first.c_str(),
-                                 Bool(pair.second));
-      }
-    }
-  }
-  // inline preedit
-  bool inline_preedit = session_style.inline_preedit;
-  weasel_engine_set_option(m_engine.get(), session_id, "inline_preedit",
-                           Bool(inline_preedit));
-  // show soft cursor on weasel panel but not inline
-  weasel_engine_set_option(m_engine.get(), session_id, "soft_cursor",
-                           Bool(!inline_preedit));
+  weasel_policy_configure_client(m_policy.get(), m_engine.get(),
+                                 to_session_id(ipc_id), app_name.c_str(),
+                                 get_session_style(ipc_id).inline_preedit);
 }
 
 void RimeWithWeaselHandler::SetOption(WeaselSessionId ipc_id,

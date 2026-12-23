@@ -1,5 +1,6 @@
 //! Native ABI boundary. All C-facing ownership and pointer checks live here.
 mod config;
+mod policy;
 mod registry;
 mod runtime;
 mod session;

@@ -6,25 +6,11 @@
 #include <memory>
 #include <weasel_engine.h>
 #include <weasel_engine_config.h>
+#include <weasel_engine_policy.h>
 #include <weasel_engine_runtime.h>
 #include <weasel_session_registry.h>
 
 #include <rime_api.h>
-
-struct CaseInsensitiveCompare {
-  bool operator()(const std::string& str1, const std::string& str2) const {
-    std::string str1Lower, str2Lower;
-    std::transform(str1.begin(), str1.end(), std::back_inserter(str1Lower),
-                   [](char c) { return std::tolower(c); });
-    std::transform(str2.begin(), str2.end(), std::back_inserter(str2Lower),
-                   [](char c) { return std::tolower(c); });
-    return str1Lower < str2Lower;
-  }
-};
-
-typedef std::map<std::string, bool> AppOptions;
-typedef std::map<std::string, AppOptions, CaseInsensitiveCompare>
-    AppOptionsByAppName;
 
 typedef DWORD WeaselSessionId;
 
@@ -109,21 +95,18 @@ class RimeWithWeaselHandler : public weasel::RequestHandler {
   static bool _UpdateUIStyleColor(const WeaselConfig*,
                                   weasel::UIStyle&,
                                   const std::string& color = std::string());
-  static void _LoadAppOptions(const WeaselConfig*, AppOptionsByAppName&);
 
   std::unique_ptr<WeaselEngine, decltype(&weasel_engine_free)> m_engine{
       nullptr, weasel_engine_free};
   std::unique_ptr<WeaselSessionRegistry, decltype(&weasel_sessions_free)>
       m_sessions{weasel_sessions_new(GetCurrentProcessId()),
                  weasel_sessions_free};
-  AppOptionsByAppName m_app_options;
+  std::unique_ptr<WeaselEnginePolicy, decltype(&weasel_policy_free)> m_policy{
+      weasel_policy_new(), weasel_policy_free};
   weasel::UI* m_ui;  // reference
   bool m_disabled;
   std::string m_last_schema_id;
-  std::string m_last_app_name;
   weasel::UIStyle m_base_style;
-  std::map<std::string, bool> m_show_notifications;
-  std::map<std::string, bool> m_show_notifications_base;
   std::function<void(bool)> _UpdateUICallback;
 
   // Windows-only presentation, keyed by the Rust registry's IPC IDs.

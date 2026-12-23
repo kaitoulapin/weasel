@@ -3,6 +3,7 @@
 
 mod ffi;
 mod key;
+mod policy;
 mod registry;
 mod session;
 mod snapshot;
