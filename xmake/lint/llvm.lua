@@ -1,5 +1,7 @@
 -- One host toolchain for formatting, checking and module-aware analysis.
 import("core.package.package", {alias = "core_package"})
+import("core.base.task")
+import("private.action.require.impl.repository")
 import("private.action.require.impl.install_packages")
 
 function version()
@@ -25,6 +27,11 @@ function bindir()
   end
   local bin = installed()
   if not bin then
+    -- A fresh CI runner has no global Xmake package repository yet.
+    -- Match the bootstrap performed by xmake require before installing.
+    if not repository.pulled() then
+      task.run("repo", {update = true})
+    end
     local require = "llvm " .. version()
     install_packages({require}, {requires_extra = {[require] = {system = false, host = true}}})
     bin = installed()
