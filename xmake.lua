@@ -33,7 +33,7 @@ if has_config("tests") then
   }})
 end
 
-includes("xmake/packages.lua", "xmake/version/sync-version.lua", "xmake/install/installer.lua", "xmake/install/portable.lua", "xmake/lint/format.lua", "xmake/packages/plum.lua")
+includes("xmake/packages.lua", "xmake/version/sync-version.lua", "xmake/install/installer.lua", "xmake/install/portable.lua", "xmake/lint/format.lua", "xmake/lint/tidy.lua", "xmake/packages/plum.lua")
 -- Keep MSVC-specific inline elimination explicit; the remaining switches
 -- come from Xmake policies or compiler defaults.
 add_cxflags("/Zc:inline")

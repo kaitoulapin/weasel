@@ -12,7 +12,7 @@ submodules or manually staged librime SDK are required.
   matching Rust target (`i686-pc-windows-msvc` or `aarch64-pc-windows-msvc`) and
   MSVC components. ATL and MFC are not required. The native SDK target is Windows 10 1903
   (WINVER/_WIN32_WINNT 0x0A00, NTDDI_WIN10_19H1).
-- Inno Setup 7 (automatically downloaded for packaging if unavailable) and clang-format 18/rustfmt (only for formatting).
+- Inno Setup 7 (automatically downloaded for packaging if unavailable) and rustfmt (only for formatting). Xmake provisions the pinned LLVM toolchain for formatting and analysis on demand.
 
 Xmake downloads WIL, the librime SDK and WinSparkle; Cargo downloads the published
 `rime-api-xbuild` crate. Boost.Serialization is used only by optional native
@@ -64,6 +64,30 @@ The isolated IPC response and lifecycle tests are enabled in Debug mode; run
 `xmake test TestResponseParser/native` after configuring with `-m debug`.
 The live installed-server IPC test remains manual and is not registered with
 `xmake test`.
+
+## C++ static analysis
+
+The root `.clang-tidy` follows the [C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines),
+including the snake_case naming recommendation (NL.10) and uppercase macros
+(NL.9). Diagnostics are advisory during the native migration; formatting remains
+checked separately by `xmake lint`. Do not automatically rename Windows COM
+overrides, external ABI symbols or generated identifiers.
+
+Formatting and analysis share the Xmake-managed LLVM 23.1.4 toolchain. It is
+installed on demand, reused across commands, and not required for normal builds.
+
+```powershell
+xmake format
+xmake tidy
+xmake tidy RimeWithWeasel
+xmake tidy -f weasel_common/geometry.ccm weasel_common
+```
+
+The task uses Xmake's built-in `clang.tidy` checker with a separate Clang
+configuration, compilation database and PCM files under `build/clang-tidy/`.
+The normal MSVC configuration and artifacts remain independent. MSVC IFC files
+cannot be consumed by Clang-Tidy. Defaults to the modernized `weasel_common`
+archive; additional native static targets can be named explicitly.
 
 ## Build script layout
 

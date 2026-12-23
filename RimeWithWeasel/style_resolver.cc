@@ -153,7 +153,7 @@ std::uint8_t ReadBool(void* context,
   return 1;
 }
 
-constexpr std::wstring weasel::UIStyle::*kTextFields[] = {
+constexpr std::wstring weasel::UIStyle::* kTextFields[] = {
     &weasel::UIStyle::font_face,         &weasel::UIStyle::label_font_face,
     &weasel::UIStyle::comment_font_face, &weasel::UIStyle::label_text_format,
     &weasel::UIStyle::mark_text,

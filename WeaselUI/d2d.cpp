@@ -33,8 +33,8 @@ bool IsLoaderLockHeld() {
       GetModuleHandleW(L"ntdll.dll"), "RtlIsCriticalSectionLockedByThread"));
   if (!isLocked)
     return true;
-    // PEB::LoaderLock is not exposed by the SDK; these offsets match the
-    // Windows x86 and 64-bit (x64/ARM64) PEB layouts checked by DXGI.
+  // PEB::LoaderLock is not exposed by the SDK; these offsets match the
+  // Windows x86 and 64-bit (x64/ARM64) PEB layouts checked by DXGI.
 #ifdef _WIN64
   constexpr size_t loaderLockOffset = 0x110;
 #else
