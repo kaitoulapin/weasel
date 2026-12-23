@@ -4,32 +4,53 @@
 mod lifecycle;
 pub(super) use lifecycle::SessionRollback;
 
-use std::{ffi::c_int, io};
+use std::{ffi::c_int, io, ptr::NonNull};
 
 use weasel_engine::{
-    EnginePolicy, KeyEvent, Presentation, SessionCommand, SessionEngine, SessionRegistry,
-    dispatch_session,
+    EnginePolicy, KeyEvent, NativeEffects, PageDirection, Presentation, SessionCommand,
+    SessionEngine, SessionRegistry, dispatch_session,
 };
 use weasel_ipc::server::ReplyWriter;
 
-use super::{NativeEffect, NativeHost, NativeRequest};
+use super::{EngineView, NativeEffect, NativeHost, NativeRequest};
 use crate::dispatch::{Invocation, Operation, Outcome};
+
+/// Validated pointers to the four stable runtime owners. The native ABI keeps
+/// its opaque view; the Rust request handler never interprets null pointers
+/// or casts them again.
+pub(super) struct EngineBinding {
+    engine: NonNull<SessionEngine>,
+    registry: NonNull<SessionRegistry>,
+    policy: NonNull<EnginePolicy>,
+    presentation: NonNull<Presentation>,
+}
+
+impl EngineBinding {
+    pub(super) fn from_view(view: EngineView) -> Option<Self> {
+        Some(Self {
+            engine: NonNull::new(view.engine.cast())?,
+            registry: NonNull::new(view.registry.cast())?,
+            policy: NonNull::new(view.policy.cast())?,
+            presentation: NonNull::new(view.presentation.cast())?,
+        })
+    }
+}
 
 impl NativeHost {
     fn engine(&self) -> *mut SessionEngine {
-        self.view.engine.cast()
+        self.binding.engine.as_ptr()
     }
 
     fn registry(&self) -> *mut SessionRegistry {
-        self.view.registry.cast()
+        self.binding.registry.as_ptr()
     }
 
     fn policy(&self) -> *mut EnginePolicy {
-        self.view.policy.cast()
+        self.binding.policy.as_ptr()
     }
 
     fn presentation(&self) -> *mut Presentation {
-        self.view.presentation.cast()
+        self.binding.presentation.as_ptr()
     }
 
     // Only called with a validated nonempty binding, under the dispatch
@@ -65,16 +86,20 @@ impl NativeHost {
             Op::ClearComposition => SessionCommand::Clear,
             Op::SelectCandidate => SessionCommand::Select(invocation.parameter as usize),
             Op::HighlightCandidate => SessionCommand::Highlight(invocation.parameter as usize),
-            Op::ChangePage => SessionCommand::Page(invocation.parameter != 0),
+            Op::ChangePage => SessionCommand::Page(if invocation.parameter != 0 {
+                PageDirection::Previous
+            } else {
+                PageDirection::Next
+            }),
             Op::FocusIn => SessionCommand::FocusIn,
             Op::FocusOut => SessionCommand::FocusOut,
             Op::InputPosition => SessionCommand::Position,
             Op::TrayCommand => {
                 // Native OnCommand interprets LOWORD(wParam), even on x64.
                 let menu = invocation.parameter & 0xffff;
-                let enabled = if menu == self.options.ascii_enable {
+                let enabled = if menu == self.options.ascii_enable.get() {
                     true
-                } else if menu == self.options.ascii_disable {
+                } else if menu == self.options.ascii_disable.get() {
                     false
                 } else {
                     // Opening windows/folders, updating, etc. are native
@@ -101,10 +126,10 @@ impl NativeHost {
         // Hiding/moving the native window precedes engine dispatch, even
         // when maintenance disables the requested session operation.
         match invocation.operation {
-            Op::EndSession | Op::FocusOut => self.ui_effect(self.callbacks.ui.hide_candidates)?,
+            Op::EndSession | Op::FocusOut => self.ui_effect(self.ui.hide_candidates)?,
             Op::InputPosition => {
                 let request = NativeRequest::new(invocation, &[], reply);
-                let callback = self.callbacks.ui.move_candidates.expect("validated UI");
+                let callback = self.ui.move_candidates;
                 let mut unused = 0;
                 // SAFETY: no engine references exist, and the callback owns
                 // only a scoped request and writable return word.
@@ -151,8 +176,7 @@ impl NativeHost {
         }
     }
 
-    fn ui_effect(&self, callback: Option<NativeEffect>) -> io::Result<()> {
-        let callback = callback.expect("validated UI");
+    fn ui_effect(&self, callback: NativeEffect) -> io::Result<()> {
         // SAFETY: no engine borrow escapes; the native context is live.
         Self::require_ok(unsafe { callback(self.context) })
     }
@@ -161,19 +185,25 @@ impl NativeHost {
         &self,
         invocation: Invocation,
         target: u32,
-        effects: u32,
+        effects: NativeEffects,
         handled: bool,
         reply: &mut ReplyWriter<'_>,
     ) -> io::Result<()> {
-        if effects == 0 && self.options.trace_requests == 0 {
+        if effects.is_empty() && !self.options.trace_requests {
             return Ok(());
         }
-        let callback = self.callbacks.ui.session_effects.expect("validated UI");
+        let callback = self.ui.session_effects;
         let request = NativeRequest::new(invocation, &[], reply);
         // SAFETY: native presentation may use the existing FFI for temporary
         // engine snapshots; no Rust references into the state are held.
         Self::require_ok(unsafe {
-            callback(self.context, &request, target, effects, handled.into())
+            callback(
+                self.context,
+                &request,
+                target,
+                effects.bits(),
+                handled.into(),
+            )
         })
     }
 }

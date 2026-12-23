@@ -9,10 +9,15 @@ use crate::key::KeyEvent;
 use crate::registry::{IpcId, SessionRegistry};
 use crate::service::ServiceState;
 
-pub(crate) const RESPOND: u32 = 1;
-pub const REFRESH: u32 = 2;
-pub(crate) const ACTIVATE: u32 = 4;
-pub const ERASE_STYLE: u32 = 8;
+bitflags::bitflags! {
+    /// Only effects sent to the C++ renderer. Rust activation is not a native bit.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NativeEffects: u32 {
+        const RESPOND = 1;
+        const REFRESH = 2;
+        const ERASE_STYLE = 8;
+    }
+}
 
 pub enum Command<'a> {
     Find,
@@ -22,7 +27,7 @@ pub enum Command<'a> {
     Clear,
     Select(usize),
     Highlight(usize),
-    Page(bool),
+    Page(rime_api::PageDirection),
     FocusIn,
     FocusOut,
     Position,
@@ -32,7 +37,8 @@ pub enum Command<'a> {
 #[derive(Default, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub(crate) target: IpcId,
-    pub(crate) effects: u32,
+    effects: NativeEffects,
+    activate_after_effects: bool,
     pub(crate) handled: bool,
 }
 
@@ -46,14 +52,14 @@ impl Plan {
     }
 
     /// Native presentation effects, without the Rust-owned activation step.
-    pub fn native_effects(&self) -> u32 {
-        self.effects & !ACTIVATE
+    pub fn native_effects(&self) -> NativeEffects {
+        self.effects
     }
 
     /// Activation must follow the response and native UI refresh, not precede
     /// them. This takes a fresh, exclusive borrow after those effects complete.
     pub fn finish_activation(&self, registry: &mut SessionRegistry) {
-        if self.effects & ACTIVATE != 0 {
+        if self.activate_after_effects {
             registry.set_active(self.target);
         }
     }
@@ -87,32 +93,38 @@ pub fn dispatch(
         }
         Command::Remove => {
             registry.remove(engine, id);
-            plan.effects = ERASE_STYLE;
+            plan.effects = NativeEffects::ERASE_STYLE;
         }
         Command::Key(key) => {
             plan.handled = engine.process_key(registry.lookup(id), key);
-            plan.effects = RESPOND | REFRESH | ACTIVATE;
+            plan.effects = NativeEffects::RESPOND | NativeEffects::REFRESH;
+            plan.activate_after_effects = true;
         }
         Command::Commit => {
             engine.commit(registry.lookup(id));
-            plan.effects = REFRESH | ACTIVATE;
+            plan.effects = NativeEffects::REFRESH;
+            plan.activate_after_effects = true;
         }
         Command::Clear => {
             engine.clear(registry.lookup(id));
-            plan.effects = REFRESH | ACTIVATE;
+            plan.effects = NativeEffects::REFRESH;
+            plan.activate_after_effects = true;
         }
         Command::Select(index) => {
             engine.select(registry.lookup(id), index);
         }
         Command::Highlight(index) => {
             plan.handled = engine.highlight(registry.lookup(id), index);
-            plan.effects = RESPOND | REFRESH;
+            plan.effects = NativeEffects::RESPOND | NativeEffects::REFRESH;
         }
-        Command::Page(backward) => {
-            plan.handled = engine.change_page(registry.lookup(id), backward);
-            plan.effects = RESPOND | REFRESH;
+        Command::Page(direction) => {
+            plan.handled = engine.change_page(registry.lookup(id), direction);
+            plan.effects = NativeEffects::RESPOND | NativeEffects::REFRESH;
         }
-        Command::FocusIn => plan.effects = REFRESH | ACTIVATE,
+        Command::FocusIn => {
+            plan.effects = NativeEffects::REFRESH;
+            plan.activate_after_effects = true;
+        }
         Command::FocusOut => {
             registry.set_active(0);
             if ready {
@@ -121,13 +133,14 @@ pub fn dispatch(
         }
         Command::Position => {
             if registry.active() != id {
-                plan.effects = REFRESH | ACTIVATE;
+                plan.effects = NativeEffects::REFRESH;
+                plan.activate_after_effects = true;
             }
         }
         Command::SetOption(name, value) => {
             registry.set_option(engine, id, name, value);
             plan.target = if id == 0 { registry.active() } else { id };
-            plan.effects = REFRESH;
+            plan.effects = NativeEffects::REFRESH;
         }
     }
     plan

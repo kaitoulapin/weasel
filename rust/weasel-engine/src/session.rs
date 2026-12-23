@@ -130,12 +130,7 @@ impl SessionEngine {
         })
     }
 
-    pub fn change_page(&self, id: SessionId, backward: bool) -> bool {
-        let direction = if backward {
-            PageDirection::Previous
-        } else {
-            PageDirection::Next
-        };
+    pub fn change_page(&self, id: SessionId, direction: PageDirection) -> bool {
         self.runtime().is_some_and(|runtime| {
             runtime
                 .move_highlight_by_page(id, direction)

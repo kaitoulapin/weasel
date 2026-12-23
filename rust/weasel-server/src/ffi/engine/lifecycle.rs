@@ -9,8 +9,7 @@ use std::{
 };
 
 use weasel_engine::{
-    ERASE_STYLE_EFFECT, REFRESH_EFFECT, ServiceState, StartupOptions, client_app_span,
-    initialize_service, stop_service,
+    NativeEffects, ServiceState, StartupOptions, client_app_span, initialize_service, stop_service,
 };
 use weasel_ipc::{ReplyHeader, server::ReplyWriter};
 
@@ -86,8 +85,8 @@ impl NativeHost {
         stop_service(unsafe { &mut *self.engine() }, unsafe {
             &mut *self.registry()
         });
-        self.ui_effect(self.callbacks.ui.clear_styles)?;
-        self.session_effects(invocation, 0, REFRESH_EFFECT, false, reply)?;
+        self.ui_effect(self.ui.clear_styles)?;
+        self.session_effects(invocation, 0, NativeEffects::REFRESH, false, reply)?;
         Ok(0)
     }
 
@@ -100,10 +99,10 @@ impl NativeHost {
         // mode. It still invalidates existing sessions after a resume.
         if self.state() != ServiceState::Ready {
             let mut environment = EnvironmentView::default();
-            let query = self.callbacks.ui.service_environment.expect("validated UI");
+            let query = self.ui.service_environment;
             // SAFETY: writable local view, no engine references held.
             Self::require_ok(unsafe { query(self.context, &mut environment) })?;
-            let apply = self.callbacks.ui.apply_base_layer.expect("validated UI");
+            let apply = self.ui.apply_base_layer;
             let mut render_failed = false;
             // SAFETY: these four separate handles are borrowed exclusively
             // under the gate. apply_base_layer is a *config-only* rendering
@@ -138,17 +137,17 @@ impl NativeHost {
                 return Err(io::Error::other("native base style rendering failed"));
             }
             if result.style_loaded {
-                self.ui_effect(self.callbacks.ui.warmup_base_style)?;
+                self.ui_effect(self.ui.warmup_base_style)?;
             }
             if result.attempted {
-                self.session_effects(invocation, 0, REFRESH_EFFECT, false, reply)?;
+                self.session_effects(invocation, 0, NativeEffects::REFRESH, false, reply)?;
             }
         }
         // Preserve the historical order: status update first, then retire
         // logical sessions and their independent native styles.
         // SAFETY: any native rendering callback has returned.
         unsafe { &mut *self.registry() }.close_all(unsafe { &*self.engine() });
-        self.ui_effect(self.callbacks.ui.clear_styles)
+        self.ui_effect(self.ui.clear_styles)
     }
 
     fn app_name(&self, body: &[u8]) -> io::Result<CString> {
@@ -167,7 +166,7 @@ impl NativeHost {
         // UTF-8 needs at most three bytes per UTF-16 unit.
         let mut output = vec![0u8; name.len() * 3 + 1];
         let mut written = 0;
-        let normalize = self.callbacks.ui.normalize_app.expect("validated UI");
+        let normalize = self.ui.normalize_app;
         // SAFETY: live input/output buffers, and no borrowed engine state.
         Self::require_ok(unsafe {
             normalize(
@@ -204,7 +203,7 @@ impl NativeHost {
         let _ = self.session_effects(
             rollback.invocation,
             rollback.id.get(),
-            ERASE_STYLE_EFFECT,
+            NativeEffects::ERASE_STYLE,
             false,
             reply,
         );
@@ -262,7 +261,7 @@ impl NativeHost {
         };
         let id = id.get();
         let mut inline_preedit = 0;
-        let prepare = self.callbacks.ui.prepare_session.expect("validated UI");
+        let prepare = self.ui.prepare_session;
         // SAFETY: callback initializes style storage and returns an independent value.
         Self::require_ok(unsafe { prepare(self.context, id, &mut inline_preedit) })?;
 
@@ -274,7 +273,7 @@ impl NativeHost {
             let session = unsafe { &*self.registry() }.lookup(id);
             unsafe { &*self.policy() }.configure_client(engine, session, &app, inline_preedit != 0);
         }
-        let finish = self.callbacks.ui.finish_session.expect("validated UI");
+        let finish = self.ui.finish_session;
         // SAFETY: response writer is scoped to this request; no engine borrow
         // survives the native response and rendering callbacks.
         Self::require_ok(unsafe {

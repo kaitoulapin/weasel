@@ -5636,6 +5636,7 @@ dependencies = [
 name = "weasel-engine"
 version = "0.18.0"
 dependencies = [
+ "bitflags",
  "rime-api-xbuild",
  "tempfile",
  "weasel-core",

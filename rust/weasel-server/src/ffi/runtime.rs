@@ -146,26 +146,27 @@ pub(crate) unsafe extern "C" fn weasel_server_start(
         return ERROR_INVALID_PARAMETER;
     };
     #[cfg(feature = "native-engine")]
-    let view = engine_view(runtime);
-    #[cfg(feature = "native-engine")]
-    let has_engine = !view.engine.is_null();
-    #[cfg(feature = "native-engine")]
-    if !has_engine {
+    let (Some(binding), Some(ui), Some(options)) = (
+        super::engine::EngineBinding::from_view(engine_view(runtime)),
+        callbacks.ui.validated(),
+        options.validated(),
+    ) else {
         return ERROR_INVALID_PARAMETER;
-    }
+    };
     #[cfg(not(feature = "native-engine"))]
-    let has_engine = false;
-    if !options.valid(callbacks, has_engine) {
-        return ERROR_INVALID_PARAMETER;
-    }
+    let _ = options;
     status(|| {
         // SAFETY: the caller retains the name for this call only.
         let name = unsafe { slice::from_raw_parts(name, name_len) }.to_vec();
         let host = NativeHost {
-            callbacks: *callbacks,
+            request: callbacks.request,
+            shutdown: callbacks.shutdown,
+            listener_failed: callbacks.listener_failed,
             context,
             #[cfg(feature = "native-engine")]
-            view,
+            ui,
+            #[cfg(feature = "native-engine")]
+            binding,
             #[cfg(feature = "native-engine")]
             options,
         };

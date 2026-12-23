@@ -19,13 +19,14 @@ pub use ffi::runtime::RuntimeTraitsView;
 pub use state::EngineState;
 
 pub use dispatch::{
-    Command as SessionCommand, ERASE_STYLE as ERASE_STYLE_EFFECT, Plan as SessionPlan,
-    REFRESH as REFRESH_EFFECT, client_app as client_app_span, dispatch as dispatch_session,
+    Command as SessionCommand, NativeEffects, Plan as SessionPlan, client_app as client_app_span,
+    dispatch as dispatch_session,
 };
 pub use key::KeyEvent;
 pub use policy::Policy as EnginePolicy;
 pub use presentation::{Presentation, theme::Layer as StyleLayer};
 pub use registry::SessionRegistry;
+pub use rime_api::PageDirection;
 pub use service::{
     ServiceState, StartupOptions, StartupResult, initialize as initialize_service,
     stop as stop_service,

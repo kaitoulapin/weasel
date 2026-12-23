@@ -289,6 +289,16 @@ style:
     PipeMessage message{command, parameter, id};
     return channel.Transact(message);
   };
+  auto incomplete = callbacks;
+  incomplete.ui.normalize_app = nullptr;
+  EXPECT_EQ(weasel_server_start(runtime.get(), pipe.data(), pipe.size(),
+                                &incomplete, options, &context),
+            ERROR_INVALID_PARAMETER);
+  auto invalid_options = options;
+  invalid_options.ascii_disable = invalid_options.ascii_enable;
+  EXPECT_EQ(weasel_server_start(runtime.get(), pipe.data(), pipe.size(),
+                                &callbacks, invalid_options, &context),
+            ERROR_INVALID_PARAMETER);
   std::uint32_t id{};
   ASSERT_EQ(begin_pipe(), 0u);
   ASSERT_TRUE(wait_for_pipe(pipe));

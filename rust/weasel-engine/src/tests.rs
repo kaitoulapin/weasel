@@ -82,7 +82,7 @@ fn press(state: &mut EngineState, id: u32, code: u16) {
         Command::Key(KeyEvent { code, modifiers: 0 }),
     );
     assert!(plan.handled());
-    assert_eq!(plan.native_effects(), 3);
+    assert_eq!(plan.native_effects().bits(), 3);
     plan.finish_activation(&mut state.registry);
 }
 
@@ -200,7 +200,7 @@ fn real_runtime_sessions_policy_style_response_and_teardown() {
         Command::SetOption(c"ascii_mode", true),
     );
     assert_eq!(plan.target(), first);
-    assert_eq!(plan.native_effects(), 2);
+    assert_eq!(plan.native_effects().bits(), 2);
     assert!(engine.option(a, c"ascii_mode"));
     assert!(engine.option(b, c"ascii_mode"));
     dispatch_session(
@@ -353,8 +353,8 @@ fn real_runtime_sessions_policy_style_response_and_teardown() {
         assert!(!String::from_utf16_lossy(&next.header[..next.header_len]).contains("style"));
     }
     assert!(engine.highlight(a, 1));
-    assert!(engine.change_page(a, false));
-    assert!(engine.change_page(a, true));
+    assert!(engine.change_page(a, crate::PageDirection::Next));
+    assert!(engine.change_page(a, crate::PageDirection::Previous));
     assert!(engine.select(a, 0));
     assert!(
         !engine
@@ -370,7 +370,7 @@ fn real_runtime_sessions_policy_style_response_and_teardown() {
     assert!(!engine.status(a).unwrap().is_composing);
     assert!(engine.find(a));
     let plan = dispatch_session(engine, &mut state.registry, first, Command::Remove);
-    assert_eq!(plan.native_effects(), 8);
+    assert_eq!(plan.native_effects().bits(), 8);
     assert!(!engine.find(a));
     assert_eq!(state.registry.lookup(first), 0);
     assert_eq!(

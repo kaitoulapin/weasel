@@ -88,18 +88,35 @@ struct NativeUi {
     warmup_base_style: Option<NativeEffect>,
 }
 
+#[cfg(feature = "native-engine")]
+struct UiCallbacks {
+    session_effects: SessionEffects,
+    hide_candidates: NativeEffect,
+    move_candidates: NativeCall,
+    prepare_session: PrepareSession,
+    normalize_app: NormalizeApp,
+    finish_session: FinishSession,
+    clear_styles: NativeEffect,
+    service_environment: ServiceEnvironment,
+    apply_base_layer: ApplyBaseLayer,
+    warmup_base_style: NativeEffect,
+}
+
+#[cfg(feature = "native-engine")]
 impl NativeUi {
-    fn complete(&self) -> bool {
-        self.session_effects.is_some()
-            && self.hide_candidates.is_some()
-            && self.move_candidates.is_some()
-            && self.prepare_session.is_some()
-            && self.normalize_app.is_some()
-            && self.finish_session.is_some()
-            && self.clear_styles.is_some()
-            && self.service_environment.is_some()
-            && self.apply_base_layer.is_some()
-            && self.warmup_base_style.is_some()
+    fn validated(self) -> Option<UiCallbacks> {
+        Some(UiCallbacks {
+            session_effects: self.session_effects?,
+            hide_candidates: self.hide_candidates?,
+            move_candidates: self.move_candidates?,
+            prepare_session: self.prepare_session?,
+            normalize_app: self.normalize_app?,
+            finish_session: self.finish_session?,
+            clear_styles: self.clear_styles?,
+            service_environment: self.service_environment?,
+            apply_base_layer: self.apply_base_layer?,
+            warmup_base_style: self.warmup_base_style?,
+        })
     }
 }
 
@@ -129,13 +146,23 @@ pub(crate) struct ServerOptions {
     ascii_disable: u32,
 }
 
+#[cfg(feature = "native-engine")]
+struct ValidatedOptions {
+    trace_requests: bool,
+    ascii_enable: std::num::NonZeroU32,
+    ascii_disable: std::num::NonZeroU32,
+}
+
+#[cfg(feature = "native-engine")]
 impl ServerOptions {
-    fn valid(&self, callbacks: &Callbacks, has_engine: bool) -> bool {
-        !has_engine
-            || (callbacks.ui.complete()
-                && self.ascii_enable != 0
-                && self.ascii_disable != 0
-                && self.ascii_enable != self.ascii_disable)
+    fn validated(self) -> Option<ValidatedOptions> {
+        let ascii_enable = std::num::NonZeroU32::new(self.ascii_enable)?;
+        let ascii_disable = std::num::NonZeroU32::new(self.ascii_disable)?;
+        (ascii_enable != ascii_disable).then_some(ValidatedOptions {
+            trace_requests: self.trace_requests != 0,
+            ascii_enable,
+            ascii_disable,
+        })
     }
 }
 
@@ -149,12 +176,16 @@ pub(crate) struct Callbacks {
 }
 
 struct NativeHost {
-    callbacks: Callbacks,
+    request: Option<NativeCall>,
+    shutdown: Option<NativeEffect>,
+    listener_failed: Option<NativeFailure>,
     context: *mut c_void,
     #[cfg(feature = "native-engine")]
-    view: EngineView,
+    ui: UiCallbacks,
     #[cfg(feature = "native-engine")]
-    options: ServerOptions,
+    binding: engine::EngineBinding,
+    #[cfg(feature = "native-engine")]
+    options: ValidatedOptions,
 }
 
 // SAFETY: the native caller keeps the context alive until Runtime::stop
@@ -181,7 +212,7 @@ impl NativeHost {
         if invocation.operation != Operation::TrayCommand {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let call = self.callbacks.request.ok_or(io::ErrorKind::InvalidInput)?;
+        let call = self.request.ok_or(io::ErrorKind::InvalidInput)?;
         let request = NativeRequest::new(invocation, body, reply);
         let mut value = 0;
         // SAFETY: scoped borrowed body/reply and writable return storage;
@@ -193,7 +224,7 @@ impl NativeHost {
     }
 
     fn shutdown(&self) {
-        if let Some(shutdown) = self.callbacks.shutdown {
+        if let Some(shutdown) = self.shutdown {
             // SAFETY: context lives throughout the listener; this callback
             // only posts a shutdown message and cannot unwind.
             unsafe { shutdown(self.context) };
@@ -224,7 +255,7 @@ impl NativeHost {
     }
 
     fn failure(&self, error: u32) {
-        if let Some(failed) = self.callbacks.listener_failed {
+        if let Some(failed) = self.listener_failed {
             // SAFETY: NativeHost retains the context until this worker returns.
             unsafe { failed(self.context, error) };
         } else {
