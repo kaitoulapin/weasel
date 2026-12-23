@@ -32,7 +32,7 @@ rule("weasel.config-cli")
       "--features", "deploy-cli", "--bin", "weasel-config"
     }
     if testing then table.insert(args, "--lib") end
-    os.vrunv(cargo.program, args, {envs = table.join(buildtarget:toolchain("msvc"):runenvs(), {
+    os.execv(cargo.program, args, {envs = table.join(buildtarget:toolchain("msvc"):runenvs(), {
       CARGO_ENCODED_RUSTFLAGS = "-Ctarget-feature=+crt-static",
       LIBRIME_SYS_SDK_DIR = sdk:installdir(),
       WEASEL_BUILD_VERSION = assert(product, "missing Weasel product version"),

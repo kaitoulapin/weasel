@@ -72,7 +72,7 @@ rule("weasel.config-ui")
       table.join2(args, {"-p", "weasel-config-ui", "-p", "weasel-core",
                          "--features", "weasel-core/localization"})
     end
-    os.vrunv(cargo.program, args, {envs = table.join(buildtarget:toolchain("msvc"):runenvs(), {
+    os.execv(cargo.program, args, {envs = table.join(buildtarget:toolchain("msvc"):runenvs(), {
       CARGO_ENCODED_RUSTFLAGS = "-Ctarget-feature=+crt-static",
       LIBRIME_SYS_SDK_DIR = sdk:installdir(),
       WEASEL_BUILD_VERSION = assert(product, "missing Weasel product version"),

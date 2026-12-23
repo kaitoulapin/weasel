@@ -23,7 +23,7 @@ function build(target, crate, features)
   if features then
     table.join2(args, {"--features", features})
   end
-  os.vrunv(cargo.program, args, {envs = envs})
+  os.execv(cargo.program, args, {envs = envs})
   local built = path.join(cargo_dir, triple, profile_dir, crate:gsub("%-", "_") .. ".lib")
   local output = target:targetfile()
   if not os.isfile(output) or os.mtime(built) > os.mtime(output) then

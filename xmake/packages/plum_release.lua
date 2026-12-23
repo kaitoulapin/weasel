@@ -18,6 +18,7 @@ local function fetch(cache, asset)
     local temporary = file .. ".download"
     try {
       function()
+        print("Downloading plum-rs " .. asset[1])
         http.download(release .. asset[1], temporary)
         assert(hash.sha256(temporary) == asset[2], "plum-rs SHA-256 mismatch: " .. asset[1])
         os.mv(temporary, file)

@@ -14,7 +14,8 @@ local function checkout(cache, repo, revision)
   if not os.isfile(marker) then
     os.mkdir(dir)
     os.vrunv("git", {"-C", dir, "init", "--quiet"})
-    os.vrunv("git", {"-C", dir, "fetch", "--quiet", "--depth=1",
+    print("Fetching " .. repo .. " at " .. revision)
+    os.execv("git", {"-C", dir, "fetch", "--progress", "--depth=1",
       "https://github.com/rime/" .. repo .. ".git", revision})
     os.vrunv("git", {"-C", dir, "checkout", "--quiet", "--detach", "FETCH_HEAD"})
     io.writefile(marker, revision)

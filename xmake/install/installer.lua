@@ -14,11 +14,12 @@ task("installer")
 
     local function xmake(args)
       -- An explicit BOOST_ROOT is valid for a single architecture only.
-      os.vrunv(os.programfile(), args, {curdir = root, envs = {BOOST_ROOT = ""}})
+      os.execv(os.programfile(), args, {curdir = root, envs = {BOOST_ROOT = ""}})
     end
     local function build(arch, target)
-      print("Building Weasel for " .. arch)
+      print("Configuring Weasel for " .. arch)
       xmake({"f", "-p", "windows", "-a", arch, "-m", "release", "--toolchain=msvc", "-y"})
+      print("Building Weasel for " .. arch)
       xmake(target and {"build", target} or {"build"})
     end
 
@@ -44,6 +45,7 @@ task("installer")
     -- Stage explicit inputs instead of packaging old contents of output/data.
     try {
       function()
+        print("Staging installer files")
         local function copy(relative)
           local src, dst = path.join(output, relative), path.join(dest, relative)
           assert(os.isfile(src), "missing installer input: " .. src)
@@ -61,7 +63,9 @@ task("installer")
         end
         os.cp(path.join(output, "data", "opencc"), path.join(dest, "data"))
         assert(os.isfile(path.join(dest, "data", "opencc", "s2t.json")), "missing OpenCC data")
+        print("Staging bundled input schemes")
         install_data.stage(path.join(root, "build", "installer-sources"), dest)
+        print("Staging plum-rs")
         plum_release.stage_one(path.join(root, "build", "installer-sources"), dest, "x64")
         os.cp(path.join(root, "LICENSE.txt"), dest)
         os.cp(path.join(root, "README.md"), path.join(dest, "README.txt"))
@@ -80,18 +84,22 @@ task("installer")
         local args = {"/Qp", "/O" .. path.join(dest, "archives"), "/F" .. stem .. "-installer", "/DWEASEL_VERSION=" .. version.base(root),
           "/DWEASEL_BUILD=" .. vars.VERSION_BUILD, "/DWEASEL_PRODUCT_VERSION=" .. vars.PRODUCT_VERSION}
         table.insert(args, path.join(dest, "install.iss"))
-        os.vrunv(iscc, args, {curdir = dest})
+        print("Compiling installer with Inno Setup")
+        os.execv(iscc, args, {curdir = dest})
 
         local pdbs = {"weasel.pdb", "weaselx64.pdb",
           "WeaselServer.pdb", "weasel-config-ui.pdb", "weasel-config.pdb"}
         for _, file in ipairs(pdbs) do copy(file) end
-        os.vrunv(sevenzip, table.join({"a", "-t7z", path.join(staging, symbols)}, pdbs),
+        print("Compressing debug symbols")
+        os.execv(sevenzip, table.join({"a", "-t7z", path.join(staging, symbols)}, pdbs),
           {curdir = dest})
         assert(os.isfile(path.join(dest, "archives", installer)), "Inno Setup did not produce the installer")
-        os.vrunv(sevenzip, {"t", path.join(staging, symbols)})
+        print("Verifying debug symbol archive")
+        os.execv(sevenzip, {"t", path.join(staging, symbols)})
         os.cp(path.join(dest, "archives", installer), path.join(archives, installer))
         os.cp(path.join(staging, symbols), path.join(archives, symbols))
         print("Installer: " .. path.join(archives, installer))
+        print("Symbols: " .. path.join(archives, symbols))
       end,
       catch {function(errors) raise(errors) end},
       finally {function() os.tryrm(staging) end}
