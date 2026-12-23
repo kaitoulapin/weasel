@@ -10,4 +10,4 @@ mod service;
 mod session;
 mod snapshot;
 
-type NativeEngine = crate::SessionEngine<'static>;
+type NativeEngine = crate::SessionEngine;

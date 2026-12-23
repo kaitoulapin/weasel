@@ -36,70 +36,6 @@ fn schema_name(schema: *const c_char) -> *const c_char {
     }
 }
 
-#[cfg(feature = "native-test-api")]
-#[unsafe(no_mangle)]
-pub extern "C" fn weasel_presentation_new() -> *mut Presentation {
-    Box::into_raw(Box::new(Presentation::default()))
-}
-
-/// # Safety
-/// A non-null state must be owned and released exactly once.
-#[cfg(feature = "native-test-api")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn weasel_presentation_free(state: *mut Presentation) {
-    if !state.is_null() {
-        // SAFETY: native RAII owner returns this allocation.
-        drop(unsafe { Box::from_raw(state) });
-    }
-}
-
-/// # Safety
-/// State is uniquely accessible; config is a live borrowed API handle.
-#[cfg(feature = "native-test-api")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn weasel_presentation_configure(
-    state: *mut Presentation,
-    config: *const NativeConfig,
-) {
-    // SAFETY: caller retains both independent handles for the call.
-    if let (Some(state), Some(config)) = unsafe { (state.as_mut(), config.as_ref()) } {
-        state.configure(config);
-    }
-}
-
-/// # Safety
-/// State is uniquely accessible and schema is null or NUL-terminated.
-#[cfg(feature = "native-test-api")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn weasel_presentation_remember_schema(
-    state: *mut Presentation,
-    schema: *const c_char,
-) {
-    // SAFETY: caller retains state and string.
-    if let Some(state) = unsafe { state.as_mut() } {
-        state.remember_schema(unsafe { CStr::from_ptr(schema_name(schema)) });
-    }
-}
-
-/// # Safety
-/// State and registry are independently and uniquely accessible; schema is
-/// null or NUL-terminated.
-#[cfg(feature = "native-test-api")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn weasel_presentation_observe_schema(
-    state: *mut Presentation,
-    registry: *mut SessionRegistry,
-    id: IpcId,
-    schema: *const c_char,
-) -> SchemaChange {
-    // SAFETY: caller serializes access to separate owners and retains schema.
-    let (Some(state), Some(registry)) = (unsafe { state.as_mut() }, unsafe { registry.as_mut() })
-    else {
-        return SchemaChange::Unchanged;
-    };
-    state.observe_schema(registry, id, unsafe { CStr::from_ptr(schema_name(schema)) })
-}
-
 /// # Safety
 /// State and policy remain live throughout the synchronous call.
 #[unsafe(no_mangle)]
@@ -112,17 +48,6 @@ pub unsafe extern "C" fn weasel_presentation_schema_timeout(
         (Some(state), Some(policy)) => state.schema_timeout(policy),
         _ => 0,
     }
-}
-
-/// # Safety
-/// State remains live throughout the synchronous call.
-#[cfg(feature = "native-test-api")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn weasel_presentation_notification_time(
-    state: *const Presentation,
-) -> c_int {
-    // SAFETY: caller retains state.
-    unsafe { state.as_ref() }.map_or(0, Presentation::notification_time)
 }
 
 /// # Safety

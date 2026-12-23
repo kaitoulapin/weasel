@@ -215,6 +215,78 @@ mod tests {
     }
 
     #[test]
+    fn response_presence_and_status_flags_remain_independent() {
+        let text = wide("一😀\\\n\t");
+        let suffix = wide(" [*一]");
+        let schema = wide("fixture");
+        let opaque = wide("22 serialization::archive");
+        for mask in 0u32..256 {
+            for flags in 0u32..16 {
+                let present = |bit| mask & bit != 0;
+                let flag = |bit| flags & bit != 0;
+                let response = Response {
+                    commit: present(1).then_some(if present(128) { &[] } else { &text }),
+                    status: present(2).then_some(Status {
+                        schema: &schema,
+                        ascii: flag(1),
+                        composing: flag(2),
+                        disabled: flag(4),
+                        full_shape: flag(8),
+                    }),
+                    context_action: present(4),
+                    preedit: present(4).then_some(&text),
+                    preedit_suffix: if present(8) { &suffix } else { &[] },
+                    cursor: present(64).then_some([0, 4, 4]),
+                    candidates: present(16).then_some(&opaque),
+                    inline_preedit: present(32),
+                    reserve_mark_space: present(16),
+                    style: present(32).then_some(&opaque),
+                };
+                let mut header = [0; 64];
+                let mut body = vec![0; response.body_capacity().unwrap()];
+                let (hl, bl) = response.encode(&mut header, &mut body).unwrap();
+                let header = String::from_utf16(&header[..hl]).unwrap();
+                let body = String::from_utf16(&body[..bl]).unwrap();
+                let actions = header.trim().strip_prefix("action=").unwrap();
+                for (action, bit) in [("commit", 1), ("status", 2), ("ctx", 4), ("style", 32)] {
+                    assert_eq!(
+                        actions.split(',').any(|name| name == action),
+                        present(bit),
+                        "{mask}/{flags}"
+                    );
+                }
+                assert!(actions.split(',').any(|name| name == "config"));
+                for (prefix, expected) in [
+                    ("commit=", present(1)),
+                    ("status.schema_id=", present(2)),
+                    ("ctx.preedit=", present(4)),
+                    ("ctx.preedit.cursor=", present(4) && present(64)),
+                    ("ctx.cand=", present(16)),
+                    ("style=", present(32)),
+                ] {
+                    assert_eq!(
+                        body.lines().any(|line| line.starts_with(prefix)),
+                        expected,
+                        "{mask}/{flags}"
+                    );
+                }
+                for (key, bit) in [
+                    ("ascii_mode", 1),
+                    ("composing", 2),
+                    ("disabled", 4),
+                    ("full_shape", 8),
+                ] {
+                    assert_eq!(
+                        body.contains(&format!("status.{key}={}\n", u8::from(flag(bit)))),
+                        present(2)
+                    );
+                }
+                assert!(body.ends_with(".\n"));
+            }
+        }
+    }
+
+    #[test]
     fn candidates_without_composition_and_empty_present_fields_stay_distinct() {
         let c = wide("opaque");
         let response = Response {

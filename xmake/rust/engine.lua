@@ -1,17 +1,22 @@
--- One Rust archive for the server, including the shared core exports.
-target("weasel_engine")
-  set_kind("static")
+-- Test the Rust engine directly; production links it through weasel_server.
+target("weasel-engine-test")
+  set_kind("phony")
   set_default(false)
   add_packages("weasel-librime-sdk")
   on_build(function(target)
-    import("rust-native", {alias = "rust_native", rootdir = path.join(os.projectdir(), "xmake", "rust")})
-    rust_native.build(target, "weasel-engine")
+    import("lib.detect.find_tool")
+    import("windows_arch", {rootdir = path.join(os.projectdir(), "xmake", "windows")})
+    local cargo = assert(find_tool("cargo"), "install Rust with rustup (Cargo is required)")
+    local sdk = assert(target:pkg("weasel-librime-sdk"))
+    os.execv(cargo.program, {
+      "test", "--locked", "--lib", "--manifest-path",
+      path.join(os.projectdir(), "rust", "weasel-engine", "Cargo.toml"),
+      "--target", windows_arch.rust_triple(target:arch()),
+      "--target-dir", path.absolute(path.join(target:objectdir(), "engine-cargo")),
+      "--profile", is_mode("debug") and "dev" or "release"
+    }, {envs = table.join(target:toolchain("msvc"):runenvs(), {
+      CARGO_ENCODED_RUSTFLAGS = "-Ctarget-feature=+crt-static",
+      LIBRIME_SYS_SDK_DIR = sdk:installdir()
+    })})
   end)
 target_end()
-
-rule("weasel.link-rust-engine")
-  after_load(function(target)
-    import("rust-native", {alias = "rust_native", rootdir = path.join(os.projectdir(), "xmake", "rust")})
-    rust_native.link(target, "weasel_engine")
-  end)
-rule_end()

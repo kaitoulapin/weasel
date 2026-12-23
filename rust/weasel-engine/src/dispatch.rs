@@ -60,7 +60,7 @@ impl Plan {
 }
 
 pub fn dispatch(
-    engine: &SessionEngine<'_>,
+    engine: &SessionEngine,
     registry: &mut SessionRegistry,
     id: IpcId,
     command: Command<'_>,
@@ -160,7 +160,7 @@ pub fn client_app(input: &[u16]) -> Option<Range<usize>> {
     result
 }
 
-pub(crate) fn tray_delayed(engine: &SessionEngine<'_>, session: rime_api::SessionId) -> bool {
+pub(crate) fn tray_delayed(engine: &SessionEngine, session: rime_api::SessionId) -> bool {
     let mut app = [0u8; 256];
     let found = engine.runtime().is_some_and(|runtime| {
         runtime

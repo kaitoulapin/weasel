@@ -5633,6 +5633,7 @@ name = "weasel-engine"
 version = "0.18.0"
 dependencies = [
  "rime-api-xbuild",
+ "tempfile",
  "weasel-core",
 ]
 

@@ -5,7 +5,6 @@ module;
 #include <weasel_engine_config.h>
 #include <weasel_engine_policy.h>
 #include <weasel_engine_presentation.h>
-#include <weasel_engine_snapshot.h>
 #include <WeaselStyleRust.h>
 
 module weasel.engine;

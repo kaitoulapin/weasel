@@ -162,7 +162,7 @@ fn preview_suffix(
 }
 
 pub(crate) fn assemble(
-    engine: &SessionEngine<'_>,
+    engine: &SessionEngine,
     registry: &mut SessionRegistry,
     ipc_id: IpcId,
     options: &Options<'_>,

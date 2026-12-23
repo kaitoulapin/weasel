@@ -70,7 +70,7 @@ impl Policy {
 
     pub fn configure_client(
         &self,
-        engine: &SessionEngine<'_>,
+        engine: &SessionEngine,
         id: SessionId,
         app: &CStr,
         inline: bool,
@@ -88,7 +88,7 @@ impl Policy {
         Self::set_inline(engine, id, inline);
     }
 
-    pub fn set_inline(engine: &SessionEngine<'_>, id: SessionId, inline: bool) {
+    pub fn set_inline(engine: &SessionEngine, id: SessionId, inline: bool) {
         engine.set_option(id, c"inline_preedit", inline);
         engine.set_option(id, c"soft_cursor", !inline);
     }
@@ -97,7 +97,7 @@ impl Policy {
     /// the name cache and the unconditional update for an app override.
     pub fn inline(
         &mut self,
-        engine: &SessionEngine<'_>,
+        engine: &SessionEngine,
         id: SessionId,
         force: bool,
         base: bool,
@@ -133,7 +133,7 @@ impl Policy {
     /// changes, preserving the old application override and name cache.
     pub(crate) fn apply_inline(
         &mut self,
-        engine: &SessionEngine<'_>,
+        engine: &SessionEngine,
         id: SessionId,
         force: bool,
         base: bool,

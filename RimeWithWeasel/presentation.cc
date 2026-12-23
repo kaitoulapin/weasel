@@ -3,7 +3,6 @@ module;
 #include <WeaselIPC.h>
 #include <WeaselUI.h>
 #include <weasel_engine_presentation.h>
-#include <weasel_engine_snapshot.h>
 
 module weasel.engine;
 import std;

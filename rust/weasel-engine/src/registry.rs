@@ -72,7 +72,7 @@ impl SessionRegistry {
         id
     }
 
-    pub fn create(&mut self, engine: &SessionEngine<'_>) -> IpcId {
+    pub fn create(&mut self, engine: &SessionEngine) -> IpcId {
         let session_id = engine.create();
         // The API retires a logical ID when its native allocation is reused
         // or found expired. Remove the corresponding IPC state without
@@ -100,14 +100,14 @@ impl SessionRegistry {
         self.entries.get(&id).map_or(0, |entry| entry.session_id)
     }
 
-    pub(crate) fn remove(&mut self, engine: &SessionEngine<'_>, id: IpcId) {
+    pub(crate) fn remove(&mut self, engine: &SessionEngine, id: IpcId) {
         if let Some(entry) = self.entries.remove(&id) {
             engine.destroy(entry.session_id);
         }
         self.active = 0;
     }
 
-    pub fn close_all(&mut self, engine: &SessionEngine<'_>) {
+    pub fn close_all(&mut self, engine: &SessionEngine) {
         for entry in self.entries.values() {
             engine.destroy(entry.session_id);
         }
@@ -142,7 +142,7 @@ impl SessionRegistry {
         }
     }
 
-    pub(crate) fn observe_ascii(&mut self, engine: &SessionEngine<'_>, id: IpcId, value: bool) {
+    pub(crate) fn observe_ascii(&mut self, engine: &SessionEngine, id: IpcId, value: bool) {
         let Some(entry) = self.entries.get_mut(&id) else {
             return;
         };
@@ -157,13 +157,7 @@ impl SessionRegistry {
         }
     }
 
-    pub(crate) fn set_option(
-        &self,
-        engine: &SessionEngine<'_>,
-        id: IpcId,
-        name: &CStr,
-        value: bool,
-    ) {
+    pub(crate) fn set_option(&self, engine: &SessionEngine, id: IpcId, name: &CStr, value: bool) {
         if id == 0 && self.global_ascii && name == c"ascii_mode" {
             for entry in self.entries.values() {
                 engine.set_option(entry.session_id, name, value);

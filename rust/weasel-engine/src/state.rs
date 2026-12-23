@@ -5,7 +5,7 @@ use rime_api::{Traits, errors::Result};
 use crate::{EnginePolicy, Presentation, SessionEngine, SessionRegistry, stop_service};
 
 pub struct EngineState {
-    pub engine: SessionEngine<'static>,
+    pub engine: SessionEngine,
     pub registry: SessionRegistry,
     pub policy: EnginePolicy,
     pub presentation: Presentation,

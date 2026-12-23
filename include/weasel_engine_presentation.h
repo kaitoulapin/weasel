@@ -48,21 +48,8 @@ int weasel_presentation_visit_notice(const WeaselPresentation*,
                                      int counting,
                                      void*,
                                      void (*)(void*, const WeaselNoticeView*));
-#if defined(WEASEL_ENGINE_TEST_API)
-WeaselPresentation* weasel_presentation_new();
-void weasel_presentation_free(WeaselPresentation*);
-void weasel_presentation_configure(WeaselPresentation*, const WeaselConfig*);
-void weasel_presentation_remember_schema(WeaselPresentation*, const char*);
-WeaselSchemaChange weasel_presentation_observe_schema(WeaselPresentation*,
-                                                      WeaselSessionRegistry*,
-                                                      unsigned int,
-                                                      const char*);
-#endif
 int weasel_presentation_schema_timeout(const WeaselPresentation*,
                                        const WeaselEnginePolicy*);
-#if defined(WEASEL_ENGINE_TEST_API)
-int weasel_presentation_notification_time(const WeaselPresentation*);
-#endif
 void weasel_presentation_base(WeaselPresentation*,
                               const WeaselConfig*,
                               int dark,

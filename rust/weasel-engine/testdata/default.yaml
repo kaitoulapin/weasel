@@ -1,0 +1,33 @@
+config_version: '1.0'
+schema_list:
+  - schema: fixture
+menu:
+  page_size: 3
+fixture:
+  enabled: true
+  number: -42
+  text: "fixture value long enough"
+  empty: ""
+  empty_map: {}
+  nested:
+    alpha: true
+    beta: false
+  items: [one, two]
+app_options:
+  EXAMPLE.EXE:
+    ascii_mode: true
+    inline_preedit: false
+show_notifications: [ascii_mode, schema]
+style:
+  font_face: 'Segoe UI'
+  font_point: 17
+  inline_preedit: true
+  color_scheme: test
+preset_color_schemes:
+  test:
+    color_format: rgba
+    back_color: '#12345678'
+    text_color: '#112233'
+ascii_composer:
+  switch_key:
+    Shift_L: noop

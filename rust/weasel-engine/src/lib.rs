@@ -32,3 +32,6 @@ pub use session::SessionEngine;
 // The server links a single Rust static archive, including the existing
 // common style/localization exports, rather than two copies of Rust std.
 use weasel_core as _;
+
+#[cfg(test)]
+mod tests;

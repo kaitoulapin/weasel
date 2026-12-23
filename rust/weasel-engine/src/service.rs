@@ -47,7 +47,7 @@ pub struct StartupResult {
 /// a completed maintenance check the old frontend remains disabled until a
 /// later resume request, even though the native runtime is already running.
 pub fn initialize(
-    engine: &mut SessionEngine<'_>,
+    engine: &mut SessionEngine,
     sessions: &mut SessionRegistry,
     policy: &mut Policy,
     presentation: &mut Presentation,
@@ -109,7 +109,7 @@ pub fn initialize(
     result
 }
 
-pub fn stop(engine: &mut SessionEngine<'_>, sessions: &mut SessionRegistry) -> ServiceState {
+pub fn stop(engine: &mut SessionEngine, sessions: &mut SessionRegistry) -> ServiceState {
     // The IPC registry's logical sessions must be retired before the API
     // finalizes any remaining native resources. Repeated calls are harmless.
     sessions.close_all(engine);

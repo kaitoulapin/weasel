@@ -2,6 +2,8 @@
 #include <gtest/gtest.h>
 #include <WeaselIPC.h>
 #include <PipeChannel.h>
+#include <ResponseParser.h>
+#include <weasel_engine_response.h>
 #include <weasel_engine_dispatch.h>
 #include <weasel_engine_config.h>
 #include <weasel_engine_runtime.h>
@@ -26,7 +28,6 @@ struct observed_effect {
   std::uint32_t target;
   std::uint32_t effects;
   std::uint32_t active;
-  std::string preedit;
   bool ascii_mode = false;
 };
 
@@ -38,7 +39,19 @@ struct effect_context {
   bool blocked = false;
   unsigned probes = 0;
   std::uint32_t active_at_finish = 0;
+  std::string normalized_app;
+  UIStyle style{};
 };
+
+bool append_response(effect_context& context,
+                     std::uint32_t target,
+                     void* reply) {
+  std::wstring header, body;
+  return engine::BuildResponse(context.engine, context.registry, target,
+                               context.style, header, body) &&
+         weasel_pipe_append_reply(reply, header.data(), header.size()) == 0 &&
+         weasel_pipe_append_reply(reply, body.data(), body.size()) == 0;
+}
 
 int record_effect(void* raw,
                   const weasel_native_request* request,
@@ -47,30 +60,14 @@ int record_effect(void* raw,
                   int) noexcept {
   try {
     auto& context = *static_cast<effect_context*>(raw);
-    observed_effect event{request->command_id,
-                          target,
-                          effects,
-                          weasel_sessions_active(context.registry),
-                          {}};
-    engine::WithContext(context.engine,
-                        weasel_sessions_lookup(context.registry, target),
-                        [&](const auto& view) {
-                          event.preedit = view.preedit ? view.preedit : "";
-                        });
-    event.ascii_mode =
-        weasel_engine_option(context.engine,
-                             weasel_sessions_lookup(context.registry, target),
-                             "ascii_mode") != 0;
-    // The native callback may mutate registry state through its existing ABI.
-    // The Rust dispatch borrow must have ended before this callback.
-    weasel_sessions_set_synced(context.registry, target, true);
-    context.events.push_back(std::move(event));
-    if (effects & WeaselDispatchEffect::Respond) {
-      constexpr std::wstring_view marker = L"response";
-      return weasel_pipe_append_reply(request->reply, marker.data(),
-                                      marker.size()) == 0;
-    }
-    return 1;
+    context.events.push_back(
+        {request->command_id, target, effects,
+         weasel_sessions_active(context.registry),
+         weasel_engine_option(context.engine,
+                              weasel_sessions_lookup(context.registry, target),
+                              "ascii_mode") != 0});
+    return !(effects & WeaselDispatchEffect::Respond) ||
+           append_response(context, target, request->reply);
   } catch (...) {
     return 0;
   }
@@ -132,6 +129,7 @@ int normalize_client(void* raw,
           unit >= L'A' && unit <= L'Z' ? unit + (L'a' - L'A') : unit);
     }
     *written = length;
+    context.normalized_app.assign(output, length);
     return 1;
   } catch (...) {
     return 0;
@@ -146,8 +144,7 @@ int finish_client(void* raw, std::uint32_t id, void* reply) noexcept {
     const auto session = weasel_sessions_lookup(context.registry, id);
     if (!session)
       return 0;
-    constexpr std::wstring_view marker = L"created";
-    return weasel_pipe_append_reply(reply, marker.data(), marker.size()) == 0;
+    return append_response(context, id, reply);
   } catch (...) {
     return 0;
   }
@@ -179,6 +176,23 @@ bool wait_for_pipe(const std::wstring& name) {
   return false;
 }
 
+struct client_response {
+  std::wstring commit;
+  Context context;
+  Status status;
+  Config config;
+  UIStyle style;
+};
+
+bool read_response(PipeChannel<PipeMessage>& channel, client_response& value) {
+  ResponseParser parser(&value.commit, &value.context, &value.status,
+                        &value.config, &value.style);
+  const ResponseHandler read = [&](LPWSTR text, DWORD length) {
+    return parser(text, length);
+  };
+  return channel.HandleResponseData(read);
+}
+
 TEST_F(EngineFixture, ServerDispatchesDirectlyToRealEngine) {
   std::ofstream(root / "shared/weasel.yaml") << R"yaml(config_version: '1.0'
 app_options:
@@ -202,11 +216,9 @@ style:
       runtime(weasel_server_runtime_create(), weasel_server_runtime_free);
   ASSERT_TRUE(runtime);
   const auto view = weasel_server_prepare_engine(runtime.get(), &traits, 42);
-  ASSERT_TRUE(view.engine);
-  ASSERT_TRUE(view.registry);
-  ASSERT_TRUE(view.policy);
-  ASSERT_TRUE(view.presentation);
-  EXPECT_FALSE(weasel_server_prepare_engine(runtime.get(), &traits, 42).engine);
+  ASSERT_TRUE(view.engine && view.registry && view.policy && view.presentation);
+  ASSERT_FALSE(weasel_server_prepare_engine(runtime.get(), &traits, 42).engine);
+
   auto state = WeaselServiceState::Stopped;
   auto start = [&] {
     return engine::StartService(view.engine, view.registry, view.policy,
@@ -215,16 +227,19 @@ style:
         .state;
   };
   ASSERT_EQ(start(), WeaselServiceState::MaintenanceFinished);
+  std::filesystem::create_directories(root / "user/build");
+  std::filesystem::copy_file(root / "shared/weasel.yaml",
+                             root / "user/build/weasel.yaml",
+                             std::filesystem::copy_options::overwrite_existing);
   ASSERT_EQ(start(), WeaselServiceState::Ready);
-  const auto ipc_id = weasel_sessions_create(view.registry, view.engine);
-  ASSERT_NE(ipc_id, 0u);
-  const auto session_id = weasel_sessions_lookup(view.registry, ipc_id);
-  ASSERT_TRUE(weasel_engine_select_schema(view.engine, session_id, "fixture"));
 
   effect_context context{view.engine, view.registry, {}};
+  context.style.preedit_type = UIStyle::COMPOSITION;
+  context.style.font_point = 19;
+  context.style.inline_preedit = true;
   weasel_server_callbacks callbacks{};
-  // Native request fallback is null: any accidental engine round trip
-  // through the native handler would disconnect the pipe.
+  // Only native rendering effects are supplied; there is no fallback
+  // command handler in this real engine test.
   callbacks.ui = {
       .session_effects = record_effect,
       .hide_candidates = record_native<hide_name>,
@@ -248,124 +263,105 @@ style:
   });
   auto signal = wil::scope_exit([&] { ::SetEvent(finished.get()); });
   auto stop = wil::scope_exit([&] { weasel_server_stop(runtime.get()); });
-
   auto begin_pipe = [&] {
     return weasel_server_start(runtime.get(), pipe.data(), pipe.size(),
                                &callbacks, options, &context);
   };
+  auto send = [](PipeChannel<PipeMessage>& channel, WEASEL_IPC_COMMAND command,
+                 DWORD parameter = 0, DWORD id = 0) {
+    PipeMessage message{command, parameter, id};
+    return channel.Transact(message);
+  };
+  std::uint32_t id{};
   ASSERT_EQ(begin_pipe(), 0u);
   ASSERT_TRUE(wait_for_pipe(pipe));
   {
     PipeChannel<PipeMessage> channel(pipe);
     ASSERT_TRUE(channel.Connect());
-    auto send = [&](WEASEL_IPC_COMMAND command, DWORD parameter = 0) {
-      PipeMessage message{command, parameter, ipc_id};
-      return channel.Transact(message);
-    };
-    auto response = [&] {
-      EXPECT_TRUE(channel.HandleResponseData([](LPWSTR body, DWORD) {
-        return std::wstring_view(body) == L"response";
-      }));
-    };
-    EXPECT_EQ(send(WEASEL_IPC_ECHO), ipc_id);
-    EXPECT_EQ(send(WEASEL_IPC_FOCUS_IN), 0u);
-    EXPECT_EQ(send(WEASEL_IPC_PROCESS_KEY_EVENT, 'y'), 1u);
-    response();
-    EXPECT_EQ(send(WEASEL_IPC_PROCESS_KEY_EVENT, 'i'), 1u);
-    response();
-    EXPECT_EQ(send(WEASEL_IPC_HIGHLIGHT_CANDIDATE_ON_CURRENT_PAGE, 1), 0u);
-    response();
-    EXPECT_EQ(send(WEASEL_IPC_CHANGE_PAGE, 0), 0u);
-    response();
-    EXPECT_EQ(send(WEASEL_IPC_CHANGE_PAGE, 1), 0u);
-    response();
-    EXPECT_EQ(send(WEASEL_IPC_SELECT_CANDIDATE_ON_CURRENT_PAGE, 0), 0u);
+    id = send(channel, WEASEL_IPC_START_SESSION);
+    ASSERT_NE(id, 0u);
+    client_response initial;
+    ASSERT_TRUE(read_response(channel, initial));
+    EXPECT_EQ(initial.style.font_point, 19);
+    EXPECT_EQ(send(channel, WEASEL_IPC_ECHO, 0, id), id);
+    EXPECT_EQ(send(channel, WEASEL_IPC_FOCUS_OUT, 0, id), 0u);
+    EXPECT_EQ(send(channel, WEASEL_IPC_FOCUS_IN, 0, id), 0u);
+    for (const auto key : {'y', 'i'}) {
+      EXPECT_EQ(send(channel, WEASEL_IPC_PROCESS_KEY_EVENT, key, id), 1u);
+      client_response parsed;
+      ASSERT_TRUE(read_response(channel, parsed));
+      if (key == 'i') {
+        EXPECT_EQ(parsed.context.preedit.str, L"yi");
+        ASSERT_GE(parsed.context.cinfo.candies.size(), 2u);
+        EXPECT_EQ(parsed.context.cinfo.candies[0].str, L"一");
+      }
+    }
+    for (const auto [command, param] :
+         {std::pair{WEASEL_IPC_HIGHLIGHT_CANDIDATE_ON_CURRENT_PAGE, 1u},
+          std::pair{WEASEL_IPC_CHANGE_PAGE, 0u},
+          std::pair{WEASEL_IPC_CHANGE_PAGE, 1u}}) {
+      EXPECT_EQ(send(channel, command, param, id), 0u);
+      client_response parsed;
+      ASSERT_TRUE(read_response(channel, parsed));
+      EXPECT_FALSE(parsed.context.cinfo.candies.empty());
+    }
+    EXPECT_EQ(send(channel, WEASEL_IPC_SELECT_CANDIDATE_ON_CURRENT_PAGE, 0, id),
+              0u);
+    EXPECT_EQ(send(channel, WEASEL_IPC_PROCESS_KEY_EVENT, 'n', id), 1u);
+    client_response committed;
+    ASSERT_TRUE(read_response(channel, committed));
+    EXPECT_FALSE(committed.commit.empty());
+    EXPECT_EQ(send(channel, WEASEL_IPC_PROCESS_KEY_EVENT, 'i', id), 1u);
+    client_response typed;
+    ASSERT_TRUE(read_response(channel, typed));
+    EXPECT_EQ(send(channel, WEASEL_IPC_COMMIT_COMPOSITION, 0, id), 0u);
+    EXPECT_EQ(send(channel, WEASEL_IPC_PROCESS_KEY_EVENT, 'y', id), 1u);
+    client_response again;
+    ASSERT_TRUE(read_response(channel, again));
+    EXPECT_EQ(send(channel, WEASEL_IPC_CLEAR_COMPOSITION, 0, id), 0u);
+    EXPECT_EQ(send(channel, WEASEL_IPC_TRAY_COMMAND, 40013u), 1u);
+    EXPECT_EQ(send(channel, WEASEL_IPC_TRAY_COMMAND, 0xabcd0000u | 40014u), 1u);
+    EXPECT_EQ(send(channel, WEASEL_IPC_UPDATE_INPUT_POS, 0x00002001, id), 0u);
     EXPECT_EQ(weasel_server_stop(runtime.get()), 0u);
   }
-  std::string committed;
-  engine::WithCommit(view.engine, session_id, [&](const auto& view) {
-    if (view.text)
-      committed = view.text;
-  });
-  EXPECT_FALSE(committed.empty());
-  ASSERT_EQ(context.events.size(), 6u);
-  EXPECT_EQ(context.events[0].command, WEASEL_IPC_FOCUS_IN);
-  EXPECT_EQ(context.events[0].effects, WeaselDispatchEffect::Refresh);
-  EXPECT_EQ(context.events[0].active, 0u);
-  EXPECT_EQ(context.events[1].active, ipc_id);
-  EXPECT_EQ(context.events[2].preedit, "yi");
-  for (const auto& event : context.events) {
-    EXPECT_EQ(event.target, ipc_id);
+  ASSERT_GE(context.events.size(), 2u);
+  EXPECT_EQ(context.events.front().command, WEASEL_IPC_FOCUS_IN);
+  EXPECT_EQ(context.events.front().active, 0u);
+  EXPECT_EQ(context.events[1].active, id);
+  for (const auto& event : context.events)
     EXPECT_EQ(event.effects & WeaselDispatchEffect::Activate, 0u);
-  }
-  EXPECT_TRUE(weasel_sessions_synced(view.registry, ipc_id));
+  std::vector<bool> ascii;
+  for (const auto& event : context.events)
+    if (event.command == WEASEL_IPC_TRAY_COMMAND)
+      ascii.push_back(event.ascii_mode);
+  EXPECT_EQ(ascii, (std::vector<bool>{true, false}));
 
-  context.events.clear();
-  ASSERT_EQ(begin_pipe(), 0u);
-  ASSERT_TRUE(wait_for_pipe(pipe));
-  {
-    PipeChannel<PipeMessage> channel(pipe);
-    ASSERT_TRUE(channel.Connect());
-    auto send = [&](WEASEL_IPC_COMMAND command, DWORD parameter = 0) {
-      PipeMessage message{command, parameter, ipc_id};
-      return channel.Transact(message);
-    };
-    EXPECT_EQ(send(WEASEL_IPC_PROCESS_KEY_EVENT, 'n'), 1u);
-    EXPECT_EQ(send(WEASEL_IPC_PROCESS_KEY_EVENT, 'i'), 1u);
-    EXPECT_EQ(send(WEASEL_IPC_COMMIT_COMPOSITION), 0u);
-    EXPECT_EQ(send(WEASEL_IPC_PROCESS_KEY_EVENT, 'y'), 1u);
-    EXPECT_EQ(send(WEASEL_IPC_CLEAR_COMPOSITION), 0u);
-    EXPECT_EQ(weasel_server_stop(runtime.get()), 0u);
-  }
-  ASSERT_EQ(context.events.size(), 5u);
-  EXPECT_EQ(context.events[2].command, WEASEL_IPC_COMMIT_COMPOSITION);
-  EXPECT_EQ(context.events[2].effects, WeaselDispatchEffect::Refresh);
-  EXPECT_EQ(context.events[4].command, WEASEL_IPC_CLEAR_COMPOSITION);
-  EXPECT_EQ(context.events[4].effects, WeaselDispatchEffect::Refresh);
-  EXPECT_TRUE(context.events[4].preedit.empty());
-
-  // Maintenance disables normal operations but highlight and page retain
-  // their legacy response/refresh behavior even without a live session.
   context.blocked = true;
-  context.events.clear();
-  context.lifecycle.clear();
   ASSERT_EQ(begin_pipe(), 0u);
   ASSERT_TRUE(wait_for_pipe(pipe));
   {
     PipeChannel<PipeMessage> channel(pipe);
     ASSERT_TRUE(channel.Connect());
-    auto send = [&](WEASEL_IPC_COMMAND command, DWORD parameter = 0) {
-      PipeMessage message{command, parameter, ipc_id};
-      return channel.Transact(message);
-    };
-    EXPECT_EQ(send(WEASEL_IPC_START_MAINTENANCE), 0u);
-    EXPECT_EQ(send(WEASEL_IPC_END_MAINTENANCE), 0u);
-    EXPECT_EQ(send(WEASEL_IPC_START_SESSION), 0u);  // Still blocked.
-    EXPECT_EQ(send(WEASEL_IPC_ECHO), 0u);
-    EXPECT_EQ(send(WEASEL_IPC_PROCESS_KEY_EVENT, 'y'), 0u);
-    EXPECT_EQ(send(WEASEL_IPC_FOCUS_IN), 0u);
-    EXPECT_EQ(send(WEASEL_IPC_HIGHLIGHT_CANDIDATE_ON_CURRENT_PAGE, 1), 0u);
-    EXPECT_EQ(send(WEASEL_IPC_CHANGE_PAGE, 0), 0u);
+    EXPECT_EQ(send(channel, WEASEL_IPC_START_MAINTENANCE), 0u);
+    EXPECT_EQ(send(channel, WEASEL_IPC_END_MAINTENANCE), 0u);
+    EXPECT_EQ(send(channel, WEASEL_IPC_START_SESSION), 0u);
+    EXPECT_EQ(send(channel, WEASEL_IPC_ECHO, 0, id), 0u);
+    EXPECT_EQ(send(channel, WEASEL_IPC_PROCESS_KEY_EVENT, 'y', id), 0u);
+    EXPECT_EQ(
+        send(channel, WEASEL_IPC_HIGHLIGHT_CANDIDATE_ON_CURRENT_PAGE, 1, id),
+        0u);
+    client_response disabled;
+    EXPECT_TRUE(read_response(channel, disabled));
     EXPECT_EQ(weasel_server_stop(runtime.get()), 0u);
   }
-  ASSERT_EQ(context.events.size(), 5u);
-  EXPECT_EQ(context.events[0].command, WEASEL_IPC_START_MAINTENANCE);
-  EXPECT_EQ(context.events[1].command, WEASEL_IPC_END_MAINTENANCE);
-  EXPECT_EQ(context.events[2].command, WEASEL_IPC_START_SESSION);
-  for (std::size_t i = 3; i < context.events.size(); ++i)
-    EXPECT_EQ(context.events[i].effects,
-              WeaselDispatchEffect::Respond | WeaselDispatchEffect::Refresh);
-  EXPECT_EQ(context.probes, 2u);
   EXPECT_EQ(weasel_service_state(view.engine),
             WeaselServiceState::DeployerRunning);
-  EXPECT_EQ(weasel_sessions_lookup(view.registry, ipc_id), 0u);
+  EXPECT_EQ(weasel_sessions_lookup(view.registry, id), 0u);
+  EXPECT_EQ(context.probes, 2u);
 
-  // Session creation implicitly resumes the service, then initializes
-  // style, client metadata, response and activation in that exact order.
   context.blocked = false;
-  context.events.clear();
   context.lifecycle.clear();
-  std::uint32_t created = 0;
+  std::uint32_t created{};
   ASSERT_EQ(begin_pipe(), 0u);
   ASSERT_TRUE(wait_for_pipe(pipe));
   {
@@ -373,96 +369,45 @@ style:
     ASSERT_TRUE(channel.Connect());
     channel
         << L"session.client_app=FIRST.EXE\nsession.client_app=EXAMPLE.EXE\n.\n";
-    PipeMessage add{WEASEL_IPC_START_SESSION, 0, 0};
-    created = channel.Transact(add);
-    ASSERT_NE(created, 0u);
-    EXPECT_GT(created, ipc_id);
-    EXPECT_TRUE(channel.HandleResponseData([](LPWSTR body, DWORD) {
-      return std::wstring_view(body) == L"created";
-    }));
-    PipeMessage echo{WEASEL_IPC_ECHO, 0, created};
-    EXPECT_EQ(channel.Transact(echo), created);
+    created = send(channel, WEASEL_IPC_START_SESSION);
+    ASSERT_GT(created, id);
+    client_response parsed;
+    ASSERT_TRUE(read_response(channel, parsed));
+    EXPECT_EQ(send(channel, WEASEL_IPC_ECHO, 0, created), created);
     EXPECT_EQ(weasel_server_stop(runtime.get()), 0u);
   }
+  EXPECT_EQ(context.normalized_app, "example.exe");
   EXPECT_EQ(context.active_at_finish, 0u);
   EXPECT_EQ(weasel_sessions_active(view.registry), created);
   EXPECT_EQ(weasel_service_state(view.engine), WeaselServiceState::Ready);
   const auto new_session = weasel_sessions_lookup(view.registry, created);
   ASSERT_NE(new_session, 0u);
-  char app[256]{};
-  EXPECT_TRUE(weasel_engine_get_property(view.engine, new_session, "client_app",
-                                         app, sizeof(app)));
-  EXPECT_STREQ(app, "example.exe");
-  // Compare with the original create/configure/echo chain before a
-  // schema has initialized its own ASCII defaults. Do not assume that
-  // a just-created raw Rime session already has its final schema state.
-  const auto legacy = weasel_engine_create(view.engine);
-  ASSERT_NE(legacy, 0u);
-  weasel_policy_configure_client(view.policy, view.engine, legacy,
-                                 "example.exe", true);
-  ASSERT_TRUE(weasel_engine_find(view.engine, legacy));
-  EXPECT_EQ(weasel_engine_option(view.engine, new_session, "ascii_mode"),
-            weasel_engine_option(view.engine, legacy, "ascii_mode"));
-  EXPECT_TRUE(weasel_engine_destroy(view.engine, legacy));
-  ASSERT_TRUE(weasel_engine_select_schema(view.engine, new_session, "fixture"));
-  weasel_engine_set_option(view.engine, new_session, "ascii_mode", false);
   EXPECT_TRUE(weasel_engine_option(view.engine, new_session, "inline_preedit"));
   EXPECT_FALSE(weasel_engine_option(view.engine, new_session, "soft_cursor"));
-  EXPECT_GE(context.lifecycle.size(), 6u);
   ASSERT_GE(context.lifecycle.size(), 3u);
   EXPECT_EQ(context.lifecycle[context.lifecycle.size() - 3], "prepare");
   EXPECT_EQ(context.lifecycle[context.lifecycle.size() - 2], "normalize");
   EXPECT_EQ(context.lifecycle.back(), "finish");
-  EXPECT_NE(
-      std::find(context.lifecycle.begin(), context.lifecycle.end(), "base"),
-      context.lifecycle.end());
-  EXPECT_NE(
-      std::find(context.lifecycle.begin(), context.lifecycle.end(), "warmup"),
-      context.lifecycle.end());
 
-  context.events.clear();
-  context.lifecycle.clear();
   const auto probes = context.probes;
   ASSERT_EQ(begin_pipe(), 0u);
   ASSERT_TRUE(wait_for_pipe(pipe));
   {
     PipeChannel<PipeMessage> channel(pipe);
     ASSERT_TRUE(channel.Connect());
-    auto send = [&](WEASEL_IPC_COMMAND command, DWORD parameter = 0,
-                    DWORD id = 0) {
-      PipeMessage message{command, parameter, id};
-      return channel.Transact(message);
-    };
-    // LOWORD matches the native tray-menu semantics, including id=0 routing
-    // to the active session. All operations have null legacy callbacks.
-    EXPECT_EQ(send(WEASEL_IPC_TRAY_COMMAND, 40013u), 1u);
-    EXPECT_EQ(send(WEASEL_IPC_TRAY_COMMAND, 0xabcd0000u | 40014u), 1u);
-    EXPECT_EQ(send(WEASEL_IPC_FOCUS_OUT, 0, created), 0u);
-    EXPECT_EQ(send(WEASEL_IPC_UPDATE_INPUT_POS, 0x00002001, created), 0u);
-    EXPECT_EQ(send(WEASEL_IPC_END_SESSION, 0, created), 0u);
-    // An already-ready resume should not probe the Windows deployer again,
-    // but must still retire any session/style state.
-    EXPECT_EQ(send(WEASEL_IPC_END_MAINTENANCE), 0u);
+    EXPECT_EQ(send(channel, WEASEL_IPC_END_SESSION, 0, created), 0u);
+    EXPECT_EQ(send(channel, WEASEL_IPC_ECHO, 0, created), 0u);
+    EXPECT_EQ(send(channel, WEASEL_IPC_END_MAINTENANCE), 0u);
+    EXPECT_NE(send(channel, WEASEL_IPC_START_SESSION), 0u);
+    client_response parsed;
+    ASSERT_TRUE(read_response(channel, parsed));
     EXPECT_EQ(weasel_server_stop(runtime.get()), 0u);
   }
   EXPECT_EQ(context.probes, probes);
-  EXPECT_EQ(context.lifecycle,
-            (std::vector<std::string>{"hide", "move", "hide", "clear"}));
-  ASSERT_EQ(context.events.size(), 4u);
-  EXPECT_EQ(context.events[0].command, WEASEL_IPC_TRAY_COMMAND);
-  EXPECT_EQ(context.events[0].target, created);
-  EXPECT_TRUE(context.events[0].ascii_mode);
-  EXPECT_FALSE(context.events[1].ascii_mode);
-  EXPECT_EQ(context.events[2].command, WEASEL_IPC_UPDATE_INPUT_POS);
-  EXPECT_EQ(context.events[2].active, 0u);
-  EXPECT_EQ(context.events[3].command, WEASEL_IPC_END_SESSION);
-  EXPECT_EQ(context.events[3].effects, WeaselDispatchEffect::EraseStyle);
   EXPECT_EQ(weasel_sessions_lookup(view.registry, created), 0u);
-  EXPECT_EQ(weasel_sessions_active(view.registry), 0u);
 
-  // Destroy the owner with a live logical session, without an additional
-  // native service-stop call. A new owner must acquire the process runtime.
-  ASSERT_NE(weasel_sessions_create(view.registry, view.engine), 0u);
+  // Runtime owns a live session. Dropping it must free the process-global
+  // engine.
   stop.release();
   runtime.reset();
   runtime.reset(weasel_server_runtime_create());

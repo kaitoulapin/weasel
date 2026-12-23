@@ -5,8 +5,7 @@ use crate::service::ServiceState;
 
 use rime_api::{
     Commit, Context, EngineRuntime, KeyStatus, MaintenanceOutcome, PageDirection, RuntimeRef,
-    SessionId, Status, Traits,
-    errors::{Error, Result},
+    SessionId, Status, Traits, errors::Result,
 };
 
 /// Most recent visible notification, preserving the legacy label and option
@@ -18,70 +17,43 @@ pub(crate) struct NotificationMessage {
     pub option_name: CString,
 }
 
-enum Runtime<'a> {
-    Owned(Box<EngineRuntime>),
-    Borrowed(RuntimeRef<'a>),
-}
-
-/// Weasel's session policy over a safe librime runtime reference.
-/// Native parity tests may borrow an existing host runtime; production owns
-/// a restartable runtime. No native API table is exposed here.
-pub struct SessionEngine<'a> {
-    runtime: Runtime<'a>,
+/// Weasel's owned, restartable Rime runtime. No foreign runtime adapter.
+pub struct SessionEngine {
+    runtime: Box<EngineRuntime>,
     pub(crate) service_state: ServiceState,
 }
 
-impl SessionEngine<'static> {
+impl SessionEngine {
     pub(crate) fn prepare(traits: Traits) -> Result<Self> {
         Ok(Self {
-            runtime: Runtime::Owned(Box::new(EngineRuntime::prepare(traits, true)?)),
+            runtime: Box::new(EngineRuntime::prepare(traits, true)?),
             service_state: ServiceState::Stopped,
         })
     }
-}
 
-impl<'a> SessionEngine<'a> {
     pub fn service_state(&self) -> ServiceState {
         self.service_state
     }
 
-    pub fn borrow(runtime: RuntimeRef<'a>) -> Self {
-        Self {
-            runtime: Runtime::Borrowed(runtime),
-            service_state: ServiceState::Stopped,
-        }
-    }
-
     #[inline]
     pub(crate) fn runtime(&self) -> Option<RuntimeRef<'_>> {
-        match &self.runtime {
-            Runtime::Owned(owner) => owner.runtime_ref().ok(),
-            Runtime::Borrowed(runtime) => Some(*runtime),
-        }
+        self.runtime.runtime_ref().ok()
     }
 
     pub(crate) fn start(&mut self) -> Result<MaintenanceOutcome> {
-        let Runtime::Owned(owner) = &mut self.runtime else {
-            return Err(Error::EngineNotRunning);
-        };
-        owner.start();
-        owner.maintenance_and_wait(false)
+        self.runtime.start();
+        self.runtime.maintenance_and_wait(false)
     }
 
     pub(crate) fn stop(&mut self) {
-        if let Runtime::Owned(owner) = &mut self.runtime {
-            owner.stop();
-        }
+        self.runtime.stop();
     }
 
     pub(crate) fn take_notification(&self) -> Option<NotificationMessage> {
-        let Runtime::Owned(owner) = &self.runtime else {
-            return None;
-        };
         let mut latest = None;
         let mut label = String::new();
         let mut option_name = String::new();
-        for detail in owner.take_detailed_notifications().events {
+        for detail in self.runtime.take_detailed_notifications().events {
             let event = detail.event;
             if event.kind == "option" {
                 option_name = event
@@ -111,7 +83,6 @@ impl<'a> SessionEngine<'a> {
     }
 
     /// Checks API ownership without refreshing librime's inactivity timer.
-    /// The foreign parity adapter leaves identity management to its host.
     pub(crate) fn tracks(&self, id: SessionId) -> bool {
         self.runtime()
             .is_some_and(|runtime| runtime.tracks_session(id).unwrap_or(true))

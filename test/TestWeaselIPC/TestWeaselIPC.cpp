@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <WeaselIPC.h>
 #include "../../WeaselIPCServer/WeaselServerImpl.h"
-#include "../test_common/ipc/legacy_request_handler.h"
+#include "../test_common/ipc/mock_server.h"
 #include <wil/resource.h>
 
 import std;
@@ -127,39 +127,27 @@ int client_main() {
   return 0;
 }
 
-class TestRequestHandler : public weasel::test::legacy_request_handler {
+class TestRequestHandler : public weasel::test::mock_handler {
  public:
-  TestRequestHandler() : m_counter(0) {
-    std::cerr << "handler ctor." << std::endl;
-  }
-  virtual ~TestRequestHandler() {
-    std::cerr << "handler dtor: " << m_counter << std::endl;
-  }
-  DWORD FindSession(DWORD session_id) override {
-    std::cerr << "FindSession: " << session_id << std::endl;
-    return (session_id <= m_counter ? session_id : 0);
-  }
-  DWORD AddSession(LPWSTR buffer, EatLine eat) override {
-    std::cerr << "AddSession: " << m_counter + 1 << std::endl;
-    return ++m_counter;
-  }
-  DWORD RemoveSession(DWORD session_id) override {
-    std::cerr << "RemoveClient: " << session_id << std::endl;
-    return 0;
-  }
-  BOOL ProcessKeyEvent(weasel::KeyEvent keyEvent,
-                       DWORD session_id,
-                       EatLine eat) override {
-    std::cerr << "ProcessKeyEvent: " << session_id
-              << " keycode: " << keyEvent.keycode << " mask: " << keyEvent.mask
-              << std::endl;
-    std::wstring greeting = L"Greeting=Hello, 小狼毫.\n";
-    eat(greeting);
-    return TRUE;
+  std::uint32_t handle(const weasel_native_request& request) override {
+    switch (request.command_id) {
+      case WEASEL_IPC_ECHO:
+        return request.session_id <= counter_ ? request.session_id : 0;
+      case WEASEL_IPC_START_SESSION:
+        return ++counter_;
+      case WEASEL_IPC_PROCESS_KEY_EVENT:
+        std::cerr << "ProcessKeyEvent: " << request.session_id
+                  << " keycode: " << request.keycode
+                  << " mask: " << request.modifiers << std::endl;
+        return weasel::test::append_reply(request,
+                                          L"Greeting=Hello, 小狼毫.\n");
+      default:
+        return 0;
+    }
   }
 
  private:
-  unsigned int m_counter;
+  unsigned int counter_ = 0;
 };
 
 int server_main() {

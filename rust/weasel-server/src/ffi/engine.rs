@@ -15,7 +15,7 @@ use super::{NativeEffect, NativeHost, NativeRequest};
 use crate::dispatch::{Invocation, Operation};
 
 impl NativeHost {
-    fn engine(&self) -> *mut SessionEngine<'static> {
+    fn engine(&self) -> *mut SessionEngine {
         self.view.engine.cast()
     }
 

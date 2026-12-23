@@ -56,7 +56,7 @@ pub(crate) fn base(
 }
 
 pub(crate) fn schema(
-    engine: &SessionEngine<'_>,
+    engine: &SessionEngine,
     schema: &CStr,
     dark: bool,
     mut apply: impl FnMut(&Config<'_>, Layer, &CStr) -> bool,

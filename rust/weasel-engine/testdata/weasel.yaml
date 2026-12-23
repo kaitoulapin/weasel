@@ -1,0 +1,21 @@
+config_version: '1.0'
+app_options:
+  EXAMPLE.EXE:
+    ascii_mode: true
+    inline_preedit: false
+show_notifications: [ascii_mode, schema]
+show_notifications_time: 731
+global_ascii: true
+style:
+  font_face: 'Segoe UI'
+  font_point: 17
+  inline_preedit: true
+  color_scheme: test
+  color_scheme_dark: global_dark
+preset_color_schemes:
+  test:
+    color_format: rgba
+    back_color: '#12345678'
+    text_color: '#112233'
+  global_dark:
+    back_color: '0x123456'
