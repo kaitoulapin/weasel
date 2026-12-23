@@ -29,7 +29,9 @@ pub unsafe extern "C" fn weasel_engine_config_open(
         return ptr::null_mut();
     };
     let id = unsafe { CStr::from_ptr(id) };
-    let runtime = engine.runtime();
+    let Some(runtime) = engine.runtime() else {
+        return ptr::null_mut();
+    };
     let config = if schema != 0 {
         runtime.open_schema_cstr(id)
     } else {
@@ -217,8 +219,10 @@ pub unsafe extern "C" fn weasel_engine_get_property(
     };
     let name = unsafe { CStr::from_ptr(name) };
     let buffer = unsafe { slice::from_raw_parts_mut(buffer.cast::<u8>(), capacity) };
-    engine
-        .runtime()
+    let Some(runtime) = engine.runtime() else {
+        return 0;
+    };
+    runtime
         .property_into(id, name, buffer)
         .unwrap_or(false)
         .into()
@@ -241,5 +245,7 @@ pub unsafe extern "C" fn weasel_engine_set_property(
         return;
     };
     let (name, value) = unsafe { (CStr::from_ptr(name), CStr::from_ptr(value)) };
-    let _ = engine.runtime().set_property(id, name, value);
+    if let Some(runtime) = engine.runtime() {
+        let _ = runtime.set_property(id, name, value);
+    }
 }

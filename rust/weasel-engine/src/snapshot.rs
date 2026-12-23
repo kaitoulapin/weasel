@@ -203,14 +203,23 @@ impl Context<'_> {
 
 impl SessionEngine<'_> {
     pub fn take_commit(&self, id: RimeSessionId) -> Option<Commit<'_>> {
+        if !self.running() {
+            return None;
+        }
         let api = self.api();
         NativeSnapshot::read(api, id, api.get_commit.unwrap(), api.free_commit.unwrap()).map(Commit)
     }
     pub fn status(&self, id: RimeSessionId) -> Option<Status<'_>> {
+        if !self.running() {
+            return None;
+        }
         let api = self.api();
         NativeSnapshot::read(api, id, api.get_status.unwrap(), api.free_status.unwrap()).map(Status)
     }
     pub fn context(&self, id: RimeSessionId) -> Option<Context<'_>> {
+        if !self.running() {
+            return None;
+        }
         let api = self.api();
         NativeSnapshot::read(api, id, api.get_context.unwrap(), api.free_context.unwrap())
             .map(Context)

@@ -52,6 +52,8 @@ It also compares status, composition, commits, candidate labels and snapshot own
 including resource release when a native visitor throws.
 The configuration tests also compare deployed map/list traversal, bounded string
 copies, session properties, and configuration cleanup after a visitor throws.
+The owned runtime test verifies incremental deployment, option notifications,
+shutdown, restart, and native session cleanup using the same isolated fixture.
 To configure without the GoogleTest targets or dependency, pass `--tests=n`.
 The system palette screenshot test is manual: pass an existing output directory
 to `xmake run TestSystemTheme <directory>`. It is skipped in automated CI.

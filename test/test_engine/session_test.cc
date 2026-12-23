@@ -4,6 +4,7 @@
 #include <weasel_engine.h>
 #include <weasel_engine_snapshot.h>
 #include <weasel_engine_config.h>
+#include <weasel_engine_runtime.h>
 #include <KeyEvent.h>
 #include <algorithm>
 #include <chrono>
@@ -180,7 +181,7 @@ Snapshot ReadMigrated(const WeaselEngine* engine,
   return result;
 }
 
-class EngineParity : public testing::Test {
+class EngineFixture : public testing::Test {
  protected:
   void SetUp() override {
     // The test's entire runtime is disposable and never touches the live IME.
@@ -217,6 +218,7 @@ ascii_composer:
 switches:
   - name: ascii_mode
     reset: 0
+    states: [Local, ASCII]
   - name: vim_mode
     reset: 1
 engine:
@@ -246,6 +248,21 @@ sort: by_weight
 你	ni	10
 好	hao	10
 )yaml";
+  }
+
+  void TearDown() override {
+    std::error_code error;
+    if (!root.empty())
+      std::filesystem::remove_all(root, error);
+  }
+
+  std::filesystem::path root;
+};
+
+class EngineParity : public EngineFixture {
+ protected:
+  void SetUp() override {
+    EngineFixture::SetUp();
     api = rime_get_api();
     ASSERT_NE(api, nullptr);
     const auto shared = Utf8(root / "shared");
@@ -283,9 +300,7 @@ sort: by_weight
     engine.reset();
     if (initialized)
       api->finalize();
-    std::error_code error;
-    if (!root.empty())
-      std::filesystem::remove_all(root, error);
+    EngineFixture::TearDown();
   }
 
   void Key(uint16_t code, uint16_t mask = 0) {
@@ -306,8 +321,69 @@ sort: by_weight
   RimeSessionId legacy = 0;
   RimeSessionId migrated = 0;
   bool initialized = false;
-  std::filesystem::path root;
 };
+
+TEST_F(EngineFixture, OwnedRuntimeLifecycleAndNotifications) {
+  auto* api = rime_get_api();
+  ASSERT_NE(api, nullptr);
+  const auto shared = Utf8(root / "shared");
+  const auto user = Utf8(root / "user");
+  const auto log = Utf8(root / "log");
+  const WeaselRuntimeTraits traits{shared.c_str(),
+                                   user.c_str(),
+                                   nullptr,
+                                   "Weasel engine test",
+                                   "weasel-test",
+                                   "1.0",
+                                   "rime.weasel.engine.test",
+                                   log.c_str()};
+  EnginePtr engine{weasel_engine_prepare(&traits), weasel_engine_free};
+  ASSERT_NE(engine, nullptr);
+  EXPECT_EQ(weasel_engine_create(engine.get()), 0u);
+  ASSERT_EQ(weasel_engine_start(engine.get()), 1);
+  const auto id = weasel_engine_create(engine.get());
+  ASSERT_NE(id, 0u);
+  ASSERT_TRUE(api->select_schema(id, "fixture"));
+  weasel::engine::WithNotification(engine.get(), [](const auto&) {});
+  auto expect_label = [&](const char* value, const char* label) {
+    EXPECT_TRUE(weasel::engine::WithNotification(
+        engine.get(), [&](const WeaselNotificationView& event) {
+          EXPECT_STREQ(event.kind, "option");
+          EXPECT_STREQ(event.value, value);
+          EXPECT_STREQ(event.option_name, "ascii_mode");
+          EXPECT_STREQ(event.label, label);
+        }));
+    EXPECT_FALSE(
+        weasel::engine::WithNotification(engine.get(), [](const auto&) {}));
+  };
+  weasel_engine_set_option(engine.get(), id, "ascii_mode", True);
+  expect_label("ascii_mode", "ASCII");
+  weasel_engine_set_option(engine.get(), id, "ascii_mode", False);
+  expect_label("!ascii_mode", "Local");
+  weasel_engine_set_option(engine.get(), id, "ascii_mode", True);
+  weasel_engine_set_option(engine.get(), id, "ascii_mode", False);
+  expect_label("!ascii_mode", "Local");
+
+  weasel_engine_stop(engine.get());
+  weasel_engine_stop(engine.get());
+  EXPECT_FALSE(api->find_session(id));
+  EXPECT_FALSE(weasel_engine_find(engine.get(), id));
+  EXPECT_EQ(weasel_engine_create(engine.get()), 0u);
+  EXPECT_FALSE(
+      weasel::engine::WithStatus(engine.get(), id, [](const auto&) {}));
+  EXPECT_FALSE(
+      weasel::engine::WithNotification(engine.get(), [](const auto&) {}));
+  ASSERT_GE(weasel_engine_start(engine.get()), 0);
+  EXPECT_FALSE(api->find_session(id));
+  const auto restarted = weasel_engine_create(engine.get());
+  ASSERT_NE(restarted, 0u);
+  ASSERT_TRUE(api->select_schema(restarted, "fixture"));
+  EXPECT_TRUE(weasel_engine_process_key(engine.get(), restarted, 'y', 0));
+  EXPECT_TRUE(weasel_engine_process_key(engine.get(), restarted, 'i', 0));
+  EXPECT_GE(ReadMigrated(engine.get(), restarted).candidates.size(), 2u);
+  engine.reset();
+  EXPECT_FALSE(api->find_session(restarted));
+}
 
 TEST_F(EngineParity, KeysCandidatesCommitAndClear) {
   InputYi();

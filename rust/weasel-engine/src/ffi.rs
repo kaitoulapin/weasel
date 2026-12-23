@@ -9,6 +9,7 @@ use crate::{KeyEvent, SessionEngine};
 type NativeEngine = SessionEngine<'static>;
 
 /// # Safety
+/// This borrowed constructor is used for native parity tests.
 /// The table must be valid for the opaque handle's lifetime and contain
 /// at least the version word. The host owns the loaded librime DLL.
 #[unsafe(no_mangle)]
@@ -28,7 +29,8 @@ pub unsafe extern "C" fn weasel_engine_new(api: *const RimeApi) -> *mut NativeEn
 }
 
 /// # Safety
-/// A non-null handle must come from weasel_engine_new and be freed only once.
+/// A non-null handle must come from weasel_engine_new or weasel_engine_prepare
+/// and be freed only once.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_free(engine: *mut NativeEngine) {
     if !engine.is_null() {
@@ -37,8 +39,8 @@ pub unsafe extern "C" fn weasel_engine_free(engine: *mut NativeEngine) {
     }
 }
 
-// Each call borrows the same engine handle synchronously. C++ owns runtime
-// initialization, finalization, and the request order during this migration.
+// Each call borrows the same engine handle synchronously. The production
+// handle owns the runtime; C++ continues to serialize incoming requests.
 /// # Safety
 /// Non-null handle and any string argument must be valid for the call.
 #[unsafe(no_mangle)]

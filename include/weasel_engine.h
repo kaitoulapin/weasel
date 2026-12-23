@@ -3,8 +3,8 @@
 #include <cstddef>
 #include <rime_api.h>
 
-// Opaque Rust session adapter. The native handler owns the Rime runtime
-// during migration; the adapter lives for the lifetime of that handler.
+// Opaque Rust engine handle. Production uses weasel_engine_prepare;
+// weasel_engine_new borrows an already-initialized runtime for parity tests.
 struct WeaselEngine;
 extern "C" {
 WeaselEngine* weasel_engine_new(const RimeApi* api);

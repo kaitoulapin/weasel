@@ -22,7 +22,6 @@ import weasel.text;
 
 using namespace weasel;
 
-static RimeApi* rime_api;
 WeaselSessionId _GenerateNewWeaselSessionId(SessionStatusMap sm, DWORD pid) {
   if (sm.empty())
     return (WeaselSessionId)(pid + 1);
@@ -44,11 +43,6 @@ RimeWithWeaselHandler::RimeWithWeaselHandler(UI* ui)
   m_deploy_failure = NativeText(language, NativeMessage::DeployFailure);
   LOG(INFO) << "constructing RimeWithWeaselHandler";
   m_ui->InServer() = true;
-  rime_api = rime_get_api();
-  assert(rime_api);
-  m_engine.reset(weasel_engine_new(rime_api));
-  if (!m_engine)
-    throw std::runtime_error("Incompatible librime session API");
   m_pid = GetCurrentProcessId();
   uint16_t msbit = 0;
   for (auto i = 31; i >= 0; i--) {
@@ -90,21 +84,18 @@ void _RefreshTrayIcon(const WeaselEngine* engine,
 }
 
 void RimeWithWeaselHandler::_Setup() {
-  RIME_STRUCT(RimeTraits, weasel_traits);
-  std::string shared_dir = wtou8(WeaselSharedDataPath().wstring());
-  std::string user_dir = wtou8(WeaselUserDataPath().wstring());
-  weasel_traits.shared_data_dir = shared_dir.c_str();
-  weasel_traits.user_data_dir = user_dir.c_str();
-  weasel_traits.prebuilt_data_dir = weasel_traits.shared_data_dir;
-  std::string distribution_name = wtou8(get_weasel_ime_name());
-  weasel_traits.distribution_name = distribution_name.c_str();
-  weasel_traits.distribution_code_name = WEASEL_CODE_NAME;
-  weasel_traits.distribution_version = WEASEL_VERSION;
-  weasel_traits.app_name = "rime.weasel";
-  std::string log_dir = wtou8(WeaselLogPath().wstring());
-  weasel_traits.log_dir = log_dir.c_str();
-  rime_api->setup(&weasel_traits);
-  rime_api->set_notification_handler(&RimeWithWeaselHandler::OnNotify, this);
+  const auto shared_dir = wtou8(WeaselSharedDataPath().wstring());
+  const auto user_dir = wtou8(WeaselUserDataPath().wstring());
+  const auto distribution_name = wtou8(get_weasel_ime_name());
+  const auto log_dir = wtou8(WeaselLogPath().wstring());
+  const WeaselRuntimeTraits traits{
+      shared_dir.c_str(), user_dir.c_str(),
+      shared_dir.c_str(), distribution_name.c_str(),
+      WEASEL_CODE_NAME,   WEASEL_VERSION,
+      "rime.weasel",      log_dir.c_str()};
+  m_engine.reset(weasel_engine_prepare(&traits));
+  if (!m_engine)
+    throw std::runtime_error("Cannot prepare librime runtime");
 }
 
 void RimeWithWeaselHandler::Initialize() {
@@ -114,13 +105,16 @@ void RimeWithWeaselHandler::Initialize() {
   }
 
   LOG(INFO) << "Initializing la rime.";
-  LOG(INFO) << "calling rime_api->initialize";
-  rime_api->initialize(NULL);
-  LOG(INFO) << "starting Rime maintenance";
-  if (rime_api->start_maintenance(/*full_check = */ False)) {
+  LOG(INFO) << "starting Rime runtime and checking maintenance";
+  const auto maintenance = weasel_engine_start(m_engine.get());
+  if (maintenance < 0) {
     m_disabled = true;
-    LOG(INFO) << "waiting for Rime maintenance";
-    rime_api->join_maintenance_thread();
+    LOG(ERROR) << "Cannot start the Rime runtime";
+    return;
+  }
+  if (maintenance > 0) {
+    m_disabled = true;
+    LOG(INFO) << "Rime maintenance finished";
   }
 
   auto config = engine::OpenConfig(m_engine.get(), "weasel");
@@ -160,7 +154,7 @@ void RimeWithWeaselHandler::Finalize() {
   m_disabled = true;
   m_session_status_map.clear();
   LOG(INFO) << "Finalizing la rime.";
-  rime_api->finalize();
+  weasel_engine_stop(m_engine.get());
 }
 
 DWORD RimeWithWeaselHandler::FindSession(WeaselSessionId ipc_id) {
@@ -181,6 +175,8 @@ DWORD RimeWithWeaselHandler::AddSession(LPWSTR buffer, EatLine eat) {
   }
   RimeSessionId session_id =
       (RimeSessionId)weasel_engine_create(m_engine.get());
+  if (!session_id)
+    return 0;
   if (m_global_ascii_mode) {
     for (const auto& pair : m_session_status_map) {
       if (pair.first) {
@@ -380,37 +376,6 @@ void RimeWithWeaselHandler::UpdateInputPosition(RECT const& rc,
   }
 }
 
-std::string RimeWithWeaselHandler::m_message_type;
-std::string RimeWithWeaselHandler::m_message_value;
-std::string RimeWithWeaselHandler::m_message_label;
-std::string RimeWithWeaselHandler::m_option_name;
-std::mutex RimeWithWeaselHandler::m_notifier_mutex;
-
-void RimeWithWeaselHandler::OnNotify(void* context_object,
-                                     uintptr_t session_id,
-                                     const char* message_type,
-                                     const char* message_value) {
-  // may be running in a thread when deploying rime
-  RimeWithWeaselHandler* self =
-      reinterpret_cast<RimeWithWeaselHandler*>(context_object);
-  if (!self || !message_type || !message_value)
-    return;
-  std::lock_guard<std::mutex> lock(m_notifier_mutex);
-  m_message_type = message_type;
-  m_message_value = message_value;
-  if (RIME_API_AVAILABLE(rime_api, get_state_label) &&
-      !strcmp(message_type, "option")) {
-    Bool state = message_value[0] != '!';
-    const char* option_name = message_value + !state;
-    m_option_name = option_name;
-    const char* state_label =
-        rime_api->get_state_label(session_id, option_name, state);
-    if (state_label) {
-      m_message_label = std::string(state_label);
-    }
-  }
-}
-
 void RimeWithWeaselHandler::_ReadClientInfo(WeaselSessionId ipc_id,
                                             LPWSTR buffer) {
   std::string app_name;
@@ -556,14 +521,6 @@ void RimeWithWeaselHandler::_UpdateUI(WeaselSessionId ipc_id) {
   }
 
   _RefreshTrayIcon(m_engine.get(), session_id, _UpdateUICallback);
-
-  {
-    std::lock_guard<std::mutex> lock(m_notifier_mutex);
-    m_message_type.clear();
-    m_message_value.clear();
-    m_message_label.clear();
-    m_option_name.clear();
-  }
 }
 
 void RimeWithWeaselHandler::_LoadSchemaSpecificSettings(
@@ -680,41 +637,49 @@ void RimeWithWeaselHandler::_LoadAppInlinePreeditSet(WeaselSessionId ipc_id,
 }
 
 bool RimeWithWeaselHandler::_ShowMessage(Context& ctx, Status& status) {
-  std::lock_guard<std::mutex> lock(m_notifier_mutex);
-  if (m_message_type.empty() || m_message_value.empty())
+  std::string message_type, message_value, message_label, option_name;
+  if (!engine::WithNotification(
+          m_engine.get(),
+          [&](const WeaselNotificationView& notification) {
+            message_type = notification.kind;
+            message_value = notification.value;
+            message_label = notification.label;
+            option_name = notification.option_name;
+          }) ||
+      message_type.empty() || message_value.empty())
     return m_ui->IsCountingDown();
   // show as auxiliary string
   std::wstring& tips(ctx.aux.str);
   bool show_icon = false;
-  if (m_message_type == "deploy") {
-    if (m_message_value == "start")
+  if (message_type == "deploy") {
+    if (message_value == "start")
       tips = m_deploy_start;
-    else if (m_message_value == "success")
+    else if (message_value == "success")
       tips = m_deploy_success;
-    else if (m_message_value == "failure")
+    else if (message_value == "failure")
       tips = m_deploy_failure;
-  } else if (m_message_type == "schema") {
+  } else if (message_type == "schema") {
     tips = /*L"【" + */ status.schema_name /* + L"】"*/;
-  } else if (m_message_type == "option") {
+  } else if (message_type == "option") {
     status.type = SCHEMA;
-    if (m_message_value == "!ascii_mode") {
+    if (message_value == "!ascii_mode") {
       show_icon = true;
-    } else if (m_message_value == "ascii_mode") {
+    } else if (message_value == "ascii_mode") {
       show_icon = true;
     } else
-      tips = u8tow(m_message_label);
+      tips = u8tow(message_label);
 
-    if (m_message_value == "full_shape" || m_message_value == "!full_shape")
+    if (message_value == "full_shape" || message_value == "!full_shape")
       status.type = FULL_SHAPE;
   }
   auto counter = m_ui->IsCountingDown();
   if (!show_icon && counter)
     return counter;
-  auto foption = m_show_notifications.find(m_option_name);
+  auto foption = m_show_notifications.find(option_name);
   auto falways = m_show_notifications.find("always");
   if ((!add_session && (foption != m_show_notifications.end() ||
                         falways != m_show_notifications.end())) ||
-      m_message_type == "deploy") {
+      message_type == "deploy") {
     m_ui->Update(ctx, status);
     // For icon-only notifications, status/context may be unchanged and Update()
     // can early-return; force a refresh before showing timeout tip.

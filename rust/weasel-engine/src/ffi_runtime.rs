@@ -1,0 +1,133 @@
+//! Ownership of the process-wide librime runtime for the native frontend.
+use std::ffi::{CStr, c_char, c_int, c_void};
+use std::ptr;
+
+use rime_api::{MaintenanceOutcome, Traits};
+
+use crate::SessionEngine;
+
+type NativeEngine = SessionEngine<'static>;
+
+/// The native frontend resolves Windows paths and product metadata, then
+/// transfers a copied set of traits to Rust. All pointers are optional.
+#[repr(C)]
+pub struct RuntimeTraitsView {
+    shared_data_dir: *const c_char,
+    user_data_dir: *const c_char,
+    prebuilt_data_dir: *const c_char,
+    distribution_name: *const c_char,
+    distribution_code_name: *const c_char,
+    distribution_version: *const c_char,
+    app_name: *const c_char,
+    log_dir: *const c_char,
+}
+
+/// # Safety
+/// View and its non-null NUL-terminated UTF-8 strings must remain valid
+/// for this call. The result is an owning engine handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weasel_engine_prepare(
+    view: *const RuntimeTraitsView,
+) -> *mut NativeEngine {
+    // SAFETY: caller retains the view and its strings throughout this call.
+    let Some(view) = (unsafe { view.as_ref() }) else {
+        return ptr::null_mut();
+    };
+    let mut traits = Traits::new();
+    macro_rules! copy_field {
+        ($field:ident, $setter:ident) => {
+            if !view.$field.is_null() {
+                // SAFETY: the view contract guarantees a live C string.
+                let text = unsafe { CStr::from_ptr(view.$field) };
+                let Ok(text) = text.to_str() else {
+                    return ptr::null_mut();
+                };
+                if traits.$setter(text).is_err() {
+                    return ptr::null_mut();
+                }
+            }
+        };
+    }
+    copy_field!(shared_data_dir, set_shared_data_dir);
+    copy_field!(user_data_dir, set_user_data_dir);
+    copy_field!(prebuilt_data_dir, set_prebuilt_data_dir);
+    copy_field!(distribution_name, set_distribution_name);
+    copy_field!(distribution_code_name, set_distribution_code_name);
+    copy_field!(distribution_version, set_distribution_version);
+    copy_field!(app_name, set_app_name);
+    copy_field!(log_dir, set_log_dir);
+    SessionEngine::prepare(traits)
+        .map(|engine| Box::into_raw(Box::new(engine)))
+        .unwrap_or(ptr::null_mut())
+}
+
+/// Starts or resumes the service, checking for workspace modifications.
+/// Returns -1 for an invalid/unowned runtime, 0 if maintenance did not
+/// start, or 1 if maintenance started and its worker has joined.
+///
+/// # Safety
+/// Handle must be live, uniquely accessible, and have no outstanding
+/// configuration or snapshot borrows.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weasel_engine_start(engine: *mut NativeEngine) -> c_int {
+    // SAFETY: caller exclusively owns the engine during the transition.
+    let Some(engine) = (unsafe { engine.as_mut() }) else {
+        return -1;
+    };
+    match engine.start() {
+        Ok(MaintenanceOutcome::NotStarted) => 0,
+        Ok(MaintenanceOutcome::Completed(_)) => 1,
+        Err(_) => -1,
+    }
+}
+
+/// # Safety
+/// Handle must be valid and exclusively accessible, with no outstanding
+/// native snapshot or configuration borrows.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weasel_engine_stop(engine: *mut NativeEngine) {
+    // SAFETY: caller guarantees that no other call is in progress.
+    if let Some(engine) = unsafe { engine.as_mut() } {
+        engine.stop();
+    }
+}
+
+#[repr(C)]
+pub struct NotificationView {
+    kind: *const c_char,
+    value: *const c_char,
+    label: *const c_char,
+    option_name: *const c_char,
+}
+
+/// Drains the native event queue and presents the most recent UI notification.
+/// Labels are captured at emission and no native or Rust mutex is held while
+/// calling the frontend visitor.
+///
+/// # Safety
+/// Engine and visitor must be valid during the call. The visitor must
+/// not unwind, and its borrowed strings must not escape the callback.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weasel_engine_visit_notification(
+    engine: *const NativeEngine,
+    _id: librime_sys::RimeSessionId,
+    user: *mut c_void,
+    visitor: Option<unsafe extern "C" fn(*mut c_void, *const NotificationView)>,
+) -> c_int {
+    // SAFETY: caller retains the live handle and visitor.
+    let (Some(engine), Some(visit)) = (unsafe { engine.as_ref() }, visitor) else {
+        return 0;
+    };
+    let Some(message) = engine.take_notification() else {
+        return 0;
+    };
+    let view = NotificationView {
+        kind: message.kind.as_ptr(),
+        value: message.value.as_ptr(),
+        label: message.label.as_ptr(),
+        option_name: message.option_name.as_ptr(),
+    };
+    // SAFETY: message owns all four strings for the synchronous call.
+    unsafe { visit(user, &view) };
+    1
+}

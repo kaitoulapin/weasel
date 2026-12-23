@@ -3,10 +3,10 @@
 #include <WeaselUI.h>
 #include <map>
 #include <string>
-#include <mutex>
 #include <memory>
 #include <weasel_engine.h>
 #include <weasel_engine_config.h>
+#include <weasel_engine_runtime.h>
 
 #include <rime_api.h>
 
@@ -122,15 +122,6 @@ class RimeWithWeaselHandler : public weasel::RequestHandler {
   std::map<std::string, bool> m_show_notifications_base;
   std::function<void(bool)> _UpdateUICallback;
 
-  static void OnNotify(void* context_object,
-                       uintptr_t session_id,
-                       const char* message_type,
-                       const char* message_value);
-  static std::string m_message_type;
-  static std::string m_message_value;
-  static std::string m_message_label;
-  static std::string m_option_name;
-  static std::mutex m_notifier_mutex;
   SessionStatusMap m_session_status_map;
   bool m_current_dark_mode;
   bool m_global_ascii_mode;
