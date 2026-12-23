@@ -198,7 +198,6 @@ pub(crate) fn apply(
             Ok(true)
         },
     )
-    .map_err(Error::Operation)
 }
 
 #[cfg(test)]

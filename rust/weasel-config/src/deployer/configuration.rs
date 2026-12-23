@@ -7,6 +7,7 @@ use std::{
 };
 
 use super::profile::Profile;
+use crate::config::{Error, Result};
 
 /// The two generated configurations that Weasel edits through Levers.
 #[derive(Clone, Copy)]
@@ -42,11 +43,9 @@ pub(crate) fn deploy_saved_patch(
             }
         };
         if !success {
-            return Err(format!(
-                "{} was saved, but librime reported deployment failure; check the log",
-                patch.file()
-            )
-            .into());
+            return Err(Error::DeploymentFailed {
+                patch: patch.file(),
+            });
         }
         if applied(runtime)? {
             return Ok(());
@@ -56,11 +55,9 @@ pub(crate) fn deploy_saved_patch(
             refresh_patch_timestamp(&path)?;
         }
     }
-    Err(format!(
-        "{} was saved, but deployment did not apply it; redeploy to retry",
-        patch.file()
-    )
-    .into())
+    Err(Error::DeploymentNotApplied {
+        patch: patch.file(),
+    })
 }
 
 fn refresh_patch_timestamp(path: &Path) -> Result<()> {
@@ -82,7 +79,7 @@ fn refresh_patch_timestamp(path: &Path) -> Result<()> {
     }
     let modified = SystemTime::now();
     if modified.duration_since(UNIX_EPOCH)?.as_secs() == previous {
-        return Err("could not advance the customization timestamp".into());
+        return Err(Error::TimestampNotAdvanced);
     }
     file.set_modified(modified)?;
     if file
@@ -92,12 +89,11 @@ fn refresh_patch_timestamp(path: &Path) -> Result<()> {
         .as_secs()
         == previous
     {
-        return Err("filesystem did not update the customization timestamp".into());
+        return Err(Error::TimestampNotUpdated);
     }
     Ok(())
 }
 
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const GENERATOR: &str = "Weasel::Config";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,7 +159,7 @@ pub fn set_themes(
         // Validate every choice before staging a change to either slot.
         for (_, id) in requested() {
             if !available.iter().any(|preset| preset == id) {
-                return Err(format!("unknown theme {id:?}").into());
+                return Err(Error::UnknownTheme(id.to_owned()));
             }
         }
         let mut changed = false;

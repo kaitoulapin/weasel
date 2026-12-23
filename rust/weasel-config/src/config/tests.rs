@@ -233,7 +233,7 @@ fn operates_on_typed_configuration_in_an_isolated_profile() {
                 checks += 1;
                 Ok(runtime.switcher_schemas()?.enabled == ["alpha", "beta"])
             },
-        ).map_err(Error::Operation)?;
+        )?;
         assert_eq!(checks, 2);
         assert_eq!(runtime.switcher_schemas()?.enabled, ["alpha", "beta"]);
         assert_eq!(fs::read_to_string(&scheme_file)?, saved);
@@ -242,7 +242,9 @@ fn operates_on_typed_configuration_in_an_isolated_profile() {
     run(&mut || write_schemes(&profile, &["beta".into(), "alpha".into()])).unwrap();
 
     let before = std::fs::read(&theme_file).unwrap();
-    assert!(run(&mut || write_themes(&profile, Some("snow"), Some("unknown"))).is_err());
+    assert!(
+        matches!(run(&mut || write_themes(&profile, Some("snow"), Some("unknown"))), Err(Error::UnknownTheme(id)) if id == "unknown")
+    );
     assert_eq!(std::fs::read(&theme_file).unwrap(), before);
     run(&mut || write_themes(&profile, Some("snow"), Some("dusk"))).unwrap();
     run(&mut || write_themes(&profile, Some("paper"), None)).unwrap();

@@ -233,7 +233,6 @@ fn apply_changes(
             Ok(true)
         },
     )
-    .map_err(Error::Operation)
 }
 
 #[cfg(test)]

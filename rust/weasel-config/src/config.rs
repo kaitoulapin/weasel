@@ -30,8 +30,20 @@ pub enum Error {
     MaintenanceBusy,
     #[error("{0}")]
     Io(#[from] io::Error),
-    #[error("{0}")]
-    Operation(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error(transparent)]
+    Rime(#[from] rime_api::errors::Error),
+    #[error(transparent)]
+    Clock(#[from] std::time::SystemTimeError),
+    #[error("unknown theme {0:?}")]
+    UnknownTheme(String),
+    #[error("{patch} was saved, but librime reported deployment failure; check the log")]
+    DeploymentFailed { patch: &'static str },
+    #[error("{patch} was saved, but deployment did not apply it; redeploy to retry")]
+    DeploymentNotApplied { patch: &'static str },
+    #[error("could not advance the customization timestamp")]
+    TimestampNotAdvanced,
+    #[error("filesystem did not update the customization timestamp")]
+    TimestampNotUpdated,
     #[error("librime did not start user data synchronization")]
     SyncNotStarted,
     #[error("the dictionary path is not UTF-8: {0}")]
@@ -44,12 +56,6 @@ pub enum Error {
         operation: Box<Error>,
         resume: io::Error,
     },
-}
-
-impl From<rime_api::errors::Error> for Error {
-    fn from(error: rime_api::errors::Error) -> Self {
-        Self::Operation(Box::new(error))
-    }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -334,8 +340,7 @@ fn read_switcher_details(profile: &Profile) -> Result<SwitcherDetails> {
 }
 
 fn read_schemes(profile: &Profile) -> Result<SchemaSelection> {
-    let mut schemes = configuration::schemas(&mut deployer::open(profile.settings()?)?)
-        .map_err(Error::Operation)?;
+    let mut schemes = configuration::schemas(&mut deployer::open(profile.settings()?)?)?;
     schemes
         .available
         .sort_by(|left, right| left.id.cmp(&right.id));
@@ -344,11 +349,10 @@ fn read_schemes(profile: &Profile) -> Result<SchemaSelection> {
 
 fn write_schemes(profile: &Profile, ids: &[String]) -> Result<()> {
     configuration::set_schemas(&mut deployer::open(profile.settings()?)?, profile, ids)
-        .map_err(Error::Operation)
 }
 
 fn read_themes(profile: &Profile) -> Result<Themes> {
-    configuration::themes(&mut deployer::open(profile.settings()?)?).map_err(Error::Operation)
+    configuration::themes(&mut deployer::open(profile.settings()?)?)
 }
 
 fn write_themes(profile: &Profile, light: Option<&str>, dark: Option<&str>) -> Result<()> {
@@ -358,7 +362,6 @@ fn write_themes(profile: &Profile, light: Option<&str>, dark: Option<&str>) -> R
         light,
         dark,
     )
-    .map_err(Error::Operation)
 }
 
 #[cfg(test)]

@@ -9,7 +9,9 @@ use windows_sys::Win32::Foundation::ERROR_PIPE_CONNECTED;
 use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
 use windows_sys::Win32::Storage::FileSystem::{FlushFileBuffers, PIPE_ACCESS_DUPLEX};
 use windows_sys::Win32::System::Pipes::PIPE_READMODE_MESSAGE;
-use windows_sys::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, PIPE_TYPE_MESSAGE};
+use windows_sys::Win32::System::Pipes::{
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_TYPE_MESSAGE,
+};
 
 const START: u32 = 0x8009;
 const END: u32 = 0x800a;
@@ -88,5 +90,42 @@ fn workspace_guard_releases_mutex_before_resuming_server() {
         .unwrap();
     guard.enter(true).unwrap();
     drop(guard);
+    worker.join().unwrap();
+}
+
+#[test]
+fn lost_enter_reply_still_resumes_and_releases_the_lock() {
+    let name = name();
+    let lock = name.iter().skip(9).copied().collect::<Vec<_>>();
+    let mut fixture = server(&name);
+    let worker_lock = lock.clone();
+    let worker = thread::spawn(move || {
+        accept(&fixture);
+        let mut frame = [0; 12];
+        fixture.read_exact(&mut frame).unwrap();
+        assert_eq!(u32::from_le_bytes(frame[..4].try_into().unwrap()), START);
+        assert!(Exclusive::acquire_named(&worker_lock).unwrap().is_none());
+        // A malformed acknowledgement has the same ambiguity as a lost one.
+        fixture.write_all(&[0]).unwrap();
+        flush(&fixture);
+        // SAFETY: the fixture owns the live synchronous server endpoint.
+        unsafe { DisconnectNamedPipe(fixture.as_raw_handle()) };
+        accept(&fixture);
+        fixture.read_exact(&mut frame).unwrap();
+        assert_eq!(u32::from_le_bytes(frame[..4].try_into().unwrap()), END);
+        assert!(Exclusive::acquire_named(&worker_lock).unwrap().is_some());
+        fixture.write_all(&[0; 4]).unwrap();
+        flush(&fixture);
+    });
+    let mut guard = Maintenance::acquire_with_mutex(name, &lock)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        guard.enter(true).unwrap_err().kind(),
+        io::ErrorKind::UnexpectedEof
+    );
+    // A failed enter has already armed recovery. It must not send START twice.
+    assert!(guard.enter(true).is_err());
+    guard.finish().unwrap();
     worker.join().unwrap();
 }

@@ -9,10 +9,15 @@ const LOCK: &str = "WeaselDeployerMutex";
 // Keep the server's maintenance mutex name: the server checks it before
 // opening the user's databases.
 pub struct Maintenance {
-    lock: Option<Exclusive>,
+    state: State,
     name: Vec<u16>,
     client: Option<HeaderClient>,
-    resume: bool,
+}
+
+enum State {
+    Acquired(Exclusive),
+    Entered(Exclusive),
+    Finished,
 }
 
 impl Maintenance {
@@ -24,55 +29,68 @@ impl Maintenance {
     pub(crate) fn acquire_with_mutex(name: Vec<u16>, mutex: &[u16]) -> io::Result<Option<Self>> {
         let lock = Exclusive::acquire_named(mutex)?;
         Ok(lock.map(|lock| Self {
-            lock: Some(lock),
+            state: State::Acquired(lock),
             name,
             client: None,
-            resume: false,
         }))
     }
 
     fn notify(&mut self, command: Command, required: bool) -> io::Result<()> {
-        if self.client.is_none() {
-            match HeaderClient::connect(&self.name) {
-                Ok(client) => self.client = Some(client),
+        let client = match &mut self.client {
+            Some(client) => client,
+            None => match HeaderClient::connect(&self.name) {
+                Ok(client) => self.client.insert(client),
                 Err(error) if !required && error.kind() == io::ErrorKind::NotFound => return Ok(()),
                 Err(error) => return Err(error),
-            }
-        }
-        self.client
-            .as_mut()
-            .expect("connected above")
-            .send(RequestHeader::new(command, 0, 0))
-            .map(|_| ())
+            },
+        };
+        client.send(RequestHeader::new(command, 0, 0)).map(|_| ())
     }
 
     pub fn enter(&mut self, required: bool) -> io::Result<()> {
         // A lost reply doesn't tell us whether the server applied the
         // request. Arrange recovery even when reading the acknowledgement fails.
-        self.resume = true;
+        match std::mem::replace(&mut self.state, State::Finished) {
+            State::Acquired(lock) => self.state = State::Entered(lock),
+            state => {
+                self.state = state;
+                return Err(io::Error::other("maintenance has already been entered"));
+            }
+        }
         self.notify(Command::StartMaintenance, required)
     }
 
-    pub fn finish(&mut self) -> io::Result<()> {
-        // Close before the server restarts Rime. It checks this mutex when
-        // choosing whether to leave maintenance.
-        self.lock.take();
-        if std::mem::take(&mut self.resume) {
-            self.notify(Command::EndMaintenance, false)?;
+    pub fn finish(mut self) -> io::Result<()> {
+        self.release()
+    }
+
+    fn release(&mut self) -> io::Result<()> {
+        // Release the named object before the server restarts Rime. Taking
+        // the state also makes Drop idempotent, even if the resume fails.
+        match std::mem::replace(&mut self.state, State::Finished) {
+            State::Acquired(lock) => drop(lock),
+            State::Entered(lock) => {
+                drop(lock);
+                self.notify(Command::EndMaintenance, false)?;
+            }
+            State::Finished => {}
         }
         Ok(())
     }
 
     #[cfg(feature = "deploy-cli")]
     pub fn leave_manual(mut self) -> io::Result<()> {
-        self.lock.take();
+        match std::mem::replace(&mut self.state, State::Finished) {
+            State::Acquired(lock) | State::Entered(lock) => drop(lock),
+            State::Finished => return Ok(()),
+        }
         self.notify(Command::EndMaintenance, true)
     }
 }
 
 impl Drop for Maintenance {
     fn drop(&mut self) {
-        let _ = self.finish();
+        let _ = self.release();
     }
 }
 
