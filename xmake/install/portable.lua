@@ -29,7 +29,7 @@ task("portable")
           "COPYING-WinSparkle.txt", "COPYING-WinSparkle-expat.txt", "COPYING-WIL.txt"}) do
           os.mv(path.join(dest, name), docs)
         end
-        os.cp(path.join(root, "docs", "portable.md"), docs)
+        os.cp(path.join(root, "docs", "README-PORTABLE.md"), docs)
         for _, name in ipairs({"install.bat", "uninstall.bat"}) do
           payload.copy(path.join(root, "xmake", "install", "portable"), dest, name)
         end

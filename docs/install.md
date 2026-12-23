@@ -61,7 +61,7 @@ xmake portable
 
 Produces `output/archives/weasel-*-portable-x64.7z`. Uses the same x86/x64
 Release binaries, schemes and data as the installer, but needs only 7-Zip,
-not Inno Setup. See [portable installation and removal](portable.md).
+not Inno Setup. See [portable installation and removal](README-PORTABLE.md).
 
 ## Installer
 
