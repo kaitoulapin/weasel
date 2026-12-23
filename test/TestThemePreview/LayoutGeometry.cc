@@ -5,9 +5,8 @@
 #include "../../WeaselUI/VerticalLayout.h"
 #include "../../WeaselUI/VHorizontalLayout.h"
 #include <gtest/gtest.h>
-#include <chrono>
-#include <cstdint>
-#include <iostream>
+
+import std;
 
 namespace {
 using namespace weasel;

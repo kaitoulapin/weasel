@@ -1,5 +1,6 @@
 #include <WeaselThemePreview.h>
-#include <cstdint>
+
+import std;
 
 namespace {
 
@@ -19,7 +20,7 @@ class DesktopPicker {
       SetThreadDpiAwarenessContext(dpi_);
   }
 
-  int Run(uint32_t* result) {
+  int Run(std::uint32_t* result) {
     dpi_ = SetThreadDpiAwarenessContext(
         DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if (!dpi_)
@@ -74,7 +75,7 @@ class DesktopPicker {
     }
     if (!picked_)
       return 0;
-    *result = 0xff000000u | static_cast<uint32_t>(color_);
+    *result = 0xff000000u | static_cast<std::uint32_t>(color_);
     return 1;
   }
 
@@ -166,7 +167,7 @@ class DesktopPicker {
 
 }  // namespace
 
-extern "C" int weasel_preview_pick_color(uint32_t* result) noexcept {
+extern "C" int weasel_preview_pick_color(std::uint32_t* result) noexcept {
   if (!result)
     return -1;
   try {

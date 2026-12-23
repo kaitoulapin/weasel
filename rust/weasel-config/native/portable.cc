@@ -5,9 +5,8 @@
 #include <oleauto.h>
 #include <wil/com.h>
 #include <wil/resource.h>
-#include <filesystem>
-#include <string>
-#include <vector>
+
+import std;
 
 namespace {
 // Read the owner of the actual desktop shell, not an arbitrary explorer.exe

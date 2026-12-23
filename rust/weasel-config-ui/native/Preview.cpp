@@ -1,14 +1,11 @@
-#include <algorithm>
 #include <RimeWithWeasel.h>
 #include <WeaselThemePreview.h>
 #include <WeaselStyleColor.h>
 #include <WeaselStyleKeys.h>
-#include <charconv>
 #include <commctrl.h>
 #include <rime_api.h>
-#include <algorithm>
-#include <memory>
-#include <string>
+
+import std;
 
 namespace {
 
@@ -139,7 +136,7 @@ class Preview {
               const char* const* keys,
               const char* const* values,
               size_t count,
-              uint32_t* resolved,
+              std::uint32_t* resolved,
               size_t capacity,
               bool global_style = false) {
     if (!editor_ || !yaml || !preset || (!keys && count) ||
@@ -214,7 +211,7 @@ class Preview {
       auto field = weasel::GetStyleColorField(style, weasel::GetColorKeys()[i]);
       if (!field)
         return false;
-      resolved[i] = static_cast<uint32_t>(*field);
+      resolved[i] = static_cast<std::uint32_t>(*field);
     }
     ui_.style() = std::move(style);
     if (!ui_.hwnd() && !ui_.Create(editor_, true))
@@ -287,7 +284,7 @@ extern "C" int weasel_preview_update(void* handle,
                                      const char* const* keys,
                                      const char* const* values,
                                      size_t count,
-                                     uint32_t* resolved,
+                                     std::uint32_t* resolved,
                                      size_t capacity) noexcept {
   try {
     return handle && static_cast<Preview*>(handle)->Update(
@@ -303,7 +300,7 @@ extern "C" int weasel_preview_update_style(void* handle,
                                            const char* const* keys,
                                            const char* const* values,
                                            size_t count,
-                                           uint32_t* resolved,
+                                           std::uint32_t* resolved,
                                            size_t capacity) noexcept {
   try {
     return handle &&

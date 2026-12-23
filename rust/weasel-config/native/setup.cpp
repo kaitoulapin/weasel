@@ -3,12 +3,10 @@
 #include <shellapi.h>
 #include <objbase.h>
 #include <cstdio>
-#include <filesystem>
-#include <string>
-#include <stdexcept>
-#include <vector>
 
 #include <WeaselConstants.h>
+
+import std;
 
 namespace {
 namespace fs = std::filesystem;
@@ -40,7 +38,7 @@ struct ComApartment {
 };
 
 int error(const wchar_t* operation, DWORD code) {
-  fwprintf(stderr, L"%ls failed (Windows error %lu)\n", operation, code);
+  std::fwprintf(stderr, L"%ls failed (Windows error %lu)\n", operation, code);
   return 1;
 }
 
@@ -374,7 +372,7 @@ extern "C" int weasel_setup_register(unsigned short language,
     return installing ? install(language)
                       : uninstall(language, clean_legacy != 0);
   } catch (const std::exception& exception) {
-    fprintf(stderr, "Native TSF setup: %s\n", exception.what());
+    std::fprintf(stderr, "Native TSF setup: %s\n", exception.what());
     return 1;
   } catch (...) {
     return 1;
@@ -387,7 +385,7 @@ extern "C" unsigned short weasel_setup_saved_language() noexcept {
   if (RegGetValueW(HKEY_CURRENT_USER, WEASEL_REG_KEY, L"Profile", RRF_RT_REG_SZ,
                    nullptr, profile, &size) == ERROR_SUCCESS) {
     for (const LANGID language : {0x0804, 0x0404, 0x0c04, 0x1404, 0x1004})
-      if (wcscmp(profile, profile_name(language)) == 0)
+      if (std::wcscmp(profile, profile_name(language)) == 0)
         return language;
   }
   DWORD hant = 0;

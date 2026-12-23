@@ -1,9 +1,9 @@
 #include <WeaselThemePreview.h>
 #include <WeaselUI.h>
-#include <array>
-#include <cstdint>
 #include <gtest/gtest.h>
 #include <wil/resource.h>
+
+import std;
 
 namespace {
 constexpr char kConfig[] = R"(
@@ -59,7 +59,7 @@ TEST_F(ThemePreview, DraftPresetAndGlobalStyle) {
     ASSERT_NE(preview, nullptr);
     const auto cleanup =
         wil::scope_exit([&] { weasel_preview_destroy(preview); });
-    std::array<uint32_t, 22> colors{};
+    std::array<std::uint32_t, 22> colors{};
     ASSERT_NE(weasel_preview_update(preview, kConfig, "light", nullptr, nullptr,
                                     0, colors.data(), colors.size()),
               0);
