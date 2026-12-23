@@ -5,6 +5,7 @@
 #include <weasel_engine_snapshot.h>
 #include <weasel_engine_config.h>
 #include <weasel_engine_runtime.h>
+#include <weasel_session_registry.h>
 #include <KeyEvent.h>
 #include <algorithm>
 #include <chrono>
@@ -341,7 +342,11 @@ TEST_F(EngineFixture, OwnedRuntimeLifecycleAndNotifications) {
   ASSERT_NE(engine, nullptr);
   EXPECT_EQ(weasel_engine_create(engine.get()), 0u);
   ASSERT_EQ(weasel_engine_start(engine.get()), 1);
-  const auto id = weasel_engine_create(engine.get());
+  std::unique_ptr<WeaselSessionRegistry, decltype(&weasel_sessions_free)>
+      sessions{weasel_sessions_new(1234), weasel_sessions_free};
+  const auto ipc = weasel_sessions_create(sessions.get(), engine.get());
+  ASSERT_NE(ipc, 0u);
+  const auto id = weasel_sessions_lookup(sessions.get(), ipc);
   ASSERT_NE(id, 0u);
   ASSERT_TRUE(api->select_schema(id, "fixture"));
   weasel::engine::WithNotification(engine.get(), [](const auto&) {});
@@ -364,6 +369,27 @@ TEST_F(EngineFixture, OwnedRuntimeLifecycleAndNotifications) {
   weasel_engine_set_option(engine.get(), id, "ascii_mode", False);
   expect_label("!ascii_mode", "Local");
 
+  weasel_sessions_set_global_ascii(sessions.get(), True);
+  weasel_sessions_record_ascii(sessions.get(), ipc, True);
+  const auto peer = weasel_sessions_create(sessions.get(), engine.get());
+  ASSERT_NE(peer, 0u);
+  const auto peer_id = weasel_sessions_lookup(sessions.get(), peer);
+  EXPECT_TRUE(weasel_engine_option(engine.get(), peer_id, "ascii_mode"));
+  weasel_sessions_observe_ascii(sessions.get(), engine.get(), ipc, False);
+  EXPECT_FALSE(weasel_engine_option(engine.get(), peer_id, "ascii_mode"));
+  weasel_sessions_set_active(sessions.get(), peer);
+  weasel_sessions_set_option(sessions.get(), engine.get(), 0, "ascii_mode",
+                             True);
+  EXPECT_TRUE(weasel_engine_option(engine.get(), peer_id, "ascii_mode"));
+  EXPECT_TRUE(weasel_engine_option(engine.get(), id, "ascii_mode"));
+  weasel_sessions_set_synced(sessions.get(), peer, True);
+  EXPECT_TRUE(weasel_sessions_synced(sessions.get(), peer));
+  weasel_sessions_remove(sessions.get(), engine.get(), peer);
+  EXPECT_FALSE(api->find_session(peer_id));
+  EXPECT_EQ(weasel_sessions_lookup(sessions.get(), peer), 0u);
+  weasel_sessions_clear(sessions.get());
+  EXPECT_EQ(weasel_sessions_active(sessions.get()), 0u);
+  EXPECT_EQ(weasel_sessions_lookup(sessions.get(), ipc), 0u);
   weasel_engine_stop(engine.get());
   weasel_engine_stop(engine.get());
   EXPECT_FALSE(api->find_session(id));
@@ -375,7 +401,11 @@ TEST_F(EngineFixture, OwnedRuntimeLifecycleAndNotifications) {
       weasel::engine::WithNotification(engine.get(), [](const auto&) {}));
   ASSERT_GE(weasel_engine_start(engine.get()), 0);
   EXPECT_FALSE(api->find_session(id));
-  const auto restarted = weasel_engine_create(engine.get());
+  const auto next = weasel_sessions_create(sessions.get(), engine.get());
+  EXPECT_GT(next, peer);
+  EXPECT_EQ(weasel_sessions_lookup(sessions.get(), ipc), 0u);
+  EXPECT_EQ(weasel_sessions_lookup(sessions.get(), peer), 0u);
+  const auto restarted = weasel_sessions_lookup(sessions.get(), next);
   ASSERT_NE(restarted, 0u);
   ASSERT_TRUE(api->select_schema(restarted, "fixture"));
   EXPECT_TRUE(weasel_engine_process_key(engine.get(), restarted, 'y', 0));

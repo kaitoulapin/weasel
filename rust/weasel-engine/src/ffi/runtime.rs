@@ -4,9 +4,7 @@ use std::ptr;
 
 use rime_api::{MaintenanceOutcome, Traits};
 
-use crate::SessionEngine;
-
-type NativeEngine = SessionEngine<'static>;
+use super::NativeEngine;
 
 /// The native frontend resolves Windows paths and product metadata, then
 /// transfers a copied set of traits to Rust. All pointers are optional.
@@ -56,7 +54,7 @@ pub unsafe extern "C" fn weasel_engine_prepare(
     copy_field!(distribution_version, set_distribution_version);
     copy_field!(app_name, set_app_name);
     copy_field!(log_dir, set_log_dir);
-    SessionEngine::prepare(traits)
+    NativeEngine::prepare(traits)
         .map(|engine| Box::into_raw(Box::new(engine)))
         .unwrap_or(ptr::null_mut())
 }

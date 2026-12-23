@@ -7,6 +7,7 @@
 #include <weasel_engine.h>
 #include <weasel_engine_config.h>
 #include <weasel_engine_runtime.h>
+#include <weasel_session_registry.h>
 
 #include <rime_api.h>
 
@@ -25,19 +26,6 @@ typedef std::map<std::string, bool> AppOptions;
 typedef std::map<std::string, AppOptions, CaseInsensitiveCompare>
     AppOptionsByAppName;
 
-struct SessionStatus {
-  SessionStatus()
-      : style(weasel::UIStyle()),
-        ascii_mode(false),
-        __synced(false),
-        session_id(0) {}
-  weasel::UIStyle style;
-  // Only the previously observed ASCII flag is needed between requests.
-  bool ascii_mode;
-  bool __synced;
-  RimeSessionId session_id;
-};
-typedef std::map<DWORD, SessionStatus> SessionStatusMap;
 typedef DWORD WeaselSessionId;
 
 void LoadWeaselUIStyle(RimeConfig* config,
@@ -99,21 +87,37 @@ class RimeWithWeaselHandler : public weasel::RequestHandler {
 
   void _UpdateInlinePreeditStatus(WeaselSessionId ipc_id);
 
-  RimeSessionId to_session_id(WeaselSessionId ipc_id) {
-    return m_session_status_map[ipc_id].session_id;
+  RimeSessionId to_session_id(WeaselSessionId id) const {
+    return weasel_sessions_lookup(m_sessions.get(), id);
   }
-  SessionStatus& get_session_status(WeaselSessionId ipc_id) {
-    return m_session_status_map[ipc_id];
+  weasel::UIStyle& get_session_style(WeaselSessionId id) {
+    return m_session_styles[id];
   }
-  SessionStatus& new_session_status(WeaselSessionId ipc_id) {
-    return m_session_status_map[ipc_id] = SessionStatus();
+  WeaselSessionId active_session() const {
+    return weasel_sessions_active(m_sessions.get());
   }
+  void set_active_session(WeaselSessionId id) {
+    weasel_sessions_set_active(m_sessions.get(), id);
+  }
+  void clear_sessions() {
+    weasel_sessions_clear(m_sessions.get());
+    m_session_styles.clear();
+  }
+
+  void _RefreshTrayIcon(RimeSessionId session_id);
+  static void _UpdateUIStyle(const WeaselConfig*, weasel::UI*, bool);
+  static bool _UpdateUIStyleColor(const WeaselConfig*,
+                                  weasel::UIStyle&,
+                                  const std::string& color = std::string());
+  static void _LoadAppOptions(const WeaselConfig*, AppOptionsByAppName&);
 
   std::unique_ptr<WeaselEngine, decltype(&weasel_engine_free)> m_engine{
       nullptr, weasel_engine_free};
+  std::unique_ptr<WeaselSessionRegistry, decltype(&weasel_sessions_free)>
+      m_sessions{weasel_sessions_new(GetCurrentProcessId()),
+                 weasel_sessions_free};
   AppOptionsByAppName m_app_options;
   weasel::UI* m_ui;  // reference
-  DWORD m_active_session;
   bool m_disabled;
   std::string m_last_schema_id;
   std::string m_last_app_name;
@@ -122,12 +126,12 @@ class RimeWithWeaselHandler : public weasel::RequestHandler {
   std::map<std::string, bool> m_show_notifications_base;
   std::function<void(bool)> _UpdateUICallback;
 
-  SessionStatusMap m_session_status_map;
+  // Windows-only presentation, keyed by the Rust registry's IPC IDs.
+  std::map<WeaselSessionId, weasel::UIStyle> m_session_styles;
   bool m_current_dark_mode;
-  bool m_global_ascii_mode;
+  bool m_adding_session = false;
   int m_show_notifications_time;
   const wchar_t* m_deploy_start;
   const wchar_t* m_deploy_success;
   const wchar_t* m_deploy_failure;
-  DWORD m_pid;
 };

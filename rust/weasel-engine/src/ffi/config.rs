@@ -6,9 +6,7 @@ use std::{ptr, slice};
 use librime_sys::{RimeConfig, RimeSessionId};
 use rime_api::Config;
 
-use crate::SessionEngine;
-
-type NativeEngine = SessionEngine<'static>;
+use super::NativeEngine;
 type NativeConfig = Config<'static>;
 type EntryVisitor = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> c_int;
 

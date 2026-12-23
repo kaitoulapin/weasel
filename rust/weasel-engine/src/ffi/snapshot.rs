@@ -5,9 +5,9 @@ use std::ptr;
 
 use librime_sys::RimeSessionId;
 
-use crate::{CandidateLabel, Context, NativeText, SessionEngine};
+use crate::{CandidateLabel, Context, NativeText};
 
-type NativeEngine = SessionEngine<'static>;
+use super::NativeEngine;
 type Visitor<T> = unsafe extern "C" fn(*mut c_void, *const T);
 
 fn c_str(value: Option<NativeText<'_>>) -> *const c_char {

@@ -2,10 +2,8 @@
 //! Rime session policy for Weasel, independent of Windows UI and IPC.
 
 mod ffi;
-mod ffi_config;
-mod ffi_runtime;
-mod ffi_snapshot;
 mod key;
+mod registry;
 mod session;
 mod snapshot;
 
