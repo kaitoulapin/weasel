@@ -51,7 +51,7 @@ rule("weasel.config-ui")
     elseif os.getenv("BOOST_ROOT") then
       table.insert(inputs, "dir=" .. path.absolute(path.join(os.getenv("BOOST_ROOT"), "stage", "lib")))
     end
-    for _, lib in ipairs({"atls", "shell32", "advapi32", "gdi32", "user32", "uuid", "ole32",
+    for _, lib in ipairs({"shell32", "advapi32", "gdi32", "user32", "uuid", "ole32",
         "comctl32", "d2d1", "dwrite", "dxgi", "d3d11", "dcomp", "windowscodecs", "Shlwapi", "dwmapi", "shcore", "runtimeobject"}) do
       table.insert(inputs, "system=" .. lib)
     end

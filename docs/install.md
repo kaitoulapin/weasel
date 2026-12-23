@@ -6,14 +6,14 @@ submodules or manually staged Boost/librime SDK are required.
 ## Prerequisites
 
 - Git and Xmake 3.1.3 or newer.
-- MSVC Build Tools with Desktop C++, a Windows SDK, and ATL for each target
+- MSVC Build Tools with Desktop C++ and a Windows SDK for each target
   architecture. Xmake locates the toolchain; no Developer Command Prompt is required.
 - Stable Rust with Cargo. For cross-architecture developer builds, add the
   matching Rust target (`i686-pc-windows-msvc` or `aarch64-pc-windows-msvc`) and
-  MSVC/ATL components.
+  MSVC components. ATL and MFC are not required.
 - Inno Setup 7 (automatically downloaded for packaging if unavailable) and clang-format 18/rustfmt (only for formatting).
 
-Xmake downloads Boost, the librime SDK and WinSparkle; Cargo downloads the published
+Xmake downloads Boost, WIL, the librime SDK and WinSparkle; Cargo downloads the published
 `rime-api-xbuild` crate. You can optionally set `BOOST_ROOT` to an already built
 Boost tree for the configured architecture.
 

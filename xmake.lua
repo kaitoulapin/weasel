@@ -40,7 +40,7 @@ includes("xmake/windows/compiler.lua")
 add_rules("weasel.native-link")
 add_packages("weasel-wil")
 
-add_links("atls", "shell32", "advapi32", "gdi32", "user32", "uuid", "ole32")
+add_links("shell32", "advapi32", "gdi32", "user32", "uuid", "ole32")
 
 includes("WeaselIPC", "WeaselUI", "WeaselTSF")
 if is_arch("arm64") then
