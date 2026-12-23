@@ -36,8 +36,9 @@ task("installer")
           payload.copy(output, dest, relative)
         end
         payload.stage(root, dest)
-        copy("install.iss")
-        copy("install-path.iss")
+        local installer_source = path.join(root, "installer")
+        payload.copy(installer_source, dest, "install.iss")
+        payload.copy(installer_source, dest, "install-path.iss")
         os.mkdir(path.join(staging, "resource"))
         os.cp(path.join(root, "resource", "weasel.ico"), path.join(staging, "resource"))
         -- Use pre-rendered shortcut icons, without adding an image tool dependency.

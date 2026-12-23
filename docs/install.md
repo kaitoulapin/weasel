@@ -102,6 +102,9 @@ Supporting scripts are grouped by responsibility under `xmake/`:
 - `version/`: project version and Cargo workspace version synchronization.
 - `windows/`: architecture handling, ARM64X forwarder and DPI manifest.
 
+The top-level `installer/` contains the Inno Setup source files, separate from
+generated binaries and archives under `output/`.
+
 ## Portable archive
 
 ```powershell
