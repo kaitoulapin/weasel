@@ -1,5 +1,7 @@
-﻿#include "stdafx.h"
-
+﻿#include <windows.h>
+#include <msctf.h>
+#include <wil/com.h>
+#include <cassert>
 #include <WeaselIPCData.h>
 #include <wil/resource.h>
 #include <tlhelp32.h>
@@ -9,6 +11,7 @@
 #include "Compartment.h"
 #include "ResponseParser.h"
 
+import std;
 import weasel.process;
 
 WeaselTSF::WeaselTSF() = default;
@@ -78,7 +81,7 @@ STDMETHODIMP WeaselTSF::Deactivate() {
   if (!_pThreadMgr || _deactivating)
     return S_OK;
   // Unadvise can release the last TSF-held reference or re-enter a callback.
-  const com_ptr<WeaselTSF> keepAlive(this);
+  const wil::com_ptr_nothrow<WeaselTSF> keepAlive(this);
   _deactivating = true;
   _UninitThreadFocusSink();
   _UninitThreadMgrEventSink();
@@ -125,7 +128,7 @@ STDMETHODIMP WeaselTSF::ActivateEx(ITfThreadMgr* pThreadMgr,
     LoadWeaselLogLevelFromRegistry();
     _pThreadMgr = pThreadMgr;
     _tfClientId = tfClientId;
-    com_ptr<ITfDocumentMgr> focus;
+    wil::com_ptr_nothrow<ITfDocumentMgr> focus;
 
     if (!_InitThreadMgrEventSink() || !IsActive())
       return fail(E_FAIL);

@@ -1,8 +1,13 @@
-#include "stdafx.h"
-
+#include <windows.h>
+#include <msctf.h>
+#include <wil/com.h>
+#include <objbase.h>
+#include <olectl.h>
 #include "Globals.h"
 #include "Register.h"
 #include "WeaselTSF.h"
+
+import std;
 
 void DllAddRef() {
   InterlockedIncrement(&g_cRefDll);
@@ -57,7 +62,7 @@ STDMETHODIMP CClassFactory::CreateInstance(IUnknown* pUnkOuter,
   if (pUnkOuter != NULL)
     return CLASS_E_NOAGGREGATION;
   try {
-    com_ptr<WeaselTSF> service;
+    wil::com_ptr_nothrow<WeaselTSF> service;
     service.attach(new WeaselTSF());
     return service->QueryInterface(riid, ppvObject);
   } catch (const std::bad_alloc&) {

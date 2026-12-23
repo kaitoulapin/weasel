@@ -1,4 +1,4 @@
-#include "stdafx.h"
+#include <windows.h>
 #include <RimeWithWeasel.h>
 #include <weasel_engine_snapshot.h>
 #include <weasel_engine_config.h>
@@ -6,8 +6,8 @@
 #include <WeaselStyleColor.h>
 #include <WeaselStyleRust.h>
 #include <WeaselUtility.h>
-#include <filesystem>
 
+import std;
 import weasel.text;
 
 using namespace weasel;

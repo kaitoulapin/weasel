@@ -1,4 +1,6 @@
 #pragma once
+#include <windows.h>
+#include <wil/com.h>
 #include <msctf.h>
 #include <WeaselUI.h>
 #include "Globals.h"
@@ -44,9 +46,10 @@ class CLangBarItemButton : public ITfLangBarItemButton, public ITfSource {
  private:
   TsfModuleReference _module;
   GUID _guid;
-  WeaselTSF* _pTextService;            // Non-owning STA observer.
-  com_ptr<CCandidateList> _candidate;  // Keeps the referenced style alive.
-  com_ptr<ITfLangBarItemSink> _pLangBarItemSink;
+  WeaselTSF* _pTextService;  // Non-owning STA observer.
+  wil::com_ptr_nothrow<CCandidateList>
+      _candidate;  // Keeps the referenced style alive.
+  wil::com_ptr_nothrow<ITfLangBarItemSink> _pLangBarItemSink;
   LONG _cRef; /* COM Reference count */
   DWORD _status;
   bool ascii_mode;

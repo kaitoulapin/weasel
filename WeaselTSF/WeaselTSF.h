@@ -1,5 +1,8 @@
 #pragma once
 
+#include <windows.h>
+#include <msctf.h>
+#include <wil/com.h>
 #include "Globals.h"
 #include "TsfSinkSubscription.h"
 #include <cstdint>
@@ -112,19 +115,19 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   HRESULT _SetCompartmentDWORD(const DWORD& value, const GUID guid);
 
   /* Composition */
-  void _StartComposition(com_ptr<ITfContext> pContext,
+  void _StartComposition(wil::com_ptr_nothrow<ITfContext> pContext,
                          BOOL fCUASWorkaroundEnabled);
-  void _EndComposition(com_ptr<ITfContext> pContext,
+  void _EndComposition(wil::com_ptr_nothrow<ITfContext> pContext,
                        BOOL clear,
                        BOOL endUI = TRUE);
-  BOOL _ShowInlinePreedit(com_ptr<ITfContext> pContext,
+  BOOL _ShowInlinePreedit(wil::com_ptr_nothrow<ITfContext> pContext,
                           const std::shared_ptr<weasel::Context> context);
-  void _UpdateComposition(com_ptr<ITfContext> pContext);
+  void _UpdateComposition(wil::com_ptr_nothrow<ITfContext> pContext);
   BOOL _IsComposing();
   BOOL _IsCurrentComposition(ITfComposition* pComposition);
-  void _SetComposition(com_ptr<ITfComposition> pComposition);
+  void _SetComposition(wil::com_ptr_nothrow<ITfComposition> pComposition);
   void _SetCompositionPosition(const RECT& rc);
-  BOOL _UpdateCompositionWindow(com_ptr<ITfContext> pContext);
+  BOOL _UpdateCompositionWindow(wil::com_ptr_nothrow<ITfContext> pContext);
   // Publish UI data after the composition position has been updated.
   void _FlushPendingUI();
   void _FinalizeComposition();
@@ -141,7 +144,7 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   void _UpdateUI(const weasel::Context& ctx, const weasel::Status& status);
   void _ShowUI();
   void _HideUI();
-  com_ptr<ITfContext> _GetUIContextDocument();
+  wil::com_ptr_nothrow<ITfContext> _GetUIContextDocument();
 
   /* Display Attribute */
   void _ClearCompositionDisplayAttributes(TfEditCookie ec,
@@ -152,13 +155,14 @@ class WeaselTSF : public ITfTextInputProcessorEx,
                                         ITfRange* pRangeComposition);
   BOOL _InitDisplayAttributeGuidAtom();
 
-  com_ptr<ITfThreadMgr> _GetThreadMgr() { return _pThreadMgr; }
+  wil::com_ptr_nothrow<ITfThreadMgr> _GetThreadMgr() { return _pThreadMgr; }
   bool IsActive() const { return _pThreadMgr && !_deactivating; }
   std::uint64_t ActivationGeneration() const { return _activationGeneration; }
   bool IsActiveGeneration(std::uint64_t generation) const {
     return IsActive() && generation == _activationGeneration;
   }
-  HRESULT HandleResponse(TfEditCookie ec, com_ptr<ITfContext> document);
+  HRESULT HandleResponse(TfEditCookie ec,
+                         wil::com_ptr_nothrow<ITfContext> document);
   void HandleUICallback(size_t* const sel,
                         size_t* const hov,
                         bool* const next,
@@ -176,7 +180,7 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   BOOL _InitThreadFocusSink();
   void _UninitThreadFocusSink();
 
-  BOOL _InitTextEditSink(com_ptr<ITfDocumentMgr> pDocMgr);
+  BOOL _InitTextEditSink(wil::com_ptr_nothrow<ITfDocumentMgr> pDocMgr);
 
   BOOL _InitKeyEventSink();
   void _UninitKeyEventSink();
@@ -188,7 +192,8 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   void _ShowLanguageBar(BOOL show);
   void _EnableLanguageBar(BOOL enable);
 
-  BOOL _InsertText(com_ptr<ITfContext> pContext, const std::wstring& ext);
+  BOOL _InsertText(wil::com_ptr_nothrow<ITfContext> pContext,
+                   const std::wstring& ext);
 
   void _DeleteCandidateList();
 
@@ -202,29 +207,29 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   // Declared before other owned objects so the DLL remains pinned during
   // cleanup.
   TsfModuleReference _module;
-  com_ptr<ITfThreadMgr> _pThreadMgr;
+  wil::com_ptr_nothrow<ITfThreadMgr> _pThreadMgr;
   TfClientId _tfClientId = TF_CLIENTID_NULL;
   TsfSinkSubscription _threadMgrSink, _threadFocusSink;
-  com_ptr<ITfKeystrokeMgr> _keySinkManager;
+  wil::com_ptr_nothrow<ITfKeystrokeMgr> _keySinkManager;
   TfClientId _keySinkClientId = TF_CLIENTID_NULL;
 
-  com_ptr<ITfContext> _pTextEditSinkContext;
+  wil::com_ptr_nothrow<ITfContext> _pTextEditSinkContext;
   TsfSinkSubscription _textEditSink, _textLayoutSink;
   BYTE _lpbKeyState[256]{};
   BOOL _fTestKeyDownPending = FALSE, _fTestKeyUpPending = FALSE;
 
-  com_ptr<ITfContext> _pEditSessionContext;
+  wil::com_ptr_nothrow<ITfContext> _pEditSessionContext;
   std::wstring _editSessionText;
 
-  com_ptr<CCompartmentEventSink> _pKeyboardCompartmentSink;
-  com_ptr<CCompartmentEventSink> _pConvertionCompartmentSink;
+  wil::com_ptr_nothrow<CCompartmentEventSink> _pKeyboardCompartmentSink;
+  wil::com_ptr_nothrow<CCompartmentEventSink> _pConvertionCompartmentSink;
 
-  com_ptr<ITfComposition> _pComposition;
+  wil::com_ptr_nothrow<ITfComposition> _pComposition;
 
-  com_ptr<ITfLangBarItemMgr> _langBarManager;
-  com_ptr<CLangBarItemButton> _pLangBarButton;
+  wil::com_ptr_nothrow<ITfLangBarItemMgr> _langBarManager;
+  wil::com_ptr_nothrow<CLangBarItemButton> _pLangBarButton;
 
-  com_ptr<CCandidateList> _cand;
+  wil::com_ptr_nothrow<CCandidateList> _cand;
 
   LONG _cRef = 1;  // COM ref count
   bool _deactivating = false;

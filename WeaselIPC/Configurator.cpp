@@ -1,6 +1,7 @@
-#include "stdafx.h"
 #include "Deserializer.h"
 #include "Configurator.h"
+
+import std;
 
 using namespace weasel;
 

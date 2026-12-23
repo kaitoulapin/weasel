@@ -1,7 +1,7 @@
 /* Global definitions */
 #pragma once
 
-#include "stdafx.h"
+#include <windows.h>
 #include <WeaselConstants.h>
 
 #define TEXTSERVICE_LANGID_HANT \

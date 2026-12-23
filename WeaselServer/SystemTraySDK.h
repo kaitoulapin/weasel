@@ -23,6 +23,7 @@
 
 #pragma once
 
+#include <windows.h>
 #include <ShellAPI.h>
 
 #ifdef NOTIFYICONDATA_V1_SIZE

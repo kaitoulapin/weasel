@@ -1,7 +1,7 @@
-#include "stdafx.h"
-#include <filesystem>
-#include <string>
+#include <windows.h>
 #include <WeaselUtility.h>
+
+import std;
 
 fs::path WeaselUserDataPath() {
   WCHAR _path[MAX_PATH] = {0};

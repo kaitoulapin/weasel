@@ -1,8 +1,9 @@
-#include "stdafx.h"
+#include <windows.h>
 #include <RimeWithWeasel.h>
 #include <weasel_archive.h>
 #include <weasel_engine_response.h>
-#include <exception>
+
+import std;
 
 namespace weasel::engine {
 bool BuildResponse(const WeaselEngine* engine,

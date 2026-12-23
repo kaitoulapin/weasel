@@ -1,7 +1,8 @@
-#include "stdafx.h"
 #include "Deserializer.h"
 #include "Styler.h"
 #include <weasel_archive.h>
+
+import std;
 
 using namespace weasel;
 

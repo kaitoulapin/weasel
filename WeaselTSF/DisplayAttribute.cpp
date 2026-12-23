@@ -1,15 +1,17 @@
-#include "stdafx.h"
-
+#include <windows.h>
+#include <msctf.h>
+#include <wil/com.h>
+#include <oleauto.h>
 #include "WeaselTSF.h"
 
 void WeaselTSF::_ClearCompositionDisplayAttributes(
     TfEditCookie ec,
     ITfContext* pContext,
     ITfComposition* composition) {
-  com_ptr<ITfRange> range;
+  wil::com_ptr_nothrow<ITfRange> range;
   if (!composition || !pContext || FAILED(composition->GetRange(range.put())))
     return;
-  com_ptr<ITfProperty> property;
+  wil::com_ptr_nothrow<ITfProperty> property;
   if (SUCCEEDED(pContext->GetProperty(GUID_PROP_ATTRIBUTE, property.put())) &&
       property)
     property->Clear(ec, range.get());
@@ -18,7 +20,7 @@ void WeaselTSF::_ClearCompositionDisplayAttributes(
 BOOL WeaselTSF::_SetCompositionDisplayAttributes(TfEditCookie ec,
                                                  ITfContext* pContext,
                                                  ITfRange* pRangeComposition) {
-  com_ptr<ITfRange> ownedRange;
+  wil::com_ptr_nothrow<ITfRange> ownedRange;
   if (!pContext)
     return FALSE;
   if (!pRangeComposition) {
@@ -26,7 +28,7 @@ BOOL WeaselTSF::_SetCompositionDisplayAttributes(TfEditCookie ec,
       return FALSE;
     pRangeComposition = ownedRange.get();
   }
-  com_ptr<ITfProperty> property;
+  wil::com_ptr_nothrow<ITfProperty> property;
   if (!pRangeComposition ||
       FAILED(pContext->GetProperty(GUID_PROP_ATTRIBUTE, property.put())) ||
       !property)

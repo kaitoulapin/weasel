@@ -1,4 +1,5 @@
 target("WeaselTSF")
+  add_defines("WIN32_LEAN_AND_MEAN")
   add_deps("weasel_common")
   set_kind("shared")
   add_files("./*.cpp", "WeaselTSF.def")

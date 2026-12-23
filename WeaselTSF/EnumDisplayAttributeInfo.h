@@ -1,5 +1,8 @@
 #pragma once
 
+#include <windows.h>
+#include <msctf.h>
+
 class CEnumDisplayAttributeInfo : public IEnumTfDisplayAttributeInfo {
  public:
   CEnumDisplayAttributeInfo();

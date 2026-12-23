@@ -1,4 +1,6 @@
-#include "stdafx.h"
+#include <windows.h>
+#include <msctf.h>
+#include <wil/com.h>
 #include "WeaselTSF.h"
 
 STDMETHODIMP WeaselTSF::OnInitDocumentMgr(ITfDocumentMgr* pDocMgr) {
@@ -17,8 +19,8 @@ STDMETHODIMP WeaselTSF::OnSetFocus(ITfDocumentMgr* pDocMgrFocus,
   if (!IsActive())
     return S_OK;
 
-  com_ptr<ITfDocumentMgr> pCandidateListDocumentMgr;
-  com_ptr<ITfContext> pTfContext = _GetUIContextDocument();
+  wil::com_ptr_nothrow<ITfDocumentMgr> pCandidateListDocumentMgr;
+  wil::com_ptr_nothrow<ITfContext> pTfContext = _GetUIContextDocument();
   if ((nullptr != pTfContext) &&
       SUCCEEDED(pTfContext->GetDocumentMgr(pCandidateListDocumentMgr.put()))) {
     if (pCandidateListDocumentMgr != pDocMgrFocus) {

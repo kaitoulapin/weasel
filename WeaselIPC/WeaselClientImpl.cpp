@@ -1,6 +1,7 @@
-﻿#include "stdafx.h"
+﻿#include <windows.h>
 #include "WeaselClientImpl.h"
 
+import std;
 import weasel.text;
 
 using namespace weasel;

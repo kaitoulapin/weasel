@@ -1,4 +1,6 @@
-#include "../../WeaselTSF/stdafx.h"
+#include <windows.h>
+#include <wil/com.h>
+#include <msctf.h>
 #include "../../WeaselTSF/TsfSinkSubscription.h"
 #include <functional>
 #include <map>
@@ -48,7 +50,7 @@ class FakeThreadManager final : public ITfThreadMgr,
     if (iid == failAdvice)
       return E_FAIL;
     *cookie = nextCookie++;
-    sinks.emplace(*cookie, com_ptr<IUnknown>(sink));
+    sinks.emplace(*cookie, wil::com_ptr_nothrow<IUnknown>(sink));
     ++advised;
     if (iid == IID_ITfThreadFocusSink && onThreadFocusAdvice)
       onThreadFocusAdvice();
@@ -208,15 +210,15 @@ class FakeThreadManager final : public ITfThreadMgr,
 
   bool extended = false;
   TfClientId keyClient{};
-  com_ptr<ITfKeyEventSink> keySink;
-  com_ptr<ITfLangBarItem> langBar, retainedLangBar;
+  wil::com_ptr_nothrow<ITfKeyEventSink> keySink;
+  wil::com_ptr_nothrow<ITfLangBarItem> langBar, retainedLangBar;
   int keyAdvised = 0, keyUnadvised = 0, barAdded = 0, barRemoved = 0;
   std::function<void()> onThreadFocusAdvice;
   ULONG refs = 1;
   DWORD nextCookie = 1;
   int advised = 0, unadvised = 0, invalidUnadvises = 0;
   GUID failAdvice{};
-  std::map<DWORD, com_ptr<IUnknown>> sinks;
+  std::map<DWORD, wil::com_ptr_nothrow<IUnknown>> sinks;
   std::function<void()> onAdvise, onUnadvise;
 };
 
@@ -302,10 +304,10 @@ TEST(TsfLifecycle, FactoryAndActivation) {
   // This is the original regression: construction alone used to create a
   // strong service/candidate reference cycle.
   {
-    com_ptr<IClassFactory> factory;
+    wil::com_ptr_nothrow<IClassFactory> factory;
     EXPECT_EQ(getFactory(kTextService, IID_IClassFactory, factory.put_void()),
               S_OK);
-    com_ptr<ITfTextInputProcessorEx> service;
+    wil::com_ptr_nothrow<ITfTextInputProcessorEx> service;
     ASSERT_TRUE(factory);
     EXPECT_EQ(factory->CreateInstance(nullptr, IID_ITfTextInputProcessorEx,
                                       service.put_void()),
@@ -315,11 +317,11 @@ TEST(TsfLifecycle, FactoryAndActivation) {
     EXPECT_EQ(canUnload(), S_OK);
   }
   for (int i = 0; i < 5; ++i) {
-    com_ptr<IClassFactory> factory;
+    wil::com_ptr_nothrow<IClassFactory> factory;
     EXPECT_EQ(getFactory(kTextService, IID_IClassFactory, factory.put_void()),
               S_OK);
     ASSERT_TRUE(factory);
-    com_ptr<ITfTextInputProcessorEx> service;
+    wil::com_ptr_nothrow<ITfTextInputProcessorEx> service;
     EXPECT_EQ(factory->CreateInstance(nullptr, IID_ITfTextInputProcessorEx,
                                       service.put_void()),
               S_OK);
@@ -336,7 +338,7 @@ TEST(TsfLifecycle, FactoryAndActivation) {
     EXPECT_EQ(service->Deactivate(), S_OK);
     EXPECT_EQ(manager.unadvised, 1);
     // A retained sink called after deactivation must not consume keys.
-    com_ptr<ITfKeyEventSink> keys;
+    wil::com_ptr_nothrow<ITfKeyEventSink> keys;
     EXPECT_EQ(service->QueryInterface(keys.put()), S_OK);
     ASSERT_TRUE(keys);
     BOOL eaten = TRUE;
@@ -356,10 +358,10 @@ TEST(TsfLifecycle, FactoryAndActivation) {
   // Fail/re-enter at the last subscription so no real Rime connection can
   // happen. Exercise key, language bar, compartment and thread-focus rollback.
   for (bool reentrant : {false, true}) {
-    com_ptr<IClassFactory> factory;
+    wil::com_ptr_nothrow<IClassFactory> factory;
     EXPECT_EQ(getFactory(kTextService, IID_IClassFactory, factory.put_void()),
               S_OK);
-    com_ptr<ITfTextInputProcessorEx> service;
+    wil::com_ptr_nothrow<ITfTextInputProcessorEx> service;
     ASSERT_TRUE(factory);
     EXPECT_EQ(factory->CreateInstance(nullptr, IID_ITfTextInputProcessorEx,
                                       service.put_void()),
@@ -390,7 +392,7 @@ TEST(TsfLifecycle, FactoryAndActivation) {
     // The host intentionally retains the detached item. It must no longer
     // call the destroyed service, while its module and style remain valid.
     EXPECT_EQ(canUnload(), S_FALSE);
-    com_ptr<ITfLangBarItemButton> button;
+    wil::com_ptr_nothrow<ITfLangBarItemButton> button;
     ASSERT_TRUE(manager.retainedLangBar);
     EXPECT_EQ(manager.retainedLangBar->QueryInterface(button.put()), S_OK);
     if (button) {

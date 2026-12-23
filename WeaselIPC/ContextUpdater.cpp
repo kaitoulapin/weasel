@@ -1,10 +1,10 @@
-#include "stdafx.h"
 #include <WeaselUtility.h>
 #include <weasel_archive.h>
 
 #include "Deserializer.h"
 #include "ContextUpdater.h"
 
+import std;
 import weasel.text;
 
 using namespace weasel;

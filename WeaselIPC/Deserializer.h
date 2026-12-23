@@ -1,4 +1,8 @@
 #pragma once
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
 #include <ResponseParser.h>
 #include <functional>
 

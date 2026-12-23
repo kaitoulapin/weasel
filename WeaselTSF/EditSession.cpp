@@ -1,14 +1,18 @@
-#include "stdafx.h"
+#include <windows.h>
+#include <msctf.h>
+#include <wil/com.h>
 #include "WeaselTSF.h"
 #include "CandidateList.h"
 #include "ResponseParser.h"
+
+import std;
 
 STDMETHODIMP WeaselTSF::DoEditSession(TfEditCookie ec) {
   return HandleResponse(ec, _pEditSessionContext);
 }
 
 HRESULT WeaselTSF::HandleResponse(TfEditCookie ec,
-                                  com_ptr<ITfContext> document) {
+                                  wil::com_ptr_nothrow<ITfContext> document) {
   if (!IsActive() || !document || !_cand)
     return S_OK;
   const auto generation = ActivationGeneration();

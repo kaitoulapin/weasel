@@ -1,8 +1,11 @@
-#include "stdafx.h"
-
+#include <windows.h>
+#include <msctf.h>
+#include <cassert>
 #include "EnumDisplayAttributeInfo.h"
 #include "Globals.h"
 #include "DisplayAttributeInfo.h"
+
+import std;
 
 CEnumDisplayAttributeInfo::CEnumDisplayAttributeInfo() {
   DllAddRef();

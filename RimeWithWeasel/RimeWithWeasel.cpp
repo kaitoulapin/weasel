@@ -1,13 +1,13 @@
-#include "stdafx.h"
+#include <windows.h>
 #include <RimeWithWeasel.h>
 #include <weasel_engine_config.h>
 #include <WeaselConstants.h>
 #include <WeaselStyleColor.h>
 #include <WeaselUtility.h>
 #include <WeaselNativeLocalization.h>
-#include <stdexcept>
 #include <wil/resource.h>
 
+import std;
 import weasel.text;
 
 using namespace weasel;

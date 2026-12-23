@@ -1,6 +1,7 @@
-#include "stdafx.h"
-
+#include <windows.h>
 #include <PipeChannel.h>
+
+import std;
 
 using namespace weasel;
 

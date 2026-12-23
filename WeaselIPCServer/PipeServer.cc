@@ -1,9 +1,7 @@
-#include "stdafx.h"
-
+#include <windows.h>
 #include <WeaselPipeServer.h>
-#include <algorithm>
-#include <thread>
-#include <vector>
+
+import std;
 
 namespace weasel {
 namespace {

@@ -1,6 +1,8 @@
 #pragma once
 
-#include "stdafx.h"
+#include <windows.h>
+#include <msctf.h>
+#include <wil/com.h>
 #include <utility>
 
 // An advice cookie is valid only on the exact source that issued it. Reset
@@ -17,7 +19,7 @@ class TsfSinkSubscription {
     if (!object || !sink)
       return E_INVALIDARG;
     const auto generation = _generation;
-    com_ptr<ITfSource> source;
+    wil::com_ptr_nothrow<ITfSource> source;
     HRESULT hr = object->QueryInterface(source.put());
     if (FAILED(hr))
       return hr;
@@ -44,7 +46,7 @@ class TsfSinkSubscription {
   }
 
  private:
-  com_ptr<ITfSource> _source;
+  wil::com_ptr_nothrow<ITfSource> _source;
   DWORD _cookie = TF_INVALID_COOKIE;
   unsigned long long _generation = 0;
 };

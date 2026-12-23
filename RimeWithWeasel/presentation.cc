@@ -1,8 +1,9 @@
-#include "stdafx.h"
+#include <windows.h>
 #include <RimeWithWeasel.h>
 #include <weasel_engine_snapshot.h>
 #include <WeaselUtility.h>
 
+import std;
 import weasel.text;
 
 using namespace weasel;

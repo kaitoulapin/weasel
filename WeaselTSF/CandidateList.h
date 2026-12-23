@@ -1,4 +1,7 @@
 #pragma once
+#include <windows.h>
+#include <msctf.h>
+#include <wil/com.h>
 #include "Globals.h"
 #include <WeaselUI.h>
 #include <ctffunc.h>
@@ -57,7 +60,7 @@ class CCandidateList : public ITfIntegratableCandidateListUIElement,
   void EndUI();
   void DetachOwner();
 
-  com_ptr<ITfContext> GetContextDocument();
+  wil::com_ptr_nothrow<ITfContext> GetContextDocument();
   bool GetIsReposition() {
     if (_ui)
       return _ui->GetIsReposition();
@@ -83,7 +86,7 @@ class CCandidateList : public ITfIntegratableCandidateListUIElement,
   DWORD _cRef;
   WeaselTSF*
       _tsf;  // Non-owning STA observer; invalidated before owner teardown.
-  com_ptr<ITfUIElementMgr> _uiElementMgr;
+  wil::com_ptr_nothrow<ITfUIElementMgr> _uiElementMgr;
   DWORD uiid{};
   TfIntegratableCandidateListSelectionStyle _selectionStyle =
       STYLE_ACTIVE_SELECTION;
@@ -96,5 +99,5 @@ class CCandidateList : public ITfIntegratableCandidateListUIElement,
   weasel::UIStyle _style;
   bool _ui_warmed_up = false;
 
-  com_ptr<ITfContext> _pContextDocument;
+  wil::com_ptr_nothrow<ITfContext> _pContextDocument;
 };

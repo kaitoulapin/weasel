@@ -1,8 +1,12 @@
-#include "stdafx.h"
+#include <windows.h>
+#include <msctf.h>
+#include <wil/com.h>
 #include "WeaselIPC.h"
 #include "WeaselTSF.h"
 #include <KeyEvent.h>
 #include "CandidateList.h"
+
+import std;
 
 static weasel::KeyEvent prevKeyEvent;
 static BOOL prevfEaten = FALSE;
@@ -176,7 +180,7 @@ STDMETHODIMP WeaselTSF::OnPreservedKey(ITfContext* pContext,
 }
 
 BOOL WeaselTSF::_InitKeyEventSink() {
-  com_ptr<ITfKeystrokeMgr> manager;
+  wil::com_ptr_nothrow<ITfKeystrokeMgr> manager;
   if (_pThreadMgr->QueryInterface(manager.put()) != S_OK)
     return FALSE;
   const auto client = _tfClientId;

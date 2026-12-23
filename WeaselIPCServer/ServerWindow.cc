@@ -1,5 +1,7 @@
-#include "stdafx.h"
+#include <windows.h>
 #include "WeaselServerImpl.h"
+
+import std;
 
 namespace weasel {
 

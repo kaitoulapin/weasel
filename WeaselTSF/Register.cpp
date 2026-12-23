@@ -1,7 +1,12 @@
-#include "stdafx.h"
+#include <windows.h>
+#include <msctf.h>
+#include <wil/com.h>
+#include <objbase.h>
 #include "Register.h"
 #include <strsafe.h>
 #include <WeaselUtility.h>
+
+import std;
 
 #define CLSID_STRLEN 38  // strlen("{xxxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxx}")
 
@@ -14,7 +19,7 @@ BOOL RegisterProfiles() {
   if (FAILED(hr))    \
   return FALSE
 
-  com_ptr<ITfInputProcessorProfileMgr> pInputProcessorProfileMgr;
+  wil::com_ptr_nothrow<ITfInputProcessorProfileMgr> pInputProcessorProfileMgr;
   CHECK_HR(CoCreateInstance(CLSID_TF_InputProcessorProfiles, nullptr,
                             CLSCTX_ALL, IID_ITfInputProcessorProfileMgr,
                             pInputProcessorProfileMgr.put_void()));
@@ -60,7 +65,7 @@ BOOL RegisterProfiles() {
 }
 
 void UnregisterProfiles() {
-  com_ptr<ITfInputProcessorProfileMgr> pInputProcessorProfileMgr;
+  wil::com_ptr_nothrow<ITfInputProcessorProfileMgr> pInputProcessorProfileMgr;
   if (FAILED(CoCreateInstance(CLSID_TF_InputProcessorProfiles, nullptr,
                               CLSCTX_ALL, IID_ITfInputProcessorProfileMgr,
                               pInputProcessorProfileMgr.put_void())))
@@ -89,7 +94,7 @@ const GUID SupportCategories0[] = {
     GUID_TFCAT_DISPLAYATTRIBUTEPROVIDER, GUID_TFCAT_DISPLAYATTRIBUTEPROPERTY};
 
 BOOL RegisterCategories() {
-  com_ptr<ITfCategoryMgr> pCategoryMgr;
+  wil::com_ptr_nothrow<ITfCategoryMgr> pCategoryMgr;
   if (FAILED(CoCreateInstance(CLSID_TF_CategoryMgr, NULL, CLSCTX_INPROC_SERVER,
                               IID_ITfCategoryMgr, pCategoryMgr.put_void())))
     return FALSE;
@@ -102,7 +107,7 @@ BOOL RegisterCategories() {
 }
 
 void UnregisterCategories() {
-  com_ptr<ITfCategoryMgr> pCategoryMgr;
+  wil::com_ptr_nothrow<ITfCategoryMgr> pCategoryMgr;
   if (FAILED(CoCreateInstance(CLSID_TF_CategoryMgr, NULL, CLSCTX_INPROC_SERVER,
                               IID_ITfCategoryMgr, pCategoryMgr.put_void())))
     return;

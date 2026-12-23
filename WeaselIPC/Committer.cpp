@@ -1,8 +1,8 @@
-#include "stdafx.h"
 #include "Deserializer.h"
 #include "Committer.h"
 #include <WeaselUtility.h>
 
+import std;
 import weasel.text;
 
 using namespace weasel;

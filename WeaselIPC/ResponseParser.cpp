@@ -1,8 +1,8 @@
-#include "stdafx.h"
-#include <spanstream>
+#include <windows.h>
 #include <WeaselIPC.h>
 #include "Deserializer.h"
 
+import std;
 import weasel.text;
 
 using namespace weasel;

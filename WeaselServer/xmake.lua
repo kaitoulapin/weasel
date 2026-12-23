@@ -13,7 +13,7 @@ target("WeaselServer")
   add_links("imm32", "kernel32", "comctl32")
   add_deps("WeaselUI", "WeaselIPC", "RimeWithWeasel", "WeaselIPCServer")
 
-  add_files("$(projectdir)/xmake/windows/PerMonitorHighDPIAware.manifest")
+  add_files("WeaselServer.manifest")
   if is_arch("x86") then
     add_ldflags("/LARGEADDRESSAWARE")
   end

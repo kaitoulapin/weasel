@@ -1,11 +1,11 @@
-#include "stdafx.h"
+#include <tchar.h>
 #include "WeaselServerImpl.h"
 #include <WeaselMessageLoop.h>
-#include <mutex>
 #include <Windows.h>
 #include <resource.h>
 #include <WeaselUtility.h>
 
+import std;
 import weasel.process;
 
 using namespace weasel;

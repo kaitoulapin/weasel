@@ -1,4 +1,6 @@
-#include "../../WeaselTSF/stdafx.h"
+#include <windows.h>
+#include <wil/com.h>
+#include <utility>
 #include <gtest/gtest.h>
 
 namespace {
@@ -31,13 +33,13 @@ class RefProbe final : public IUnknown {
 TEST(ComOwnership, CopyMoveAndQueryInterface) {
   RefProbe object;
   {
-    com_ptr<IUnknown> owner;
+    wil::com_ptr_nothrow<IUnknown> owner;
     owner.attach(&object);
     EXPECT_EQ(object.refs, 1UL);
     {
-      com_ptr<IUnknown> copy = owner;
+      wil::com_ptr_nothrow<IUnknown> copy = owner;
       EXPECT_EQ(object.refs, 2UL);
-      com_ptr<IUnknown> moved = std::move(copy);
+      wil::com_ptr_nothrow<IUnknown> moved = std::move(copy);
       EXPECT_TRUE(!copy);
       EXPECT_EQ(object.refs, 2UL);
       EXPECT_EQ(owner->QueryInterface(IID_IUnknown, moved.put_void()), S_OK);

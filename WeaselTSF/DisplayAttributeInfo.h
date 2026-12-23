@@ -1,5 +1,6 @@
 #pragma once
 
+#include <windows.h>
 #include <msctf.h>
 
 class CDisplayAttributeInfoInput : public ITfDisplayAttributeInfo {

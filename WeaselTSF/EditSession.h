@@ -1,11 +1,15 @@
 #pragma once
 
-#include "stdafx.h"
+#include <cassert>
+#include <utility>
+#include <msctf.h>
+#include <wil/com.h>
 #include "WeaselTSF.h"
 
 class CEditSession : public ITfEditSession {
  public:
-  CEditSession(com_ptr<WeaselTSF> pTextService, com_ptr<ITfContext> pContext)
+  CEditSession(wil::com_ptr_nothrow<WeaselTSF> pTextService,
+               wil::com_ptr_nothrow<ITfContext> pContext)
       : _pTextService(std::move(pTextService)),
         _pContext(std::move(pContext)),
         _activationGeneration(_pTextService->ActivationGeneration()) {
@@ -45,8 +49,8 @@ class CEditSession : public ITfEditSession {
   virtual STDMETHODIMP DoEditSession(TfEditCookie ec) = 0;
 
  protected:
-  com_ptr<WeaselTSF> _pTextService;
-  com_ptr<ITfContext> _pContext;
+  wil::com_ptr_nothrow<WeaselTSF> _pTextService;
+  wil::com_ptr_nothrow<ITfContext> _pContext;
   bool IsCurrentActivation() const {
     return _pTextService->IsActiveGeneration(_activationGeneration);
   }

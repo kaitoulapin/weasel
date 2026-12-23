@@ -1,4 +1,9 @@
-#include "stdafx.h"
+#include <windows.h>
+#include <msctf.h>
+#include <wil/com.h>
+#include <cassert>
+#include <oleauto.h>
+#include <olectl.h>
 #include <resource.h>
 #include <wil/resource.h>
 #include <shellapi.h>
@@ -9,6 +14,7 @@
 #include <WeaselConfigMenu.h>
 #include <WeaselNativeLocalization.h>
 
+import std;
 import weasel.process;
 
 static const DWORD LANGBARITEMSINK_COOKIE = 0x42424242;
@@ -149,7 +155,7 @@ STDMETHODIMP CLangBarItemButton::OnClick(TfLBIClick click,
                                          const RECT* prcArea) {
   if (!_pTextService || !_pTextService->IsActive())
     return S_OK;
-  const com_ptr<WeaselTSF> owner(_pTextService);
+  const wil::com_ptr_nothrow<WeaselTSF> owner(_pTextService);
   if (click == TF_LBI_CLK_LEFT) {
     owner->_HandleLangBarMenuSelect(ascii_mode ? ID_WEASELTRAY_DISABLE_ASCII
                                                : ID_WEASELTRAY_ENABLE_ASCII);
@@ -188,7 +194,7 @@ STDMETHODIMP CLangBarItemButton::InitMenu(ITfMenu* pMenu) {
 
 STDMETHODIMP CLangBarItemButton::OnMenuSelect(UINT wID) {
   if (_pTextService && _pTextService->IsActive()) {
-    const com_ptr<WeaselTSF> owner(_pTextService);
+    const wil::com_ptr_nothrow<WeaselTSF> owner(_pTextService);
     owner->_HandleLangBarMenuSelect(wID);
   }
   return S_OK;
@@ -371,10 +377,10 @@ HWND WeaselTSF::_GetFocusedContextWindow() {
 }
 
 BOOL WeaselTSF::_InitLanguageBar() {
-  com_ptr<ITfLangBarItemMgr> manager;
+  wil::com_ptr_nothrow<ITfLangBarItemMgr> manager;
   if (_pThreadMgr->QueryInterface(manager.put()) != S_OK)
     return FALSE;
-  com_ptr<CLangBarItemButton> button;
+  wil::com_ptr_nothrow<CLangBarItemButton> button;
   button.attach(new CLangBarItemButton(this, GUID_LBI_INPUTMODE, _cand.get()));
   // TSF may query and advise the button during AddItem.
   if (manager->AddItem(button.get()) != S_OK) {

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <windows.h>
+#include <shellapi.h>
 #include "resource.h"
 #include <resource.h>
 #include <WeaselIPC.h>

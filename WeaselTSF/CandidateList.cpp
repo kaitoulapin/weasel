@@ -1,11 +1,16 @@
-#include "stdafx.h"
-
+#include <windows.h>
+#include <msctf.h>
+#include <wil/com.h>
+#include <cassert>
+#include <oleauto.h>
 #include "WeaselTSF.h"
 #include "CandidateList.h"
 #include <KeyEvent.h>
 #include <WeaselNativeLocalization.h>
 #include <math.h>
 #include <wil/resource.h>
+
+import std;
 
 using namespace std;
 using namespace weasel;
@@ -173,7 +178,7 @@ STDMETHODIMP CCandidateList::Finalize(void) {
 
 STDMETHODIMP CCandidateList::Abort(void) {
   if (_tsf && _tsf->IsActive()) {
-    const com_ptr<WeaselTSF> owner(_tsf);
+    const wil::com_ptr_nothrow<WeaselTSF> owner(_tsf);
     owner->_AbortComposition(true);
   }
   Destroy();
@@ -204,7 +209,7 @@ STDMETHODIMP CCandidateList::ShowCandidateNumbers(BOOL* pIsShow) {
 
 STDMETHODIMP CCandidateList::FinalizeExactCompositionString() {
   if (_tsf && _tsf->IsActive()) {
-    const com_ptr<WeaselTSF> owner(_tsf);
+    const wil::com_ptr_nothrow<WeaselTSF> owner(_tsf);
     owner->_AbortComposition(false);
   }
   return E_NOTIMPL;
@@ -251,10 +256,11 @@ UIStyle& CCandidateList::style() {
 }
 
 HWND CCandidateList::_GetActiveWnd() {
-  com_ptr<ITfDocumentMgr> pDocumentMgr;
-  com_ptr<ITfContext> pContext;
-  com_ptr<ITfContextView> pContextView;
-  com_ptr<ITfThreadMgr> pThreadMgr = _tsf ? _tsf->_GetThreadMgr() : nullptr;
+  wil::com_ptr_nothrow<ITfDocumentMgr> pDocumentMgr;
+  wil::com_ptr_nothrow<ITfContext> pContext;
+  wil::com_ptr_nothrow<ITfContextView> pContextView;
+  wil::com_ptr_nothrow<ITfThreadMgr> pThreadMgr =
+      _tsf ? _tsf->_GetThreadMgr() : nullptr;
 
   HWND w = NULL;
 
@@ -284,20 +290,20 @@ HRESULT CCandidateList::_UpdateUIElement() {
 void CCandidateList::StartUI() {
   if (_uiStarted || _uiStarting || !_tsf || !_tsf->IsActive())
     return;
-  const com_ptr<CCandidateList> self(this);
+  const wil::com_ptr_nothrow<CCandidateList> self(this);
   _uiStarting = true;
   const auto generation = _uiGeneration;
   auto finish = wil::scope_exit([&] { _uiStarting = false; });
-  const com_ptr<WeaselTSF> owner(_tsf);
+  const wil::com_ptr_nothrow<WeaselTSF> owner(_tsf);
   auto threadManager = owner->_GetThreadMgr();
-  com_ptr<ITfUIElementMgr> manager;
+  wil::com_ptr_nothrow<ITfUIElementMgr> manager;
   if (!threadManager || FAILED(threadManager->QueryInterface(manager.put())))
     return;
   if (!_ui->uiCallback())
     _ui->SetUICallBack([this](size_t* const sel, size_t* const hov,
                               bool* const next, bool* const scroll_next) {
       if (_tsf && _tsf->IsActive()) {
-        const com_ptr<WeaselTSF> owner(_tsf);
+        const wil::com_ptr_nothrow<WeaselTSF> owner(_tsf);
         owner->HandleUICallback(sel, hov, next, scroll_next);
       }
     });
@@ -328,7 +334,7 @@ void CCandidateList::EndUI() {
   ++_uiGeneration;
   if (!_uiStarted)
     return;
-  const com_ptr<CCandidateList> self(this);
+  const wil::com_ptr_nothrow<CCandidateList> self(this);
   // Invalidate the registration before notifying a potentially reentrant host.
   _uiStarted = false;
   auto manager = std::move(_uiElementMgr);
@@ -347,7 +353,7 @@ void CCandidateList::DetachOwner() {
   DestroyAll();
 }
 
-com_ptr<ITfContext> CCandidateList::GetContextDocument() {
+wil::com_ptr_nothrow<ITfContext> CCandidateList::GetContextDocument() {
   return _pContextDocument;
 }
 
@@ -390,7 +396,7 @@ void WeaselTSF::_HideUI() {
     _cand->Show(FALSE);
 }
 
-com_ptr<ITfContext> WeaselTSF::_GetUIContextDocument() {
+wil::com_ptr_nothrow<ITfContext> WeaselTSF::_GetUIContextDocument() {
   return _cand ? _cand->GetContextDocument() : nullptr;
 }
 

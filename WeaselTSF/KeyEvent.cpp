@@ -1,4 +1,5 @@
-﻿#include "stdafx.h"
+﻿#include <windows.h>
+#include <cstring>
 #include <KeyEvent.h>
 
 bool ConvertKeyEvent(UINT vkey,

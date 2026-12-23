@@ -1,14 +1,18 @@
-#include "stdafx.h"
+#include <windows.h>
+#include <msctf.h>
+#include <wil/com.h>
 #include "WeaselTSF.h"
 #include "EditSession.h"
 #include "ResponseParser.h"
 #include "CandidateList.h"
 
+import std;
+
 /* Start Composition */
 class CStartCompositionEditSession : public CEditSession {
  public:
-  CStartCompositionEditSession(com_ptr<WeaselTSF> pTextService,
-                               com_ptr<ITfContext> pContext,
+  CStartCompositionEditSession(wil::com_ptr_nothrow<WeaselTSF> pTextService,
+                               wil::com_ptr_nothrow<ITfContext> pContext,
                                BOOL fCUASWorkaroundEnabled)
       : CEditSession(pTextService, pContext) {
     _fCUASWorkaroundEnabled = fCUASWorkaroundEnabled;
@@ -25,8 +29,8 @@ STDMETHODIMP CStartCompositionEditSession::DoEditSession(TfEditCookie ec) {
   if (!IsCurrentActivation())
     return S_OK;
   HRESULT hr = E_FAIL;
-  com_ptr<ITfInsertAtSelection> pInsertAtSelection;
-  com_ptr<ITfRange> pRangeComposition;
+  wil::com_ptr_nothrow<ITfInsertAtSelection> pInsertAtSelection;
+  wil::com_ptr_nothrow<ITfRange> pRangeComposition;
   if (_pContext->QueryInterface(IID_ITfInsertAtSelection,
                                 pInsertAtSelection.put_void()) != S_OK)
     return hr;
@@ -34,8 +38,8 @@ STDMETHODIMP CStartCompositionEditSession::DoEditSession(TfEditCookie ec) {
           ec, TF_IAS_QUERYONLY, NULL, 0, pRangeComposition.put()) != S_OK)
     return hr;
 
-  com_ptr<ITfContextComposition> pContextComposition;
-  com_ptr<ITfComposition> pComposition;
+  wil::com_ptr_nothrow<ITfContextComposition> pContextComposition;
+  wil::com_ptr_nothrow<ITfComposition> pComposition;
   if (_pContext->QueryInterface(IID_ITfContextComposition,
                                 pContextComposition.put_void()) != S_OK)
     return hr;
@@ -66,13 +70,14 @@ STDMETHODIMP CStartCompositionEditSession::DoEditSession(TfEditCookie ec) {
   return hr;
 }
 
-void WeaselTSF::_StartComposition(com_ptr<ITfContext> pContext,
+void WeaselTSF::_StartComposition(wil::com_ptr_nothrow<ITfContext> pContext,
                                   BOOL fCUASWorkaroundEnabled) {
   if (!IsActive() || !pContext || !_cand)
     return;
   auto candidate = _cand;
   const auto generation = ActivationGeneration();
-  com_ptr<CStartCompositionEditSession> pStartCompositionEditSession;
+  wil::com_ptr_nothrow<CStartCompositionEditSession>
+      pStartCompositionEditSession;
   pStartCompositionEditSession.attach(
       new CStartCompositionEditSession(this, pContext, fCUASWorkaroundEnabled));
   candidate->StartUI();
@@ -88,9 +93,9 @@ void WeaselTSF::_StartComposition(com_ptr<ITfContext> pContext,
 /* End Composition */
 class CEndCompositionEditSession : public CEditSession {
  public:
-  CEndCompositionEditSession(com_ptr<WeaselTSF> pTextService,
-                             com_ptr<ITfContext> pContext,
-                             com_ptr<ITfComposition> pComposition,
+  CEndCompositionEditSession(wil::com_ptr_nothrow<WeaselTSF> pTextService,
+                             wil::com_ptr_nothrow<ITfContext> pContext,
+                             wil::com_ptr_nothrow<ITfComposition> pComposition,
                              BOOL clear = TRUE)
       : CEditSession(pTextService, pContext), _clear(clear) {
     _pComposition = pComposition;
@@ -100,7 +105,7 @@ class CEndCompositionEditSession : public CEditSession {
   STDMETHODIMP DoEditSession(TfEditCookie ec);
 
  private:
-  com_ptr<ITfComposition> _pComposition;
+  wil::com_ptr_nothrow<ITfComposition> _pComposition;
   BOOL _clear;
 };
 
@@ -117,7 +122,7 @@ STDMETHODIMP CEndCompositionEditSession::DoEditSession(TfEditCookie ec) {
   _pTextService->_ClearCompositionDisplayAttributes(ec, _pContext.get(),
                                                     _pComposition.get());
 
-  com_ptr<ITfRange> pCompositionRange;
+  wil::com_ptr_nothrow<ITfRange> pCompositionRange;
   if (_clear && _pComposition->GetRange(pCompositionRange.put()) == S_OK)
     pCompositionRange->SetText(ec, 0, L"", 0);
 
@@ -133,7 +138,7 @@ STDMETHODIMP CEndCompositionEditSession::DoEditSession(TfEditCookie ec) {
   return S_OK;
 }
 
-void WeaselTSF::_EndComposition(com_ptr<ITfContext> pContext,
+void WeaselTSF::_EndComposition(wil::com_ptr_nothrow<ITfContext> pContext,
                                 BOOL clear,
                                 BOOL endUI) {
   auto composition = _pComposition;
@@ -146,7 +151,7 @@ void WeaselTSF::_EndComposition(com_ptr<ITfContext> pContext,
   if (!pContext || !composition || client == TF_CLIENTID_NULL ||
       (!teardown && !IsActiveGeneration(generation)))
     return;
-  com_ptr<CEndCompositionEditSession> edit;
+  wil::com_ptr_nothrow<CEndCompositionEditSession> edit;
   edit.attach(new (std::nothrow) CEndCompositionEditSession(
       this, pContext, composition, clear));
   if (edit) {
@@ -159,10 +164,10 @@ void WeaselTSF::_EndComposition(com_ptr<ITfContext> pContext,
 /* Get Text Extent */
 class CGetTextExtentEditSession : public CEditSession {
  public:
-  CGetTextExtentEditSession(com_ptr<WeaselTSF> pTextService,
-                            com_ptr<ITfContext> pContext,
-                            com_ptr<ITfContextView> pContextView,
-                            com_ptr<ITfComposition> pComposition,
+  CGetTextExtentEditSession(wil::com_ptr_nothrow<WeaselTSF> pTextService,
+                            wil::com_ptr_nothrow<ITfContext> pContext,
+                            wil::com_ptr_nothrow<ITfContextView> pContextView,
+                            wil::com_ptr_nothrow<ITfComposition> pComposition,
                             bool enhancedPosition)
       : CEditSession(pTextService, pContext) {
     _pContextView = pContextView;
@@ -174,17 +179,17 @@ class CGetTextExtentEditSession : public CEditSession {
   STDMETHODIMP DoEditSession(TfEditCookie ec);
 
  private:
-  com_ptr<ITfContextView> _pContextView;
-  com_ptr<ITfComposition> _pComposition;
+  wil::com_ptr_nothrow<ITfContextView> _pContextView;
+  wil::com_ptr_nothrow<ITfComposition> _pComposition;
   bool _enhancedPosition;
 };
 
 STDMETHODIMP CGetTextExtentEditSession::DoEditSession(TfEditCookie ec) {
   if (!IsCurrentActivation())
     return S_OK;
-  com_ptr<ITfInsertAtSelection> pInsertAtSelection;
-  com_ptr<ITfRange> pRangeComposition;
-  com_ptr<ITfRange> pRange;
+  wil::com_ptr_nothrow<ITfInsertAtSelection> pInsertAtSelection;
+  wil::com_ptr_nothrow<ITfRange> pRangeComposition;
+  wil::com_ptr_nothrow<ITfRange> pRange;
   RECT rc;
   BOOL fClipped;
   TF_SELECTION selection{};
@@ -197,7 +202,7 @@ STDMETHODIMP CGetTextExtentEditSession::DoEditSession(TfEditCookie ec) {
                                      &nSelection)))
     return E_FAIL;
 
-  com_ptr<ITfRange> selectionRange;
+  wil::com_ptr_nothrow<ITfRange> selectionRange;
   selectionRange.attach(selection.range);
   if (_pComposition != nullptr &&
       _pComposition->GetRange(pRange.put()) == S_OK) {
@@ -240,13 +245,14 @@ STDMETHODIMP CGetTextExtentEditSession::DoEditSession(TfEditCookie ec) {
 }
 
 /* Composition Window Handling */
-BOOL WeaselTSF::_UpdateCompositionWindow(com_ptr<ITfContext> pContext) {
+BOOL WeaselTSF::_UpdateCompositionWindow(
+    wil::com_ptr_nothrow<ITfContext> pContext) {
   if (!IsActive() || !pContext || !_cand)
     return FALSE;
-  com_ptr<ITfContextView> pContextView;
+  wil::com_ptr_nothrow<ITfContextView> pContextView;
   if (pContext->GetActiveView(pContextView.put()) != S_OK || !pContextView)
     return FALSE;
-  com_ptr<CGetTextExtentEditSession> pEditSession;
+  wil::com_ptr_nothrow<CGetTextExtentEditSession> pEditSession;
   pEditSession.attach(
       new CGetTextExtentEditSession(this, pContext, pContextView, _pComposition,
                                     _cand->style().enhanced_position));
@@ -292,9 +298,9 @@ void WeaselTSF::_FlushPendingUI() {
 /* Inline Preedit */
 class CInlinePreeditEditSession : public CEditSession {
  public:
-  CInlinePreeditEditSession(com_ptr<WeaselTSF> pTextService,
-                            com_ptr<ITfContext> pContext,
-                            com_ptr<ITfComposition> pComposition,
+  CInlinePreeditEditSession(wil::com_ptr_nothrow<WeaselTSF> pTextService,
+                            wil::com_ptr_nothrow<ITfContext> pContext,
+                            wil::com_ptr_nothrow<ITfComposition> pComposition,
                             const std::shared_ptr<weasel::Context> context)
       : CEditSession(pTextService, pContext),
         _pComposition(pComposition),
@@ -304,7 +310,7 @@ class CInlinePreeditEditSession : public CEditSession {
   STDMETHODIMP DoEditSession(TfEditCookie ec);
 
  private:
-  com_ptr<ITfComposition> _pComposition;
+  wil::com_ptr_nothrow<ITfComposition> _pComposition;
   const std::shared_ptr<weasel::Context> _context;
 };
 
@@ -314,7 +320,7 @@ STDMETHODIMP CInlinePreeditEditSession::DoEditSession(TfEditCookie ec) {
     return S_OK;
   std::wstring preedit = _context->preedit.str;
 
-  com_ptr<ITfRange> pRangeComposition;
+  wil::com_ptr_nothrow<ITfRange> pRangeComposition;
   if (_pComposition == nullptr)
     return E_FAIL;
   if ((_pComposition->GetRange(pRangeComposition.put())) != S_OK)
@@ -356,11 +362,11 @@ STDMETHODIMP CInlinePreeditEditSession::DoEditSession(TfEditCookie ec) {
 }
 
 BOOL WeaselTSF::_ShowInlinePreedit(
-    com_ptr<ITfContext> pContext,
+    wil::com_ptr_nothrow<ITfContext> pContext,
     const std::shared_ptr<weasel::Context> context) {
   if (!IsActive() || !pContext)
     return FALSE;
-  com_ptr<CInlinePreeditEditSession> pEditSession;
+  wil::com_ptr_nothrow<CInlinePreeditEditSession> pEditSession;
   pEditSession.attach(
       new CInlinePreeditEditSession(this, pContext, _pComposition, context));
   if (pEditSession != nullptr) {
@@ -374,9 +380,9 @@ BOOL WeaselTSF::_ShowInlinePreedit(
 /* Update Composition */
 class CInsertTextEditSession : public CEditSession {
  public:
-  CInsertTextEditSession(com_ptr<WeaselTSF> pTextService,
-                         com_ptr<ITfContext> pContext,
-                         com_ptr<ITfComposition> pComposition,
+  CInsertTextEditSession(wil::com_ptr_nothrow<WeaselTSF> pTextService,
+                         wil::com_ptr_nothrow<ITfContext> pContext,
+                         wil::com_ptr_nothrow<ITfComposition> pComposition,
                          const std::wstring& text)
       : CEditSession(pTextService, pContext),
         _text(text),
@@ -387,11 +393,11 @@ class CInsertTextEditSession : public CEditSession {
 
  private:
   std::wstring _text;
-  com_ptr<ITfComposition> _pComposition;
+  wil::com_ptr_nothrow<ITfComposition> _pComposition;
 };
 
 STDMETHODIMP CInsertTextEditSession::DoEditSession(TfEditCookie ec) {
-  com_ptr<ITfRange> pRange;
+  wil::com_ptr_nothrow<ITfRange> pRange;
   TF_SELECTION tfSelection;
   HRESULT hRet = S_OK;
 
@@ -416,7 +422,7 @@ STDMETHODIMP CInsertTextEditSession::DoEditSession(TfEditCookie ec) {
   return hRet;
 }
 
-BOOL WeaselTSF::_InsertText(com_ptr<ITfContext> pContext,
+BOOL WeaselTSF::_InsertText(wil::com_ptr_nothrow<ITfContext> pContext,
                             const std::wstring& text) {
   if (!IsActive() || !pContext)
     return FALSE;
@@ -446,11 +452,11 @@ class CResponseEditSession : public CEditSession {
   }
 };
 
-void WeaselTSF::_UpdateComposition(com_ptr<ITfContext> pContext) {
+void WeaselTSF::_UpdateComposition(wil::com_ptr_nothrow<ITfContext> pContext) {
   if (!IsActive() || !pContext)
     return;
   _pEditSessionContext = pContext;
-  com_ptr<CResponseEditSession> session;
+  wil::com_ptr_nothrow<CResponseEditSession> session;
   session.attach(new CResponseEditSession(this, pContext));
   HRESULT hr = E_FAIL;
   const auto generation = ActivationGeneration();
@@ -504,7 +510,8 @@ void WeaselTSF::_FinalizeComposition() {
   _pComposition = nullptr;
 }
 
-void WeaselTSF::_SetComposition(com_ptr<ITfComposition> pComposition) {
+void WeaselTSF::_SetComposition(
+    wil::com_ptr_nothrow<ITfComposition> pComposition) {
   _pComposition = pComposition;
 }
 

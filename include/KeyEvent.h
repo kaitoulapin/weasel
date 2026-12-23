@@ -1,5 +1,7 @@
 #pragma once
 
+#include <windows.h>
+
 struct KeyInfo {
   UINT repeatCount : 16;
   UINT scanCode : 8;

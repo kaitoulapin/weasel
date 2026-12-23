@@ -1,8 +1,7 @@
-#include "stdafx.h"
 #include "Deserializer.h"
 #include "ActionLoader.h"
-#include <algorithm>
 
+import std;
 import weasel.text;
 
 using namespace weasel;

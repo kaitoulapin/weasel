@@ -1,4 +1,6 @@
-#include "stdafx.h"
+#include <windows.h>
+#include <msctf.h>
+#include <wil/com.h>
 #include "WeaselTSF.h"
 
 static BOOL IsRangeCovered(TfEditCookie ec,
@@ -37,10 +39,10 @@ STDMETHODIMP WeaselTSF::OnEndEdit(ITfContext* pContext,
       if (pContext->GetSelection(ecReadOnly, TF_DEFAULT_SELECTION, 1,
                                  &tfSelection, &cFetched) == S_OK &&
           cFetched == 1) {
-        com_ptr<ITfRange> selectionRange;
+        wil::com_ptr_nothrow<ITfRange> selectionRange;
         selectionRange.attach(tfSelection.range);
         auto composition = _pComposition;
-        com_ptr<ITfRange> range;
+        wil::com_ptr_nothrow<ITfRange> range;
         if (composition && selectionRange &&
             composition->GetRange(range.put()) == S_OK && range &&
             !IsRangeCovered(ecReadOnly, selectionRange.get(), range.get()))
@@ -74,7 +76,8 @@ STDMETHODIMP WeaselTSF::OnLayoutChange(ITfContext* pContext,
   return S_OK;
 }
 
-BOOL WeaselTSF::_InitTextEditSink(com_ptr<ITfDocumentMgr> pDocMgr) {
+BOOL WeaselTSF::_InitTextEditSink(
+    wil::com_ptr_nothrow<ITfDocumentMgr> pDocMgr) {
   // Edit and layout advice may succeed independently. Always retire both.
   _textEditSink.reset();
   _textLayoutSink.reset();

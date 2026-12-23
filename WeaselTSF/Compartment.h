@@ -1,4 +1,6 @@
 #pragma once
+#include <windows.h>
+#include <wil/com.h>
 #include <functional>
 #include <msctf.h>
 #include "Globals.h"
@@ -20,7 +22,8 @@ class CCompartmentEventSink : public ITfCompartmentEventSink {
   STDMETHODIMP OnChange(_In_ REFGUID guid);
 
   // function
-  HRESULT _Advise(_In_ com_ptr<IUnknown> punk, _In_ REFGUID guidCompartment);
+  HRESULT _Advise(_In_ wil::com_ptr_nothrow<IUnknown> punk,
+                  _In_ REFGUID guidCompartment);
   HRESULT _Unadvise();
 
  private:

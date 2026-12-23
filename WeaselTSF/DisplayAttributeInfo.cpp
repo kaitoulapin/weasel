@@ -1,5 +1,7 @@
-#include "stdafx.h"
-
+#include <windows.h>
+#include <msctf.h>
+#include <cassert>
+#include <oleauto.h>
 #include "DisplayAttributeInfo.h"
 #include "Globals.h"
 #include <WeaselNativeLocalization.h>

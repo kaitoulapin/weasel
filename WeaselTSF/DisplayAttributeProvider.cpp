@@ -1,8 +1,10 @@
-#include "stdafx.h"
-
+#include <windows.h>
+#include <msctf.h>
 #include "WeaselTSF.h"
 #include "EnumDisplayAttributeInfo.h"
 #include "DisplayAttributeInfo.h"
+
+import std;
 
 STDMETHODIMP WeaselTSF::EnumDisplayAttributeInfo(
     __RPC__deref_out_opt IEnumTfDisplayAttributeInfo** ppEnum) {

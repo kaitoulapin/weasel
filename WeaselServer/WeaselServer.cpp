@@ -1,7 +1,8 @@
 ﻿// WeaselServer.cpp : main source file for WeaselServer.exe
 //
 
-#include "stdafx.h"
+#include <windows.h>
+#include <tchar.h>
 #include "resource.h"
 #include "WeaselServerApp.h"
 #include <WeaselIPC.h>
@@ -9,13 +10,13 @@
 #include <RimeWithWeasel.h>
 #include <WeaselUtility.h>
 #include <winsparkle.h>
-#include <functional>
 #include <ShellScalingApi.h>
 #include <WinUser.h>
-#include <memory>
 #include <commctrl.h>
 #include <wil/resource.h>
 #include <WeaselNativeLocalization.h>
+
+import std;
 #pragma comment(lib, "Shcore.lib")
 
 int WINAPI _tWinMain(HINSTANCE /*hInstance*/,

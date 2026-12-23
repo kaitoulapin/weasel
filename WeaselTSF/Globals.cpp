@@ -1,4 +1,4 @@
-#include "stdafx.h"
+#include <windows.h>
 #include "Globals.h"
 
 HINSTANCE g_hInst;

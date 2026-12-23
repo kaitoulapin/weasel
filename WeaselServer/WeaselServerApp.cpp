@@ -1,9 +1,9 @@
-#include "stdafx.h"
+#include <windows.h>
 #include "WeaselServerApp.h"
 #include <WeaselConfigMenu.h>
 #include <WeaselNativeLocalization.h>
-#include <filesystem>
 
+import std;
 import weasel.process;
 
 WeaselServerApp::WeaselServerApp()

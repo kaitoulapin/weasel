@@ -27,7 +27,9 @@
 //
 /////////////////////////////////////////////////////////////////////////////
 
-#include "stdafx.h"
+#include <windows.h>
+#include <tchar.h>
+#include <commctrl.h>
 #include "SystemTraySDK.h"
 
 #ifndef ASSERT

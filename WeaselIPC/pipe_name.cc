@@ -1,6 +1,6 @@
-#include "stdafx.h"
 #include <WeaselIPC.h>
 
+import std;
 import weasel.process;
 
 namespace weasel {

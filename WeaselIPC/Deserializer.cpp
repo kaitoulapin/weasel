@@ -1,10 +1,11 @@
-#include "stdafx.h"
 #include "Deserializer.h"
 #include "ActionLoader.h"
 #include "Committer.h"
 #include "ContextUpdater.h"
 #include "Configurator.h"
 #include "Styler.h"
+
+import std;
 
 using namespace weasel;
 

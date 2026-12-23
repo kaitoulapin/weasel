@@ -1,5 +1,5 @@
 #pragma once
-#include <winnt.h>   // for security attributes constants
+#include <windows.h>
 #include <aclapi.h>  // for ACL
 #include <wil/resource.h>
 

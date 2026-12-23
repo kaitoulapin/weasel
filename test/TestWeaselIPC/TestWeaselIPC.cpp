@@ -1,14 +1,14 @@
 ﻿// TestWeaselIPC.cpp : Defines the entry point for the console application.
 //
 
-#include "stdafx.h"
+#include <windows.h>
+#include <tchar.h>
+#include <shellapi.h>
+#include <cstdio>
 #include <WeaselIPC.h>
 #include <wil/resource.h>
 
-#include <spanstream>
-
-#include <iostream>
-#include <memory>
+import std;
 
 int console_main();
 int client_main();
