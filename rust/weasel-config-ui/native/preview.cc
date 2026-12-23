@@ -1,5 +1,5 @@
-#include <RimeWithWeasel.h>
 #include <preview.h>
+#include <WeaselUI.h>
 #include <WeaselStyleColor.h>
 #include <WeaselStyleKeys.h>
 #include <commctrl.h>
@@ -7,6 +7,7 @@
 #include <wil/resource.h>
 
 import std;
+import weasel.engine;
 
 namespace {
 

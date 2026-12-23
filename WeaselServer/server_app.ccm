@@ -1,4 +1,4 @@
-#pragma once
+module;
 
 #include <windows.h>
 #include <shellapi.h>
@@ -6,18 +6,18 @@
 #include <resource.h>
 #include <WeaselIPC.h>
 #include <WeaselUI.h>
-#include <RimeWithWeasel.h>
 #include <WeaselUtility.h>
-#include <filesystem>
-#include <functional>
-#include <memory>
 #include <winsparkle.h>
 
 #include "WeaselTrayIcon.h"
 
+export module weasel.server.app;
+import std;
+import weasel.engine;
+
 namespace fs = std::filesystem;
 
-class WeaselServerApp {
+export class WeaselServerApp {
  public:
   static bool execute(const fs::path& cmd, const std::wstring& args) {
     return (uintptr_t)ShellExecuteW(NULL, NULL, cmd.c_str(), args.c_str(), NULL,

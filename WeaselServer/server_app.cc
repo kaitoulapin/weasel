@@ -1,8 +1,15 @@
+module;
 #include <windows.h>
-#include "WeaselServerApp.h"
+#include "resource.h"
+#include <WeaselIPC.h>
+#include <WeaselUI.h>
+#include <WeaselUtility.h>
+#include <winsparkle.h>
+#include "WeaselTrayIcon.h"
 #include <WeaselConfigMenu.h>
 #include <WeaselNativeLocalization.h>
 
+module weasel.server.app;
 import std;
 import weasel.process;
 

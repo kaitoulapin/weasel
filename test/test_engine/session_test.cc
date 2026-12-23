@@ -2,9 +2,9 @@
 #define NOMINMAX
 #include <windows.h>
 #include <weasel_engine.h>
+#include <WeaselIPCData.h>
 #include <weasel_engine_snapshot.h>
 #include <weasel_engine_config.h>
-#include <RimeWithWeasel.h>
 #include <weasel_engine_policy.h>
 #include <weasel_engine_runtime.h>
 #include <weasel_session_registry.h>
@@ -23,6 +23,8 @@
 #include <stdexcept>
 #include "fixture.h"
 #include "snapshot_fixture.h"
+
+import weasel.engine;
 
 namespace {
 using namespace weasel::test;

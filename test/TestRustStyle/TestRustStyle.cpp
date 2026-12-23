@@ -1,5 +1,7 @@
+#include <windows.h>
 #include <gtest/gtest.h>
-#include <RimeWithWeasel.h>
+#include <rime_api.h>
+#include <WeaselIPCData.h>
 #include <WeaselStyleColor.h>
 #include <WeaselUtility.h>
 
@@ -8,16 +10,13 @@
 #include <utility>
 
 import weasel.text;
+import weasel.engine;
 
 namespace legacy {
 using namespace weasel;
 static RimeApi* rime_api;
 #include "WeaselStyleLegacy.inl"
 }  // namespace legacy
-
-bool LoadWeaselUIStyleColors(RimeConfig* config,
-                             weasel::UIStyle& style,
-                             const std::string& theme);
 
 namespace {
 constexpr auto kBase = R"yaml(

@@ -1,28 +1,29 @@
-#pragma once
+module;
+#include <windows.h>
 #include <WeaselIPC.h>
 #include <WeaselUI.h>
-#include <map>
-#include <string>
-#include <memory>
-#include <weasel_engine.h>
-#include <weasel_engine_config.h>
 #include <weasel_engine_dispatch.h>
-#include <weasel_engine_policy.h>
-#include <weasel_engine_presentation.h>
-#include <weasel_engine_runtime.h>
 #include <weasel_engine_service.h>
-#include <weasel_session_registry.h>
 
 #include <rime_api.h>
 
-typedef DWORD WeaselSessionId;
+// The Rust ABI is included in the global module fragment, not exported.
+// Only the native handler and preview entry points form the C++ interface.
+export module weasel.engine;
+import std;
 
-void LoadWeaselUIStyle(RimeConfig* config,
-                       weasel::UIStyle& style,
-                       bool initialize = true,
-                       const std::string& color_scheme = std::string());
+using WeaselSessionId = DWORD;
 
-class RimeWithWeaselHandler : public weasel::RequestHandler {
+export void LoadWeaselUIStyle(RimeConfig* config,
+                              weasel::UIStyle& style,
+                              bool initialize = true,
+                              const std::string& color_scheme = std::string());
+
+export bool LoadWeaselUIStyleColors(RimeConfig* config,
+                                    weasel::UIStyle& style,
+                                    const std::string& theme);
+
+export class RimeWithWeaselHandler : public weasel::RequestHandler {
  public:
   RimeWithWeaselHandler(weasel::UI* ui);
   virtual ~RimeWithWeaselHandler();

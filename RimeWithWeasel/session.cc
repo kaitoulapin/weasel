@@ -1,9 +1,15 @@
+module;
 #include <windows.h>
-#include <RimeWithWeasel.h>
+#include <WeaselIPC.h>
+#include <WeaselUI.h>
+#include <weasel_engine_dispatch.h>
+#include <weasel_engine_policy.h>
+#include <weasel_session_registry.h>
 #include <weasel_engine_snapshot.h>
 #include <WeaselConstants.h>
 #include <WeaselUtility.h>
 
+module weasel.engine;
 import std;
 import weasel.text;
 

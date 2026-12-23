@@ -1,6 +1,5 @@
-﻿#include <windows.h>
+#include <windows.h>
 #include "WeaselTrayIcon.h"
-#include "WeaselServerApp.h"
 #include <WeaselConfigMenu.h>
 #include <WeaselNativeLocalization.h>
 
@@ -8,6 +7,7 @@
 #include <resource.h>
 
 import std;
+import weasel.server.app;
 
 static UINT mode_icon[] = {IDI_ZH, IDI_ZH, IDI_EN, IDI_RELOAD};
 

@@ -10,8 +10,11 @@
 #include <stdexcept>
 #include <vector>
 
-#include <RimeWithWeasel.h>
 #include <WeaselStyleColor.h>
+#include <WeaselUI.h>
+#include <rime_api.h>
+
+import weasel.engine;
 
 namespace {
 using namespace weasel;

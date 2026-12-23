@@ -1,12 +1,16 @@
+module;
 #include <windows.h>
-#include <RimeWithWeasel.h>
-#include <weasel_engine_config.h>
+#include <WeaselIPC.h>
+#include <WeaselUI.h>
+#include <weasel_engine_dispatch.h>
+#include <weasel_engine_runtime.h>
+#include <weasel_engine_service.h>
 #include <WeaselConstants.h>
-#include <WeaselStyleColor.h>
 #include <WeaselUtility.h>
 #include <WeaselNativeLocalization.h>
 #include <wil/resource.h>
 
+module weasel.engine;
 import std;
 import weasel.text;
 
