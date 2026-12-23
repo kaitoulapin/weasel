@@ -21,9 +21,9 @@ RimeWithWeaselHandler::RimeWithWeaselHandler(UI* ui)
     : m_ui(ui), _UpdateUICallback(NULL) {
   // Resolve static deploy notifications once, never while processing keys.
   const auto language = native_ui_language();
-  m_deploy_start = native_text(language, native_message::DeployStart);
-  m_deploy_success = native_text(language, native_message::DeploySuccess);
-  m_deploy_failure = native_text(language, native_message::DeployFailure);
+  m_deploy_start = native_text(language, native_message::deploy_start);
+  m_deploy_success = native_text(language, native_message::deploy_success);
+  m_deploy_failure = native_text(language, native_message::deploy_failure);
   weasel::log(weasel::log_level::info) << "constructing RimeWithWeaselHandler";
   m_ui->InServer() = true;
   weasel::log(weasel::log_level::info) << "setting up Rime traits";

@@ -66,7 +66,7 @@ TEST(Process, CurrentUsername) {
 }
 
 TEST(Process, RejectInvalidExecutableRoot) {
-  EXPECT_FALSE(LaunchLocalProgram({}, L"unused.exe"));
-  EXPECT_EQ(StartLocalProgram(L"relative", L"unused.exe"), nullptr);
+  EXPECT_FALSE(launch_local_program({}, L"unused.exe"));
+  EXPECT_EQ(start_local_program(L"relative", L"unused.exe"), nullptr);
 }
 }  // namespace

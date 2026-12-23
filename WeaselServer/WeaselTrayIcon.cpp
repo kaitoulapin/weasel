@@ -21,7 +21,7 @@ WeaselTrayIcon::WeaselTrayIcon(weasel::UI& ui)
       m_disabled(false),
       m_maintenance_text(
           weasel::native_text(weasel::native_ui_language(),
-                              weasel::native_message::Maintenance)) {}
+                              weasel::native_message::maintenance)) {}
 
 void WeaselTrayIcon::CustomizeMenu(HMENU hMenu) {
   weasel::localize_native_menu(hMenu, weasel::native_ui_language(), false);

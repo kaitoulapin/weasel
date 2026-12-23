@@ -249,10 +249,10 @@ bool WeaselTSF::_EnsureServerConnected() {
       };
       if (!m_client.Echo() && mutex && mutexError != ERROR_ALREADY_EXISTS &&
           !count_server_process()) {
-        // LaunchLocalProgram does not wait for the child. Reconnect on the
+        // launch_local_program does not wait for the child. Reconnect on the
         // next key/focus callback, not on a detached thread in another
         // apartment.
-        weasel::LaunchLocalProgram(_GetRootDir(), L"WeaselServer.exe");
+        weasel::launch_local_program(_GetRootDir(), L"WeaselServer.exe");
       }
       _reconnectRetries = 0;
     }

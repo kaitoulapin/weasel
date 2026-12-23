@@ -97,8 +97,8 @@ bool WeaselServerApp::CheckForUpdates() {
   // The SDK cannot switch locale after init. Only an explicit update request
   // with a changed preference uses the existing /update restart path.
   if (weasel::native_ui_language() != m_update_language)
-    return weasel::LaunchLocalProgram(install_dir(), L"WeaselServer.exe",
-                                      L"/update");
+    return weasel::launch_local_program(install_dir(), L"WeaselServer.exe",
+                                        L"/update");
   ConfigureManualUpdateFeed();
   win_sparkle_check_update_with_ui();
   return true;
@@ -109,8 +109,8 @@ void WeaselServerApp::SetupMenuHandlers() {
   m_server.AddMenuHandler(ID_WEASELTRAY_QUIT,
                           [this] { return m_server.Stop() == 0; });
   m_server.AddMenuHandler(ID_WEASELTRAY_DEPLOY, [dir] {
-    return weasel::LaunchConfigMaintenance(dir,
-                                           weasel::ConfigMaintenance::Deploy);
+    return weasel::launch_config_maintenance(
+        dir, weasel::config_maintenance::deploy);
   });
   for (const auto command : weasel::config_menu_commands) {
     m_server.AddMenuHandler(command, [dir, command] {
@@ -119,8 +119,8 @@ void WeaselServerApp::SetupMenuHandlers() {
     });
   }
   m_server.AddMenuHandler(ID_WEASELTRAY_SYNC, [dir] {
-    return weasel::LaunchConfigMaintenance(dir,
-                                           weasel::ConfigMaintenance::Sync);
+    return weasel::launch_config_maintenance(dir,
+                                             weasel::config_maintenance::sync);
   });
   m_server.AddMenuHandler(ID_WEASELTRAY_WIKI,
                           std::bind(open, L"https://rime.im/docs/"));

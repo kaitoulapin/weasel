@@ -87,9 +87,9 @@ CLangBarItemButton::CLangBarItemButton(WeaselTSF* pTextService,
   ascii_mode = false;
   const auto language = weasel::native_ui_language();
   _localized_label =
-      weasel::native_text(language, weasel::native_message::LangBarLabel);
+      weasel::native_text(language, weasel::native_message::lang_bar_label);
   _localized_tooltip =
-      weasel::native_text(language, weasel::native_message::LangBarTooltip);
+      weasel::native_text(language, weasel::native_message::lang_bar_tooltip);
 }
 
 CLangBarItemButton::~CLangBarItemButton() = default;
@@ -311,7 +311,7 @@ void WeaselTSF::_HandleLangBarMenuSelect(UINT wID) {
       if (weasel::read_registry_string(HKEY_LOCAL_MACHINE, GetWeaselRegName(),
                                        L"WeaselRoot", dir) == ERROR_SUCCESS) {
         if (wID == ID_WEASELTRAY_RERUN_SERVICE) {
-          weasel::LaunchLocalProgram(dir, L"WeaselServer.exe");
+          weasel::launch_local_program(dir, L"WeaselServer.exe");
         } else
           open(dir);
       }
@@ -331,7 +331,7 @@ void WeaselTSF::_HandleLangBarMenuSelect(UINT wID) {
         MessageBoxW(NULL,
                     (std::wstring(weasel::native_text(
                          weasel::native_ui_language(),
-                         weasel::native_message::NotFound)) +
+                         weasel::native_message::not_found)) +
                      dir)
                         .c_str(),
                     L"RimeUserDir", MB_ICONERROR | MB_OK);

@@ -19,7 +19,7 @@ CCandidateList::CCandidateList(WeaselTSF* pTextService)
     : _ui(make_unique<UI>()), _tsf(pTextService), _pbShow(TRUE) {
   _cRef = 1;
   _localized_description =
-      native_text(native_ui_language(), native_message::CandidateList);
+      native_text(native_ui_language(), native_message::candidate_list);
 }
 
 CCandidateList::~CCandidateList() {}

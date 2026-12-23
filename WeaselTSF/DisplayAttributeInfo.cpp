@@ -92,7 +92,7 @@ STDMETHODIMP CDisplayAttributeInfoInput::GetDescription(_Out_ BSTR* pbstrDesc) {
 
   // Querying metadata is not part of composition or attribute lookup.
   static const auto* description = weasel::native_text(
-      weasel::native_ui_language(), weasel::native_message::DisplayAttribute);
+      weasel::native_ui_language(), weasel::native_message::display_attribute);
   if ((tempDesc = SysAllocString(description)) == nullptr) {
     return E_OUTOFMEMORY;
   }

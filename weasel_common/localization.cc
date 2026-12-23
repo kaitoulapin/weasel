@@ -41,37 +41,37 @@ const wchar_t* native_text(LANGID language, native_message message) noexcept {
 }
 
 const wchar_t* native_menu_text(LANGID language, UINT id, bool tsf) noexcept {
-  using M = native_message;
   switch (id) {
     case ID_WEASELTRAY_SETTINGS:
-      return native_text(language, M::Settings);
+      return native_text(language, native_message::settings);
     case ID_WEASELTRAY_INPUT_SCHEMES:
-      return native_text(language, M::InputSchemes);
+      return native_text(language, native_message::input_schemes);
     case ID_WEASELTRAY_APPEARANCE:
-      return native_text(language, M::Appearance);
+      return native_text(language, native_message::appearance);
     case ID_WEASELTRAY_DICT_MANAGEMENT:
-      return native_text(language, M::DictionaryManager);
+      return native_text(language, native_message::dictionary_manager);
     case ID_WEASELTRAY_SYNC:
-      return native_text(language, M::Sync);
+      return native_text(language, native_message::sync);
     case ID_WEASELTRAY_USERCONFIG:
-      return native_text(language, M::UserFolder);
+      return native_text(language, native_message::user_folder);
     case ID_WEASELTRAY_INSTALLDIR:
-      return native_text(language,
-                         tsf ? M::ProgramFolderTsf : M::ProgramFolder);
+      return native_text(language, tsf ? native_message::program_folder_tsf
+                                       : native_message::program_folder);
     case ID_WEASELTRAY_LOGDIR:
-      return native_text(language, M::LogFolder);
+      return native_text(language, native_message::log_folder);
     case ID_WEASELTRAY_WIKI:
-      return native_text(language, M::Help);
+      return native_text(language, native_message::help);
     case ID_WEASELTRAY_FORUM:
-      return native_text(language, M::Forum);
+      return native_text(language, native_message::forum);
     case ID_WEASELTRAY_CHECKUPDATE:
-      return native_text(language, M::CheckUpdate);
+      return native_text(language, native_message::check_update);
     case ID_WEASELTRAY_DEPLOY:
-      return native_text(language, M::Deploy);
+      return native_text(language, native_message::deploy);
     case ID_WEASELTRAY_RERUN_SERVICE:
-      return native_text(language, M::Restart);
+      return native_text(language, native_message::restart);
     case ID_WEASELTRAY_QUIT:
-      return native_text(language, tsf ? M::ExitTsf : M::Exit);
+      return native_text(language,
+                         tsf ? native_message::exit_tsf : native_message::exit);
     default:
       return nullptr;
   }

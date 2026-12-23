@@ -16,6 +16,14 @@ static_assert(sizeof(weasel::PipeMessage) == 12);
 static_assert(WEASEL_IPC_START_MAINTENANCE == 0x8009);
 static_assert(WEASEL_IPC_END_MAINTENANCE == 0x800a);
 
+// Shared catalog indices are independent of C++ enumerator spelling.
+static_assert(static_cast<std::uint32_t>(weasel::native_message::settings) ==
+              0);
+static_assert(
+    static_cast<std::uint32_t>(weasel::native_message::lang_bar_label) == 17);
+static_assert(
+    static_cast<std::uint32_t>(weasel::native_message::deploy_failure) == 24);
+
 // Exercise the same registry reader used by TSF and the update server.
 struct LanguageFixture {
   std::wstring name = L"Software\\WeaselNativeLanguageTest-" +
@@ -156,17 +164,17 @@ struct TemporaryRoot {
 
 void CheckMaintenanceRoutes(const std::filesystem::path& root,
                             const std::filesystem::path& self) {
-  ASSERT_TRUE(
-      !weasel::LaunchConfigMaintenance(root, weasel::ConfigMaintenance::Deploy))
+  ASSERT_TRUE(!weasel::launch_config_maintenance(
+      root, weasel::config_maintenance::deploy))
       << "missing CLI should fail to launch";
   // Run this test executable as a stand-in for the packaged CLI. Verify the
   // child gets exactly one verb and the expected working directory, with
   // no live server or user dictionaries touched.
   std::filesystem::copy_file(self, root / L"weasel-config.exe");
   for (const auto action :
-       {weasel::ConfigMaintenance::Deploy, weasel::ConfigMaintenance::Sync}) {
+       {weasel::config_maintenance::deploy, weasel::config_maintenance::sync}) {
     std::unique_ptr<void, decltype(&CloseHandle)> process(
-        weasel::StartConfigMaintenance(root, action), CloseHandle);
+        weasel::start_config_maintenance(root, action), CloseHandle);
     ASSERT_TRUE(process != nullptr) << "failed to launch CLI fixture";
     ASSERT_TRUE(WaitForSingleObject(process.get(), 10000) == WAIT_OBJECT_0)
         << "CLI fixture did not exit";
@@ -174,7 +182,7 @@ void CheckMaintenanceRoutes(const std::filesystem::path& root,
     ASSERT_TRUE(GetExitCodeProcess(process.get(), &code) && code == 0)
         << "CLI fixture exited unsuccessfully";
     ASSERT_TRUE(std::filesystem::exists(
-        root / (action == weasel::ConfigMaintenance::Deploy
+        root / (action == weasel::config_maintenance::deploy
                     ? L"deploy.received"
                     : L"sync.received")))
         << "CLI fixture received wrong command or working directory";
@@ -183,15 +191,15 @@ void CheckMaintenanceRoutes(const std::filesystem::path& root,
 
 void CheckServerLaunch(const std::filesystem::path& root,
                        const std::filesystem::path& self) {
-  ASSERT_TRUE(!weasel::LaunchLocalProgram(root, L"WeaselServer.exe"))
+  ASSERT_TRUE(!weasel::launch_local_program(root, L"WeaselServer.exe"))
       << "missing server should not launch";
-  ASSERT_TRUE(!weasel::LaunchLocalProgram({}, L"WeaselServer.exe"))
+  ASSERT_TRUE(!weasel::launch_local_program({}, L"WeaselServer.exe"))
       << "an empty install directory should not launch a server";
   // The fixture path contains spaces. It writes the marker only when invoked
   // with no extra arguments; the marker must appear in the install directory.
   std::filesystem::copy_file(self, root / L"WeaselServer.exe");
   std::unique_ptr<void, decltype(&CloseHandle)> process(
-      weasel::StartLocalProgram(root, L"WeaselServer.exe"), CloseHandle);
+      weasel::start_local_program(root, L"WeaselServer.exe"), CloseHandle);
   ASSERT_TRUE(process != nullptr) << "failed to launch server fixture";
   ASSERT_TRUE(WaitForSingleObject(process.get(), 10000) == WAIT_OBJECT_0)
       << "server fixture did not exit";
@@ -244,15 +252,16 @@ TEST(ConfigMenu, LocalizedResources) {
 TEST(ConfigMenu, CatalogStrings) {
   using weasel::native_message;
   ASSERT_TRUE(
-      wcscmp(weasel::native_text(0x0409, native_message::LangBarTooltip),
+      wcscmp(weasel::native_text(0x0409, native_message::lang_bar_tooltip),
              L"Left-click to switch modes\n\nRight-click for more options") ==
       0)
       << "tooltip changed";
-  ASSERT_TRUE(wcscmp(weasel::native_text(0x0804, native_message::ProgramFolder),
-                     L"程序文件夹(&P)") == 0)
+  ASSERT_TRUE(
+      wcscmp(weasel::native_text(0x0804, native_message::program_folder),
+             L"程序文件夹(&P)") == 0)
       << "original tray label changed";
   ASSERT_TRUE(
-      wcscmp(weasel::native_text(0x0804, native_message::ProgramFolderTsf),
+      wcscmp(weasel::native_text(0x0804, native_message::program_folder_tsf),
              L"程序文件夹 (&P)") == 0)
       << "original TSF label changed";
   ASSERT_TRUE(weasel::resolve_native_language(L"jpn", 0x0409) == 0x0411 &&
@@ -268,7 +277,7 @@ TEST(ConfigMenu, NativeLookupPerformance) {
   volatile size_t total = 0;
   auto start = std::chrono::steady_clock::now();
   for (int i = 0; i < iterations; ++i) {
-    const auto* value = weasel::native_text(0x0409, native_message::Settings);
+    const auto* value = weasel::native_text(0x0409, native_message::settings);
     total = total + value[0];
   }
   auto elapsed = std::chrono::duration<double, std::nano>(

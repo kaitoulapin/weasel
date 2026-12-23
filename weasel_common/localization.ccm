@@ -5,6 +5,8 @@ export module weasel.localization;
 import std;
 
 export namespace weasel {
+// Enumerators follow C++ naming conventions; their manifest order is the
+// stable numeric index used by the Rust UTF-16 catalog.
 enum class native_message : std::uint32_t {
 #define NATIVE_MESSAGE(name, id) name,
 #include "../rust/weasel-core/native-messages.inc"

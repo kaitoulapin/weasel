@@ -34,9 +34,9 @@ BOOL is_wow64() {
 
 // Start a sibling executable with the installation directory as its working
 // directory. The caller owns the returned process handle, if any.
-HANDLE StartLocalProgram(const std::filesystem::path& root,
-                         const wchar_t* filename,
-                         std::wstring_view arguments = {}) {
+HANDLE start_local_program(const std::filesystem::path& root,
+                           const wchar_t* filename,
+                           std::wstring_view arguments = {}) {
   if (root.empty() || !root.is_absolute())
     return nullptr;
   const auto executable = root / filename;
@@ -58,30 +58,30 @@ HANDLE StartLocalProgram(const std::filesystem::path& root,
   return process.hProcess;
 }
 
-bool LaunchLocalProgram(const std::filesystem::path& root,
-                        const wchar_t* filename,
-                        std::wstring_view arguments = {}) {
-  const HANDLE process = StartLocalProgram(root, filename, arguments);
+bool launch_local_program(const std::filesystem::path& root,
+                          const wchar_t* filename,
+                          std::wstring_view arguments = {}) {
+  const HANDLE process = start_local_program(root, filename, arguments);
   if (!process)
     return false;
   CloseHandle(process);
   return true;
 }
 
-enum class ConfigMaintenance { Deploy, Sync };
+enum class config_maintenance { deploy, sync };
 
 // The caller owns the returned process handle. The CLI has its own
 // maintenance transaction, so do not wait for it on the IPC message thread.
-HANDLE StartConfigMaintenance(const std::filesystem::path& root,
-                              ConfigMaintenance action) {
+HANDLE start_config_maintenance(const std::filesystem::path& root,
+                                config_maintenance action) {
   const wchar_t* verb =
-      action == ConfigMaintenance::Deploy ? L"deploy" : L"sync";
-  return StartLocalProgram(root, L"weasel-config.exe", verb);
+      action == config_maintenance::deploy ? L"deploy" : L"sync";
+  return start_local_program(root, L"weasel-config.exe", verb);
 }
 
-bool LaunchConfigMaintenance(const std::filesystem::path& root,
-                             ConfigMaintenance action) {
-  const HANDLE process = StartConfigMaintenance(root, action);
+bool launch_config_maintenance(const std::filesystem::path& root,
+                               config_maintenance action) {
+  const HANDLE process = start_config_maintenance(root, action);
   if (!process)
     return false;
   CloseHandle(process);
