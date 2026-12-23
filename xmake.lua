@@ -40,8 +40,6 @@ includes("xmake/windows/compiler.lua")
 add_rules("weasel.native-link")
 add_packages("weasel-wil")
 
-add_includedirs("$(projectdir)/include/wtl")
-
 add_links("atls", "shell32", "advapi32", "gdi32", "user32", "uuid", "ole32")
 
 includes("WeaselIPC", "WeaselUI", "WeaselTSF")

@@ -27,8 +27,8 @@ void WeaselTrayIcon::CustomizeMenu(HMENU hMenu) {
 
 BOOL WeaselTrayIcon::Create(HWND hTargetWnd) {
   HMODULE hModule = GetModuleHandle(NULL);
-  CIcon icon;
-  icon.LoadIconW(IDI_ZH);
+  // LoadIconW returns a shared resource, owned by the module.
+  const HICON icon = ::LoadIconW(hModule, MAKEINTRESOURCEW(IDI_ZH));
   BOOL bRet =
       CSystemTray::Create(hModule, NULL, WM_WEASEL_TRAY_NOTIFY,
                           get_weasel_ime_name().c_str(), icon, IDR_MENU_POPUP);

@@ -20,7 +20,7 @@ task("lint")
     for _, file in ipairs(files:split("\n")) do
       file = file:trim()
       local name = path.filename(file):lower()
-      if not file:startswith("include/wtl/") and not excludes[name] and not excludes[path.basename(name)] then
+      if not excludes[name] and not excludes[path.basename(name)] then
         table.insert(args, path.join(root, file))
         if #args - first == 32 then
           os.vrunv(format, args)

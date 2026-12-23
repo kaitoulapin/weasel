@@ -13,6 +13,3 @@
 
 #include <atlbase.h>
 #include <atlwin.h>
-
-#include <wtl/atlapp.h>
-#include <wtl/atlframe.h>

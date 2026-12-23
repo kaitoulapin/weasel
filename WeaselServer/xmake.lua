@@ -9,7 +9,7 @@ target("WeaselServer")
   add_deps("weasel-config", {inherit = false})
   add_rules("weasel.link-rust-style")
   add_rules("add_rcfiles", "subwin")
-  add_links("imm32", "kernel32")
+  add_links("imm32", "kernel32", "comctl32")
   add_deps("WeaselUI", "WeaselIPC", "RimeWithWeasel", "WeaselIPCServer")
 
   add_files("$(projectdir)/xmake/windows/PerMonitorHighDPIAware.manifest")

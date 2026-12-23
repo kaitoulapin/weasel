@@ -126,6 +126,7 @@ void test_buffer_boundaries() {
 
 void test_pipe_lifecycle();
 void test_pipe_shutdown_reply();
+void test_native_message_loop();
 
 int _tmain(int argc, _TCHAR* argv[]) {
   test_1();
@@ -135,6 +136,7 @@ int _tmain(int argc, _TCHAR* argv[]) {
   test_buffer_boundaries();
   test_pipe_lifecycle();
   test_pipe_shutdown_reply();
+  test_native_message_loop();
 
   return boost::report_errors();
 }

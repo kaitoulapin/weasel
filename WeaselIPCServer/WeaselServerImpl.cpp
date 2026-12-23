@@ -1,13 +1,12 @@
 #include "stdafx.h"
 #include "WeaselServerImpl.h"
+#include <WeaselMessageLoop.h>
 #include <mutex>
 #include <Windows.h>
 #include <resource.h>
 #include <WeaselUtility.h>
 
 using namespace weasel;
-
-extern CAppModule _Module;
 
 static std::mutex g_api_mutex;
 static constexpr UINT_PTR kColorRefreshTimer = 1;
@@ -232,13 +231,8 @@ int ServerImpl::Run() {
     }
   });
 
-  CMessageLoop theLoop;
-  _Module.AddMessageLoop(&theLoop);
-  auto cleanup = wil::scope_exit([this] {
-    _StopPipeThread();
-    _Module.RemoveMessageLoop();
-  });
-  return theLoop.Run();
+  auto cleanup = wil::scope_exit([this] { _StopPipeThread(); });
+  return RunMessageLoop();
 }
 
 DWORD ServerImpl::OnEcho(WEASEL_IPC_COMMAND uMsg, DWORD wParam, DWORD lParam) {

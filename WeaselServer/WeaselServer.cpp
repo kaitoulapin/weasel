@@ -1,6 +1,5 @@
 ﻿// WeaselServer.cpp : main source file for WeaselServer.exe
 //
-//	WTL MessageLoop 封装了消息循环. 实现了 getmessage/dispatchmessage....
 
 #include "stdafx.h"
 #include "resource.h"
@@ -14,11 +13,12 @@
 #include <ShellScalingApi.h>
 #include <WinUser.h>
 #include <memory>
+#include <commctrl.h>
+#include <wil/resource.h>
 #include <WeaselNativeLocalization.h>
 #pragma comment(lib, "Shcore.lib")
-CAppModule _Module;
 
-int WINAPI _tWinMain(HINSTANCE hInstance,
+int WINAPI _tWinMain(HINSTANCE /*hInstance*/,
                      HINSTANCE /*hPrevInstance*/,
                      LPTSTR lpstrCmdLine,
                      int nCmdShow) {
@@ -46,22 +46,16 @@ int WINAPI _tWinMain(HINSTANCE hInstance,
     return 1;
   }
 
-  HRESULT hRes = ::CoInitialize(NULL);
-  // If you are running on NT 4.0 or higher you can use the following call
-  // instead to make the EXE free threaded. This means that calls come in on a
-  // random RPC thread.
-  // HRESULT hRes = ::CoInitializeEx(NULL, COINIT_MULTITHREADED);
-  ATLASSERT(SUCCEEDED(hRes));
+  const HRESULT hr = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  if (FAILED(hr)) {
+    LOG(ERROR) << "COM initialization failed: " << hr;
+    return -1;
+  }
+  wil::unique_couninitialize_call com;
 
-  // this resolves ATL window thunking problem when Microsoft Layer for Unicode
-  // (MSLU) is used
-  ::DefWindowProc(NULL, 0, 0, 0L);
-
-  AtlInitCommonControls(
-      ICC_BAR_CLASSES);  // add flags to support other controls
-
-  hRes = _Module.Init(NULL, hInstance);
-  ATLASSERT(SUCCEEDED(hRes));
+  INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_BAR_CLASSES};
+  if (!::InitCommonControlsEx(&controls))
+    LOG(WARNING) << "Common controls initialization failed";
 
   if (!wcscmp(L"/userdir", lpstrCmdLine)) {
     CreateDirectory(WeaselUserDataPath().c_str(), NULL);
@@ -129,9 +123,6 @@ int WINAPI _tWinMain(HINSTANCE hInstance,
     LOG(ERROR) << "WeaselServer failed with unknown exception";
     nRet = -1;
   }
-
-  _Module.Term();
-  ::CoUninitialize();
 
   return nRet;
 }

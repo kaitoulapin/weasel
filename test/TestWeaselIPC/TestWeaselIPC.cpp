@@ -3,14 +3,12 @@
 
 #include "stdafx.h"
 #include <WeaselIPC.h>
-#include <RimeWithWeasel.h>
+#include <wil/resource.h>
 
 #include <spanstream>
 
 #include <iostream>
 #include <memory>
-
-CAppModule _Module;
 
 int console_main();
 int client_main();
@@ -41,8 +39,8 @@ int _tmain(int argc, _TCHAR* argv[]) {
 }
 
 bool launch_server() {
-  int ret = (int)ShellExecute(NULL, L"open", L"TestWeaselIPC.exe", L"/start",
-                              NULL, SW_NORMAL);
+  const auto ret = reinterpret_cast<INT_PTR>(ShellExecuteW(
+      NULL, L"open", L"TestWeaselIPC.exe", L"/start", NULL, SW_NORMAL));
   if (ret <= 32) {
     std::cerr << "failed to launch server." << std::endl;
     return false;
@@ -135,25 +133,26 @@ class TestRequestHandler : public weasel::RequestHandler {
   virtual ~TestRequestHandler() {
     std::cerr << "handler dtor: " << m_counter << std::endl;
   }
-  virtual UINT FindSession(UINT session_id) {
+  DWORD FindSession(DWORD session_id) override {
     std::cerr << "FindSession: " << session_id << std::endl;
     return (session_id <= m_counter ? session_id : 0);
   }
-  virtual UINT AddSession(LPWSTR buffer) {
+  DWORD AddSession(LPWSTR buffer, EatLine eat) override {
     std::cerr << "AddSession: " << m_counter + 1 << std::endl;
     return ++m_counter;
   }
-  virtual UINT RemoveSession(UINT session_id) {
+  DWORD RemoveSession(DWORD session_id) override {
     std::cerr << "RemoveClient: " << session_id << std::endl;
     return 0;
   }
-  virtual BOOL ProcessKeyEvent(weasel::KeyEvent keyEvent,
-                               UINT session_id,
-                               EatLine eat) {
+  BOOL ProcessKeyEvent(weasel::KeyEvent keyEvent,
+                       DWORD session_id,
+                       EatLine eat) override {
     std::cerr << "ProcessKeyEvent: " << session_id
               << " keycode: " << keyEvent.keycode << " mask: " << keyEvent.mask
               << std::endl;
-    eat(std::wstring(L"Greeting=Hello, 小狼毫.\n"));
+    std::wstring greeting = L"Greeting=Hello, 小狼毫.\n";
+    eat(greeting);
     return TRUE;
   }
 
@@ -162,8 +161,10 @@ class TestRequestHandler : public weasel::RequestHandler {
 };
 
 int server_main() {
-  HRESULT hRes = _Module.Init(NULL, GetModuleHandle(NULL));
-  ATLASSERT(SUCCEEDED(hRes));
+  const HRESULT hr = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  if (FAILED(hr))
+    return -5;
+  wil::unique_couninitialize_call com;
 
   weasel::Server server;
   // weasel::UI ui;
