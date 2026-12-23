@@ -1,5 +1,5 @@
 [workspace]
-members = ["weasel-core", "weasel-config", "weasel-config-ui", "weasel-engine", "weasel-ipc", "weasel-server"]
+members = ["weasel-core", "weasel-core/localization-build", "weasel-config", "weasel-config-ui", "weasel-engine", "weasel-ipc", "weasel-server"]
 default-members = ["weasel-core", "weasel-config", "weasel-engine", "weasel-ipc", "weasel-server"]
 resolver = "3"
 

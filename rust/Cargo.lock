@@ -5626,6 +5626,7 @@ version = "0.18.0"
 dependencies = [
  "fluent-bundle",
  "unic-langid",
+ "weasel-localization-build",
 ]
 
 [[package]]
@@ -5642,6 +5643,13 @@ name = "weasel-ipc"
 version = "0.18.0"
 dependencies = [
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "weasel-localization-build"
+version = "0.18.0"
+dependencies = [
+ "fluent-bundle",
 ]
 
 [[package]]

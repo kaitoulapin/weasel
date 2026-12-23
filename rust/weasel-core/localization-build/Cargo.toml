@@ -1,0 +1,11 @@
+[package]
+name = "weasel-localization-build"
+version.workspace = true
+edition = "2024"
+publish = false
+
+[dependencies]
+fluent-bundle = "0.16.0"
+
+[lints]
+workspace = true
