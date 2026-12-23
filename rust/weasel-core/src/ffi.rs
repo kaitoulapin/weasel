@@ -1,3 +1,4 @@
+mod archive;
 mod style;
 
 #[cfg(feature = "native-localization")]

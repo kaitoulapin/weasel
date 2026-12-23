@@ -2,6 +2,7 @@
 #include <ResponseParser.h>
 #include <boost/archive/text_woarchive.hpp>
 #include <weasel_engine_response.h>
+#include <weasel_archive.h>
 #include <chrono>
 #include <iostream>
 #include <sstream>
@@ -137,7 +138,9 @@ TEST(ResponseParity, ExistingClientParsesRealArchives) {
   std::wstringstream candidates_stream;
   boost::archive::text_woarchive candidates_archive(candidates_stream);
   candidates_archive << sent;
-  const auto candidates = candidates_stream.str();
+  std::wstring candidates;
+  ASSERT_TRUE(weasel::archive::EncodeCandidates(sent, candidates));
+  EXPECT_EQ(candidates, candidates_stream.str());
 
   weasel::UIStyle sent_style;
   sent_style.font_face = L"Segoe UI";
@@ -146,7 +149,9 @@ TEST(ResponseParity, ExistingClientParsesRealArchives) {
   std::wstringstream style_stream;
   boost::archive::text_woarchive style_archive(style_stream);
   style_archive << sent_style;
-  const auto style = style_stream.str();
+  std::wstring style;
+  ASSERT_TRUE(weasel::archive::EncodeStyle(sent_style, style));
+  EXPECT_EQ(style, style_stream.str());
 
   WeaselResponseView view{};
   view.commit = WideText(text);

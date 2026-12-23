@@ -5,15 +5,9 @@
 
 #pragma once
 
-#define WIN32_LEAN_AND_MEAN             // Exclude rarely-used stuff from Windows headers
+#define WIN32_LEAN_AND_MEAN  // Exclude rarely-used stuff from Windows headers
 #include <windows.h>
 
-#pragma warning(disable : 4819)
-
-#include <boost/archive/text_woarchive.hpp>
-#include <boost/archive/text_oarchive.hpp>
-
-#pragma warning(default : 4819)
 #include <algorithm>
 #include <list>
 #include <set>

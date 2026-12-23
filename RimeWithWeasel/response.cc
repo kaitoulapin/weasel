@@ -2,6 +2,7 @@
 #include <RimeWithWeasel.h>
 #include <weasel_engine_snapshot.h>
 #include <weasel_engine_response.h>
+#include <weasel_archive.h>
 
 import weasel.text;
 
@@ -20,6 +21,7 @@ bool RimeWithWeaselHandler::_Respond(WeaselSessionId ipc_id, EatLine eat) {
                      });
 
   bool is_composing = false;
+  bool archive_ok = true;
   engine::WithStatus(
       m_engine.get(), session_id, [&](const WeaselStatusView& status) {
         is_composing = !!status.composing;
@@ -70,7 +72,7 @@ bool RimeWithWeaselHandler::_Respond(WeaselSessionId ipc_id, EatLine eat) {
             case UIStyle::PREVIEW_ALL: {
               composition();
               // Keep Windows' native printf label formatting and the existing
-              // escaped CandidateInfo payload until the archive is replaced.
+              // escaped CandidateInfo payload for the legacy archive format.
               suffix = L"  [";
               const bool label_valid = session_style.label_font_point > 0;
               const bool comment_valid = session_style.comment_font_point > 0;
@@ -102,21 +104,19 @@ bool RimeWithWeaselHandler::_Respond(WeaselSessionId ipc_id, EatLine eat) {
           }
         }
         if (has_candidates) {
-          std::wstringstream stream;
-          boost::archive::text_woarchive archive(stream);
-          archive << cinfo;
-          candidates = stream.str();
-          view.candidates = engine::WideText(candidates);
+          archive_ok = weasel::archive::EncodeCandidates(cinfo, candidates);
+          if (archive_ok)
+            view.candidates = engine::WideText(candidates);
         }
       });
 
+  if (!archive_ok)
+    return false;
   view.inline_preedit = session_style.inline_preedit;
   view.reserve_mark_space = session_style.reserve_mark_space;
   if (!weasel_sessions_synced(m_sessions.get(), ipc_id)) {
-    std::wstringstream stream;
-    boost::archive::text_woarchive archive(stream);
-    archive << session_style;
-    style = stream.str();
+    if (!weasel::archive::EncodeStyle(session_style, style))
+      return false;
     view.style = engine::WideText(style);
     weasel_sessions_set_synced(m_sessions.get(), ipc_id, true);
   }
