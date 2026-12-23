@@ -49,6 +49,8 @@ Use `xmake run test_common --gtest_filter=Text.*` to filter within a suite.
 To configure without the GoogleTest targets or dependency, pass `--tests=n`.
 The system palette screenshot test is manual: pass an existing output directory
 to `xmake run TestSystemTheme <directory>`. It is skipped in automated CI.
+The isolated IPC response and lifecycle tests are enabled in Debug mode; run
+`xmake test TestResponseParser/native` after configuring with `-m debug`.
 The live installed-server IPC test remains manual and is not registered with
 `xmake test`.
 

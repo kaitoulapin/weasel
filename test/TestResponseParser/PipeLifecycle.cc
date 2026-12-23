@@ -1,12 +1,13 @@
-#include "stdafx.h"
-#include <boost/detail/lightweight_test.hpp>
+#include <windows.h>
+#include <wil/resource.h>
+#include <gtest/gtest.h>
 #include <WeaselPipeServer.h>
 #include <chrono>
 #include <cstdlib>
 #include <string_view>
 #include <thread>
 
-void test_pipe_lifecycle() {
+TEST(PipeLifecycle, IndependentClientsAndCancellation) {
   const auto name =
       L"\\\\.\\pipe\\WeaselIpcTest-" + std::to_wstring(::GetCurrentProcessId());
   weasel::PipeServer server(name, nullptr);
@@ -25,14 +26,17 @@ void test_pipe_lifecycle() {
   });
 
   auto stop_and_join = [&] {
+    if (!listener.joinable())
+      return;
     listener.request_stop();
     // Fail the test rather than hanging CI if shutdown is not cancellable.
     const DWORD wait = ::WaitForSingleObject(listener.native_handle(), 3000);
-    BOOST_TEST_EQ(static_cast<DWORD>(WAIT_OBJECT_0), wait);
+    EXPECT_EQ(static_cast<DWORD>(WAIT_OBJECT_0), wait);
     if (wait != WAIT_OBJECT_0)
       std::abort();
     listener.join();
   };
+  const auto cleanup = wil::scope_exit([&] { stop_and_join(); });
   bool ready = false;
   for (int attempt = 0; attempt < 100; ++attempt) {
     if (::WaitNamedPipeW(name.c_str(), 30)) {
@@ -41,50 +45,46 @@ void test_pipe_lifecycle() {
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
-  BOOST_TEST(ready);
-  if (!ready) {
-    stop_and_join();
-    return;
-  }
+  ASSERT_TRUE(ready);
 
   // Both clients retain their own connection and buffer, even on one thread.
   weasel::PipeChannel<weasel::PipeMessage> first(name), second(name);
-  BOOST_TEST(first.Connect());
-  BOOST_TEST(second.Connect());
+  ASSERT_TRUE(first.Connect());
+  ASSERT_TRUE(second.Connect());
   weasel::PipeMessage a{WEASEL_IPC_START_SESSION, 101, 0};
   weasel::PipeMessage b{WEASEL_IPC_START_SESSION, 202, 0};
   first << L"候選甲";
   second << L"候選乙";
-  BOOST_TEST_EQ(101u, first.Transact(a));
-  BOOST_TEST_EQ(202u, second.Transact(b));
+  EXPECT_EQ(101u, first.Transact(a));
+  EXPECT_EQ(202u, second.Transact(b));
   weasel::ResponseHandler read_first = [](LPWSTR body, DWORD) {
     return std::wstring_view(body) == L"候選甲";
   };
   weasel::ResponseHandler read_second = [](LPWSTR body, DWORD) {
     return std::wstring_view(body) == L"候選乙";
   };
-  BOOST_TEST(first.HandleResponseData(read_first));
-  BOOST_TEST(second.HandleResponseData(read_second));
+  EXPECT_TRUE(first.HandleResponseData(read_first));
+  EXPECT_TRUE(second.HandleResponseData(read_second));
   // The legacy synchronous Win32 client must still speak the same wire format.
-  BOOST_TEST(::WaitNamedPipeW(name.c_str(), 1000));
+  ASSERT_TRUE(::WaitNamedPipeW(name.c_str(), 1000));
   wil::unique_hfile raw(::CreateFileW(name.c_str(),
                                       GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                                       OPEN_EXISTING, 0, nullptr));
-  BOOST_TEST(static_cast<bool>(raw));
+  ASSERT_TRUE(raw);
   DWORD mode = PIPE_READMODE_MESSAGE;
-  BOOST_TEST(::SetNamedPipeHandleState(raw.get(), &mode, nullptr, nullptr));
+  ASSERT_TRUE(::SetNamedPipeHandleState(raw.get(), &mode, nullptr, nullptr));
   const weasel::PipeMessage legacy{WEASEL_IPC_ECHO, 303, 0};
   DWORD bytes = 0;
-  BOOST_TEST(::WriteFile(raw.get(), &legacy, sizeof(legacy), &bytes, nullptr));
-  BOOST_TEST_EQ(static_cast<DWORD>(sizeof(legacy)), bytes);
+  ASSERT_TRUE(::WriteFile(raw.get(), &legacy, sizeof(legacy), &bytes, nullptr));
+  EXPECT_EQ(static_cast<DWORD>(sizeof(legacy)), bytes);
   DWORD reply = 0;
-  BOOST_TEST(::ReadFile(raw.get(), &reply, sizeof(reply), &bytes, nullptr));
-  BOOST_TEST_EQ(static_cast<DWORD>(sizeof(reply)), bytes);
-  BOOST_TEST_EQ(303u, reply);
+  EXPECT_TRUE(::ReadFile(raw.get(), &reply, sizeof(reply), &bytes, nullptr));
+  EXPECT_EQ(static_cast<DWORD>(sizeof(reply)), bytes);
+  EXPECT_EQ(303u, reply);
 
   weasel::PipeMessage echo{WEASEL_IPC_ECHO, 111, 0};
-  BOOST_TEST_EQ(111u, first.Transact(echo));
-  BOOST_TEST(!first.HandleResponseData(read_first));
+  EXPECT_EQ(111u, first.Transact(echo));
+  EXPECT_TRUE(!first.HandleResponseData(read_first));
 
   // Neither client closes: cancellation must unblock both worker reads and
   // the listener's pending ConnectNamedPipe.
@@ -93,7 +93,7 @@ void test_pipe_lifecycle() {
 
 // Shutdown replies must remain readable even after the server has closed its
 // end. In particular, do not rely on FlushFileBuffers blocking on a peer.
-void test_pipe_shutdown_reply() {
+TEST(PipeLifecycle, ShutdownReplyRemainsReadable) {
   const auto name = L"\\\\.\\pipe\\WeaselIpcShutdown-" +
                     std::to_wstring(::GetCurrentProcessId());
   weasel::PipeServer server(name, nullptr);
@@ -107,6 +107,21 @@ void test_pipe_shutdown_reply() {
       stop.request_stop();
     });
   });
+  auto join_listener = [&] {
+    if (!listener.joinable())
+      return;
+    const DWORD wait = ::WaitForSingleObject(listener.native_handle(), 3000);
+    EXPECT_EQ(static_cast<DWORD>(WAIT_OBJECT_0), wait);
+    if (wait != WAIT_OBJECT_0)
+      std::abort();
+    listener.join();
+  };
+  const auto cleanup = wil::scope_exit([&] {
+    if (listener.joinable()) {
+      stop.request_stop();
+      join_listener();
+    }
+  });
   bool ready = false;
   for (int attempt = 0; attempt < 100; ++attempt) {
     if (::WaitNamedPipeW(name.c_str(), 30)) {
@@ -115,27 +130,18 @@ void test_pipe_shutdown_reply() {
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
-  BOOST_TEST(ready);
-  if (!ready) {
-    stop.request_stop();
-    listener.join();
-    return;
-  }
+  ASSERT_TRUE(ready);
   wil::unique_hfile raw(::CreateFileW(name.c_str(),
                                       GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                                       OPEN_EXISTING, 0, nullptr));
-  BOOST_TEST(static_cast<bool>(raw));
+  ASSERT_TRUE(raw);
   weasel::PipeMessage request{WEASEL_IPC_SHUTDOWN_SERVER, 404, 0};
   DWORD bytes = 0;
-  BOOST_TEST(
+  ASSERT_TRUE(
       ::WriteFile(raw.get(), &request, sizeof(request), &bytes, nullptr));
-  const DWORD wait = ::WaitForSingleObject(listener.native_handle(), 3000);
-  BOOST_TEST_EQ(static_cast<DWORD>(WAIT_OBJECT_0), wait);
-  if (wait != WAIT_OBJECT_0)
-    std::abort();
-  listener.join();
+  join_listener();
   DWORD reply = 0;
-  BOOST_TEST(::ReadFile(raw.get(), &reply, sizeof(reply), &bytes, nullptr));
-  BOOST_TEST_EQ(static_cast<DWORD>(sizeof(reply)), bytes);
-  BOOST_TEST_EQ(404u, reply);
+  EXPECT_TRUE(::ReadFile(raw.get(), &reply, sizeof(reply), &bytes, nullptr));
+  EXPECT_EQ(static_cast<DWORD>(sizeof(reply)), bytes);
+  EXPECT_EQ(404u, reply);
 }

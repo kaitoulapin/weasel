@@ -1,28 +1,25 @@
-// TestResponseParser.cpp : Defines the entry point for the console application.
-//
-
-#include "stdafx.h"
+#include <windows.h>
 #include <boost/archive/text_woarchive.hpp>
-#include <boost/detail/lightweight_test.hpp>
+#include <gtest/gtest.h>
 #include <PipeChannel.h>
 #include <ResponseParser.h>
 #include <sstream>
 #include <string>
 #include <string_view>
 
-void test_1() {
+TEST(ResponseParser, Noop) {
   WCHAR resp[] = L"action=noop\n.\n";
   DWORD len = wcslen(resp);
   std::wstring commit;
   weasel::Context ctx;
   weasel::Status status;
   weasel::ResponseParser parser(&commit, &ctx, &status);
-  BOOST_TEST(parser(resp, len));
-  BOOST_TEST(commit.empty());
-  BOOST_TEST(ctx.empty());
+  EXPECT_TRUE(parser(resp, len));
+  EXPECT_TRUE(commit.empty());
+  EXPECT_TRUE(ctx.empty());
 }
 
-void test_2() {
+TEST(ResponseParser, CommitPreservesAuxiliaryText) {
   WCHAR resp[] =
       L"action=commit\n"
       L"commit=教這句話上屏=3.14\n.\n";
@@ -32,14 +29,14 @@ void test_2() {
   weasel::Status status;
   ctx.aux.str = L"從前的值";
   weasel::ResponseParser parser(&commit, &ctx, &status);
-  BOOST_TEST(parser(resp, len));
-  BOOST_TEST(commit == L"教這句話上屏=3.14");
-  BOOST_TEST(ctx.preedit.empty());
-  BOOST_TEST(ctx.aux.str == L"從前的值");
-  BOOST_TEST(ctx.cinfo.candies.empty());
+  EXPECT_TRUE(parser(resp, len));
+  EXPECT_EQ(commit, L"教這句話上屏=3.14");
+  EXPECT_TRUE(ctx.preedit.empty());
+  EXPECT_EQ(ctx.aux.str, L"從前的值");
+  EXPECT_TRUE(ctx.cinfo.candies.empty());
 }
 
-void test_3() {
+TEST(ResponseParser, PreeditAndAuxiliaryText) {
   WCHAR resp[] =
       L"action=ctx\n"
       L"ctx.preedit=寫作串=3.14\n"
@@ -49,14 +46,14 @@ void test_3() {
   weasel::Context ctx;
   weasel::Status status;
   weasel::ResponseParser parser(&commit, &ctx, &status);
-  BOOST_TEST(parser(resp, len));
-  BOOST_TEST(commit.empty());
-  BOOST_TEST(ctx.preedit.str == L"寫作串=3.14");
-  BOOST_TEST(ctx.preedit.attributes.empty());
-  BOOST_TEST(ctx.aux.str == L"sie'zuoh'chuan=3.14");
+  EXPECT_TRUE(parser(resp, len));
+  EXPECT_TRUE(commit.empty());
+  EXPECT_EQ(ctx.preedit.str, L"寫作串=3.14");
+  EXPECT_TRUE(ctx.preedit.attributes.empty());
+  EXPECT_EQ(ctx.aux.str, L"sie'zuoh'chuan=3.14");
 }
 
-void test_4() {
+TEST(ResponseParser, SerializedCandidatesAndCursor) {
   // The server emits one serialized CandidateInfo, not per-candidate keys.
   weasel::CandidateInfo sent;
   sent.candies = {weasel::Text(L"候選甲"), weasel::Text(L"候選乙")};
@@ -77,68 +74,47 @@ void test_4() {
   weasel::Context ctx;
   weasel::Status status;
   weasel::ResponseParser parser(&commit, &ctx, &status);
-  BOOST_TEST(parser(resp.data(), static_cast<UINT>(resp.size())));
-  BOOST_TEST(commit.empty());
-  BOOST_TEST(ctx.preedit.str == L"候選乙=3.14");
-  BOOST_TEST_EQ(1u, ctx.preedit.attributes.size());
-  if (ctx.preedit.attributes.size() != 1)
-    return;
+  EXPECT_TRUE(parser(resp.data(), static_cast<UINT>(resp.size())));
+  EXPECT_TRUE(commit.empty());
+  EXPECT_EQ(ctx.preedit.str, L"候選乙=3.14");
+  ASSERT_EQ(1u, ctx.preedit.attributes.size());
   weasel::TextAttribute attr0 = ctx.preedit.attributes[0];
-  BOOST_TEST_EQ(weasel::HIGHLIGHTED, attr0.type);
-  BOOST_TEST_EQ(0, attr0.range.start);
-  BOOST_TEST_EQ(3, attr0.range.end);
-  BOOST_TEST(ctx.aux.empty());
+  EXPECT_EQ(weasel::HIGHLIGHTED, attr0.type);
+  EXPECT_EQ(0, attr0.range.start);
+  EXPECT_EQ(3, attr0.range.end);
+  EXPECT_TRUE(ctx.aux.empty());
   weasel::CandidateInfo& c = ctx.cinfo;
-  BOOST_TEST_EQ(2u, c.candies.size());
-  if (c.candies.size() != 2)
-    return;
-  BOOST_TEST(c.candies[0].str == L"候選甲");
-  BOOST_TEST(c.candies[1].str == L"候選乙");
-  BOOST_TEST_EQ(1, c.highlighted);
-  BOOST_TEST_EQ(0, c.currentPage);
-  BOOST_TEST_EQ(1, c.totalPages);
+  ASSERT_EQ(2u, c.candies.size());
+  EXPECT_EQ(c.candies[0].str, L"候選甲");
+  EXPECT_EQ(c.candies[1].str, L"候選乙");
+  EXPECT_EQ(1, c.highlighted);
+  EXPECT_EQ(0, c.currentPage);
+  EXPECT_EQ(1, c.totalPages);
 }
 
-void test_buffer_boundaries() {
+TEST(ResponseParser, ProtocolTerminator) {
   // Stop at the protocol terminator, even if the fixed buffer contains padding.
   WCHAR resp[] = L"action=noop\n.\nignored";
   std::wstring commit;
   weasel::Context ctx;
   weasel::Status status;
   weasel::ResponseParser parser(&commit, &ctx, &status);
-  BOOST_TEST(parser(resp, static_cast<UINT>(wcslen(resp))));
+  EXPECT_TRUE(parser(resp, static_cast<UINT>(wcslen(resp))));
   // An incomplete terminator must not be accepted.
-  BOOST_TEST(!parser(resp, static_cast<UINT>(wcslen(L"action=noop\n."))));
+  EXPECT_TRUE(!parser(resp, static_cast<UINT>(wcslen(L"action=noop\n."))));
+}
 
+TEST(PipeBuffer, CapacityAndOverflow) {
   // The writer must preserve the payload size and never overwrite the buffer.
   WCHAR buffer[5] = {0, 0, 0, 0, L'#'};
   weasel::PipeChannelBase::Stream stream(std::span{buffer, 4});
   stream << L"ab" << L"cd";
-  BOOST_TEST(stream.good());
-  BOOST_TEST(stream.tellp() == std::streampos(4));
-  BOOST_TEST(std::wstring_view(buffer, 4) == L"abcd");
-  BOOST_TEST(buffer[4] == L'#');
+  EXPECT_TRUE(stream.good());
+  EXPECT_EQ(stream.tellp(), std::streampos(4));
+  EXPECT_EQ(std::wstring_view(buffer, 4), L"abcd");
+  EXPECT_EQ(buffer[4], L'#');
   stream << L'e';
-  BOOST_TEST(!stream.good());
-  BOOST_TEST(stream.tellp() == std::streampos(-1));
-  BOOST_TEST(buffer[4] == L'#');
-}
-
-void test_pipe_lifecycle();
-void test_pipe_shutdown_reply();
-void test_native_message_loop();
-void test_com_ownership();
-
-int _tmain(int argc, _TCHAR* argv[]) {
-  test_1();
-  test_2();
-  test_3();
-  test_4();
-  test_buffer_boundaries();
-  test_pipe_lifecycle();
-  test_pipe_shutdown_reply();
-  test_native_message_loop();
-  test_com_ownership();
-
-  return boost::report_errors();
+  EXPECT_TRUE(!stream.good());
+  EXPECT_EQ(stream.tellp(), std::streampos(-1));
+  EXPECT_EQ(buffer[4], L'#');
 }

@@ -73,7 +73,9 @@ end
 
 if is_mode("debug") then
   includes("test/TestWeaselIPC")
-  includes("test/TestResponseParser")
+  if has_config("tests") then
+    includes("test/TestResponseParser")
+  end
 end
 
 rule("subcmd")

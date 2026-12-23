@@ -1,5 +1,5 @@
 #include "../../WeaselTSF/stdafx.h"
-#include <boost/detail/lightweight_test.hpp>
+#include <gtest/gtest.h>
 
 namespace {
 
@@ -21,34 +21,33 @@ class RefProbe final : public IUnknown {
   }
   ULONG STDMETHODCALLTYPE AddRef() override { return ++refs; }
   ULONG STDMETHODCALLTYPE Release() override {
-    BOOST_TEST(refs != 0);
+    EXPECT_TRUE(refs != 0);
     return --refs;
   }
 };
 
 }  // namespace
 
-void test_com_ownership() {
+TEST(ComOwnership, CopyMoveAndQueryInterface) {
   RefProbe object;
   {
     com_ptr<IUnknown> owner;
     owner.attach(&object);
-    BOOST_TEST_EQ(object.refs, 1UL);
+    EXPECT_EQ(object.refs, 1UL);
     {
       com_ptr<IUnknown> copy = owner;
-      BOOST_TEST_EQ(object.refs, 2UL);
+      EXPECT_EQ(object.refs, 2UL);
       com_ptr<IUnknown> moved = std::move(copy);
-      BOOST_TEST(!copy);
-      BOOST_TEST_EQ(object.refs, 2UL);
-      BOOST_TEST_EQ(owner->QueryInterface(IID_IUnknown, moved.put_void()),
-                    S_OK);
-      BOOST_TEST_EQ(object.refs, 2UL);
-      BOOST_TEST_EQ(owner->QueryInterface(IID_IClassFactory, moved.put_void()),
-                    E_NOINTERFACE);
-      BOOST_TEST(!moved);
-      BOOST_TEST_EQ(object.refs, 1UL);
+      EXPECT_TRUE(!copy);
+      EXPECT_EQ(object.refs, 2UL);
+      EXPECT_EQ(owner->QueryInterface(IID_IUnknown, moved.put_void()), S_OK);
+      EXPECT_EQ(object.refs, 2UL);
+      EXPECT_EQ(owner->QueryInterface(IID_IClassFactory, moved.put_void()),
+                E_NOINTERFACE);
+      EXPECT_TRUE(!moved);
+      EXPECT_EQ(object.refs, 1UL);
     }
-    BOOST_TEST_EQ(owner.get(), static_cast<IUnknown*>(&object));
+    EXPECT_EQ(owner.get(), static_cast<IUnknown*>(&object));
   }
-  BOOST_TEST_EQ(object.refs, 0UL);
+  EXPECT_EQ(object.refs, 0UL);
 }
