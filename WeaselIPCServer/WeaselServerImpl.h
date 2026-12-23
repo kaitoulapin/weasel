@@ -1,15 +1,11 @@
 #pragma once
 #include <WeaselIPC.h>
 #include <map>
-#include <Winnt.h>   // for security attributes constants
-#include <aclapi.h>  // for ACL
 #include <thread>
-#include <WeaselPipeServer.h>
+#include <weasel_server_dispatch.h>
 #include <wil/resource.h>
 
 namespace weasel {
-class PipeServer;
-
 class ServerImpl {
  public:
   LRESULT OnColorChange(UINT uMsg,
@@ -32,43 +28,10 @@ class ServerImpl {
                                  WPARAM wParam,
                                  LPARAM lParam,
                                  BOOL& bHandled);
-  DWORD OnCommand(WEASEL_IPC_COMMAND uMsg, DWORD wParam, DWORD lParam);
-  DWORD OnEcho(WEASEL_IPC_COMMAND uMsg, DWORD wParam, DWORD lParam);
-  DWORD OnStartSession(WEASEL_IPC_COMMAND uMsg,
-                       DWORD wParam,
-                       DWORD lParam,
-                       PipeConnection& connection);
-  DWORD OnEndSession(WEASEL_IPC_COMMAND uMsg, DWORD wParam, DWORD lParam);
-  DWORD OnKeyEvent(WEASEL_IPC_COMMAND uMsg,
-                   DWORD wParam,
-                   DWORD lParam,
-                   PipeConnection& connection);
-  DWORD OnShutdownServer(WEASEL_IPC_COMMAND uMsg, DWORD wParam, DWORD lParam);
-  DWORD OnFocusIn(WEASEL_IPC_COMMAND uMsg, DWORD wParam, DWORD lParam);
-  DWORD OnFocusOut(WEASEL_IPC_COMMAND uMsg, DWORD wParam, DWORD lParam);
-  DWORD OnUpdateInputPosition(WEASEL_IPC_COMMAND uMsg,
-                              DWORD wParam,
-                              DWORD lParam);
-  DWORD OnStartMaintenance(WEASEL_IPC_COMMAND uMsg, DWORD wParam, DWORD lParam);
-  DWORD OnEndMaintenance(WEASEL_IPC_COMMAND uMsg, DWORD wParam, DWORD lParam);
-  DWORD OnCommitComposition(WEASEL_IPC_COMMAND uMsg,
-                            DWORD wParam,
-                            DWORD lParam);
-  DWORD OnClearComposition(WEASEL_IPC_COMMAND uMsg, DWORD wParam, DWORD lParam);
-  DWORD OnSelectCandidateOnCurrentPage(WEASEL_IPC_COMMAND uMsg,
-                                       DWORD wParam,
-                                       DWORD lParam);
-  DWORD OnHighlightCandidateOnCurrentPage(WEASEL_IPC_COMMAND uMsg,
-                                          DWORD wParam,
-                                          DWORD lParam,
-                                          PipeConnection& connection);
-  DWORD OnChangePage(WEASEL_IPC_COMMAND uMsg,
-                     DWORD wParam,
-                     DWORD lParam,
-                     PipeConnection& connection);
 
  public:
   ServerImpl();
+  explicit ServerImpl(std::wstring pipe_name);
   ~ServerImpl();
 
   HWND Start();
@@ -100,16 +63,18 @@ class ServerImpl {
                           LPARAM lParam);
   void _Finailize();
   void _StopPipeThread();
-  DWORD HandlePipeMessage(PipeMessage msg, PipeConnection& connection);
+  void listen_requests(std::stop_token stop);
 
   HWND m_hWnd = nullptr;
   wil::unique_handle instanceMutex;
-  std::unique_ptr<PipeServer> channel;
+  std::wstring pipe_name_;
+  std::unique_ptr<weasel_server_dispatcher,
+                  decltype(&weasel_server_dispatcher_free)>
+      dispatcher_;
   std::jthread pipeThread;
   RequestHandler* m_pRequestHandler;  // reference
   std::map<UINT, CommandHandler> m_MenuHandlers;
   std::function<void()> m_trayRefreshCallback;
-  HMODULE m_hUser32Module;
   BOOL m_darkMode;
   struct theme_observer;
   std::unique_ptr<theme_observer> m_system_colors;

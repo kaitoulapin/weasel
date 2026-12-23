@@ -22,14 +22,14 @@ use crate::{
     MAX_BODY_BYTES, MAX_FRAME_BYTES, REPLY_HEADER_BYTES, REQUEST_HEADER_BYTES, ReplyHeader,
     RequestFrame, frame::append_utf16,
 };
-pub(crate) use overlapped::Cancellation;
+pub use overlapped::Cancellation;
 use overlapped::{OverlappedIo, SignalOnDrop, aborted};
 use security::PipeSecurity;
 
 const RETRY_MILLIS: u32 = 50;
 
 /// A reply may only be sent while handling this connection's current request.
-pub(crate) struct ReplyWriter<'a> {
+pub struct ReplyWriter<'a> {
     pipe: BorrowedHandle<'a>,
     stop: &'a Cancellation,
     io: &'a mut OverlappedIo,
@@ -38,7 +38,7 @@ pub(crate) struct ReplyWriter<'a> {
 }
 
 impl ReplyWriter<'_> {
-    pub(crate) fn append(&mut self, body: &[u16]) {
+    pub fn append(&mut self, body: &[u16]) {
         if self.overflowed {
             return;
         }
@@ -52,7 +52,7 @@ impl ReplyWriter<'_> {
         append_utf16(body, self.buffer);
     }
 
-    pub(crate) fn send(&mut self, header: ReplyHeader) -> io::Result<()> {
+    pub fn send(&mut self, header: ReplyHeader) -> io::Result<()> {
         self.buffer[..REPLY_HEADER_BYTES].copy_from_slice(&header.encode());
         let bytes = self.buffer.as_slice();
         // SAFETY: the buffer and pipe remain borrowed through completion
@@ -164,7 +164,7 @@ fn serve(
 }
 
 /// Blocks until stop is requested and every connection is drained.
-pub(crate) fn listen(
+pub fn listen(
     name: &[u16],
     weasel_security: bool,
     stop: &Cancellation,

@@ -25,20 +25,20 @@ pub(super) fn event() -> io::Result<OwnedHandle> {
 /// Pair a cheap atomic check for the input hot path with a Win32 event that
 /// wakes a blocked accept/read/write. The owner retains both until all
 /// workers and the native stop callback have finished.
-pub(crate) struct Cancellation {
+pub struct Cancellation {
     requested: AtomicBool,
     event: OwnedHandle,
 }
 
 impl Cancellation {
-    pub(crate) fn new() -> io::Result<Self> {
+    pub fn new() -> io::Result<Self> {
         Ok(Self {
             requested: AtomicBool::new(false),
             event: event()?,
         })
     }
 
-    pub(super) fn requested(&self) -> bool {
+    pub fn requested(&self) -> bool {
         self.requested.load(Ordering::Acquire)
     }
 
@@ -55,7 +55,7 @@ impl Cancellation {
         }
     }
 
-    pub(crate) fn signal(&self) {
+    pub fn signal(&self) {
         self.requested.store(true, Ordering::Release);
         // SAFETY: the event remains live until every worker is joined.
         unsafe { SetEvent(self.event.as_raw_handle()) };

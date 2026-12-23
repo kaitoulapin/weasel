@@ -5634,13 +5634,21 @@ version = "0.18.0"
 dependencies = [
  "rime-api-xbuild",
  "weasel-core",
- "weasel-ipc",
 ]
 
 [[package]]
 name = "weasel-ipc"
 version = "0.18.0"
 dependencies = [
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "weasel-server"
+version = "0.18.0"
+dependencies = [
+ "weasel-engine",
+ "weasel-ipc",
  "windows-sys 0.101.0",
 ]
 

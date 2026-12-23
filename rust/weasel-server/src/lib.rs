@@ -1,0 +1,12 @@
+#![deny(unsafe_op_in_unsafe_fn)]
+//! Server request coordination, separate from Windows presentation and the
+//! message-mode transport.
+
+pub mod dispatch;
+#[cfg(all(windows, feature = "native-host"))]
+mod ffi;
+
+// Keep the native engine exports in the production server's single static
+// archive. The isolated transport/dispatch tests do not require librime.
+#[cfg(all(windows, feature = "native-engine"))]
+use weasel_engine as _;

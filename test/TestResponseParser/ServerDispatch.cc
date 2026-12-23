@@ -1,0 +1,315 @@
+#include <windows.h>
+#include <wil/resource.h>
+#include <gtest/gtest.h>
+#include <PipeChannel.h>
+#include "../../WeaselIPCServer/WeaselServerImpl.h"
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace {
+class RecordingHandler final : public weasel::RequestHandler {
+ public:
+  DWORD FindSession(DWORD id) override {
+    calls.push_back("echo");
+    EXPECT_EQ(id, 17u);
+    return id;
+  }
+
+  DWORD AddSession(LPWSTR body, EatLine eat) override {
+    calls.push_back("start");
+    EXPECT_EQ(std::wstring_view(body), L"session.client_app=test.exe\n.\n");
+    std::wstring text = L"started";
+    EXPECT_TRUE(eat(text));
+    return 17;
+  }
+
+  DWORD RemoveSession(DWORD id) override {
+    calls.push_back("end");
+    EXPECT_EQ(id, 17u);
+    return 71;
+  }
+
+  BOOL ProcessKeyEvent(weasel::KeyEvent key, DWORD id, EatLine eat) override {
+    calls.push_back("key");
+    EXPECT_EQ(id, 17u);
+    EXPECT_EQ(key.keycode, 0x1234u);
+    EXPECT_EQ(key.mask, 0xabcdu);
+    std::wstring text = L"候選😀";
+    EXPECT_TRUE(eat(text));
+    return TRUE;
+  }
+
+  void FocusIn(DWORD param, DWORD id) override {
+    calls.push_back("focus_in");
+    EXPECT_EQ(param, 9u);
+    EXPECT_EQ(id, 17u);
+  }
+
+  void FocusOut(DWORD param, DWORD id) override {
+    calls.push_back("focus_out");
+    EXPECT_EQ(param, 10u);
+    EXPECT_EQ(id, 17u);
+  }
+
+  void UpdateInputPosition(const RECT& rect, DWORD id) override {
+    calls.push_back("position");
+    EXPECT_EQ(id, 17u);
+    EXPECT_GE(rect.right, rect.left);
+    EXPECT_GE(rect.bottom, rect.top);
+  }
+
+  void StartMaintenance() override { calls.push_back("maintenance_start"); }
+  void EndMaintenance() override { calls.push_back("maintenance_end"); }
+
+  void CommitComposition(DWORD id) override {
+    calls.push_back("commit");
+    EXPECT_EQ(id, 17u);
+  }
+
+  void ClearComposition(DWORD id) override {
+    calls.push_back("clear");
+    EXPECT_EQ(id, 17u);
+  }
+
+  void SelectCandidateOnCurrentPage(size_t index, DWORD id) override {
+    calls.push_back("select");
+    EXPECT_EQ(index, 2u);
+    EXPECT_EQ(id, 17u);
+  }
+
+  bool HighlightCandidateOnCurrentPage(size_t index,
+                                       DWORD id,
+                                       EatLine eat) override {
+    calls.push_back("highlight");
+    EXPECT_EQ(index, 1u);
+    EXPECT_EQ(id, 17u);
+    std::wstring text = L"highlight";
+    EXPECT_TRUE(eat(text));
+    return true;  // The wire acknowledgement is nevertheless zero.
+  }
+
+  bool ChangePage(bool backward, DWORD id, EatLine eat) override {
+    calls.push_back("page");
+    EXPECT_TRUE(backward);
+    EXPECT_EQ(id, 17u);
+    std::wstring text = L"page";
+    EXPECT_TRUE(eat(text));
+    return true;
+  }
+
+  std::vector<std::string> calls;
+};
+}  // namespace
+
+TEST(ServerDispatch, NativeClientAllCommandsAndShutdown) {
+  auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
+  const auto pipe = L"\\\\.\\pipe\\WeaselServerDispatchTest-" +
+                    std::to_wstring(::GetCurrentProcessId());
+  RecordingHandler handler;
+  weasel::ServerImpl server(pipe);
+  server.SetRequestHandler(&handler);
+  const HWND hwnd =
+      server.CreateMessageWindow(L"WeaselServerDispatchTestWindow");
+  ASSERT_NE(hwnd, nullptr);
+
+  weasel::CommandHandler tray = [&] {
+    handler.calls.push_back("tray");
+    return true;
+  };
+  server.AddMenuHandler(4242, tray);
+
+  wil::unique_handle finished(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  ASSERT_TRUE(finished);
+  std::jthread watchdog([&] {
+    if (::WaitForSingleObject(finished.get(), 10000) != WAIT_OBJECT_0)
+      std::abort();
+  });
+  auto signal = wil::scope_exit([&] { ::SetEvent(finished.get()); });
+
+  std::jthread client([&] {
+    bool completed = false;
+    auto ensure_stop = wil::scope_exit([&] {
+      if (!completed)
+        ::PostMessageW(hwnd, WM_CLOSE, 0, 0);
+    });
+    bool ready = false;
+    for (int attempt = 0; attempt < 100; ++attempt) {
+      if (::WaitNamedPipeW(pipe.c_str(), 30)) {
+        ready = true;
+        break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    ASSERT_TRUE(ready);
+    weasel::PipeChannel<weasel::PipeMessage> channel(pipe);
+    ASSERT_TRUE(channel.Connect());
+
+    auto send = [&](WEASEL_IPC_COMMAND command, DWORD parameter,
+                    DWORD id = 17) {
+      weasel::PipeMessage message{command, parameter, id};
+      return channel.Transact(message);
+    };
+    auto body_is = [&](std::wstring_view expected) {
+      const weasel::ResponseHandler read = [&](LPWSTR text, DWORD) {
+        return std::wstring_view(text) == expected;
+      };
+      return channel.HandleResponseData(read);
+    };
+
+    channel << L"session.client_app=test.exe\n.\n";
+    EXPECT_EQ(send(WEASEL_IPC_START_SESSION, 0, 0), 17u);
+    EXPECT_TRUE(body_is(L"started"));
+    EXPECT_EQ(send(WEASEL_IPC_ECHO, 0), 17u);
+    EXPECT_EQ(send(WEASEL_IPC_PROCESS_KEY_EVENT, 0xabcd1234), 1u);
+    EXPECT_TRUE(body_is(L"候選😀"));
+    EXPECT_EQ(send(WEASEL_IPC_FOCUS_IN, 9), 0u);
+    EXPECT_EQ(send(WEASEL_IPC_UPDATE_INPUT_POS, 0x81fff800), 0u);
+    EXPECT_EQ(send(WEASEL_IPC_FOCUS_OUT, 10), 0u);
+    EXPECT_EQ(send(WEASEL_IPC_START_MAINTENANCE, 0, 0), 0u);
+    EXPECT_EQ(send(WEASEL_IPC_END_MAINTENANCE, 0, 0), 0u);
+    EXPECT_EQ(send(WEASEL_IPC_COMMIT_COMPOSITION, 0), 0u);
+    EXPECT_EQ(send(WEASEL_IPC_CLEAR_COMPOSITION, 0), 0u);
+    EXPECT_EQ(send(WEASEL_IPC_SELECT_CANDIDATE_ON_CURRENT_PAGE, 2), 0u);
+    EXPECT_EQ(send(WEASEL_IPC_HIGHLIGHT_CANDIDATE_ON_CURRENT_PAGE, 1), 0u);
+    EXPECT_TRUE(body_is(L"highlight"));
+    EXPECT_EQ(send(WEASEL_IPC_CHANGE_PAGE, 7), 0u);
+    EXPECT_TRUE(body_is(L"page"));
+    EXPECT_EQ(send(WEASEL_IPC_TRAY_COMMAND, 4242), 1u);
+    EXPECT_EQ(send(WEASEL_IPC_END_SESSION, 0), 71u);
+    EXPECT_EQ(send(WEASEL_IPC_SHUTDOWN_SERVER, 0, 0), 0u);
+    completed = true;
+  });
+
+  EXPECT_EQ(server.Run(), 0);
+  client.join();
+  EXPECT_EQ(handler.calls,
+            (std::vector<std::string>{
+                "start", "echo", "key", "focus_in", "position", "focus_out",
+                "maintenance_start", "maintenance_end", "commit", "clear",
+                "select", "highlight", "page", "tray", "end"}));
+  EXPECT_TRUE(::DestroyWindow(hwnd));
+}
+
+namespace {
+class StopCallbackHandler final : public weasel::RequestHandler {
+ public:
+  void FocusIn(DWORD, DWORD) override {
+    ::SetEvent(entered);
+    if (::WaitForSingleObject(release, 4000) != WAIT_OBJECT_0)
+      return;
+    DWORD_PTR result = 0;
+    // This synchronously calls the UI thread after cancellation started.
+    sent.store(::SendMessageTimeoutW(hwnd, WM_COMMAND, 4243, 0,
+                                     SMTO_ABORTIFHUNG, 2000, &result) != 0);
+  }
+  HWND hwnd = nullptr;
+  HANDLE entered = nullptr;
+  HANDLE release = nullptr;
+  std::atomic_bool sent{false};
+};
+
+bool wait_for_pipe(const std::wstring& name) {
+  for (int attempt = 0; attempt < 100; ++attempt) {
+    if (::WaitNamedPipeW(name.c_str(), 30))
+      return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  return false;
+}
+}  // namespace
+
+TEST(ServerDispatch, WindowThreadPumpsSentMessagesWhileStopping) {
+  auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
+  const auto pipe = L"\\\\.\\pipe\\WeaselServerStopTest-" +
+                    std::to_wstring(::GetCurrentProcessId());
+  StopCallbackHandler handler;
+  weasel::ServerImpl server(pipe);
+  server.SetRequestHandler(&handler);
+  const HWND hwnd = server.CreateMessageWindow(L"WeaselServerStopTestWindow");
+  ASSERT_NE(hwnd, nullptr);
+  wil::unique_handle entered(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  wil::unique_handle release(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  wil::unique_handle finished(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  ASSERT_TRUE(entered && release && finished);
+  handler.hwnd = hwnd;
+  handler.entered = entered.get();
+  handler.release = release.get();
+
+  std::atomic_bool menu_called{false};
+  weasel::CommandHandler menu = [&] {
+    menu_called.store(true);
+    return true;
+  };
+  server.AddMenuHandler(4243, menu);
+  std::jthread watchdog([&] {
+    if (::WaitForSingleObject(finished.get(), 10000) != WAIT_OBJECT_0)
+      std::abort();
+  });
+  auto signal = wil::scope_exit([&] { ::SetEvent(finished.get()); });
+
+  std::jthread client([&] {
+    ASSERT_TRUE(wait_for_pipe(pipe));
+    weasel::PipeChannel<weasel::PipeMessage> channel(pipe);
+    ASSERT_TRUE(channel.Connect());
+    weasel::PipeMessage msg{WEASEL_IPC_FOCUS_IN, 0, 17};
+    try {
+      channel.Transact(msg);
+    } catch (DWORD) {
+      // During cancellation the final reply may be interrupted; the
+      // synchronous window callback and listener still must finish.
+    }
+  });
+
+  std::jthread controller([&] {
+    auto unblock = wil::scope_exit([&] {
+      ::PostMessageW(hwnd, WM_CLOSE, 0, 0);
+      ::SetEvent(release.get());
+    });
+    ASSERT_EQ(static_cast<DWORD>(WAIT_OBJECT_0),
+              ::WaitForSingleObject(entered.get(), 3000));
+    ASSERT_TRUE(wait_for_pipe(pipe));
+    wil::unique_hfile idle(::CreateFileW(pipe.c_str(),
+                                         GENERIC_READ | GENERIC_WRITE, 0,
+                                         nullptr, OPEN_EXISTING, 0, nullptr));
+    ASSERT_TRUE(idle);
+    DWORD mode = PIPE_READMODE_MESSAGE | PIPE_NOWAIT;
+    ASSERT_TRUE(::SetNamedPipeHandleState(idle.get(), &mode, nullptr, nullptr));
+
+    // A theme notification on the UI thread must use try-lock, not wait
+    // for the engine callback that is currently blocked on release.
+    DWORD_PTR result = 0;
+    EXPECT_NE(::SendMessageTimeoutW(hwnd, WM_SETTINGCHANGE, 0, 0,
+                                    SMTO_ABORTIFHUNG, 1000, &result),
+              0);
+    ASSERT_TRUE(::PostMessageW(hwnd, WM_CLOSE, 0, 0));
+    bool stopped = false;
+    for (int attempt = 0; attempt < 200; ++attempt) {
+      DWORD reply = 0, bytes = 0;
+      if (::ReadFile(idle.get(), &reply, sizeof(reply), &bytes, nullptr))
+        break;
+      const auto error = ::GetLastError();
+      if (error == ERROR_BROKEN_PIPE || error == ERROR_PIPE_NOT_CONNECTED) {
+        stopped = true;
+        break;
+      }
+      if (error != ERROR_NO_DATA)
+        break;
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    // Observing the idle peer close proves the listener has begun its stop.
+    // Only then allow the first worker to send a synchronous window message.
+    EXPECT_TRUE(stopped);
+    ::SetEvent(release.get());
+  });
+
+  EXPECT_EQ(server.Run(), 0);
+  controller.join();
+  client.join();
+  EXPECT_TRUE(handler.sent.load());
+  EXPECT_TRUE(menu_called.load());
+  EXPECT_TRUE(::DestroyWindow(hwnd));
+}

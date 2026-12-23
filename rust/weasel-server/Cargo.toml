@@ -1,0 +1,19 @@
+[package]
+name = "weasel-server"
+version.workspace = true
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+weasel-ipc = { path = "../weasel-ipc" }
+
+[target."cfg(windows)".dependencies]
+weasel-engine = { path = "../weasel-engine", optional = true }
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation"], optional = true }
+
+[features]
+native-host = ["weasel-ipc/native-server", "dep:windows-sys"]
+native-engine = ["native-host", "dep:weasel-engine"]
