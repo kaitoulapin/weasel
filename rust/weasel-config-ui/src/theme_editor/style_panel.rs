@@ -1,4 +1,4 @@
-use crate::dropdown::{Choice, Dropdown, KeyAction};
+use crate::dropdown::{Choice, Dropdown, KeyAction, PopupOptions, TriggerOptions};
 use crate::toggle::{ToggleVisual, fluent_toggle};
 use gpui::{AnyElement, FocusHandle, KeyDownEvent};
 use weasel_config::{GlobalStyleEdit, StyleField, StyleKind, style_fields};
@@ -229,17 +229,19 @@ impl StyleEditor {
             return None;
         };
         self.dropdown.popup(
-            "global-style-choice-popup",
-            choices
-                .iter()
-                .map(|value| Choice {
-                    label: choice_label(value),
-                    detail: Some((*value).into()),
-                })
-                .collect(),
-            choices
-                .iter()
-                .position(|value| *value == self.input.value()),
+            PopupOptions {
+                id: "global-style-choice-popup",
+                choices: choices
+                    .iter()
+                    .map(|value| Choice {
+                        label: choice_label(value),
+                        detail: Some((*value).into()),
+                    })
+                    .collect(),
+                selected: choices
+                    .iter()
+                    .position(|value| *value == self.input.value()),
+            },
             p,
             ThemeEditor::choose_style_dropdown,
             ThemeEditor::close_style_dropdown,
@@ -460,11 +462,13 @@ impl StyleEditor {
                     );
                     self.dropdown
                         .trigger(
-                            "global-style-choice",
-                            field_label(field.key),
-                            label,
-                            px(208.),
-                            !busy,
+                            TriggerOptions {
+                                id: "global-style-choice",
+                                title: field_label(field.key),
+                                value: label,
+                                width: px(208.),
+                                enabled: !busy,
+                            },
                             p,
                             ThemeEditor::toggle_style_dropdown,
                             cx,

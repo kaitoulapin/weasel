@@ -21,6 +21,20 @@ pub(crate) struct Choice {
     pub(crate) detail: Option<String>,
 }
 
+pub(crate) struct TriggerOptions {
+    pub(crate) id: &'static str,
+    pub(crate) title: String,
+    pub(crate) value: String,
+    pub(crate) width: Pixels,
+    pub(crate) enabled: bool,
+}
+
+pub(crate) struct PopupOptions {
+    pub(crate) id: &'static str,
+    pub(crate) choices: Vec<Choice>,
+    pub(crate) selected: Option<usize>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum KeyAction {
     Ignored,
@@ -79,15 +93,18 @@ impl Dropdown {
 
     pub(crate) fn trigger<V: 'static>(
         &self,
-        id: &'static str,
-        title: String,
-        value: String,
-        width: Pixels,
-        enabled: bool,
+        options: TriggerOptions,
         p: &Palette,
         toggle: fn(&mut V, &mut Context<V>),
         cx: &Context<V>,
     ) -> gpui::Div {
+        let TriggerOptions {
+            id,
+            title,
+            value,
+            width,
+            enabled,
+        } = options;
         let measured = self.trigger_bounds.clone();
         let expanded = self.expanded;
         div()
@@ -155,14 +172,17 @@ impl Dropdown {
     /// Draw from the window root, beyond the scrollable content's clip.
     pub(crate) fn popup<V: 'static>(
         &self,
-        id: &'static str,
-        choices: Vec<Choice>,
-        selected: Option<usize>,
+        options: PopupOptions,
         p: &Palette,
         choose: fn(&mut V, usize, &mut Context<V>),
         close: fn(&mut V, &mut Context<V>),
         cx: &Context<V>,
     ) -> Option<AnyElement> {
+        let PopupOptions {
+            id,
+            choices,
+            selected,
+        } = options;
         if !self.expanded || choices.is_empty() {
             return None;
         }

@@ -3,7 +3,7 @@
 use super::{ButtonStyle, Settings, Update, button, card, file_button, fluent_icon};
 use crate::{
     appearance::Palette,
-    dropdown::{Choice, Dropdown, KeyAction},
+    dropdown::{Choice, Dropdown, KeyAction, PopupOptions, TriggerOptions},
     localization::tr,
     toggle::{ToggleVisual, fluent_toggle},
 };
@@ -66,17 +66,17 @@ impl Settings {
     }
 
     pub(super) fn directory_changed(&mut self, path: PathBuf) {
-        if let Some(snapshot) = &mut self.preferences.snapshot {
-            if snapshot.directory != path {
-                snapshot.directory = path;
-                // Lists and drafts are tied to the old user directory.
-                self.schemes = None;
-                self.expanded_scheme = None;
-                self.draft.clear();
-                self.themes = None;
-                self.theme_draft = Default::default();
-                self.dictionaries = None;
-            }
+        if let Some(snapshot) = &mut self.preferences.snapshot
+            && snapshot.directory != path
+        {
+            snapshot.directory = path;
+            // Lists and drafts are tied to the old user directory.
+            self.schemes = None;
+            self.expanded_scheme = None;
+            self.draft.clear();
+            self.themes = None;
+            self.theme_draft = Default::default();
+            self.dictionaries = None;
         }
         self.report = Some(Ok(tr("preferences-directory-saved")));
     }
@@ -183,11 +183,13 @@ impl Settings {
         cx: &Context<Self>,
     ) -> gpui::Div {
         self.preferences.dropdown.trigger(
-            "preferences-language-expand",
-            tr("preferences-language"),
-            language_label(current),
-            px(184.),
-            !self.busy,
+            TriggerOptions {
+                id: "preferences-language-expand",
+                title: tr("preferences-language"),
+                value: language_label(current),
+                width: px(184.),
+                enabled: !self.busy,
+            },
             p,
             Self::toggle_language_popup,
             cx,
@@ -245,15 +247,17 @@ impl Settings {
         }
         let prefs = self.preferences.snapshot.as_ref()?;
         self.preferences.dropdown.popup(
-            "preferences-language-popup",
-            LANGUAGES
-                .into_iter()
-                .map(|value| Choice {
-                    label: language_label(value),
-                    detail: None,
-                })
-                .collect(),
-            LANGUAGES.iter().position(|value| *value == prefs.language),
+            PopupOptions {
+                id: "preferences-language-popup",
+                choices: LANGUAGES
+                    .into_iter()
+                    .map(|value| Choice {
+                        label: language_label(value),
+                        detail: None,
+                    })
+                    .collect(),
+                selected: LANGUAGES.iter().position(|value| *value == prefs.language),
+            },
             p,
             |state, index, cx| {
                 state.close_language_popup(cx);
