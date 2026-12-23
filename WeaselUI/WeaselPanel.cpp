@@ -237,7 +237,7 @@ void WeaselPanel::MoveTo(RECT rc) {
 
 bool WeaselPanel::_ResizeWindow() {
   // SetWindowPos can re-enter Refresh() and replace the owning layout.
-  const CSize size = m_layout->GetContentSize();
+  const SIZE size = m_layout->GetContentSize();
   const unsigned generation = m_layoutGeneration;
   const HWND hwnd = m_hWnd;
   // Reject invalid signed dimensions before OnResize converts them to UINT.
@@ -404,9 +404,9 @@ BOOL WeaselPanel::Create(HWND parent, bool preview_mode) {
   m_hoverIndex = -1;
   POINT cursor_pos = {0, 0};
   if (::GetCursorPos(&cursor_pos)) {
-    m_lastCursorPos = CPoint(cursor_pos.x, cursor_pos.y);
+    m_lastCursorPos = POINT(cursor_pos.x, cursor_pos.y);
   } else {
-    m_lastCursorPos = CPoint(-1, -1);
+    m_lastCursorPos = POINT(-1, -1);
   }
   HINSTANCE hInstance = GetModuleHandle(nullptr);
   WNDCLASS wc = {};
@@ -438,9 +438,9 @@ BOOL WeaselPanel::Create(HWND parent, bool preview_mode) {
   return !!m_hWnd;
 }
 
-void WeaselPanel::_UpdateOffsetY(CRect& arc, CRect& prc) {
+void WeaselPanel::_UpdateOffsetY(RECT& arc, RECT& prc) {
   if (m_istorepos) {
-    std::vector<CRect> rects(m_candidateCount);
+    std::vector<RECT> rects(m_candidateCount);
     std::vector<int> btmys(m_candidateCount);
     for (int i = 0; i < m_candidateCount && i < MAX_CANDIDATES_COUNT; ++i) {
       rects[i] = m_layout->GetCandidateRect(i);
@@ -455,9 +455,9 @@ void WeaselPanel::_UpdateOffsetY(CRect& arc, CRect& prc) {
                         : 0;
     int base_gap =
         !m_ctx.aux.str.empty()
-            ? arc.Height() + DPI_SCALE(m_style.spacing)
+            ? RectHeight(arc) + DPI_SCALE(m_style.spacing)
             : (!m_layout->IsInlinePreedit() && !m_ctx.preedit.str.empty()
-                   ? prc.Height() + DPI_SCALE(m_style.spacing)
+                   ? RectHeight(prc) + DPI_SCALE(m_style.spacing)
                    : 0);
     for (int i = 0; i < m_candidateCount && i < MAX_CANDIDATES_COUNT; ++i) {
       m_offsetys[i] = i == 0 ? btmys.back() - base_gap - rects[i].bottom
@@ -492,14 +492,14 @@ void WeaselPanel::DoPaint() {
         ((!m_ctx.empty() && !m_style.inline_preedit) ||
          (m_style.inline_preedit && (m_candidateCount || !m_ctx.aux.empty())));
     if (should_draw_background) {
-      CRect& rc = m_layout->GetContentRect();
+      RECT& rc = m_layout->GetContentRect();
       IsToRoundStruct roundInfo;
       _HighlightRect(rc, DPI_SCALE(m_style.round_corner_ex),
                      DPI_SCALE(m_style.border), m_style.back_color,
                      m_style.shadow_color, m_style.border_color, roundInfo);
     }
-    CRect& prc = m_layout->GetPreeditRect();
-    CRect& arc = m_layout->GetAuxiliaryRect();
+    RECT& prc = m_layout->GetPreeditRect();
+    RECT& arc = m_layout->GetAuxiliaryRect();
     // if vertical auto reverse triggered
     _UpdateOffsetY(arc, prc);
     if (!m_layout->IsInlinePreedit() && !m_ctx.preedit.empty()) {
@@ -532,7 +532,7 @@ void WeaselPanel::DoPaint() {
       if (SUCCEEDED(hrIcon) && pBitmap) {
         auto iconRect = m_layout->GetStatusIconRect();
         if (m_istorepos)
-          iconRect.OffsetRect(0, m_offsety_preedit);
+          ::OffsetRect(&iconRect, 0, m_offsety_preedit);
         D2D1_RECT_F iconRectf = D2D1::RectF(iconRect.left, iconRect.top,
                                             iconRect.right, iconRect.bottom);
         m_pD2D->dc->DrawBitmap(pBitmap.Get(), iconRectf);
@@ -574,33 +574,33 @@ bool WeaselPanel::_DrawPreedit(const Text& text, bool isPreedit) {
       auto after_str = t.substr(range.end);
 
       // Use precomputed rectangles - make copies when we need to modify them
-      CRect rc_before = isPreedit ? m_layout->GetPreeditBeforeRect()
-                                  : m_layout->GetAuxBeforeRect();
-      CRect rc_hi = isPreedit ? m_layout->GetPreeditHiliteRect()
-                              : m_layout->GetAuxHiliteRect();
-      CRect rc_after = isPreedit ? m_layout->GetPreeditAfterRect()
-                                 : m_layout->GetAuxAfterRect();
+      RECT rc_before = isPreedit ? m_layout->GetPreeditBeforeRect()
+                                 : m_layout->GetAuxBeforeRect();
+      RECT rc_hi = isPreedit ? m_layout->GetPreeditHiliteRect()
+                             : m_layout->GetAuxHiliteRect();
+      RECT rc_after = isPreedit ? m_layout->GetPreeditAfterRect()
+                                : m_layout->GetAuxAfterRect();
 
       // Apply m_istorepos offset if needed
       if (m_istorepos) {
         int offsetY = isPreedit ? m_offsety_preedit : m_offsety_aux;
-        rc_before.OffsetRect(0, offsetY);
-        rc_hi.OffsetRect(0, offsetY);
-        rc_after.OffsetRect(0, offsetY);
+        ::OffsetRect(&rc_before, 0, offsetY);
+        ::OffsetRect(&rc_hi, 0, offsetY);
+        ::OffsetRect(&rc_after, 0, offsetY);
       }
 
       // Use DPI_SCALE macro for consistency with other code
       auto padx = DPI_SCALE(m_style.hilite_padding_x);
       auto pady = DPI_SCALE(m_style.hilite_padding_y);
 
-      if (range.start > 0 && !rc_before.IsRectNull()) {
+      if (range.start > 0 && !RectIsNull(rc_before)) {
         _TextOut(rc_before, before_str, before_str.length(), m_style.text_color,
                  pTextFormat);
       }
-      if (!rc_hi.IsRectNull()) {
+      if (!RectIsNull(rc_hi)) {
         // zzz[yyy]
-        CRect rc_hib = rc_hi;
-        rc_hib.InflateRect(padx, pady);
+        RECT rc_hib = rc_hi;
+        ::InflateRect(&rc_hib, padx, pady);
         const IsToRoundStruct& roundInfo = m_layout->GetTextRoundInfo();
         _HighlightRect(rc_hib, DPI_SCALE(m_style.round_corner),
                        DPI_SCALE(m_style.border), m_style.hilited_back_color,
@@ -608,20 +608,20 @@ bool WeaselPanel::_DrawPreedit(const Text& text, bool isPreedit) {
         _TextOut(rc_hi, hilited_str, hilited_str.length(),
                  m_style.hilited_text_color, pTextFormat);
       }
-      if (range.end < static_cast<int>(t.length()) && !rc_after.IsRectNull()) {
+      if (range.end < static_cast<int>(t.length()) && !RectIsNull(rc_after)) {
         // zzz[yyy]xxx
         _TextOut(rc_after, after_str, after_str.length(), m_style.text_color,
                  pTextFormat);
       }
     } else {
       // No highlighted text, use the base rectangle from layout
-      CRect rcText =
+      RECT rcText =
           isPreedit ? m_layout->GetPreeditRect() : m_layout->GetAuxiliaryRect();
 
       // Apply m_istorepos offset if needed
       if (m_istorepos) {
         int offsetY = isPreedit ? m_offsety_preedit : m_offsety_aux;
-        rcText.OffsetRect(0, offsetY);
+        ::OffsetRect(&rcText, 0, offsetY);
       }
 
       _TextOut(rcText, t.c_str(), t.length(), m_style.text_color, pTextFormat);
@@ -631,17 +631,17 @@ bool WeaselPanel::_DrawPreedit(const Text& text, bool isPreedit) {
         COLORNOTTRANSPARENT(m_style.nextpage_color)) {
       const std::wstring pre = L"<";
       const std::wstring next = L">";
-      CRect prc = m_layout->GetPrepageRect();
+      RECT prc = m_layout->GetPrepageRect();
       if (m_istorepos)
-        prc.OffsetRect(0, m_offsety_preedit);
+        ::OffsetRect(&prc, 0, m_offsety_preedit);
       // clickable color / disabled color
       int color =
           m_ctx.cinfo.currentPage ? m_style.prevpage_color : m_style.text_color;
       _TextOut(prc, pre.c_str(), pre.length(), color, pTextFormat);
 
-      CRect nrc = m_layout->GetNextpageRect();
+      RECT nrc = m_layout->GetNextpageRect();
       if (m_istorepos)
-        nrc.OffsetRect(0, m_offsety_preedit);
+        ::OffsetRect(&nrc, 0, m_offsety_preedit);
       // clickable color / disabled color
       color = m_ctx.cinfo.is_last_page ? m_style.text_color
                                        : m_style.nextpage_color;
@@ -652,19 +652,19 @@ bool WeaselPanel::_DrawPreedit(const Text& text, bool isPreedit) {
   return drawn;
 }
 
-CRect WeaselPanel::_GetInflatedCandRect(int i) {
-  CRect rc;
+RECT WeaselPanel::_GetInflatedCandRect(int i) {
+  RECT rc{};
   if (!m_layout || i < 0 || i >= m_candidateCount ||
       i >= MAX_CANDIDATES_COUNT) {
-    rc.SetRectEmpty();
+    ::SetRectEmpty(&rc);
     return rc;
   }
   rc = m_layout->GetCandidateRect(i);
   if (m_istorepos)
-    rc.OffsetRect(0, m_offsetys[i]);
+    ::OffsetRect(&rc, 0, m_offsetys[i]);
   const auto padx = DPI_SCALE(m_style.hilite_padding_x);
   const auto pady = DPI_SCALE(m_style.hilite_padding_y);
-  rc.InflateRect(padx, pady);
+  ::InflateRect(&rc, padx, pady);
   return rc;
 }
 
@@ -709,15 +709,15 @@ bool WeaselPanel::_DrawCandidates() {
   }
   // draw highlighted background and text
   const auto drawText = [&](int i, const vector<Text>& texts, int color,
-                            PtTextFormat& textFormat, CRect rc) {
+                            PtTextFormat& textFormat, RECT rc) {
     if (i < 0 || i >= (int)texts.size())
       return;
     const auto& text = texts[i].str;
-    if (COLORTRANSPARENT(color) || rc.IsRectNull() || text.empty() ||
+    if (COLORTRANSPARENT(color) || RectIsNull(rc) || text.empty() ||
         !textFormat.Get())
       return;
     if (m_istorepos)
-      rc.OffsetRect(0, m_offsetys[i]);
+      ::OffsetRect(&rc, 0, m_offsetys[i]);
     _TextOut(rc, text, text.length(), color, textFormat);
   };
   for (auto i = 0; i < m_candidateCount; i++) {
@@ -737,10 +737,10 @@ bool WeaselPanel::_DrawCandidates() {
       auto rc = m_layout->GetCandidateLabelRect(i);
       auto label = FormatCandidateLabel(labels[i].str,
                                         m_style.label_text_format.c_str());
-      if (!COLORTRANSPARENT(label_text_color) && !rc.IsRectNull() &&
+      if (!COLORTRANSPARENT(label_text_color) && !RectIsNull(rc) &&
           !label.empty() && labeltxtFormat.Get()) {
         if (m_istorepos)
-          rc.OffsetRect(0, m_offsetys[i]);
+          ::OffsetRect(&rc, 0, m_offsetys[i]);
         _TextOut(rc, label, label.length(), label_text_color, labeltxtFormat);
       }
     }
@@ -752,46 +752,47 @@ bool WeaselPanel::_DrawCandidates() {
   }
   // draw highlight mark
   if (COLORNOTTRANSPARENT(m_style.hilited_mark_color) && highlighted >= 0) {
-    CRect rc = _GetInflatedCandRect(highlighted);
+    RECT rc = _GetInflatedCandRect(highlighted);
     if (!m_style.mark_text.empty()) {
-      int vgap =
-          m_layout->mark_height ? (rc.Height() - m_layout->mark_height) / 2 : 0;
+      int vgap = m_layout->mark_height
+                     ? (RectHeight(rc) - m_layout->mark_height) / 2
+                     : 0;
       int hgap =
-          m_layout->mark_width ? (rc.Width() - m_layout->mark_width) / 2 : 0;
-      CRect hlRc;
+          m_layout->mark_width ? (RectWidth(rc) - m_layout->mark_width) / 2 : 0;
+      RECT hlRc{};
       if (m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
           m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN)
-        hlRc = CRect(rc.left + hgap, rc.top + pady,
-                     rc.left + hgap + m_layout->mark_width,
-                     rc.top + pady + m_layout->mark_height);
+        hlRc = RECT(rc.left + hgap, rc.top + pady,
+                    rc.left + hgap + m_layout->mark_width,
+                    rc.top + pady + m_layout->mark_height);
       else
-        hlRc = CRect(rc.left + padx, rc.top + vgap,
-                     rc.left + padx + m_layout->mark_width, rc.bottom - vgap);
+        hlRc = RECT(rc.left + padx, rc.top + vgap,
+                    rc.left + padx + m_layout->mark_width, rc.bottom - vgap);
       _TextOut(hlRc, m_style.mark_text.c_str(), m_style.mark_text.length(),
                m_style.hilited_mark_color, txtFormat);
     } else {
-      int height = MIN(rc.Height() - pady * 2,
-                       rc.Height() - DPI_SCALE(m_style.round_corner) * 2);
-      int width = MIN(rc.Width() - padx * 2,
-                      rc.Width() - DPI_SCALE(m_style.round_corner) * 2);
-      width = MIN(width, static_cast<int>(rc.Width() * 0.618));
-      height = MIN(height, static_cast<int>(rc.Height() * 0.618));
+      int height = MIN(RectHeight(rc) - pady * 2,
+                       RectHeight(rc) - DPI_SCALE(m_style.round_corner) * 2);
+      int width = MIN(RectWidth(rc) - padx * 2,
+                      RectWidth(rc) - DPI_SCALE(m_style.round_corner) * 2);
+      width = MIN(width, static_cast<int>(RectWidth(rc) * 0.618));
+      height = MIN(height, static_cast<int>(RectHeight(rc) * 0.618));
       if (m_bar_scale != 1.0f) {
         width = static_cast<int>(width * m_bar_scale);
         height = static_cast<int>(height * m_bar_scale);
       }
 
-      CRect mkrc;
+      RECT mkrc{};
       int mark_radius;
       if (m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
           m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN) {
-        int x = rc.left + (rc.Width() - width) / 2;
-        mkrc = CRect(x, rc.top, x + width, rc.top + m_layout->mark_height);
-        mark_radius = mkrc.Height() / 2;
+        int x = rc.left + (RectWidth(rc) - width) / 2;
+        mkrc = RECT(x, rc.top, x + width, rc.top + m_layout->mark_height);
+        mark_radius = RectHeight(mkrc) / 2;
       } else {
-        int y = rc.top + (rc.Height() - height) / 2;
-        mkrc = CRect(rc.left, y, rc.left + m_layout->mark_width, y + height);
-        mark_radius = mkrc.Width() / 2;
+        int y = rc.top + (RectHeight(rc) - height) / 2;
+        mkrc = RECT(rc.left, y, rc.left + m_layout->mark_width, y + height);
+        mark_radius = RectWidth(mkrc) / 2;
       }
       IsToRoundStruct roundInfo;
       _HighlightRect(mkrc, mark_radius, 0, m_style.hilited_mark_color, 0, 0,
@@ -801,7 +802,7 @@ bool WeaselPanel::_DrawCandidates() {
   return drawn;
 }
 
-void WeaselPanel::_TextOut(CRect& rc,
+void WeaselPanel::_TextOut(RECT& rc,
                            const wstring& text,
                            size_t cch,
                            uint32_t color,
@@ -811,8 +812,8 @@ void WeaselPanel::_TextOut(CRect& rc,
   m_pD2D->SetBrushColor(color);
 
   ComPtr<IDWriteTextLayout> pTextLayout;
-  HRESULT hr = m_pD2D->CreateTextLayout(text, cch, pTextFormat, rc.Width(),
-                                        rc.Height(), pTextLayout);
+  HRESULT hr = m_pD2D->CreateTextLayout(text, cch, pTextFormat, RectWidth(rc),
+                                        RectHeight(rc), pTextLayout);
   if (FAILED(hr) || !pTextLayout)
     return;
   if (m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
@@ -894,10 +895,10 @@ void WeaselPanel::_Reposition(bool adj) {
       m_redraw_by_monitor_change = true;
     }
   }
-  CRect rcWindow;
+  RECT rcWindow{};
   GetWindowRect(m_hWnd, &rcWindow);
-  int width = rcWindow.Width();
-  int height = rcWindow.Height();
+  int width = RectWidth(rcWindow);
+  int height = RectHeight(rcWindow);
   rcWorkArea.right -= width;
   rcWorkArea.bottom -= height;
   int x = m_inputPos.left;
@@ -968,7 +969,7 @@ static HBITMAP CopyDCToBitmap(HDC hDC, LPRECT lpRect) {
   return hBitmap;
 }
 
-void WeaselPanel::_CaptureRect(CRect& rect) {
+void WeaselPanel::_CaptureRect(RECT& rect) {
   HDC ScreenDC = ::GetDC(NULL);
   RECT rc_screen = rect;
   ::MapWindowPoints(m_hWnd, HWND_DESKTOP, reinterpret_cast<LPPOINT>(&rc_screen),
@@ -1029,17 +1030,17 @@ LRESULT WeaselPanel::OnMouseMove(UINT uMsg, WPARAM wParam, LPARAM lParam) {
   }
   if (m_style.hover_type == UIStyle::NONE)
     return 0;
-  CPoint point(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
+  POINT point(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
   bool hovered = false;
   bool hover_index_change = false;
-  CPoint ptScreen = point;
+  POINT ptScreen = point;
   ClientToScreen(m_hWnd, &ptScreen);
-  if (ptScreen == m_lastCursorPos)
+  if (PointsEqual(ptScreen, m_lastCursorPos))
     return 0;
   m_lastCursorPos = ptScreen;
   for (int i = 0; i < m_candidateCount; i++) {
-    CRect rect = _GetInflatedCandRect(i);
-    if (rect.PtInRect(point)) {
+    RECT rect = _GetInflatedCandRect(i);
+    if (::PtInRect(&rect, point)) {
       hovered = true;
       if (i != m_ctx.cinfo.highlighted) {
         if (m_style.hover_type == UIStyle::HoverType::HILITE) {
@@ -1098,14 +1099,14 @@ LRESULT WeaselPanel::OnLeftClickUp(UINT uMsg, WPARAM wParam, LPARAM lParam) {
                               : -1;
   if (highlighted < 0)
     return 0;
-  CPoint point(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
+  POINT point(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
 
   ::KillTimer(m_hWnd, AUTOREV_TIMER);
   m_bar_scale = 1.0;
   m_clickTimer = 0;
 
   auto rect = _GetInflatedCandRect(highlighted);
-  if (rect.PtInRect(point)) {
+  if (::PtInRect(&rect, point)) {
     size_t i = (size_t)highlighted;
     if (m_uiCallback) {
       m_uiCallback(&i, nullptr, nullptr, nullptr);
@@ -1133,18 +1134,18 @@ LRESULT WeaselPanel::OnLeftClickDown(UINT uMsg, WPARAM wParam, LPARAM lParam) {
                            m_ctx.cinfo.highlighted < m_candidateCount)
                               ? m_ctx.cinfo.highlighted
                               : -1;
-  CPoint point(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
+  POINT point(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
   auto padx = DPI_SCALE(m_style.hilite_padding_x);
   auto pady = DPI_SCALE(m_style.hilite_padding_y);
   // capture
   if (m_style.click_to_capture) {
-    CRect rcw;
+    RECT rcw{};
     GetClientRect(m_hWnd, &rcw);
-    auto recth = highlighted >= 0 ? _GetInflatedCandRect(highlighted) : CRect();
-    if (recth.PtInRect(point))
+    auto recth = highlighted >= 0 ? _GetInflatedCandRect(highlighted) : RECT();
+    if (::PtInRect(&recth, point))
       _CaptureRect(recth);
     else {
-      CRect crc(rcw);
+      RECT crc(rcw);
       // if shadow_color transparent, decrease the capture rectangle size
       if (COLORTRANSPARENT(m_style.shadow_color) &&
           DPI_SCALE(m_style.shadow_radius) != 0) {
@@ -1163,7 +1164,7 @@ LRESULT WeaselPanel::OnLeftClickDown(UINT uMsg, WPARAM wParam, LPARAM lParam) {
                       ? pady + abs(DPI_SCALE(m_style.shadow_offset_y)) +
                             shadow_gap - abs(DPI_SCALE(m_style.margin_y))
                       : 0;
-        crc.DeflateRect(m_layout->offsetX - ofx, m_layout->offsetY - ofy);
+        DeflateRect(crc, m_layout->offsetX - ofx, m_layout->offsetY - ofy);
       }
       _CaptureRect(crc);
     }
@@ -1175,10 +1176,10 @@ LRESULT WeaselPanel::OnLeftClickDown(UINT uMsg, WPARAM wParam, LPARAM lParam) {
         COLORNOTTRANSPARENT(m_style.nextpage_color)) {
       // click prepage
       if (m_ctx.cinfo.currentPage != 0) {
-        CRect prc = m_layout->GetPrepageRect();
+        RECT prc = m_layout->GetPrepageRect();
         if (m_istorepos)
-          prc.OffsetRect(0, m_offsety_preedit);
-        if (prc.PtInRect(point)) {
+          ::OffsetRect(&prc, 0, m_offsety_preedit);
+        if (::PtInRect(&prc, point)) {
           bool nextPage = false;
           if (m_uiCallback)
             m_uiCallback(NULL, NULL, &nextPage, NULL);
@@ -1187,10 +1188,10 @@ LRESULT WeaselPanel::OnLeftClickDown(UINT uMsg, WPARAM wParam, LPARAM lParam) {
       }
       // click nextpage
       if (!m_ctx.cinfo.is_last_page) {
-        CRect prc = m_layout->GetNextpageRect();
+        RECT prc = m_layout->GetNextpageRect();
         if (m_istorepos)
-          prc.OffsetRect(0, m_offsety_preedit);
-        if (prc.PtInRect(point)) {
+          ::OffsetRect(&prc, 0, m_offsety_preedit);
+        if (::PtInRect(&prc, point)) {
           bool nextPage = true;
           if (m_uiCallback)
             m_uiCallback(NULL, NULL, &nextPage, NULL);
@@ -1201,7 +1202,7 @@ LRESULT WeaselPanel::OnLeftClickDown(UINT uMsg, WPARAM wParam, LPARAM lParam) {
     // select by click relative actions
     for (size_t i = 0; i < m_candidateCount && i < MAX_CANDIDATES_COUNT; ++i) {
       auto rect = _GetInflatedCandRect(i);
-      if (rect.PtInRect(point)) {
+      if (::PtInRect(&rect, point)) {
         m_bar_scale = 0.8f;
         //  modify highlighted
         if (i != m_ctx.cinfo.highlighted) {

@@ -1,6 +1,5 @@
 #pragma once
 #include "d2d.h"
-#include <atltypes.h>
 #include <WeaselIPCData.h>
 #include <WeaselUI.h>
 
@@ -25,30 +24,30 @@ class Layout {
          const Status& status,
          an<D2D>& pD2D);
   virtual void DoLayout() = 0;
-  virtual CSize& GetContentSize() = 0;
-  virtual CRect& GetPreeditRect() = 0;
-  virtual CRect& GetAuxiliaryRect() = 0;
-  virtual CRect& GetHighlightRect() = 0;
-  virtual CRect& GetCandidateLabelRect(int id) = 0;
-  virtual CRect& GetCandidateTextRect(int id) = 0;
-  virtual CRect& GetCandidateCommentRect(int id) = 0;
-  virtual CRect& GetCandidateRect(int id) = 0;
-  virtual CRect& GetStatusIconRect() = 0;
-  virtual CRect& GetContentRect() = 0;
-  virtual CRect& GetPrepageRect() = 0;
-  virtual CRect& GetNextpageRect() = 0;
+  virtual SIZE& GetContentSize() = 0;
+  virtual RECT& GetPreeditRect() = 0;
+  virtual RECT& GetAuxiliaryRect() = 0;
+  virtual RECT& GetHighlightRect() = 0;
+  virtual RECT& GetCandidateLabelRect(int id) = 0;
+  virtual RECT& GetCandidateTextRect(int id) = 0;
+  virtual RECT& GetCandidateCommentRect(int id) = 0;
+  virtual RECT& GetCandidateRect(int id) = 0;
+  virtual RECT& GetStatusIconRect() = 0;
+  virtual RECT& GetContentRect() = 0;
+  virtual RECT& GetPrepageRect() = 0;
+  virtual RECT& GetNextpageRect() = 0;
   virtual const TextRange& GetPreeditRange() const = 0;
   virtual bool IsInlinePreedit() const = 0;
   virtual bool ShouldDisplayStatusIcon() const = 0;
   virtual const IsToRoundStruct& GetRoundInfo(int id) = 0;
   virtual const IsToRoundStruct& GetTextRoundInfo() = 0;
   // Precomputed preedit sub-rectangles for optimization
-  virtual CRect& GetPreeditBeforeRect() = 0;
-  virtual CRect& GetPreeditHiliteRect() = 0;
-  virtual CRect& GetPreeditAfterRect() = 0;
-  virtual CRect& GetAuxBeforeRect() = 0;
-  virtual CRect& GetAuxHiliteRect() = 0;
-  virtual CRect& GetAuxAfterRect() = 0;
+  virtual RECT& GetPreeditBeforeRect() = 0;
+  virtual RECT& GetPreeditHiliteRect() = 0;
+  virtual RECT& GetPreeditAfterRect() = 0;
+  virtual RECT& GetAuxBeforeRect() = 0;
+  virtual RECT& GetAuxHiliteRect() = 0;
+  virtual RECT& GetAuxAfterRect() = 0;
 
   int offsetX = 0;
   int offsetY = 0;

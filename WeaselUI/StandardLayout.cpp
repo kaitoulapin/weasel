@@ -13,11 +13,11 @@ wstring FormatCandidateLabel(const wstring& label, const wchar_t* format) {
 }
 }  // namespace
 
-CSize StandardLayout::_GetPreeditSize(const Text& text,
-                                      ComPtr<IDWriteTextFormat1>& pTextFormat) {
+SIZE StandardLayout::_GetPreeditSize(const Text& text,
+                                     ComPtr<IDWriteTextFormat1>& pTextFormat) {
   const wstring& preedit = text.str;
   const vector<TextAttribute>& attrs = text.attributes;
-  CSize size(0, 0);
+  SIZE size(0, 0);
   if (!preedit.empty()) {
     weasel::TextRange range;
     for (size_t j = 0; j < attrs.size(); ++j)
@@ -28,7 +28,7 @@ CSize StandardLayout::_GetPreeditSize(const Text& text,
       wstring hilited_str =
           preedit.substr(range.start, range.end - range.start);
       wstring after_str = preedit.substr(range.end);
-      CSize beforesz, hilitedsz, aftersz;
+      SIZE beforesz{}, hilitedsz{}, aftersz{};
       _pD2D->GetTextSize(before_str, before_str.length(), pTextFormat,
                          &beforesz);
       _pD2D->GetTextSize(hilited_str, hilited_str.length(), pTextFormat,
@@ -85,7 +85,7 @@ void StandardLayout::RecalculateSizes() {
           ? _pD2D->GetLineMetrics(_pD2D->pCommentFormat)
           : TextLineMetrics{0, 0};
   for (size_t i = 0; i < candidates.size(); ++i) {
-    CSize labelSize(0, 0), textSize(0, 0), commentSize(0, 0);
+    SIZE labelSize(0, 0), textSize(0, 0), commentSize(0, 0);
     if (labelFontValid) {
       const auto label = FormatCandidateLabel(labels.at(i).str,
                                               _style.label_text_format.c_str());
@@ -110,7 +110,7 @@ void StandardLayout::RecalculateSizes() {
     _pD2D->GetTextSize(_style.mark_text, _style.mark_text.length(),
                        _pD2D->pTextFormat, &_markTextSize);
   } else {
-    _markTextSize = CSize(0, 0);
+    _markTextSize = SIZE(0, 0);
   }
 }
 
@@ -124,10 +124,10 @@ void StandardLayout::_UpdateStatusIconLayout(int* width, int* height) {
     if (_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
         _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN) {
       int top = 0, middle = 0;
-      if (!_preeditRect.IsRectNull()) {
+      if (!RectIsNull(_preeditRect)) {
         top = _preeditRect.bottom + _style.spacing;
         middle = (_preeditRect.left + _preeditRect.right) / 2;
-      } else if (!_auxiliaryRect.IsRectNull()) {
+      } else if (!RectIsNull(_auxiliaryRect)) {
         top = _auxiliaryRect.bottom + _style.spacing;
         middle = (_auxiliaryRect.left + _auxiliaryRect.right) / 2;
       }
@@ -138,22 +138,22 @@ void StandardLayout::_UpdateStatusIconLayout(int* width, int* height) {
         } else {
           top = bottom_alignment;
         }
-        _statusIconRect.SetRect(middle - STATUS_ICON_SIZE / 2 + 1, top,
-                                middle + STATUS_ICON_SIZE / 2 + 1,
-                                top + STATUS_ICON_SIZE + 1);
+        ::SetRect(&_statusIconRect, middle - STATUS_ICON_SIZE / 2 + 1, top,
+                  middle + STATUS_ICON_SIZE / 2 + 1,
+                  top + STATUS_ICON_SIZE + 1);
       } else {
-        _statusIconRect.SetRect(0, 0, STATUS_ICON_SIZE, STATUS_ICON_SIZE);
-        _statusIconRect.OffsetRect(offsetX, offsetY);
+        ::SetRect(&_statusIconRect, 0, 0, STATUS_ICON_SIZE, STATUS_ICON_SIZE);
+        ::OffsetRect(&_statusIconRect, offsetX, offsetY);
         *width = STATUS_ICON_SIZE;
         *height =
             (_style.vertical_text_with_wrap ? offsetY : 0) + STATUS_ICON_SIZE;
       }
     } else {
       int left = 0, middle = 0;
-      if (!_preeditRect.IsRectNull()) {
+      if (!RectIsNull(_preeditRect)) {
         left = _preeditRect.right + _style.spacing;
         middle = (_preeditRect.top + _preeditRect.bottom) / 2;
-      } else if (!_auxiliaryRect.IsRectNull()) {
+      } else if (!RectIsNull(_auxiliaryRect)) {
         left = _auxiliaryRect.right + _style.spacing;
         middle = (_auxiliaryRect.top + _auxiliaryRect.bottom) / 2;
       }
@@ -164,24 +164,23 @@ void StandardLayout::_UpdateStatusIconLayout(int* width, int* height) {
         } else {
           left = right_alignment;
         }
-        _statusIconRect.SetRect(left, middle - STATUS_ICON_SIZE / 2 + 1,
-                                left + STATUS_ICON_SIZE,
-                                middle + STATUS_ICON_SIZE / 2 + 1);
+        ::SetRect(&_statusIconRect, left, middle - STATUS_ICON_SIZE / 2 + 1,
+                  left + STATUS_ICON_SIZE, middle + STATUS_ICON_SIZE / 2 + 1);
       } else {
-        _statusIconRect.SetRect(0, 0, STATUS_ICON_SIZE, STATUS_ICON_SIZE);
-        _statusIconRect.OffsetRect(offsetX, offsetY);
+        ::SetRect(&_statusIconRect, 0, 0, STATUS_ICON_SIZE, STATUS_ICON_SIZE);
+        ::OffsetRect(&_statusIconRect, offsetX, offsetY);
         *width = *height = STATUS_ICON_SIZE;
       }
     }
   }
   if (IS_FULLSCREENLAYOUT(_style))
-    _statusIconRect.OffsetRect(-_style.border, -_style.border);
+    ::OffsetRect(&_statusIconRect, -_style.border, -_style.border);
 }
 
 void StandardLayout::_CalcPageIndicator(bool vertical_text_layout,
                                         int& pgw,
                                         int& pgh) {
-  CSize pgszl, pgszr;
+  SIZE pgszl{}, pgszr{};
   if (!IsInlinePreedit()) {
     _pD2D->GetTextSize(_pre, _pre.length(), _pD2D->pPreeditFormat, &pgszl);
     _pD2D->GetTextSize(_next, _next.length(), _pD2D->pPreeditFormat, &pgszr);
@@ -222,7 +221,7 @@ bool StandardLayout::ShouldDisplayStatusIcon() const {
            !_context.aux.empty());
 }
 
-bool StandardLayout::_IsHighlightOverCandidateWindow(const CRect& rc) {
+bool StandardLayout::_IsHighlightOverCandidateWindow(const RECT& rc) {
   if (!_pD2D || !_pD2D->d2Factory)
     return false;
   ComPtr<ID2D1PathGeometry> bgPathGeometry;
@@ -267,8 +266,8 @@ void StandardLayout::_PrepareRoundInfo() {
   int layout_type = tmp[style_layout];
   bool textHemispherical = false, cand0Hemispherical = false;
   if (!_style.inline_preedit) {
-    CRect textRect(_preeditRect);
-    textRect.InflateRect(_style.hilite_padding_x, _style.hilite_padding_y);
+    RECT textRect(_preeditRect);
+    ::InflateRect(&textRect, _style.hilite_padding_x, _style.hilite_padding_y);
     textHemispherical = _IsHighlightOverCandidateWindow(textRect);
     const bool hilite_rd_info[3][2][4] = {
         // vertical
@@ -301,8 +300,8 @@ void StandardLayout::_PrepareRoundInfo() {
   }
 
   if (candidates_count) {
-    CRect cand0Rect(_candidateRects[0]);
-    cand0Rect.InflateRect(_style.hilite_padding_x, _style.hilite_padding_y);
+    RECT cand0Rect(_candidateRects[0]);
+    ::InflateRect(&cand0Rect, _style.hilite_padding_x, _style.hilite_padding_y);
     cand0Hemispherical = _IsHighlightOverCandidateWindow(cand0Rect);
     if (textHemispherical || cand0Hemispherical) {
       // if (current_hemispherical_dome_status) _textRoundInfo.Hemispherical =
@@ -360,9 +359,9 @@ void StandardLayout::_PrepareRoundInfo() {
            }},
       };
       for (auto i = 0; i < candidates_count; i++) {
-        CRect hilite_rect(_candidateRects[i]);
-        hilite_rect.InflateRect(_style.hilite_padding_x,
-                                _style.hilite_padding_y);
+        RECT hilite_rect(_candidateRects[i]);
+        ::InflateRect(&hilite_rect, _style.hilite_padding_x,
+                      _style.hilite_padding_y);
         bool current_hemispherical_dome_status =
             _IsHighlightOverCandidateWindow(hilite_rect);
         int type = 0;               // default FIRST_CAND
@@ -422,12 +421,12 @@ void StandardLayout::_PrepareRoundInfo() {
   }
 }
 
-void StandardLayout::_PrecomputePreeditRects(const CRect& baseRect,
+void StandardLayout::_PrecomputePreeditRects(const RECT& baseRect,
                                              const Text& text,
-                                             CRect& beforeRect,
-                                             CRect& hiliteRect,
-                                             CRect& afterRect) {
-  beforeRect = hiliteRect = afterRect = CRect(0, 0, 0, 0);
+                                             RECT& beforeRect,
+                                             RECT& hiliteRect,
+                                             RECT& afterRect) {
+  beforeRect = hiliteRect = afterRect = RECT(0, 0, 0, 0);
 
   if (baseRect.left >= baseRect.right || baseRect.top >= baseRect.bottom ||
       text.str.empty())
@@ -440,7 +439,7 @@ void StandardLayout::_PrecomputePreeditRects(const CRect& baseRect,
   if (range.start >= range.end)
     return;
 
-  CSize beforesz, hilitedsz, aftersz;
+  SIZE beforesz{}, hilitedsz{}, aftersz{};
   auto& fmt = _pD2D->pPreeditFormat;
 
   int x = baseRect.left, y = baseRect.top;
@@ -452,9 +451,9 @@ void StandardLayout::_PrecomputePreeditRects(const CRect& baseRect,
     if (beforesz.cx > 0 && beforesz.cy > 0) {
       if (_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
           _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN)
-        beforeRect = CRect(baseRect.left, y, baseRect.right, y + beforesz.cy);
+        beforeRect = RECT(baseRect.left, y, baseRect.right, y + beforesz.cy);
       else
-        beforeRect = CRect(x, baseRect.top, x + beforesz.cx, baseRect.bottom);
+        beforeRect = RECT(x, baseRect.top, x + beforesz.cx, baseRect.bottom);
 
       if (_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
           _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN)
@@ -471,9 +470,9 @@ void StandardLayout::_PrecomputePreeditRects(const CRect& baseRect,
     if (hilitedsz.cx > 0 && hilitedsz.cy > 0) {
       if (_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
           _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN)
-        hiliteRect = CRect(baseRect.left, y, baseRect.right, y + hilitedsz.cy);
+        hiliteRect = RECT(baseRect.left, y, baseRect.right, y + hilitedsz.cy);
       else
-        hiliteRect = CRect(x, baseRect.top, x + hilitedsz.cx, baseRect.bottom);
+        hiliteRect = RECT(x, baseRect.top, x + hilitedsz.cx, baseRect.bottom);
 
       if (_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
           _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN)
@@ -490,9 +489,9 @@ void StandardLayout::_PrecomputePreeditRects(const CRect& baseRect,
     if (aftersz.cx > 0 && aftersz.cy > 0) {
       if (_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
           _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN)
-        afterRect = CRect(baseRect.left, y, baseRect.right, y + aftersz.cy);
+        afterRect = RECT(baseRect.left, y, baseRect.right, y + aftersz.cy);
       else
-        afterRect = CRect(x, baseRect.top, x + aftersz.cx, baseRect.bottom);
+        afterRect = RECT(x, baseRect.top, x + aftersz.cx, baseRect.bottom);
     }
   }
 }
@@ -504,7 +503,7 @@ int StandardLayout::_CalcMarkMetrics(bool vertical_text_layout) {
     mark_gap = 0;
     return 0;
   }
-  CSize sg;
+  SIZE sg{};
   if (_style.mark_text.empty())
     _pD2D->GetTextSize(L"|", 1, _pD2D->pTextFormat, &sg);
   else
@@ -541,7 +540,7 @@ int StandardLayout::_CalcStatusIconOffset(int extent) const {
   return (STATUS_ICON_SIZE >= extent) ? (STATUS_ICON_SIZE - extent) / 2 : 0;
 }
 
-void StandardLayout::_LayoutInlineRect(const CSize& size,
+void StandardLayout::_LayoutInlineRect(const SIZE& size,
                                        bool vertical_text_layout,
                                        bool is_preedit,
                                        int pgw,
@@ -549,13 +548,13 @@ void StandardLayout::_LayoutInlineRect(const CSize& size,
                                        int base_coord,
                                        int& width,
                                        int& height,
-                                       CRect& rect) {
+                                       RECT& rect) {
   if (vertical_text_layout) {
     int szx = is_preedit ? MAX(size.cx, pgw) : size.cx;
     int szy = is_preedit ? pgh : size.cy;
     int xoffset = _CalcStatusIconOffset(szx);
-    rect.SetRect(width + xoffset, base_coord, width + xoffset + size.cx,
-                 base_coord + size.cy);
+    ::SetRect(&rect, width + xoffset, base_coord, width + xoffset + size.cx,
+              base_coord + size.cy);
     width += size.cx + xoffset * 2 + _style.spacing;
     height = MAX(height, offsetY + real_margin_y + size.cy + szy);
     if (ShouldDisplayStatusIcon() && is_preedit)
@@ -564,8 +563,8 @@ void StandardLayout::_LayoutInlineRect(const CSize& size,
     int szx = is_preedit ? pgw : size.cx;
     int szy = is_preedit ? MAX(size.cy, pgh) : size.cy;
     int yoffset = _CalcStatusIconOffset(szy);
-    rect.SetRect(base_coord, height + yoffset, base_coord + size.cx,
-                 height + yoffset + size.cy);
+    ::SetRect(&rect, base_coord, height + yoffset, base_coord + size.cx,
+              height + yoffset + size.cy);
     height += size.cy + 2 * yoffset + _style.spacing;
     width = MAX(width, real_margin_x * 2 + size.cx + (is_preedit ? szx : 0));
     if (ShouldDisplayStatusIcon() && is_preedit)

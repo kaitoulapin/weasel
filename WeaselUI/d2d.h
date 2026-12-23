@@ -2,7 +2,7 @@
 #ifndef D2D_H
 #define D2D_H
 
-#include <atltypes.h>
+#include "Geometry.h"
 #include <WeaselIPCData.h>
 #include <cstdint>
 #include <d2d1.h>
@@ -159,7 +159,7 @@ struct D2D {
                                      float radius,
                                      const IsToRoundStruct& roundInfo,
                                      ComPtr<ID2D1PathGeometry>& pPathGeometry);
-  HRESULT FillGeometry(const CRect& rect,
+  HRESULT FillGeometry(const RECT& rect,
                        uint32_t color,
                        uint32_t radius,
                        IsToRoundStruct roundInfo,

@@ -67,8 +67,8 @@ void HorizontalLayout::DoLayout() {
           auto_line_box
               ? height + shared_baseline - _candidateLabelLineMetrics.baseline
               : height;
-      _candidateLabelRects[i].SetRect(w, label_top, w + labelSize.cx,
-                                      label_top + labelSize.cy);
+      ::SetRect(&_candidateLabelRects[i], w, label_top, w + labelSize.cx,
+                label_top + labelSize.cy);
       w += labelSize.cx;
       current_cand_width += labelSize.cx;
 
@@ -79,8 +79,8 @@ void HorizontalLayout::DoLayout() {
           auto_line_box
               ? height + shared_baseline - _candidateTextLineMetrics.baseline
               : height;
-      _candidateTextRects[i].SetRect(w, text_top, w + textSize.cx,
-                                     text_top + textSize.cy);
+      ::SetRect(&_candidateTextRects[i], w, text_top, w + textSize.cx,
+                text_top + textSize.cy);
       w += textSize.cx;
       current_cand_width += (textSize.cx + _style.hilite_spacing);
 
@@ -95,8 +95,8 @@ void HorizontalLayout::DoLayout() {
                                     ? height + shared_baseline -
                                           _candidateCommentLineMetrics.baseline
                                     : height;
-        _candidateCommentRects[i].SetRect(w, comment_top, w + commentSize.cx,
-                                          comment_top + commentSize.cy);
+        ::SetRect(&_candidateCommentRects[i], w, comment_top,
+                  w + commentSize.cx, comment_top + commentSize.cy);
         w += commentSize.cx;
         current_cand_width += (commentSize.cx + _style.hilite_spacing);
       } else /* Used for highlighted candidate calculation below */ {
@@ -104,8 +104,8 @@ void HorizontalLayout::DoLayout() {
                                     ? height + shared_baseline -
                                           _candidateCommentLineMetrics.baseline
                                     : height;
-        _candidateCommentRects[i].SetRect(
-            w, comment_top, w,
+        ::SetRect(
+            &_candidateCommentRects[i], w, comment_top, w,
             comment_top + (auto_line_box ? _candidateCommentLineMetrics.height
                                          : textSize.cy));
       }
@@ -123,9 +123,9 @@ void HorizontalLayout::DoLayout() {
         int ofx = w - _candidateLabelRects[i].left;
         int ofy = height_of_rows[row_cnt] + _style.candidate_spacing;
         // offset rects to next row
-        _candidateLabelRects[i].OffsetRect(ofx, ofy);
-        _candidateTextRects[i].OffsetRect(ofx, ofy);
-        _candidateCommentRects[i].OffsetRect(ofx, ofy);
+        ::OffsetRect(&_candidateLabelRects[i], ofx, ofy);
+        ::OffsetRect(&_candidateTextRects[i], ofx, ofy);
+        ::OffsetRect(&_candidateCommentRects[i], ofx, ofy);
         // max width of next row, if it's the last candidate, make sure
         // max_width_of_rows calc right
         max_width_of_rows =
@@ -167,10 +167,10 @@ void HorizontalLayout::DoLayout() {
           (_style.reserve_mark_space || i == id) ? base_offset : 0;
       int base_left = _candidateLabelRects[i].left - mark_offset;
       const int height_of_current_raw = height_of_rows[row_of_candidate[i]];
-      _candidateRects[i].SetRect(
-          base_left, mintop_of_rows[row_of_candidate[i]],
-          _candidateCommentRects[i].right,
-          mintop_of_rows[row_of_candidate[i]] + height_of_current_raw);
+      ::SetRect(&_candidateRects[i], base_left,
+                mintop_of_rows[row_of_candidate[i]],
+                _candidateCommentRects[i].right,
+                mintop_of_rows[row_of_candidate[i]] + height_of_current_raw);
       if (auto_line_box) {
         // All roles and candidates in a row share the style baseline.
         // Alignment moves the whole row group once instead of re-centering
@@ -184,24 +184,26 @@ void HorizontalLayout::DoLayout() {
         else if (_style.align_type == UIStyle::ALIGN_BOTTOM)
           shift = height_of_current_raw - block_height;
         if (shift) {
-          _candidateLabelRects[i].OffsetRect(0, shift);
-          _candidateTextRects[i].OffsetRect(0, shift);
-          _candidateCommentRects[i].OffsetRect(0, shift);
+          ::OffsetRect(&_candidateLabelRects[i], 0, shift);
+          ::OffsetRect(&_candidateTextRects[i], 0, shift);
+          ::OffsetRect(&_candidateCommentRects[i], 0, shift);
         }
       } else if (_style.align_type != UIStyle::ALIGN_TOP) {
         int ol = 0, ot = 0, oc = 0;
         if (_style.align_type == UIStyle::ALIGN_CENTER) {
-          ol = (height_of_current_raw - _candidateLabelRects[i].Height()) / 2;
-          ot = (height_of_current_raw - _candidateTextRects[i].Height()) / 2;
-          oc = (height_of_current_raw - _candidateCommentRects[i].Height()) / 2;
+          ol =
+              (height_of_current_raw - RectHeight(_candidateLabelRects[i])) / 2;
+          ot = (height_of_current_raw - RectHeight(_candidateTextRects[i])) / 2;
+          oc = (height_of_current_raw - RectHeight(_candidateCommentRects[i])) /
+               2;
         } else if (_style.align_type == UIStyle::ALIGN_BOTTOM) {
-          ol = (height_of_current_raw - _candidateLabelRects[i].Height());
-          ot = (height_of_current_raw - _candidateTextRects[i].Height());
-          oc = (height_of_current_raw - _candidateCommentRects[i].Height());
+          ol = (height_of_current_raw - RectHeight(_candidateLabelRects[i]));
+          ot = (height_of_current_raw - RectHeight(_candidateTextRects[i]));
+          oc = (height_of_current_raw - RectHeight(_candidateCommentRects[i]));
         }
-        _candidateLabelRects[i].OffsetRect(0, ol);
-        _candidateTextRects[i].OffsetRect(0, ot);
-        _candidateCommentRects[i].OffsetRect(0, oc);
+        ::OffsetRect(&_candidateLabelRects[i], 0, ol);
+        ::OffsetRect(&_candidateTextRects[i], 0, ot);
+        ::OffsetRect(&_candidateCommentRects[i], 0, oc);
       }
     }
     height = mintop_of_rows[row_cnt] + height_of_rows[row_cnt] - offsetY;
@@ -233,8 +235,8 @@ void HorizontalLayout::DoLayout() {
   }
   _highlightRect = _candidateRects[id];
   _UpdateStatusIconLayout(&width, &height);
-  _contentSize.SetSize(width + offsetX, height + 2 * offsetY);
-  _contentRect.SetRect(0, 0, _contentSize.cx, _contentSize.cy);
+  SetSize(_contentSize, width + offsetX, height + 2 * offsetY);
+  ::SetRect(&_contentRect, 0, 0, _contentSize.cx, _contentSize.cy);
 
   // calc page indicator
   if (_pageEnabled && candidates_count && !_style.inline_preedit) {
@@ -242,21 +244,20 @@ void HorizontalLayout::DoLayout() {
                 _style.hilite_padding_x - pgw;
     int _prey =
         (_preeditRect.top + _preeditRect.bottom) / 2 - _pagePrevSize.cy / 2;
-    _prePageRect.SetRect(_prex, _prey, _prex + _pagePrevSize.cx,
-                         _prey + _pagePrevSize.cy);
-    _nextPageRect.SetRect(
-        _prePageRect.right + _style.hilite_spacing, _prey,
-        _prePageRect.right + _style.hilite_spacing + _pageNextSize.cx,
-        _prey + _pageNextSize.cy);
+    ::SetRect(&_prePageRect, _prex, _prey, _prex + _pagePrevSize.cx,
+              _prey + _pagePrevSize.cy);
+    ::SetRect(&_nextPageRect, _prePageRect.right + _style.hilite_spacing, _prey,
+              _prePageRect.right + _style.hilite_spacing + _pageNextSize.cx,
+              _prey + _pageNextSize.cy);
     if (ShouldDisplayStatusIcon()) {
-      _prePageRect.OffsetRect(-STATUS_ICON_SIZE, 0);
-      _nextPageRect.OffsetRect(-STATUS_ICON_SIZE, 0);
+      ::OffsetRect(&_prePageRect, -STATUS_ICON_SIZE, 0);
+      ::OffsetRect(&_nextPageRect, -STATUS_ICON_SIZE, 0);
     }
   }
 
   // prepare temp rect _bgRect for roundinfo calculation
-  CopyRect(_bgRect, _contentRect);
-  _bgRect.DeflateRect(offsetX + 1, offsetY + 1);
+  _bgRect = _contentRect;
+  DeflateRect(_bgRect, offsetX + 1, offsetY + 1);
   // prepare round info for single row status, only for single row situation
   _PrepareRoundInfo();
   // readjust for multi rows
@@ -290,5 +291,5 @@ void HorizontalLayout::DoLayout() {
                           _auxHiliteRect, _auxAfterRect);
 
   // truely draw content size calculation
-  _contentRect.DeflateRect(offsetX, offsetY);
+  DeflateRect(_contentRect, offsetX, offsetY);
 }

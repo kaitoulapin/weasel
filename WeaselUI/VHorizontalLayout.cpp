@@ -39,7 +39,8 @@ void VHorizontalLayout::DoLayout() {
       h = offsetY + real_margin_y + base_offset;
       /* Label */
       const auto& labelSize = _candidateLabelSizes[i];
-      _candidateLabelRects[i].SetRect(w, h, w + labelSize.cx, h + labelSize.cy);
+      ::SetRect(&_candidateLabelRects[i], w, h, w + labelSize.cx,
+                h + labelSize.cy);
       h += labelSize.cy * labelFontValid;
       max_content_height = MAX(max_content_height, h);
       wid = MAX(wid, labelSize.cx);
@@ -47,7 +48,8 @@ void VHorizontalLayout::DoLayout() {
       /* Text */
       h += _style.hilite_spacing * labelFontValid;
       const auto& textSize = _candidateTextSizes[i];
-      _candidateTextRects[i].SetRect(w, h, w + textSize.cx, h + textSize.cy);
+      ::SetRect(&_candidateTextRects[i], w, h, w + textSize.cx,
+                h + textSize.cy);
       h += textSize.cy * textFontValid;
       max_content_height = MAX(max_content_height, h);
       wid = MAX(wid, textSize.cx);
@@ -59,18 +61,18 @@ void VHorizontalLayout::DoLayout() {
       if (!comments.at(i).str.empty() && cmtFontValid && cmtFontNotTrans) {
         h += _style.hilite_spacing;
         const auto& commentSize = _candidateCommentSizes[i];
-        _candidateCommentRects[i].SetRect(w, 0, w + commentSize.cx,
-                                          commentSize.cy);
+        ::SetRect(&_candidateCommentRects[i], w, 0, w + commentSize.cx,
+                  commentSize.cy);
         h += commentSize.cy * cmtFontValid;
         wid = MAX(wid, commentSize.cx);
       } else /* Used for highlighted candidate calculation below */
       {
-        _candidateCommentRects[i].SetRect(w, 0, w, 0);
+        ::SetRect(&_candidateCommentRects[i], w, 0, w, 0);
         wid = MAX(wid, textSize.cx);
       }
       wids[i] = wid;
       max_comment_heihgt =
-          MAX(max_comment_heihgt, _candidateCommentRects[i].Height());
+          MAX(max_comment_heihgt, RectHeight(_candidateCommentRects[i]));
       w += wid + _style.candidate_spacing;
     }
     w -= _style.candidate_spacing;
@@ -84,25 +86,25 @@ void VHorizontalLayout::DoLayout() {
     for (auto i = 0; i < candidates_count && i < MAX_CANDIDATES_COUNT; ++i) {
       int ol = 0, ot = 0, oc = 0;
       if (_style.align_type == UIStyle::ALIGN_CENTER) {
-        ol = (wids[i] - _candidateLabelRects[i].Width()) / 2;
-        ot = (wids[i] - _candidateTextRects[i].Width()) / 2;
-        oc = (wids[i] - _candidateCommentRects[i].Width()) / 2;
+        ol = (wids[i] - RectWidth(_candidateLabelRects[i])) / 2;
+        ot = (wids[i] - RectWidth(_candidateTextRects[i])) / 2;
+        oc = (wids[i] - RectWidth(_candidateCommentRects[i])) / 2;
       } else if ((_style.align_type == UIStyle::ALIGN_BOTTOM) &&
                  _style.vertical_text_left_to_right) {
-        ol = (wids[i] - _candidateLabelRects[i].Width());
-        ot = (wids[i] - _candidateTextRects[i].Width());
-        oc = (wids[i] - _candidateCommentRects[i].Width());
+        ol = (wids[i] - RectWidth(_candidateLabelRects[i]));
+        ot = (wids[i] - RectWidth(_candidateTextRects[i]));
+        oc = (wids[i] - RectWidth(_candidateCommentRects[i]));
       } else if ((_style.align_type == UIStyle::ALIGN_TOP) &&
                  (!_style.vertical_text_left_to_right)) {
-        ol = (wids[i] - _candidateLabelRects[i].Width());
-        ot = (wids[i] - _candidateTextRects[i].Width());
-        oc = (wids[i] - _candidateCommentRects[i].Width());
+        ol = (wids[i] - RectWidth(_candidateLabelRects[i]));
+        ot = (wids[i] - RectWidth(_candidateTextRects[i]));
+        oc = (wids[i] - RectWidth(_candidateCommentRects[i]));
       }
       // offset rects
-      _candidateLabelRects[i].OffsetRect(ol, 0);
-      _candidateTextRects[i].OffsetRect(ot, 0);
-      _candidateCommentRects[i].OffsetRect(
-          oc, max_content_height + _style.hilite_spacing);
+      ::OffsetRect(&_candidateLabelRects[i], ol, 0);
+      ::OffsetRect(&_candidateTextRects[i], ot, 0);
+      ::OffsetRect(&_candidateCommentRects[i], oc,
+                   max_content_height + _style.hilite_spacing);
       // define  _candidateRects
       _candidateRects[i].left =
           MIN(_candidateLabelRects[i].left, _candidateTextRects[i].left,
@@ -114,7 +116,8 @@ void VHorizontalLayout::DoLayout() {
       _candidateRects[i].bottom =
           _candidateCommentRects[i].top + max_comment_heihgt;
     }
-    height = MAX(height, offsetY + _candidateRects[0].Height() + real_margin_y);
+    height =
+        MAX(height, offsetY + RectHeight(_candidateRects[0]) + real_margin_y);
     if ((_candidateRects[0].top - real_margin_y + height) >
         _candidateRects[0].bottom)
       for (auto i = 0; i < candidates_count && i < MAX_CANDIDATES_COUNT; ++i)
@@ -136,16 +139,18 @@ void VHorizontalLayout::DoLayout() {
         else
           offset = _candidateRects[i + 1].right + _style.candidate_spacing -
                    _candidateRects[i].left;
-        _candidateRects[i].OffsetRect(offset, 0);
-        _candidateLabelRects[i].OffsetRect(offset, 0);
-        _candidateTextRects[i].OffsetRect(offset, 0);
-        _candidateCommentRects[i].OffsetRect(offset, 0);
+        ::OffsetRect(&_candidateRects[i], offset, 0);
+        ::OffsetRect(&_candidateLabelRects[i], offset, 0);
+        ::OffsetRect(&_candidateTextRects[i], offset, 0);
+        ::OffsetRect(&_candidateCommentRects[i], offset, 0);
       }
       if (!IsInlinePreedit() && !_context.preedit.str.empty())
-        _preeditRect.OffsetRect(
+        ::OffsetRect(
+            &_preeditRect,
             _candidateRects[0].right + _style.spacing - _preeditRect.left, 0);
       if (!_context.aux.str.empty())
-        _auxiliaryRect.OffsetRect(
+        ::OffsetRect(
+            &_auxiliaryRect,
             _candidateRects[0].right + _style.spacing - _auxiliaryRect.left, 0);
     }
   } else
@@ -162,13 +167,13 @@ void VHorizontalLayout::DoLayout() {
   // edge
   for (auto i = 0; i < candidates_count && i < MAX_CANDIDATES_COUNT; ++i) {
     int bottom = MAX(_candidateRects[i].bottom, height - real_margin_y);
-    _candidateCommentRects[i].OffsetRect(
-        0, bottom - _candidateCommentRects[i].bottom);
+    ::OffsetRect(&_candidateCommentRects[i], 0,
+                 bottom - _candidateCommentRects[i].bottom);
     _candidateRects[i].bottom = bottom;
   }
 
   _highlightRect = _candidateRects[id];
-  _contentSize.SetSize(width + offsetX, height + offsetY);
+  SetSize(_contentSize, width + offsetX, height + offsetY);
 
   // calc page indicator
   if (_pageEnabled && candidates_count && !_style.inline_preedit) {
@@ -176,22 +181,22 @@ void VHorizontalLayout::DoLayout() {
                 _style.hilite_padding_y - pgh;
     int _prex =
         (_preeditRect.left + _preeditRect.right) / 2 - _pagePrevSize.cx / 2;
-    _prePageRect.SetRect(_prex, _prey, _prex + _pagePrevSize.cx,
-                         _prey + _pagePrevSize.cy);
-    _nextPageRect.SetRect(
-        _prex, _prePageRect.bottom + _style.hilite_spacing,
-        _prex + _pageNextSize.cx,
-        _prePageRect.bottom + _style.hilite_spacing + _pageNextSize.cy);
+    ::SetRect(&_prePageRect, _prex, _prey, _prex + _pagePrevSize.cx,
+              _prey + _pagePrevSize.cy);
+    ::SetRect(&_nextPageRect, _prex,
+              _prePageRect.bottom + _style.hilite_spacing,
+              _prex + _pageNextSize.cx,
+              _prePageRect.bottom + _style.hilite_spacing + _pageNextSize.cy);
     if (ShouldDisplayStatusIcon()) {
-      _prePageRect.OffsetRect(0, -STATUS_ICON_SIZE);
-      _nextPageRect.OffsetRect(0, -STATUS_ICON_SIZE);
+      ::OffsetRect(&_prePageRect, 0, -STATUS_ICON_SIZE);
+      ::OffsetRect(&_nextPageRect, 0, -STATUS_ICON_SIZE);
     }
   }
 
-  _contentRect.SetRect(0, 0, _contentSize.cx, _contentSize.cy);
+  ::SetRect(&_contentRect, 0, 0, _contentSize.cx, _contentSize.cy);
   // background rect prepare for Hemispherical calculation
-  CopyRect(_bgRect, _contentRect);
-  _bgRect.DeflateRect(offsetX + 1, offsetY + 1);
+  _bgRect = _contentRect;
+  DeflateRect(_bgRect, offsetX + 1, offsetY + 1);
 
   // Precompute preedit sub-rectangles
   _PrecomputePreeditRects(_preeditRect, _context.preedit, _preeditBeforeRect,
@@ -205,7 +210,7 @@ void VHorizontalLayout::DoLayout() {
   _PrepareRoundInfo();
 
   // truely draw content size calculation
-  _contentRect.DeflateRect(offsetX, offsetY);
+  DeflateRect(_contentRect, offsetX, offsetY);
 }
 
 void VHorizontalLayout::DoLayoutWithWrap() {
@@ -213,7 +218,7 @@ void VHorizontalLayout::DoLayoutWithWrap() {
   int h = offsetY + real_margin_y;
 
   if ((_style.hilited_mark_color & 0xff000000) && candidates_count) {
-    CSize sg;
+    SIZE sg{};
     if (_style.mark_text.empty())
       _pD2D->GetTextSize(L"|", 1, _pD2D->pTextFormat, &sg);
     else
@@ -248,8 +253,8 @@ void VHorizontalLayout::DoLayoutWithWrap() {
     int xoffset = ((size_t)STATUS_ICON_SIZE >= szx && ShouldDisplayStatusIcon())
                       ? (int)(STATUS_ICON_SIZE - szx) / 2
                       : 0;
-    _preeditRect.SetRect(width + xoffset, h, width + xoffset + _preeditSize.cx,
-                         h + _preeditSize.cy);
+    ::SetRect(&_preeditRect, width + xoffset, h,
+              width + xoffset + _preeditSize.cx, h + _preeditSize.cy);
     width += _preeditSize.cx + xoffset * 2 + _style.spacing;
     height = static_cast<int>(
         MAX((size_t)height, offsetY + real_margin_y + _preeditSize.cy + szy));
@@ -262,8 +267,8 @@ void VHorizontalLayout::DoLayoutWithWrap() {
     int xoffset = (STATUS_ICON_SIZE >= _auxSize.cx && ShouldDisplayStatusIcon())
                       ? (STATUS_ICON_SIZE - _auxSize.cx) / 2
                       : 0;
-    _auxiliaryRect.SetRect(width + xoffset, h, width + xoffset + _auxSize.cx,
-                           h + _auxSize.cy);
+    ::SetRect(&_auxiliaryRect, width + xoffset, h,
+              width + xoffset + _auxSize.cx, h + _auxSize.cy);
     width += _auxSize.cx + xoffset * 2 + _style.spacing;
     height = MAX(height, offsetY + real_margin_y + _auxSize.cy);
   }
@@ -283,16 +288,16 @@ void VHorizontalLayout::DoLayoutWithWrap() {
         h += base_offset;
       /* Label */
       const auto& labelSize = _candidateLabelSizes[i];
-      _candidateLabelRects[i].SetRect(width, h, width + labelSize.cx,
-                                      h + labelSize.cy * labelFontValid);
+      ::SetRect(&_candidateLabelRects[i], width, h, width + labelSize.cx,
+                h + labelSize.cy * labelFontValid);
       h += labelSize.cy * labelFontValid;
       current_cand_height += labelSize.cy * labelFontValid;
 
       /* Text */
       h += _style.hilite_spacing;
       const auto& textSize = _candidateTextSizes[i];
-      _candidateTextRects[i].SetRect(width, h, width + textSize.cx,
-                                     h + textSize.cy * textFontValid);
+      ::SetRect(&_candidateTextRects[i], width, h, width + textSize.cx,
+                h + textSize.cy * textFontValid);
       h += textSize.cy * textFontValid;
       current_cand_height +=
           (textSize.cy + _style.hilite_spacing) * textFontValid;
@@ -304,13 +309,13 @@ void VHorizontalLayout::DoLayoutWithWrap() {
       if (!comments.at(i).str.empty() && cmtFontValid && cmtFontNotTrans) {
         const auto& commentSize = _candidateCommentSizes[i];
         h += _style.hilite_spacing;
-        _candidateCommentRects[i].SetRect(width, h, width + commentSize.cx,
-                                          h + commentSize.cy * cmtFontValid);
+        ::SetRect(&_candidateCommentRects[i], width, h, width + commentSize.cx,
+                  h + commentSize.cy * cmtFontValid);
         h += commentSize.cy * cmtFontValid;
         current_cand_height +=
             (commentSize.cy + _style.hilite_spacing) * cmtFontValid;
       } else
-        _candidateCommentRects[i].SetRect(width, h, width + textSize.cx, h);
+        ::SetRect(&_candidateCommentRects[i], width, h, width + textSize.cx, h);
       int base_top = (i == id) ? _candidateLabelRects[i].top - base_offset
                                : _candidateLabelRects[i].top;
       if (_style.max_height > 0 && (base_top > real_margin_y + offsetY) &&
@@ -321,9 +326,9 @@ void VHorizontalLayout::DoLayoutWithWrap() {
         h = offsetY + real_margin_y + (i == id ? base_offset : 0);
         int ofy = h - _candidateLabelRects[i].top;
         int ofx = width_of_cols[col_cnt] + _style.candidate_spacing;
-        _candidateLabelRects[i].OffsetRect(ofx, ofy);
-        _candidateTextRects[i].OffsetRect(ofx, ofy);
-        _candidateCommentRects[i].OffsetRect(ofx, ofy);
+        ::OffsetRect(&_candidateLabelRects[i], ofx, ofy);
+        ::OffsetRect(&_candidateTextRects[i], ofx, ofy);
+        ::OffsetRect(&_candidateCommentRects[i], ofx, ofy);
         max_height_of_cols =
             MAX(max_height_of_cols, _candidateCommentRects[i].bottom);
         minleft_of_cols[col_cnt] = width;
@@ -333,50 +338,52 @@ void VHorizontalLayout::DoLayoutWithWrap() {
       } else
         max_height_of_cols = MAX(max_height_of_cols, h);
       minleft_of_cols[col_cnt] = width;
-      width_of_cols[col_cnt] = MAX(
-          width_of_cols[col_cnt], _candidateLabelRects[i].Width(),
-          _candidateTextRects[i].Width(), _candidateCommentRects[i].Width());
+      width_of_cols[col_cnt] =
+          MAX(width_of_cols[col_cnt], RectWidth(_candidateLabelRects[i]),
+              RectWidth(_candidateTextRects[i]),
+              RectWidth(_candidateCommentRects[i]));
       col_of_candidate[i] = col_cnt;
     }
 
     for (auto i = 0; i < candidates_count && i < MAX_CANDIDATES_COUNT; ++i) {
       int base_top = (i == id) ? _candidateLabelRects[i].top - base_offset
                                : _candidateLabelRects[i].top;
-      _candidateRects[i].SetRect(minleft_of_cols[col_of_candidate[i]], base_top,
-                                 minleft_of_cols[col_of_candidate[i]] +
-                                     width_of_cols[col_of_candidate[i]],
-                                 _candidateCommentRects[i].bottom);
+      ::SetRect(&_candidateRects[i], minleft_of_cols[col_of_candidate[i]],
+                base_top,
+                minleft_of_cols[col_of_candidate[i]] +
+                    width_of_cols[col_of_candidate[i]],
+                _candidateCommentRects[i].bottom);
       int ol = 0, ot = 0, oc = 0;
       if (_style.align_type == UIStyle::ALIGN_CENTER) {
         ol = (width_of_cols[col_of_candidate[i]] -
-              _candidateLabelRects[i].Width()) /
+              RectWidth(_candidateLabelRects[i])) /
              2;
         ot = (width_of_cols[col_of_candidate[i]] -
-              _candidateTextRects[i].Width()) /
+              RectWidth(_candidateTextRects[i])) /
              2;
         oc = (width_of_cols[col_of_candidate[i]] -
-              _candidateCommentRects[i].Width()) /
+              RectWidth(_candidateCommentRects[i])) /
              2;
       } else if ((_style.align_type == UIStyle::ALIGN_BOTTOM) &&
                  _style.vertical_text_left_to_right) {
         ol = (width_of_cols[col_of_candidate[i]] -
-              _candidateLabelRects[i].Width());
+              RectWidth(_candidateLabelRects[i]));
         ot = (width_of_cols[col_of_candidate[i]] -
-              _candidateTextRects[i].Width());
+              RectWidth(_candidateTextRects[i]));
         oc = (width_of_cols[col_of_candidate[i]] -
-              _candidateCommentRects[i].Width());
+              RectWidth(_candidateCommentRects[i]));
       } else if ((_style.align_type == UIStyle::ALIGN_TOP) &&
                  (!_style.vertical_text_left_to_right)) {
         ol = (width_of_cols[col_of_candidate[i]] -
-              _candidateLabelRects[i].Width());
+              RectWidth(_candidateLabelRects[i]));
         ot = (width_of_cols[col_of_candidate[i]] -
-              _candidateTextRects[i].Width());
+              RectWidth(_candidateTextRects[i]));
         oc = (width_of_cols[col_of_candidate[i]] -
-              _candidateCommentRects[i].Width());
+              RectWidth(_candidateCommentRects[i]));
       }
-      _candidateLabelRects[i].OffsetRect(ol, 0);
-      _candidateTextRects[i].OffsetRect(ot, 0);
-      _candidateCommentRects[i].OffsetRect(oc, 0);
+      ::OffsetRect(&_candidateLabelRects[i], ol, 0);
+      ::OffsetRect(&_candidateTextRects[i], ot, 0);
+      ::OffsetRect(&_candidateCommentRects[i], oc, 0);
       if ((i < candidates_count - 1 &&
            col_of_candidate[i] < col_of_candidate[i + 1]) ||
           (i == candidates_count - 1))
@@ -418,24 +425,28 @@ void VHorizontalLayout::DoLayoutWithWrap() {
                    _style.candidate_spacing -
                    _candidateRects[first_cand_of_cols[i]].left;
         offset_of_cols[i] = offset;
-        _candidateRects[first_cand_of_cols[i]].OffsetRect(offset_of_cols[i], 0);
+        ::OffsetRect(&_candidateRects[first_cand_of_cols[i]], offset_of_cols[i],
+                     0);
       }
       for (auto i = 0; i < candidates_count; i++) {
         if (i != first_cand_of_cols[col_of_candidate[i]])
-          _candidateRects[i].OffsetRect(offset_of_cols[col_of_candidate[i]], 0);
-        _candidateLabelRects[i].OffsetRect(offset_of_cols[col_of_candidate[i]],
-                                           0);
-        _candidateTextRects[i].OffsetRect(offset_of_cols[col_of_candidate[i]],
-                                          0);
-        _candidateCommentRects[i].OffsetRect(
-            offset_of_cols[col_of_candidate[i]], 0);
+          ::OffsetRect(&_candidateRects[i], offset_of_cols[col_of_candidate[i]],
+                       0);
+        ::OffsetRect(&_candidateLabelRects[i],
+                     offset_of_cols[col_of_candidate[i]], 0);
+        ::OffsetRect(&_candidateTextRects[i],
+                     offset_of_cols[col_of_candidate[i]], 0);
+        ::OffsetRect(&_candidateCommentRects[i],
+                     offset_of_cols[col_of_candidate[i]], 0);
       }
       _highlightRect = _candidateRects[id];
       if (!IsInlinePreedit() && !_context.preedit.str.empty())
-        _preeditRect.OffsetRect(
+        ::OffsetRect(
+            &_preeditRect,
             _candidateRects[0].right + _style.spacing - _preeditRect.left, 0);
       if (!_context.aux.str.empty())
-        _auxiliaryRect.OffsetRect(
+        ::OffsetRect(
+            &_auxiliaryRect,
             _candidateRects[0].right + _style.spacing - _auxiliaryRect.left, 0);
     }
   }
@@ -448,8 +459,8 @@ void VHorizontalLayout::DoLayoutWithWrap() {
   }
   _highlightRect = _candidateRects[id];
   _UpdateStatusIconLayout(&width, &height);
-  _contentSize.SetSize(width + 2 * offsetX, height + offsetY);
-  _contentRect.SetRect(0, 0, _contentSize.cx, _contentSize.cy);
+  SetSize(_contentSize, width + 2 * offsetX, height + offsetY);
+  ::SetRect(&_contentRect, 0, 0, _contentSize.cx, _contentSize.cy);
 
   // calc page indicator
   if (_pageEnabled && candidates_count && !_style.inline_preedit) {
@@ -457,21 +468,21 @@ void VHorizontalLayout::DoLayoutWithWrap() {
                 _style.hilite_padding_y - pgh;
     int _prex =
         (_preeditRect.left + _preeditRect.right) / 2 - _pagePrevSize.cx / 2;
-    _prePageRect.SetRect(_prex, _prey, _prex + _pagePrevSize.cx,
-                         _prey + _pagePrevSize.cy);
-    _nextPageRect.SetRect(
-        _prex, _prePageRect.bottom + _style.hilite_spacing,
-        _prex + _pageNextSize.cx,
-        _prePageRect.bottom + _style.hilite_spacing + _pageNextSize.cy);
+    ::SetRect(&_prePageRect, _prex, _prey, _prex + _pagePrevSize.cx,
+              _prey + _pagePrevSize.cy);
+    ::SetRect(&_nextPageRect, _prex,
+              _prePageRect.bottom + _style.hilite_spacing,
+              _prex + _pageNextSize.cx,
+              _prePageRect.bottom + _style.hilite_spacing + _pageNextSize.cy);
     if (ShouldDisplayStatusIcon()) {
-      _prePageRect.OffsetRect(0, -STATUS_ICON_SIZE);
-      _nextPageRect.OffsetRect(0, -STATUS_ICON_SIZE);
+      ::OffsetRect(&_prePageRect, 0, -STATUS_ICON_SIZE);
+      ::OffsetRect(&_nextPageRect, 0, -STATUS_ICON_SIZE);
     }
   }
 
   // prepare temp rect _bgRect for roundinfo calculation
-  CopyRect(_bgRect, _contentRect);
-  _bgRect.DeflateRect(offsetX + 1, offsetY + 1);
+  _bgRect = _contentRect;
+  DeflateRect(_bgRect, offsetX + 1, offsetY + 1);
   _PrepareRoundInfo();
   if (_style.vertical_text_left_to_right) {
     for (auto i = 0; i < candidates_count; i++) {
@@ -545,5 +556,5 @@ void VHorizontalLayout::DoLayoutWithWrap() {
                           _auxHiliteRect, _auxAfterRect);
 
   // truely draw content size calculation
-  _contentRect.DeflateRect(offsetX, offsetY);
+  DeflateRect(_contentRect, offsetX, offsetY);
 }

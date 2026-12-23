@@ -6,11 +6,11 @@ void weasel::FullScreenLayout::DoLayout() {
   if (_context.empty()) {
     int width = 0, height = 0;
     _UpdateStatusIconLayout(&width, &height);
-    _contentSize.SetSize(_statusIconRect.right, _statusIconRect.bottom);
+    SetSize(_contentSize, _statusIconRect.right, _statusIconRect.bottom);
     return;
   }
 
-  CRect workArea;
+  RECT workArea{};
   HMONITOR hMonitor = MonitorFromRect(&mr_inputPos, MONITOR_DEFAULTTONEAREST);
   if (hMonitor) {
     MONITORINFO info;
@@ -34,76 +34,76 @@ void weasel::FullScreenLayout::DoLayout() {
   mark_height = m_layout->mark_height;
   mark_width = m_layout->mark_width;
   mark_gap = m_layout->mark_gap;
-  int offsetx = (workArea.Width() - m_layout->GetContentSize().cx) / 2;
-  int offsety = (workArea.Height() - m_layout->GetContentSize().cy) / 2;
+  int offsetx = (RectWidth(workArea) - m_layout->GetContentSize().cx) / 2;
+  int offsety = (RectHeight(workArea) - m_layout->GetContentSize().cy) / 2;
   _preeditRect = m_layout->GetPreeditRect();
-  _preeditRect.OffsetRect(offsetx, offsety);
+  ::OffsetRect(&_preeditRect, offsetx, offsety);
   _auxiliaryRect = m_layout->GetAuxiliaryRect();
-  _auxiliaryRect.OffsetRect(offsetx, offsety);
+  ::OffsetRect(&_auxiliaryRect, offsetx, offsety);
   // walkaround to make auxiliary rect center of the ContentRect when auxiliary
   // text is not empty
   if (_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN &&
       !_context.aux.str.empty()) {
     int aux_center_x = (_auxiliaryRect.left + _auxiliaryRect.right) / 2;
     int aux_center_y = (_auxiliaryRect.top + _auxiliaryRect.bottom) / 2;
-    int target_x = workArea.Width() / 2;
-    int target_y = workArea.Height() / 2;
+    int target_x = RectWidth(workArea) / 2;
+    int target_y = RectHeight(workArea) / 2;
     int delta_x = target_x - aux_center_x;
     int delta_y = target_y - aux_center_y;
-    _auxiliaryRect.OffsetRect(delta_x, delta_y);
-    _auxBeforeRect.OffsetRect(delta_x, delta_y);
-    _auxHiliteRect.OffsetRect(delta_x, delta_y);
-    _auxAfterRect.OffsetRect(delta_x, delta_y);
-    _statusIconRect.SetRect(0, 0, 0, 0);  // hide status icon
+    ::OffsetRect(&_auxiliaryRect, delta_x, delta_y);
+    ::OffsetRect(&_auxBeforeRect, delta_x, delta_y);
+    ::OffsetRect(&_auxHiliteRect, delta_x, delta_y);
+    ::OffsetRect(&_auxAfterRect, delta_x, delta_y);
+    ::SetRect(&_statusIconRect, 0, 0, 0, 0);  // hide status icon
   }
   _highlightRect = m_layout->GetHighlightRect();
-  _highlightRect.OffsetRect(offsetx, offsety);
+  ::OffsetRect(&_highlightRect, offsetx, offsety);
 
   _prePageRect = m_layout->GetPrepageRect();
-  _prePageRect.OffsetRect(offsetx, offsety);
+  ::OffsetRect(&_prePageRect, offsetx, offsety);
   _nextPageRect = m_layout->GetNextpageRect();
-  _nextPageRect.OffsetRect(offsetx, offsety);
+  ::OffsetRect(&_nextPageRect, offsetx, offsety);
   _range = m_layout->GetPreeditRange();
 
   for (auto i = 0, n = (int)_context.cinfo.candies.size();
        i < n && i < MAX_CANDIDATES_COUNT; ++i) {
     _candidateLabelRects[i] = m_layout->GetCandidateLabelRect(i);
-    _candidateLabelRects[i].OffsetRect(offsetx, offsety);
+    ::OffsetRect(&_candidateLabelRects[i], offsetx, offsety);
     _candidateTextRects[i] = m_layout->GetCandidateTextRect(i);
-    _candidateTextRects[i].OffsetRect(offsetx, offsety);
+    ::OffsetRect(&_candidateTextRects[i], offsetx, offsety);
     _candidateCommentRects[i] = m_layout->GetCandidateCommentRect(i);
-    _candidateCommentRects[i].OffsetRect(offsetx, offsety);
+    ::OffsetRect(&_candidateCommentRects[i], offsetx, offsety);
     _candidateRects[i] = m_layout->GetCandidateRect(i);
-    _candidateRects[i].OffsetRect(offsetx, offsety);
+    ::OffsetRect(&_candidateRects[i], offsetx, offsety);
   }
   _statusIconRect = m_layout->GetStatusIconRect();
   // VERTICAL_TEXT_FULLSCREEN with non-empty aux hides the icon;
   // only offset if it wasn't hidden.
-  if (!_statusIconRect.IsRectNull())
-    _statusIconRect.OffsetRect(offsetx, offsety);
+  if (!RectIsNull(_statusIconRect))
+    ::OffsetRect(&_statusIconRect, offsetx, offsety);
 
   // Get precomputed preedit sub-rectangles from m_layout and apply offset
   _preeditBeforeRect = m_layout->GetPreeditBeforeRect();
-  _preeditBeforeRect.OffsetRect(offsetx, offsety);
+  ::OffsetRect(&_preeditBeforeRect, offsetx, offsety);
   _preeditHiliteRect = m_layout->GetPreeditHiliteRect();
-  _preeditHiliteRect.OffsetRect(offsetx, offsety);
+  ::OffsetRect(&_preeditHiliteRect, offsetx, offsety);
   _preeditAfterRect = m_layout->GetPreeditAfterRect();
-  _preeditAfterRect.OffsetRect(offsetx, offsety);
+  ::OffsetRect(&_preeditAfterRect, offsetx, offsety);
 
   // Get precomputed auxiliary sub-rectangles from m_layout and apply offset
   _auxBeforeRect = m_layout->GetAuxBeforeRect();
-  _auxBeforeRect.OffsetRect(offsetx, offsety);
+  ::OffsetRect(&_auxBeforeRect, offsetx, offsety);
   _auxHiliteRect = m_layout->GetAuxHiliteRect();
-  _auxHiliteRect.OffsetRect(offsetx, offsety);
+  ::OffsetRect(&_auxHiliteRect, offsetx, offsety);
   _auxAfterRect = m_layout->GetAuxAfterRect();
-  _auxAfterRect.OffsetRect(offsetx, offsety);
+  ::OffsetRect(&_auxAfterRect, offsetx, offsety);
 
-  _contentSize.SetSize(workArea.Width(), workArea.Height());
-  _contentRect.SetRect(0, 0, workArea.Width(), workArea.Height());
-  _contentRect.DeflateRect(offsetX, offsetY);
+  SetSize(_contentSize, RectWidth(workArea), RectHeight(workArea));
+  ::SetRect(&_contentRect, 0, 0, RectWidth(workArea), RectHeight(workArea));
+  DeflateRect(_contentRect, offsetX, offsetY);
 }
 
-bool FullScreenLayout::AdjustFontPoint(const CRect& workArea, int& step) {
+bool FullScreenLayout::AdjustFontPoint(const RECT& workArea, int& step) {
   if (_context.empty() || step == 0)
     return false;
   {
@@ -126,9 +126,9 @@ bool FullScreenLayout::AdjustFontPoint(const CRect& workArea, int& step) {
                                _pD2D->m_dpiScaleFontPoint);
     else
       fontPointComment = 0;
-    CSize sz = m_layout->GetContentSize();
-    if (sz.cx > ((CRect)workArea).Width() - offsetX * 2 ||
-        sz.cy > ((CRect)workArea).Height() - offsetY * 2) {
+    SIZE sz = m_layout->GetContentSize();
+    if (sz.cx > RectWidth(workArea) - offsetX * 2 ||
+        sz.cy > RectHeight(workArea) - offsetY * 2) {
       if (step > 0) {
         step = -(step >> 1);
       }
@@ -145,8 +145,8 @@ bool FullScreenLayout::AdjustFontPoint(const CRect& workArea, int& step) {
                              _style.font_face, fontPoint,
                              _style.comment_font_face, fontPointComment);
       return true;
-    } else if (sz.cx <= (((CRect)workArea).Width() - offsetX * 2) * 31 / 32 &&
-               sz.cy <= (((CRect)workArea).Height() - offsetY * 2) * 31 / 32) {
+    } else if (sz.cx <= (RectWidth(workArea) - offsetX * 2) * 31 / 32 &&
+               sz.cy <= (RectHeight(workArea) - offsetY * 2) * 31 / 32) {
       if (step < 0) {
         step = -step >> 1;
       }

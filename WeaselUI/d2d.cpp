@@ -1065,7 +1065,7 @@ D2D::CreateRoundedRectanglePath(const RECT& rc,
   return hr;
 }
 
-HRESULT D2D::FillGeometry(const CRect& rect,
+HRESULT D2D::FillGeometry(const RECT& rect,
                           uint32_t color,
                           uint32_t radius,
                           IsToRoundStruct roundInfo,
@@ -1086,9 +1086,9 @@ HRESULT D2D::FillGeometry(const CRect& rect,
   ComPtr<ID2D1PathGeometry> pGeometry;
   HRESULT hr;
   if (to_blur) {
-    CRect rc = rect;
-    rc.OffsetRect(m_dpiScaleLayout * m_style.shadow_offset_x,
-                  m_dpiScaleLayout * m_style.shadow_offset_y);
+    RECT rc = rect;
+    ::OffsetRect(&rc, m_dpiScaleLayout * m_style.shadow_offset_x,
+                 m_dpiScaleLayout * m_style.shadow_offset_y);
     CreateRoundedRectanglePath(rc, radius, roundInfo, pGeometry);
     ComPtr<ID2D1BitmapRenderTarget> bitmapRenderTarget;
     hr = dc->CreateCompatibleRenderTarget(&bitmapRenderTarget);

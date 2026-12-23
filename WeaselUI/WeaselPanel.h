@@ -45,7 +45,7 @@ class WeaselPanel {
   bool _DrawCandidates();
   bool _ResizeWindow();
   void _Reposition(bool adj = false);
-  void _TextOut(CRect& rc,
+  void _TextOut(RECT& rc,
                 const wstring& text,
                 size_t cch,
                 uint32_t color,
@@ -57,11 +57,11 @@ class WeaselPanel {
                       uint32_t shadow_color,
                       uint32_t border_color,
                       const IsToRoundStruct& roundInfo);
-  CRect _GetInflatedCandRect(int i);
-  void _CaptureRect(CRect& rect);
+  RECT _GetInflatedCandRect(int i);
+  void _CaptureRect(RECT& rect);
   void _UpdateHideCandidates();
 
-  void _UpdateOffsetY(CRect& arc, CRect& prc);
+  void _UpdateOffsetY(RECT& arc, RECT& prc);
 
   void DoPaint();
   void OnDestroy();
@@ -81,7 +81,7 @@ class WeaselPanel {
   void _ClearTimers();
 
   RECT m_inputPos{0, 0, 0, 0};
-  CPoint m_lastCursorPos = {-1, -1};
+  POINT m_lastCursorPos = {-1, -1};
 
   Context& m_ctx;
   Status& m_status;

@@ -13,19 +13,19 @@ void weasel::VerticalLayout::DoLayout() {
   _CalcPageIndicator(false, pgw, pgh);
 
   /*  preedit and auxiliary rectangle calc start */
-  CSize size;
+  SIZE size{};
   /* Preedit */
   if (!IsInlinePreedit() && !_context.preedit.str.empty()) {
     _LayoutInlineRect(_preeditSize, false, true, pgw, pgh, real_margin_x, width,
                       height, _preeditRect);
-    _preeditRect.OffsetRect(offsetX, offsetY);
+    ::OffsetRect(&_preeditRect, offsetX, offsetY);
   }
 
   /* Auxiliary */
   if (!_context.aux.str.empty()) {
     _LayoutInlineRect(_auxSize, false, false, pgw, pgh, real_margin_x, width,
                       height, _auxiliaryRect);
-    _auxiliaryRect.OffsetRect(offsetX, offsetY);
+    ::OffsetRect(&_auxiliaryRect, offsetX, offsetY);
   }
   /*  preedit and auxiliary rectangle calc end */
 
@@ -41,18 +41,18 @@ void weasel::VerticalLayout::DoLayout() {
     int candidate_width = base_offset, comment_width = 0;
     /* Label */
     const auto& labelSize = _candidateLabelSizes[i];
-    _candidateLabelRects[i].SetRect(w, height, w + labelSize.cx,
-                                    height + labelSize.cy);
-    _candidateLabelRects[i].OffsetRect(offsetX, offsetY);
+    ::SetRect(&_candidateLabelRects[i], w, height, w + labelSize.cx,
+              height + labelSize.cy);
+    ::OffsetRect(&_candidateLabelRects[i], offsetX, offsetY);
     w += (labelSize.cx + space) * labelFontValid;
     h = MAX(h, labelSize.cy);
     candidate_width += (labelSize.cx + space) * labelFontValid;
 
     /* Text */
     const auto& textSize = _candidateTextSizes[i];
-    _candidateTextRects[i].SetRect(w, height, w + textSize.cx,
-                                   height + textSize.cy);
-    _candidateTextRects[i].OffsetRect(offsetX, offsetY);
+    ::SetRect(&_candidateTextRects[i], w, height, w + textSize.cx,
+              height + textSize.cy);
+    ::OffsetRect(&_candidateTextRects[i], offsetX, offsetY);
     w += textSize.cx * textFontValid;
     h = MAX(h, textSize.cy);
     candidate_width += textSize.cx * textFontValid;
@@ -67,9 +67,9 @@ void weasel::VerticalLayout::DoLayout() {
       comment_shift_width = MAX(comment_shift_width, w);
 
       const auto& commentSize = _candidateCommentSizes[i];
-      _candidateCommentRects[i].SetRect(0, height, commentSize.cx,
-                                        height + commentSize.cy);
-      _candidateCommentRects[i].OffsetRect(offsetX, offsetY);
+      ::SetRect(&_candidateCommentRects[i], 0, height, commentSize.cx,
+                height + commentSize.cy);
+      ::OffsetRect(&_candidateCommentRects[i], offsetX, offsetY);
       w += commentSize.cx * cmtFontValid;
       h = MAX(h, commentSize.cy);
       comment_width += commentSize.cx * cmtFontValid;
@@ -78,32 +78,32 @@ void weasel::VerticalLayout::DoLayout() {
     if (_style.align_type != UIStyle::ALIGN_TOP) {
       int ol = 0, ot = 0, oc = 0;
       if (_style.align_type == UIStyle::ALIGN_CENTER) {
-        ol = (h - _candidateLabelRects[i].Height()) / 2;
-        ot = (h - _candidateTextRects[i].Height()) / 2;
-        oc = (h - _candidateCommentRects[i].Height()) / 2;
+        ol = (h - RectHeight(_candidateLabelRects[i])) / 2;
+        ot = (h - RectHeight(_candidateTextRects[i])) / 2;
+        oc = (h - RectHeight(_candidateCommentRects[i])) / 2;
       } else if (_style.align_type == UIStyle::ALIGN_BOTTOM) {
-        ol = (h - _candidateLabelRects[i].Height());
-        ot = (h - _candidateTextRects[i].Height());
-        oc = (h - _candidateCommentRects[i].Height());
+        ol = (h - RectHeight(_candidateLabelRects[i]));
+        ot = (h - RectHeight(_candidateTextRects[i]));
+        oc = (h - RectHeight(_candidateCommentRects[i]));
       }
-      _candidateLabelRects[i].OffsetRect(0, ol);
-      _candidateTextRects[i].OffsetRect(0, ot);
-      _candidateCommentRects[i].OffsetRect(0, oc);
+      ::OffsetRect(&_candidateLabelRects[i], 0, ol);
+      ::OffsetRect(&_candidateTextRects[i], 0, ot);
+      ::OffsetRect(&_candidateCommentRects[i], 0, oc);
     }
 
     int hlTop = _candidateTextRects[i].top;
     int hlBot = _candidateTextRects[i].bottom;
-    if (_candidateLabelRects[i].Height() > 0) {
+    if (RectHeight(_candidateLabelRects[i]) > 0) {
       hlTop = MIN(_candidateLabelRects[i].top, hlTop);
       hlBot =
           MAX(_candidateLabelRects[i].bottom, _candidateTextRects[i].bottom);
     }
-    if (_candidateCommentRects[i].Height() > 0) {
+    if (RectHeight(_candidateCommentRects[i]) > 0) {
       hlTop = MIN(hlTop, _candidateCommentRects[i].top);
       hlBot = MAX(hlBot, _candidateCommentRects[i].bottom);
     }
-    _candidateRects[i].SetRect(real_margin_x + offsetX, hlTop,
-                               width - real_margin_x + offsetX, hlBot);
+    ::SetRect(&_candidateRects[i], real_margin_x + offsetX, hlTop,
+              width - real_margin_x + offsetX, hlBot);
 
     width = MAX(width, w);
     height += h;
@@ -119,20 +119,20 @@ void weasel::VerticalLayout::DoLayout() {
     int hlTop = _candidateTextRects[i].top;
     int hlBot = _candidateTextRects[i].bottom;
 
-    _candidateCommentRects[i].OffsetRect(real_margin_x + comment_shift_width,
-                                         0);
-    if (_candidateLabelRects[i].Height() > 0) {
+    ::OffsetRect(&_candidateCommentRects[i],
+                 real_margin_x + comment_shift_width, 0);
+    if (RectHeight(_candidateLabelRects[i]) > 0) {
       hlTop = MIN(_candidateLabelRects[i].top, hlTop);
       hlBot =
           MAX(_candidateLabelRects[i].bottom, _candidateTextRects[i].bottom);
     }
-    if (_candidateCommentRects[i].Height() > 0) {
+    if (RectHeight(_candidateCommentRects[i]) > 0) {
       hlTop = MIN(hlTop, _candidateCommentRects[i].top);
       hlBot = MAX(hlBot, _candidateCommentRects[i].bottom);
     }
 
-    _candidateRects[i].SetRect(real_margin_x + offsetX, hlTop,
-                               width - real_margin_x + offsetX, hlBot);
+    ::SetRect(&_candidateRects[i], real_margin_x + offsetX, hlTop,
+              width - real_margin_x + offsetX, hlBot);
   }
 
   /* Trim trailing spacing only when preedit or auxiliary text added it. */
@@ -153,11 +153,12 @@ void weasel::VerticalLayout::DoLayout() {
     int right =
         MAX(_candidateRects[i].right,
             _candidateRects[i].left - real_margin_x + width - real_margin_x);
-    _candidateCommentRects[i].OffsetRect(right - _candidateRects[i].right, 0);
+    ::OffsetRect(&_candidateCommentRects[i], right - _candidateRects[i].right,
+                 0);
     _candidateRects[i].right = right;
   }
 
-  _contentSize.SetSize(width + offsetX * 2, height + offsetY * 2);
+  SetSize(_contentSize, width + offsetX * 2, height + offsetY * 2);
 
   /* Highlighted Candidate */
 
@@ -167,15 +168,14 @@ void weasel::VerticalLayout::DoLayout() {
                 _style.hilite_padding_x - pgw;
     int _prey =
         (_preeditRect.top + _preeditRect.bottom) / 2 - _pagePrevSize.cy / 2;
-    _prePageRect.SetRect(_prex, _prey, _prex + _pagePrevSize.cx,
-                         _prey + _pagePrevSize.cy);
-    _nextPageRect.SetRect(
-        _prePageRect.right + _style.hilite_spacing, _prey,
-        _prePageRect.right + _style.hilite_spacing + _pageNextSize.cx,
-        _prey + _pageNextSize.cy);
+    ::SetRect(&_prePageRect, _prex, _prey, _prex + _pagePrevSize.cx,
+              _prey + _pagePrevSize.cy);
+    ::SetRect(&_nextPageRect, _prePageRect.right + _style.hilite_spacing, _prey,
+              _prePageRect.right + _style.hilite_spacing + _pageNextSize.cx,
+              _prey + _pageNextSize.cy);
     if (ShouldDisplayStatusIcon()) {
-      _prePageRect.OffsetRect(-STATUS_ICON_SIZE, 0);
-      _nextPageRect.OffsetRect(-STATUS_ICON_SIZE, 0);
+      ::OffsetRect(&_prePageRect, -STATUS_ICON_SIZE, 0);
+      ::OffsetRect(&_nextPageRect, -STATUS_ICON_SIZE, 0);
     }
   }
 
@@ -194,19 +194,20 @@ void weasel::VerticalLayout::DoLayout() {
       auto& labelRect = _candidateLabelRects[i];
       auto& textRect = _candidateTextRects[i];
       auto& commentRect = _candidateCommentRects[i];
-      labelRect.OffsetRect(right - labelRect.right, 0);
-      textRect.OffsetRect(labelRect.left - _style.spacing - textRect.right, 0);
-      commentRect.OffsetRect(left - commentRect.left, 0);
+      ::OffsetRect(&labelRect, right - labelRect.right, 0);
+      ::OffsetRect(&textRect, labelRect.left - _style.spacing - textRect.right,
+                   0);
+      ::OffsetRect(&commentRect, left - commentRect.left, 0);
     }
   }
   // calc roundings start
-  _contentRect.SetRect(0, 0, _contentSize.cx, _contentSize.cy);
+  ::SetRect(&_contentRect, 0, 0, _contentSize.cx, _contentSize.cy);
   // background rect prepare for Hemispherical calculation
-  CopyRect(_bgRect, _contentRect);
-  _bgRect.DeflateRect(offsetX + 1, offsetY + 1);
+  _bgRect = _contentRect;
+  DeflateRect(_bgRect, offsetX + 1, offsetY + 1);
 
   _PrepareRoundInfo();
 
   // truely draw content size calculation
-  _contentRect.DeflateRect(offsetX, offsetY);
+  DeflateRect(_contentRect, offsetX, offsetY);
 }

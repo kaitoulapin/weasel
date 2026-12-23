@@ -8,7 +8,7 @@ class FullScreenLayout : public StandardLayout {
   FullScreenLayout(const UIStyle& style,
                    const Context& context,
                    const Status& status,
-                   const CRect& inputPos,
+                   const RECT& inputPos,
                    the<Layout> layout,
                    an<D2D>& pD2D)
       : StandardLayout(style, context, status, pD2D),
@@ -18,9 +18,9 @@ class FullScreenLayout : public StandardLayout {
   virtual void DoLayout();
 
  private:
-  bool AdjustFontPoint(const CRect& workArea, int& step);
+  bool AdjustFontPoint(const RECT& workArea, int& step);
 
-  const CRect& mr_inputPos;
+  const RECT& mr_inputPos;
   the<Layout> m_layout;
 };
 };  // namespace weasel

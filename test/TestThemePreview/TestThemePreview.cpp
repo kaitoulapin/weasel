@@ -30,6 +30,8 @@ bool Check(bool condition, const char* message) {
 }
 }  // namespace
 
+bool test_layout_geometry();
+
 int main() {
   HWND editor = CreateWindowExW(0, L"STATIC", L"Preview fixture", WS_OVERLAPPED,
                                 100, 200, 640, 480, nullptr, nullptr,
@@ -95,5 +97,6 @@ int main() {
     weasel_preview_destroy(preview);
   }
   DestroyWindow(editor);
+  ok &= Check(test_layout_geometry(), "layout geometry fixture failed");
   return ok ? 0 : 1;
 }
