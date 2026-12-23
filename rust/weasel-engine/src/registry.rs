@@ -10,7 +10,7 @@ pub(crate) type IpcId = u32;
 
 #[derive(Default)]
 struct Entry {
-    native_id: SessionId,
+    session_id: SessionId,
     ascii_mode: bool,
     style_synced: bool,
 }
@@ -43,15 +43,14 @@ impl SessionRegistry {
         }
     }
 
-    fn allocate(&mut self, native_id: SessionId) -> IpcId {
-        if native_id == 0 {
+    fn allocate(&mut self, session_id: SessionId) -> IpcId {
+        if session_id == 0 {
             return 0;
         }
-        // librime can reclaim an inactive session and later allocate its
-        // pointer again. Retire that old IPC identity before inserting the
-        // new one. Do not probe every live native ID: find_session also
-        // refreshes its inactivity timer.
-        self.entries.retain(|_, entry| entry.native_id != native_id);
+        // Foreign parity hosts still supply native addresses. Retire duplicate
+        // identities there too; production API identities never repeat.
+        self.entries
+            .retain(|_, entry| entry.session_id != session_id);
         if !self.entries.contains_key(&self.active) {
             self.active = 0;
         }
@@ -66,7 +65,7 @@ impl SessionRegistry {
         self.entries.insert(
             id,
             Entry {
-                native_id,
+                session_id,
                 ..Entry::default()
             },
         );
@@ -74,11 +73,16 @@ impl SessionRegistry {
     }
 
     pub(crate) fn create(&mut self, engine: &SessionEngine<'_>) -> IpcId {
-        let native_id = engine.create();
-        let id = self.allocate(native_id);
+        let session_id = engine.create();
+        // The API retires a logical ID when its native allocation is reused
+        // or found expired. Remove the corresponding IPC state without
+        // activating surviving sessions.
+        self.entries
+            .retain(|_, entry| engine.tracks(entry.session_id));
+        let id = self.allocate(session_id);
         if id == 0 {
-            if native_id != 0 {
-                engine.destroy(native_id);
+            if session_id != 0 {
+                engine.destroy(session_id);
             }
             return 0;
         }
@@ -86,24 +90,31 @@ impl SessionRegistry {
             // Inherit the first existing session's last observed ASCII state,
             // matching the ordered map used by the native implementation.
             if let Some((_, entry)) = self.entries.iter().find(|(key, _)| **key != id) {
-                engine.set_option(native_id, c"ascii_mode", entry.ascii_mode);
+                engine.set_option(session_id, c"ascii_mode", entry.ascii_mode);
             }
         }
         id
     }
 
     pub(crate) fn lookup(&self, id: IpcId) -> SessionId {
-        self.entries.get(&id).map_or(0, |entry| entry.native_id)
+        self.entries.get(&id).map_or(0, |entry| entry.session_id)
     }
 
     pub(crate) fn remove(&mut self, engine: &SessionEngine<'_>, id: IpcId) {
         if let Some(entry) = self.entries.remove(&id) {
-            engine.destroy(entry.native_id);
+            engine.destroy(entry.session_id);
         }
         self.active = 0;
     }
 
-    pub(crate) fn clear(&mut self) {
+    pub(crate) fn close_all(&mut self, engine: &SessionEngine<'_>) {
+        for entry in self.entries.values() {
+            engine.destroy(entry.session_id);
+        }
+        self.clear();
+    }
+
+    fn clear(&mut self) {
         self.entries.clear();
         self.active = 0;
         // IDs remain monotonic across runtime shutdown and restart.
@@ -140,7 +151,7 @@ impl SessionRegistry {
         if self.global_ascii && changed {
             for (&other_id, other) in &self.entries {
                 if other_id != id {
-                    engine.set_option(other.native_id, c"ascii_mode", value);
+                    engine.set_option(other.session_id, c"ascii_mode", value);
                 }
             }
         }
@@ -155,12 +166,12 @@ impl SessionRegistry {
     ) {
         if id == 0 && self.global_ascii && name == c"ascii_mode" {
             for entry in self.entries.values() {
-                engine.set_option(entry.native_id, name, value);
+                engine.set_option(entry.session_id, name, value);
             }
         } else {
-            let native_id = self.lookup(if id == 0 { self.active } else { id });
-            if native_id != 0 {
-                engine.set_option(native_id, name, value);
+            let session_id = self.lookup(if id == 0 { self.active } else { id });
+            if session_id != 0 {
+                engine.set_option(session_id, name, value);
             }
         }
     }

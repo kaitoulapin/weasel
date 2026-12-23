@@ -76,12 +76,19 @@ pub unsafe extern "C" fn weasel_sessions_remove(
 /// # Safety
 /// The registry must be live and uniquely accessible.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weasel_sessions_clear(registry: *mut SessionRegistry) {
+pub unsafe extern "C" fn weasel_sessions_clear(
+    registry: *mut SessionRegistry,
+    engine: *const NativeEngine,
+) {
     // SAFETY: native dispatch serializes access to this independent owner.
     let Some(registry) = (unsafe { registry.as_mut() }) else {
         return;
     };
-    registry.clear();
+    // SAFETY: the separately owned engine remains live during cleanup.
+    let Some(engine) = (unsafe { engine.as_ref() }) else {
+        return;
+    };
+    registry.close_all(engine);
 }
 
 /// # Safety

@@ -9,8 +9,13 @@ struct WeaselEngine;
 extern "C" {
 WeaselEngine* weasel_engine_new(const RimeApi* api);
 void weasel_engine_free(WeaselEngine* engine);
+// An owned engine returns opaque API-generated identities, not native
+// librime addresses. Only the foreign parity adapter uses native IDs.
 RimeSessionId weasel_engine_create(const WeaselEngine* engine);
 int weasel_engine_find(const WeaselEngine* engine, RimeSessionId id);
+int weasel_engine_select_schema(const WeaselEngine* engine,
+                                RimeSessionId id,
+                                const char* schema);
 int weasel_engine_destroy(const WeaselEngine* engine, RimeSessionId id);
 int weasel_engine_commit(const WeaselEngine* engine, RimeSessionId id);
 void weasel_engine_clear(const WeaselEngine* engine, RimeSessionId id);

@@ -12,7 +12,7 @@ RimeSessionId weasel_sessions_lookup(const WeaselSessionRegistry*, uint32_t);
 void weasel_sessions_remove(WeaselSessionRegistry*,
                             const WeaselEngine*,
                             uint32_t);
-void weasel_sessions_clear(WeaselSessionRegistry*);
+void weasel_sessions_clear(WeaselSessionRegistry*, const WeaselEngine*);
 uint32_t weasel_sessions_active(const WeaselSessionRegistry*);
 void weasel_sessions_set_active(WeaselSessionRegistry*, uint32_t);
 void weasel_sessions_set_global_ascii(WeaselSessionRegistry*, int);

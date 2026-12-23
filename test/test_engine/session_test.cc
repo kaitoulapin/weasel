@@ -368,7 +368,7 @@ TEST_F(EngineFixture, OwnedRuntimeLifecycleAndNotifications) {
   ASSERT_NE(ipc, 0u);
   const auto id = weasel_sessions_lookup(sessions.get(), ipc);
   ASSERT_NE(id, 0u);
-  ASSERT_TRUE(api->select_schema(id, "fixture"));
+  ASSERT_TRUE(weasel_engine_select_schema(engine.get(), id, "fixture"));
   weasel::engine::WithNotification(engine.get(), [](const auto&) {});
   auto expect_label = [&](const char* value, const char* label) {
     EXPECT_TRUE(weasel::engine::WithNotification(
@@ -405,14 +405,14 @@ TEST_F(EngineFixture, OwnedRuntimeLifecycleAndNotifications) {
   weasel_sessions_set_synced(sessions.get(), peer, True);
   EXPECT_TRUE(weasel_sessions_synced(sessions.get(), peer));
   weasel_sessions_remove(sessions.get(), engine.get(), peer);
-  EXPECT_FALSE(api->find_session(peer_id));
+  EXPECT_FALSE(weasel_engine_find(engine.get(), peer_id));
   EXPECT_EQ(weasel_sessions_lookup(sessions.get(), peer), 0u);
-  weasel_sessions_clear(sessions.get());
+  weasel_sessions_clear(sessions.get(), engine.get());
+  EXPECT_FALSE(weasel_engine_find(engine.get(), id));
   EXPECT_EQ(weasel_sessions_active(sessions.get()), 0u);
   EXPECT_EQ(weasel_sessions_lookup(sessions.get(), ipc), 0u);
   weasel_engine_stop(engine.get());
   weasel_engine_stop(engine.get());
-  EXPECT_FALSE(api->find_session(id));
   EXPECT_FALSE(weasel_engine_find(engine.get(), id));
   EXPECT_EQ(weasel_engine_create(engine.get()), 0u);
   EXPECT_FALSE(
@@ -420,19 +420,78 @@ TEST_F(EngineFixture, OwnedRuntimeLifecycleAndNotifications) {
   EXPECT_FALSE(
       weasel::engine::WithNotification(engine.get(), [](const auto&) {}));
   ASSERT_GE(weasel_engine_start(engine.get()), 0);
-  EXPECT_FALSE(api->find_session(id));
+  EXPECT_FALSE(weasel_engine_find(engine.get(), id));
   const auto next = weasel_sessions_create(sessions.get(), engine.get());
   EXPECT_GT(next, peer);
   EXPECT_EQ(weasel_sessions_lookup(sessions.get(), ipc), 0u);
   EXPECT_EQ(weasel_sessions_lookup(sessions.get(), peer), 0u);
   const auto restarted = weasel_sessions_lookup(sessions.get(), next);
   ASSERT_NE(restarted, 0u);
-  ASSERT_TRUE(api->select_schema(restarted, "fixture"));
+  ASSERT_TRUE(weasel_engine_select_schema(engine.get(), restarted, "fixture"));
+  EXPECT_NE(restarted, id);
+  EXPECT_FALSE(weasel_engine_destroy(engine.get(), id));
   EXPECT_TRUE(weasel_engine_process_key(engine.get(), restarted, 'y', 0));
   EXPECT_TRUE(weasel_engine_process_key(engine.get(), restarted, 'i', 0));
   EXPECT_GE(ReadMigrated(engine.get(), restarted).candidates.size(), 2u);
+  // Compare the production path with a native oracle in the same initialized
+  // fixture, with the same notification handler and warmed dictionary.
+  // Only this test creates an independent native session; production owns
+  // every session through the Rust API.
+  {
+    struct NativeOracle {
+      RimeApi* api;
+      RimeSessionId id;
+      ~NativeOracle() {
+        if (id)
+          api->destroy_session(id);
+      }
+    } native{api, api->create_session()};
+    ASSERT_NE(native.id, 0u);
+    ASSERT_TRUE(api->select_schema(native.id, "fixture"));
+    api->set_option(native.id, "ascii_mode", False);
+    weasel_engine_set_option(engine.get(), restarted, "ascii_mode", False);
+    weasel_engine_clear(engine.get(), restarted);
+    constexpr int iterations = 2000;
+    auto old_run = [&] {
+      for (int i = 0; i < iterations; ++i) {
+        LegacyProcess(api, native.id, 'y', 0);
+        LegacyProcess(api, native.id, 'i', 0);
+        api->clear_composition(native.id);
+      }
+    };
+    auto new_run = [&] {
+      for (int i = 0; i < iterations; ++i) {
+        weasel_engine_process_key(engine.get(), restarted, 'y', 0);
+        weasel_engine_process_key(engine.get(), restarted, 'i', 0);
+        weasel_engine_clear(engine.get(), restarted);
+      }
+    };
+    auto measure = [&](auto&& run) {
+      const auto begin = std::chrono::steady_clock::now();
+      run();
+      return std::chrono::duration<double, std::micro>(
+                 std::chrono::steady_clock::now() - begin)
+                 .count() /
+             iterations;
+    };
+    old_run();
+    new_run();
+    double native_us = 1e9, managed_us = 1e9;
+    for (int i = 0; i < 5; ++i) {
+      if (i % 2 == 0) {
+        native_us = std::min(native_us, measure(old_run));
+        managed_us = std::min(managed_us, measure(new_run));
+      } else {
+        managed_us = std::min(managed_us, measure(new_run));
+        native_us = std::min(native_us, measure(old_run));
+      }
+    }
+    EXPECT_EQ(Read(api, native.id), ReadMigrated(engine.get(), restarted));
+    std::cout << "Owned runtime (yi + clear, minimum of five): native "
+              << native_us << " us, managed " << managed_us
+              << " us per sequence\n";
+  }
   engine.reset();
-  EXPECT_FALSE(api->find_session(restarted));
 }
 
 TEST_F(EngineParity, KeysCandidatesCommitAndClear) {

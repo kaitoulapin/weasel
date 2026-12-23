@@ -86,7 +86,7 @@ class RimeWithWeaselHandler : public weasel::RequestHandler {
     weasel_sessions_set_active(m_sessions.get(), id);
   }
   void clear_sessions() {
-    weasel_sessions_clear(m_sessions.get());
+    weasel_sessions_clear(m_sessions.get(), m_engine.get());
     m_session_styles.clear();
   }
 

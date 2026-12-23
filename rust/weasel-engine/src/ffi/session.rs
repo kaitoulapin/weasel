@@ -58,6 +58,25 @@ pub unsafe extern "C" fn weasel_engine_find(engine: *const NativeEngine, id: Ses
 }
 
 /// # Safety
+/// Engine must be live and schema must be a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weasel_engine_select_schema(
+    engine: *const NativeEngine,
+    id: SessionId,
+    schema: *const c_char,
+) -> c_int {
+    // SAFETY: the caller retains the engine throughout this call.
+    let Some(engine) = (unsafe { engine.as_ref() }) else {
+        return 0;
+    };
+    if schema.is_null() {
+        return 0;
+    }
+    // SAFETY: the caller supplies a live NUL-terminated schema ID.
+    c_int::from(engine.select_schema(id, unsafe { CStr::from_ptr(schema) }))
+}
+
+/// # Safety
 /// Non-null handle and any string argument must be valid for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_destroy(

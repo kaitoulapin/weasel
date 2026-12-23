@@ -102,6 +102,18 @@ impl<'a> SessionEngine<'a> {
             .unwrap_or(0)
     }
 
+    /// Checks API ownership without refreshing librime's inactivity timer.
+    /// The foreign parity adapter leaves identity management to its host.
+    pub(crate) fn tracks(&self, id: SessionId) -> bool {
+        self.runtime()
+            .is_some_and(|runtime| runtime.tracks_session(id).unwrap_or(true))
+    }
+
+    pub fn select_schema(&self, id: SessionId, schema: &CStr) -> bool {
+        self.runtime()
+            .is_some_and(|runtime| runtime.select_schema_cstr(id, schema).is_ok())
+    }
+
     pub fn find(&self, id: SessionId) -> bool {
         self.runtime()
             .is_some_and(|runtime| runtime.find_session(id).unwrap_or(false))
