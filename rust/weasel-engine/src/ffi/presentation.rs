@@ -21,7 +21,8 @@ pub struct NoticeView {
 }
 
 type NativeConfig = Config<'static>;
-type Apply = unsafe extern "C" fn(*mut c_void, *const NativeConfig, Layer, *const c_char) -> c_int;
+pub(super) type Apply =
+    unsafe extern "C" fn(*mut c_void, *const NativeConfig, Layer, *const c_char) -> c_int;
 type ApplyIcon = unsafe extern "C" fn(*mut c_void, Icon, *const c_char) -> c_int;
 
 fn schema_name(schema: *const c_char) -> *const c_char {

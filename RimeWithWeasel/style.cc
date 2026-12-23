@@ -13,11 +13,11 @@ import weasel.text;
 using namespace weasel;
 
 void RimeWithWeaselHandler::UpdateColorTheme(BOOL darkMode) {
-  if (m_disabled || !m_ui)
+  if (_IsDisabled() || !m_ui)
     return;
   auto config = engine::OpenConfig(m_engine.get(), "weasel");
   if (config) {
-    _LoadBaseStyle(config.get(), darkMode, false);
+    _LoadBaseStyle(config.get(), darkMode);
     config.reset();
   }
 
@@ -42,21 +42,19 @@ void RimeWithWeaselHandler::UpdateColorTheme(BOOL darkMode) {
     m_ui->Refresh();
 }
 
+void RimeWithWeaselHandler::_ApplyBaseLayer(const WeaselConfig* config,
+                                            WeaselStyleLayer layer,
+                                            const char* name) {
+  const bool base = layer == WeaselStyleLayer::Base;
+  ResolveUIStyle(engine::StyleReader(config), m_ui->style(), base, name, !base);
+}
+
 void RimeWithWeaselHandler::_LoadBaseStyle(const WeaselConfig* config,
-                                           bool dark,
-                                           bool initialize_notifications) {
+                                           bool dark) {
   engine::BaseStyle(
       m_presentation.get(), config, dark,
       [&](const WeaselConfig* layer, WeaselStyleLayer kind, const char* name) {
-        if (kind == WeaselStyleLayer::Base) {
-          ResolveUIStyle(engine::StyleReader(layer), m_ui->style(), true, {},
-                         false);
-          if (initialize_notifications)
-            _UpdateShowNotifications(layer, true);
-        } else {
-          ResolveUIStyle(engine::StyleReader(layer), m_ui->style(), false, name,
-                         true);
-        }
+        _ApplyBaseLayer(layer, kind, name);
       });
   m_base_style = m_ui->style();
 }

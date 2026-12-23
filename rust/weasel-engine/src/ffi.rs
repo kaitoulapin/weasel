@@ -5,6 +5,7 @@ mod presentation;
 mod registry;
 mod response;
 mod runtime;
+mod service;
 mod session;
 mod snapshot;
 

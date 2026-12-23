@@ -10,7 +10,7 @@ import weasel.text;
 using namespace weasel;
 
 DWORD RimeWithWeaselHandler::FindSession(WeaselSessionId ipc_id) {
-  if (m_disabled)
+  if (_IsDisabled())
     return 0;
   const auto session_id = to_session_id(ipc_id);
   Bool found = session_id && weasel_engine_find(m_engine.get(), session_id);
@@ -20,10 +20,10 @@ DWORD RimeWithWeaselHandler::FindSession(WeaselSessionId ipc_id) {
 }
 
 DWORD RimeWithWeaselHandler::AddSession(LPWSTR buffer, EatLine eat) {
-  if (m_disabled) {
+  if (_IsDisabled()) {
     DLOG(INFO) << "Trying to resume service.";
     EndMaintenance();
-    if (m_disabled)
+    if (_IsDisabled())
       return 0;
   }
   const WeaselSessionId ipc_id =
@@ -65,7 +65,7 @@ DWORD RimeWithWeaselHandler::AddSession(LPWSTR buffer, EatLine eat) {
 DWORD RimeWithWeaselHandler::RemoveSession(WeaselSessionId ipc_id) {
   if (m_ui)
     m_ui->Hide();
-  if (m_disabled)
+  if (_IsDisabled())
     return 0;
   DLOG(INFO) << "Remove session: session_id = " << to_session_id(ipc_id);
   // TODO: force committing? otherwise current composition would be lost
@@ -79,7 +79,7 @@ BOOL RimeWithWeaselHandler::ProcessKeyEvent(KeyEvent keyEvent,
                                             EatLine eat) {
   DLOG(INFO) << "Process key event: keycode = " << keyEvent.keycode
              << ", mask = " << keyEvent.mask << ", ipc_id = " << ipc_id;
-  if (m_disabled)
+  if (_IsDisabled())
     return FALSE;
   RimeSessionId session_id = to_session_id(ipc_id);
   Bool handled = weasel_engine_process_key(m_engine.get(), session_id,
@@ -92,7 +92,7 @@ BOOL RimeWithWeaselHandler::ProcessKeyEvent(KeyEvent keyEvent,
 
 void RimeWithWeaselHandler::CommitComposition(WeaselSessionId ipc_id) {
   DLOG(INFO) << "Commit composition: ipc_id = " << ipc_id;
-  if (m_disabled)
+  if (_IsDisabled())
     return;
   weasel_engine_commit(m_engine.get(), to_session_id(ipc_id));
   _UpdateUI(ipc_id);
@@ -101,7 +101,7 @@ void RimeWithWeaselHandler::CommitComposition(WeaselSessionId ipc_id) {
 
 void RimeWithWeaselHandler::ClearComposition(WeaselSessionId ipc_id) {
   DLOG(INFO) << "Clear composition: ipc_id = " << ipc_id;
-  if (m_disabled)
+  if (_IsDisabled())
     return;
   weasel_engine_clear(m_engine.get(), to_session_id(ipc_id));
   _UpdateUI(ipc_id);
@@ -113,7 +113,7 @@ void RimeWithWeaselHandler::SelectCandidateOnCurrentPage(
     WeaselSessionId ipc_id) {
   DLOG(INFO) << "select candidate on current page, ipc_id = " << ipc_id
              << ", index = " << index;
-  if (m_disabled)
+  if (_IsDisabled())
     return;
   weasel_engine_select(m_engine.get(), to_session_id(ipc_id), index);
 }
@@ -146,7 +146,7 @@ bool RimeWithWeaselHandler::ChangePage(bool backward,
 void RimeWithWeaselHandler::FocusIn(DWORD client_caps, WeaselSessionId ipc_id) {
   DLOG(INFO) << "Focus in: ipc_id = " << ipc_id
              << ", client_caps = " << client_caps;
-  if (m_disabled)
+  if (_IsDisabled())
     return;
   _UpdateUI(ipc_id);
   set_active_session(ipc_id);
@@ -157,7 +157,7 @@ void RimeWithWeaselHandler::FocusOut(DWORD param, WeaselSessionId ipc_id) {
   if (m_ui)
     m_ui->Hide();
   set_active_session(0);
-  if (!m_disabled)
+  if (!_IsDisabled())
     weasel_engine_cleanup_stale_sessions(m_engine.get());
 }
 
@@ -168,7 +168,7 @@ void RimeWithWeaselHandler::UpdateInputPosition(RECT const& rc,
              << ", active_session = " << active_session();
   if (m_ui)
     m_ui->UpdateInputPosition(rc);
-  if (m_disabled)
+  if (_IsDisabled())
     return;
   if (active_session() != ipc_id) {
     _UpdateUI(ipc_id);

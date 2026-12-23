@@ -1,6 +1,7 @@
 use std::ffi::{CStr, CString};
 
 use crate::key::KeyEvent;
+use crate::service::ServiceState;
 
 use rime_api::{
     Commit, Context, EngineRuntime, KeyStatus, MaintenanceOutcome, PageDirection, RuntimeRef,
@@ -27,12 +28,14 @@ enum Runtime<'a> {
 /// a restartable runtime. No native API table is exposed here.
 pub struct SessionEngine<'a> {
     runtime: Runtime<'a>,
+    pub(crate) service_state: ServiceState,
 }
 
 impl SessionEngine<'static> {
     pub(crate) fn prepare(traits: Traits) -> Result<Self> {
         Ok(Self {
             runtime: Runtime::Owned(Box::new(EngineRuntime::prepare(traits, true)?)),
+            service_state: ServiceState::Stopped,
         })
     }
 }
@@ -41,6 +44,7 @@ impl<'a> SessionEngine<'a> {
     pub fn borrow(runtime: RuntimeRef<'a>) -> Self {
         Self {
             runtime: Runtime::Borrowed(runtime),
+            service_state: ServiceState::Stopped,
         }
     }
 

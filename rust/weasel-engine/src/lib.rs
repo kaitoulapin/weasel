@@ -7,6 +7,7 @@ mod policy;
 mod presentation;
 mod registry;
 mod response;
+mod service;
 mod session;
 
 pub use key::KeyEvent;

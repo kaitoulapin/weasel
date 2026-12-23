@@ -44,14 +44,15 @@ pub(crate) fn base(
     config: &Config<'_>,
     dark: bool,
     mut apply: impl FnMut(&Config<'_>, Layer, &CStr) -> bool,
-) {
+) -> bool {
     if !apply(config, Layer::Base, c"") {
-        return;
+        return false;
     }
     let mut buffer = [0; 256];
     if dark && let Some(name) = read(config, color_key(true), &mut buffer) {
-        apply(config, Layer::Colors, name);
+        return apply(config, Layer::Colors, name);
     }
+    true
 }
 
 pub(crate) fn schema(

@@ -18,7 +18,7 @@ void RimeWithWeaselHandler::_UpdateUI(WeaselSessionId ipc_id, bool adding) {
   RimeSessionId session_id = to_session_id(ipc_id);
 
   if (ipc_id == 0)
-    weasel_status.disabled = m_disabled;
+    weasel_status.disabled = _IsDisabled();
 
   _GetStatus(weasel_status, ipc_id, weasel_context);
 

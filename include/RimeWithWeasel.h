@@ -9,6 +9,7 @@
 #include <weasel_engine_policy.h>
 #include <weasel_engine_presentation.h>
 #include <weasel_engine_runtime.h>
+#include <weasel_engine_service.h>
 #include <weasel_session_registry.h>
 
 #include <rime_api.h>
@@ -55,6 +56,10 @@ class RimeWithWeaselHandler : public weasel::RequestHandler {
  private:
   void _Setup();
   bool _IsDeployerRunning();
+  bool _InitializeService(bool resume_only);
+  bool _IsDisabled() const {
+    return m_service_state != WeaselServiceState::Ready;
+  }
   void _UpdateUI(WeaselSessionId ipc_id, bool adding = false);
   void _LoadSchemaSpecificSettings(WeaselSessionId ipc_id,
                                    const char* schema_id);
@@ -89,9 +94,8 @@ class RimeWithWeaselHandler : public weasel::RequestHandler {
   }
 
   void _RefreshTrayIcon(RimeSessionId session_id);
-  void _LoadBaseStyle(const WeaselConfig*,
-                      bool dark,
-                      bool initialize_notifications);
+  void _LoadBaseStyle(const WeaselConfig*, bool dark);
+  void _ApplyBaseLayer(const WeaselConfig*, WeaselStyleLayer, const char*);
 
   std::unique_ptr<WeaselEngine, decltype(&weasel_engine_free)> m_engine{
       nullptr, weasel_engine_free};
@@ -101,7 +105,8 @@ class RimeWithWeaselHandler : public weasel::RequestHandler {
   std::unique_ptr<WeaselEnginePolicy, decltype(&weasel_policy_free)> m_policy{
       weasel_policy_new(), weasel_policy_free};
   weasel::UI* m_ui;  // reference
-  bool m_disabled;
+  // Snapshot of the Rust lifecycle result: no extra FFI on input hot paths.
+  WeaselServiceState m_service_state = WeaselServiceState::Stopped;
   weasel::UIStyle m_base_style;
   std::function<void(bool)> _UpdateUICallback;
 
