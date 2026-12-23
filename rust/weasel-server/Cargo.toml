@@ -12,10 +12,11 @@ weasel-ipc = { path = "../weasel-ipc" }
 
 [target."cfg(windows)".dependencies]
 weasel-engine = { path = "../weasel-engine", optional = true }
-windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"], optional = true }
+weasel-platform = { path = "../weasel-platform", optional = true }
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation"], optional = true }
 
 [features]
-native-host = ["weasel-ipc/native-server", "weasel-ipc/native-client", "dep:windows-sys"]
+native-host = ["dep:weasel-platform", "weasel-ipc/native-server", "weasel-ipc/native-client", "dep:windows-sys"]
 native-engine = ["native-host", "dep:weasel-engine"]
 
 [lints]

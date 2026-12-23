@@ -29,9 +29,8 @@ pub(super) enum SetupCommand {
     PortableStop,
 }
 
-#[allow(unsafe_code, reason = "native TSF setup and UAC ABI")]
-mod ffi;
 pub(super) use ffi::is_admin;
+use weasel_platform::setup as ffi;
 
 impl ProfileLanguage {
     const fn native_name(self) -> &'static str {

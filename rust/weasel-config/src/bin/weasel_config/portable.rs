@@ -2,11 +2,10 @@
 //! deployment and the server remain in the same desktop user's session.
 
 use std::{
-    fs, io,
-    os::windows::{ffi::OsStringExt, process::CommandExt},
+    fs,
+    os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::Command,
-    ptr::null_mut,
 };
 
 use weasel_config::{
@@ -14,60 +13,17 @@ use weasel_config::{
     language_profile::{self, ProfileOperation},
     preferences,
 };
-use windows_sys::{
-    Win32::{
-        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS},
-        Globalization::GetUserDefaultUILanguage,
-        System::{
-            Registry::{
-                HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6432KEY, RRF_SUBKEY_WOW6464KEY,
-                RegGetValueW,
-            },
-            SystemInformation::{IMAGE_FILE_MACHINE_AMD64, OSVERSIONINFOW},
-            Threading::{CREATE_NO_WINDOW, GetCurrentProcess, IsWow64Process2},
-        },
-    },
-    w,
+use weasel_platform::{
+    registry::{RegistryView, registered_root},
+    setup, system,
 };
+use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 use super::{
     Result,
     profile::ProfileLanguage,
     setup::{SetupCommand, is_admin},
 };
-
-#[allow(unsafe_code, reason = "native registry lookup")]
-fn registered_root(view: u32) -> io::Result<Option<PathBuf>> {
-    let mut units = [0u16; 32768];
-    let mut bytes = u32::try_from(std::mem::size_of_val(&units)).expect("registry buffer size");
-    // SAFETY: key/value names are terminated literals; the buffer and size
-    // remain writable throughout this read-only registry query.
-    let status = unsafe {
-        RegGetValueW(
-            HKEY_LOCAL_MACHINE,
-            w!(r"Software\Rime\Weasel"),
-            w!("WeaselRoot"),
-            RRF_RT_REG_SZ | view,
-            null_mut(),
-            units.as_mut_ptr().cast(),
-            &mut bytes,
-        )
-    };
-    match status {
-        ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => Ok(None),
-        ERROR_SUCCESS => {
-            let len = units
-                .iter()
-                .position(|&unit| unit == 0)
-                .unwrap_or(units.len());
-            if len == 0 {
-                return Err(io::Error::other("registered Weasel root is empty"));
-            }
-            Ok(Some(std::ffi::OsString::from_wide(&units[..len]).into()))
-        }
-        error => Err(io::Error::from_raw_os_error(error.cast_signed())),
-    }
-}
 
 fn same_directory(left: &Path, right: &Path) -> bool {
     // Canonicalize the existing directories so aliases and trailing
@@ -89,8 +45,8 @@ fn check_root(root: &Path, registered: Option<&Path>, uninstall: bool) -> Result
 
 fn check_registration(root: &Path, uninstall: bool) -> Result<bool> {
     let roots = [
-        registered_root(RRF_SUBKEY_WOW6432KEY)?,
-        registered_root(RRF_SUBKEY_WOW6464KEY)?,
+        registered_root(RegistryView::X86)?,
+        registered_root(RegistryView::X64)?,
     ];
     for path in roots.iter().flatten() {
         check_root(root, Some(path), uninstall)?;
@@ -102,46 +58,11 @@ fn check_registration(root: &Path, uninstall: bool) -> Result<bool> {
     Ok(registered)
 }
 
-#[link(name = "ntdll")]
-#[allow(unsafe_code, reason = "RtlGetVersion native declaration")]
-unsafe extern "system" {
-    fn RtlGetVersion(version: *mut OSVERSIONINFOW) -> i32;
-}
-
-#[allow(unsafe_code, reason = "Win32 OS and architecture queries")]
 fn check_platform() -> Result<()> {
-    let mut process_machine = 0;
-    let mut native_machine = 0;
-    // SAFETY: the pseudo-handle is always valid and both outputs are writable.
-    if unsafe {
-        IsWow64Process2(
-            GetCurrentProcess(),
-            &mut process_machine,
-            &mut native_machine,
-        )
-    } == 0
-    {
-        return Err(io::Error::last_os_error().into());
-    }
-    if !cfg!(target_arch = "x86_64") || native_machine != IMAGE_FILE_MACHINE_AMD64 {
+    if !system::native_x64()? {
         return Err("the portable distribution requires native x64 Windows".into());
     }
-    let mut version = OSVERSIONINFOW {
-        dwOSVersionInfoSize: u32::try_from(std::mem::size_of::<OSVERSIONINFOW>())
-            .expect("version structure size"),
-        ..Default::default()
-    };
-    // SAFETY: the structure is initialized with its size; unlike GetVersionEx,
-    // RtlGetVersion reports the actual OS rather than manifest compatibility.
-    if unsafe { RtlGetVersion(&mut version) } < 0 {
-        return Err("could not determine Windows version".into());
-    }
-    if (
-        version.dwMajorVersion,
-        version.dwMinorVersion,
-        version.dwBuildNumber,
-    ) < (10, 0, 18362)
-    {
+    if system::version()? < (10, 0, 18362) {
         return Err("the portable distribution requires Windows 10 version 1903 or later".into());
     }
     Ok(())
@@ -151,12 +72,6 @@ fn check_platform() -> Result<()> {
 enum ServerToken {
     Current,
     Desktop,
-}
-
-#[allow(unsafe_code, reason = "portable native desktop token and launch ABI")]
-unsafe extern "C" {
-    fn weasel_portable_desktop_state() -> i32;
-    fn weasel_portable_start_server(root: *const u16) -> i32;
 }
 
 fn select_server_token(admin: i32, desktop: i32) -> Result<ServerToken> {
@@ -169,10 +84,8 @@ fn select_server_token(admin: i32, desktop: i32) -> Result<ServerToken> {
     }
 }
 
-#[allow(unsafe_code, reason = "native desktop token query")]
 fn desktop_user_token() -> Result<ServerToken> {
-    // SAFETY: both native queries inspect tokens and retain no handles.
-    select_server_token(is_admin(), unsafe { weasel_portable_desktop_state() })
+    select_server_token(is_admin(), setup::desktop_state())
 }
 
 // The UAC child must also be checked; a credential prompt can start it as a
@@ -216,7 +129,6 @@ fn profile_from_tag(tag: &str) -> Option<ProfileLanguage> {
     }
 }
 
-#[allow(unsafe_code, reason = "Win32 UI language fallback")]
 fn detect_profile() -> Result<ProfileLanguage> {
     let listing = language_profile::execute(ProfileOperation::List)?;
     if let Some(profile) = listing
@@ -226,8 +138,7 @@ fn detect_profile() -> Result<ProfileLanguage> {
     {
         return Ok(profile);
     }
-    // SAFETY: this read-only Win32 function takes no pointers.
-    Ok(match unsafe { GetUserDefaultUILanguage() } {
+    Ok(match system::user_ui_language() {
         0x0404 => ProfileLanguage::Hant,
         0x0c04 => ProfileLanguage::Hongkong,
         0x1404 => ProfileLanguage::Macau,
@@ -242,14 +153,9 @@ fn server(root: &Path) -> Command {
     command
 }
 
-#[allow(unsafe_code, reason = "invoke desktop-user native launch adapter")]
 fn start_server(root: &Path, token: ServerToken) -> Result<()> {
     if token == ServerToken::Desktop {
-        use std::os::windows::ffi::OsStrExt;
-        let root: Vec<u16> = root.as_os_str().encode_wide().chain([0]).collect();
-        // SAFETY: the root is a terminated absolute path; the native function
-        // rechecks the desktop SID and asks Explorer to launch only the sibling server.
-        let hr = unsafe { weasel_portable_start_server(root.as_ptr()) };
+        let hr = setup::start_desktop_server(root);
         if hr < 0 {
             return Err(format!(
                 "desktop-user WeaselServer launch failed (HRESULT 0x{:08X})",

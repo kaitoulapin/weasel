@@ -5599,6 +5599,7 @@ dependencies = [
  "unicode-width",
  "weasel-core",
  "weasel-ipc",
+ "weasel-platform",
  "windows-sys 0.101.0",
  "winresource",
 ]
@@ -5614,6 +5615,8 @@ dependencies = [
  "rfd",
  "weasel-config",
  "weasel-core",
+ "weasel-ipc",
+ "weasel-platform",
  "windows 0.101.0",
  "windows-sys 0.101.0",
  "windows-version 0.101.0",
@@ -5642,6 +5645,7 @@ dependencies = [
 name = "weasel-ipc"
 version = "0.18.0"
 dependencies = [
+ "async-channel",
  "windows-sys 0.101.0",
 ]
 
@@ -5653,11 +5657,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "weasel-platform"
+version = "0.18.0"
+dependencies = [
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "weasel-server"
 version = "0.18.0"
 dependencies = [
  "weasel-engine",
  "weasel-ipc",
+ "weasel-platform",
  "windows-sys 0.101.0",
 ]
 

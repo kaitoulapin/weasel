@@ -4,6 +4,9 @@
 #[forbid(unsafe_code)]
 mod frame;
 
+#[cfg(all(windows, feature = "ui-activation"))]
+#[allow(unsafe_code, reason = "Win32 session-local activation pipe transport")]
+pub mod activation;
 #[cfg(all(windows, feature = "native-client"))]
 #[allow(
     unsafe_code,

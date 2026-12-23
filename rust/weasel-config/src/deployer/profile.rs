@@ -1,11 +1,6 @@
 use std::io;
 use std::path::{Path, PathBuf};
-use std::ptr::null_mut;
-
-use windows_sys::Win32::Foundation::ERROR_SUCCESS;
-use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
-use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
-use windows_sys::w;
+use weasel_platform::{registry::CurrentUserKey, system::user_ui_language};
 
 use super::Settings;
 pub use weasel_core::UiLanguage;
@@ -19,30 +14,11 @@ pub fn version() -> &'static str {
     option_env!("WEASEL_BUILD_VERSION").unwrap_or_else(distribution_version)
 }
 
-#[allow(unsafe_code, reason = "Win32 registry read of user data directory")]
 pub(crate) fn user_dir() -> io::Result<PathBuf> {
-    let mut units = [0u16; 260];
-    let mut bytes = 520;
-    // SAFETY: the registry names are terminated literals; the buffer and
-    // byte count refer to live storage. Only read the current user's value.
-    let status = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            w!(r"Software\Rime\Weasel"),
-            w!("RimeUserDir"),
-            RRF_RT_REG_SZ,
-            null_mut(),
-            units.as_mut_ptr().cast(),
-            &mut bytes,
-        )
-    };
-    if status == ERROR_SUCCESS && units[0] != 0 {
-        use std::os::windows::ffi::OsStringExt;
-        let len = units
-            .iter()
-            .position(|&unit| unit == 0)
-            .unwrap_or(units.len());
-        return Ok(std::ffi::OsString::from_wide(&units[..len]).into());
+    if let Ok(Some(path)) = CurrentUserKey::new(r"Software\Rime\Weasel")?.read_os("RimeUserDir")
+        && !path.is_empty()
+    {
+        return Ok(path.into());
     }
     Ok(PathBuf::from(
         std::env::var_os("APPDATA")
@@ -74,7 +50,6 @@ pub struct Profile {
 }
 
 impl Profile {
-    #[allow(unsafe_code, reason = "read Windows UI language")]
     pub fn installed() -> io::Result<Self> {
         let shared = program_dir()?.join("data");
         if !shared.is_dir() {
@@ -85,8 +60,7 @@ impl Profile {
         }
         let user = user_dir()?;
         let log = log_dir()?;
-        // SAFETY: this Win32 function takes no pointers.
-        let name = match unsafe { GetUserDefaultUILanguage() } {
+        let name = match user_ui_language() {
             0x0404 | 0x0804 | 0x0c04 | 0x1004 | 0x1404 => "小狼毫",
             _ => "Weasel",
         };

@@ -7,6 +7,18 @@ All Rust workspace members inherit the following from the workspace manifest:
 
 Use a scoped `#[allow(unsafe_code, reason = "...")]` only for a documented native boundary. Do not opt an entire application crate out of the workspace policy. Prefer a safe wrapper that validates input and owns resources; callers stay safe.
 
-The allowed boundaries are the C/C++ ABI modules in core, engine and server, the Windows named-pipe transport and ABI in IPC, server startup/wait adapters, the configuration tool's narrow Win32/registration adapters, and the GUI's single-instance and preview adapters. Native test fixtures may explicitly allow the Windows calls needed for isolated tests. Protocol framing and style parsing remain `forbid(unsafe_code)`.
+The allowed production boundaries are:
+
+- weasel-platform: Win32 COM, registry, system, shell, console and synchronization
+  adapters; imported setup and preview ABIs. Optional features keep the native archives
+  specific to their consumers. Application APIs accept owned or borrowed Rust values.
+- weasel-ipc: native pipe transport, single-instance activation transport, and its C ABI.
+  Protocol framing remains forbidden from using unsafe code.
+- weasel-core, weasel-engine, weasel-server: exported C ABI modules that necessarily
+  refer to their own types. These cannot move to a lower-level crate without reversing
+  the dependency direction. Style parsing remains forbidden from using unsafe code.
+
+Native test fixtures may explicitly allow the Windows calls needed for isolated tests.
+Config and Config UI forbid unsafe code for production compilation; only the isolated test fixtures can opt out. All other application logic stays under the workspace deny rule.
 
 The policy covers workspace code, including tests and build scripts; dependencies outside the workspace retain their own lint and safety policies. `deny` is intentional rather than `forbid`: a deliberate, reviewed boundary can override it without relaxing checks elsewhere.

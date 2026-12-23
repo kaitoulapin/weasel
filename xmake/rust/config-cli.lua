@@ -34,7 +34,9 @@ rule("weasel.config-cli")
       "--target", triple, "--target-dir", cargo_dir, "--profile", profile,
       "--features", "deploy-cli", "--bin", "weasel-config"
     }
-    if testing then table.insert(args, "--lib") end
+    if testing then
+      table.join2(args, {"--lib", "-p", "weasel-config", "-p", "weasel-platform"})
+    end
     os.execv(cargo.program, args, {envs = table.join(buildtarget:toolchain("msvc"):runenvs(), {
       CARGO_ENCODED_RUSTFLAGS = "-Ctarget-feature=+crt-static",
       LIBRIME_SYS_SDK_DIR = sdk:installdir(),

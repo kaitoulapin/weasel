@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), forbid(unsafe_code))]
+
 #[cfg(all(windows, feature = "config-api"))]
 mod deployer;
 

@@ -7,7 +7,6 @@ use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 
-use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 const WEASEL_ID: &str =
@@ -75,20 +74,8 @@ pub enum ProfileOperation {
     Migrate { dry_run: bool },
 }
 
-#[allow(unsafe_code, reason = "resolve trusted Windows system directory")]
 fn system_powershell() -> io::Result<PathBuf> {
-    let mut path = [0u16; 260];
-    // SAFETY: path is writable for the supplied number of UTF-16 code units.
-    let count = unsafe { GetSystemDirectoryW(path.as_mut_ptr(), 260) } as usize;
-    if count == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    if count >= path.len() {
-        return Err(io::Error::other("Windows system directory is too long"));
-    }
-    use std::os::windows::ffi::OsStringExt;
-    Ok(PathBuf::from(std::ffi::OsString::from_wide(&path[..count]))
-        .join(r"WindowsPowerShell\v1.0\powershell.exe"))
+    Ok(weasel_platform::system::system_directory()?.join(r"WindowsPowerShell\v1.0\powershell.exe"))
 }
 
 /// The adapter invokes the documented cmdlets in the current user's session.

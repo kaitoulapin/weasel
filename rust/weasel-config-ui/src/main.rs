@@ -1,4 +1,5 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
+#![cfg_attr(not(test), forbid(unsafe_code))]
 
 #[cfg(windows)]
 mod appearance;
@@ -7,10 +8,6 @@ mod color_picker;
 #[cfg(windows)]
 mod dropdown;
 #[cfg(windows)]
-#[allow(
-    unsafe_code,
-    reason = "Win32 single-instance pipe and foreground activation"
-)]
 mod instance;
 #[cfg(windows)]
 mod localization;
@@ -22,10 +19,6 @@ mod toggle;
 mod view;
 
 #[cfg(windows)]
-#[allow(
-    unsafe_code,
-    reason = "native candidate preview and desktop color picker ABI"
-)]
 mod preview;
 #[cfg(windows)]
 mod theme_editor;

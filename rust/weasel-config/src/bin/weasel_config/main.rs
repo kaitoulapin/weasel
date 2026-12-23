@@ -1,4 +1,5 @@
 #![windows_subsystem = "console"]
+#![forbid(unsafe_code)]
 
 mod dictionary;
 mod folders;
