@@ -10,9 +10,14 @@ struct profile {
   const wchar_t* name;
 };
 
+inline constexpr LANGID hans_language =
+    MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED);
+inline constexpr LANGID hant_language =
+    MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL);
+
 inline constexpr std::array profiles{
-    profile{0x0804, L"hans"},      profile{0x0404, L"hant"},
-    profile{0x0c04, L"hongkong"},  profile{0x1404, L"macau"},
+    profile{hans_language, L"hans"}, profile{hant_language, L"hant"},
+    profile{0x0c04, L"hongkong"},    profile{0x1404, L"macau"},
     profile{0x1004, L"singapore"},
 };
 

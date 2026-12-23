@@ -7,15 +7,19 @@
 #include <wil/com.h>
 #include <wil/resource.h>
 
-#include <WeaselConstants.h>
-
 import std;
 
 namespace {
 namespace fs = std::filesystem;
-constexpr wchar_t wer_key[] =
+constexpr auto weasel_registry_key = L"Software\\Rime\\Weasel";
+constexpr auto rime_registry_key = L"Software\\Rime";
+constexpr auto wer_key =
     L"SOFTWARE\\Microsoft\\Windows\\Windows Error "
     L"Reporting\\LocalDumps\\WeaselServer.exe";
+constexpr std::size_t max_module_path = 32768;
+constexpr int max_retirement_slots = 10;
+constexpr DWORD max_crash_dumps = 10;
+constexpr std::size_t profile_buffer_size = 32;
 constexpr GUID text_service = {0xa3f4cded,
                                0xb1e9,
                                0x41ee,
@@ -28,17 +32,19 @@ constexpr GUID profile_id = {0x3d02cab6,
 using weasel::setup::profile_name;
 
 int error(const wchar_t* operation, DWORD code) {
-  std::fwprintf(stderr, L"%ls failed (Windows error %lu)\n", operation, code);
+  std::fputws(
+      std::format(L"{} failed (Windows error {})\n", operation, code).c_str(),
+      stderr);
   return 1;
 }
 
 fs::path module_path() {
-  std::array<wchar_t, 32768> path{};
+  std::array<wchar_t, max_module_path> path{};
   const auto length =
       GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
   if (!length || length >= path.size())
     throw std::runtime_error("Cannot determine executable path");
-  return fs::path(path.data(), path.data() + length);
+  return fs::path(std::wstring_view(path.data(), length));
 }
 
 fs::path system_directory(UINT(WINAPI* query)(LPWSTR, UINT)) {
@@ -46,7 +52,7 @@ fs::path system_directory(UINT(WINAPI* query)(LPWSTR, UINT)) {
   const auto length = query(path.data(), static_cast<UINT>(path.size()));
   if (!length || length >= path.size())
     throw std::runtime_error("Cannot determine Windows system directory");
-  return fs::path(path.data(), path.data() + length);
+  return fs::path(std::wstring_view(path.data(), length));
 }
 
 struct system_target {
@@ -72,12 +78,15 @@ std::vector<system_target> system_targets() {
       sizeof(void*) == 4 ? windows / L"Sysnative" : canonical;
   std::vector<system_target> targets = {{x86, x86, L""}};
   if (native_machine == IMAGE_FILE_MACHINE_ARM64) {
-    using guest_supported = HRESULT(WINAPI*)(USHORT, BOOL*);
-    using guest_directory = UINT(WINAPI*)(LPWSTR, UINT, WORD);
+    using guest_supported = decltype(&::IsWow64GuestMachineSupported);
+    using guest_directory = decltype(&::GetSystemWow64Directory2W);
+    // Optional Windows exports require a typed FARPROC conversion.
+    // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast)
     const auto supported = reinterpret_cast<guest_supported>(GetProcAddress(
         GetModuleHandleW(L"kernel32.dll"), "IsWow64GuestMachineSupported"));
     const auto directory = reinterpret_cast<guest_directory>(GetProcAddress(
         GetModuleHandleW(L"kernelbase.dll"), "GetSystemWow64Directory2W"));
+    // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
     BOOL arm32 = FALSE;
     std::array<wchar_t, MAX_PATH> path{};
     if (supported && directory &&
@@ -85,7 +94,7 @@ std::vector<system_target> system_targets() {
       const auto length = directory(path.data(), static_cast<UINT>(path.size()),
                                     IMAGE_FILE_MACHINE_ARMNT);
       if (length > 0 && length < path.size()) {
-        const fs::path arm_path(path.data(), path.data() + length);
+        const fs::path arm_path(std::wstring_view(path.data(), length));
         targets.push_back({arm_path, arm_path, L"ARM"});
       }
     }
@@ -102,7 +111,7 @@ bool retire_file(const fs::path& file, const fs::path& canonical) {
   if (DeleteFileW(file.c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND ||
       GetLastError() == ERROR_PATH_NOT_FOUND)
     return true;
-  for (int i = 0; i < 10; ++i) {
+  for (int i = 0; i < max_retirement_slots; ++i) {
     const auto old = file.wstring() + L".old." + std::to_wstring(i);
     if (MoveFileExW(file.c_str(), old.c_str(), MOVEFILE_REPLACE_EXISTING)) {
       const auto pending = canonical.wstring() + L".old." + std::to_wstring(i);
@@ -189,9 +198,12 @@ LSTATUS set_value(HKEY root,
                       handle.put(), nullptr);
   if (result != ERROR_SUCCESS)
     return result;
+  // The Win32 registry API consumes the exact object representation as BYTEs.
+  // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast)
   return RegSetValueExW(handle.get(), name, 0, type,
                         reinterpret_cast<const BYTE*>(value.data()),
                         static_cast<DWORD>(value.size()));
+  // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
 }
 
 LSTATUS set_string(HKEY root,
@@ -246,17 +258,18 @@ int install(LANGID language) {
   enable_profile(language, true);
   // The original installer was x86, so both TSF architectures expect the
   // installation metadata in the 32-bit view. WER uses the native view.
-  auto status = set_string(HKEY_LOCAL_MACHINE, WEASEL_REG_KEY, L"WeaselRoot",
-                           directory.wstring(), KEY_WOW64_32KEY);
+  auto status = set_string(HKEY_LOCAL_MACHINE, weasel_registry_key,
+                           L"WeaselRoot", directory.wstring(), KEY_WOW64_32KEY);
   if (status == ERROR_SUCCESS)
-    status = set_string(HKEY_LOCAL_MACHINE, WEASEL_REG_KEY, L"ServerExecutable",
-                        L"WeaselServer.exe", KEY_WOW64_32KEY);
+    status =
+        set_string(HKEY_LOCAL_MACHINE, weasel_registry_key, L"ServerExecutable",
+                   L"WeaselServer.exe", KEY_WOW64_32KEY);
   if (status == ERROR_SUCCESS)
-    status = set_string(HKEY_CURRENT_USER, WEASEL_REG_KEY, L"Profile",
+    status = set_string(HKEY_CURRENT_USER, weasel_registry_key, L"Profile",
                         profile_name(language));
   if (status == ERROR_SUCCESS)
-    status = set_dword(HKEY_CURRENT_USER, WEASEL_REG_KEY, L"Hant",
-                       language == 0x0404);
+    status = set_dword(HKEY_CURRENT_USER, weasel_registry_key, L"Hant",
+                       language == weasel::setup::hant_language);
   if (status != ERROR_SUCCESS)
     return error(L"Write setup metadata", status);
 
@@ -272,7 +285,8 @@ int install(LANGID language) {
   set_dword(HKEY_LOCAL_MACHINE, wer_key, L"DumpType", 0, KEY_WOW64_64KEY);
   set_dword(HKEY_LOCAL_MACHINE, wer_key, L"CustomDumpFlags", 0,
             KEY_WOW64_64KEY);
-  set_dword(HKEY_LOCAL_MACHINE, wer_key, L"DumpCount", 10, KEY_WOW64_64KEY);
+  set_dword(HKEY_LOCAL_MACHINE, wer_key, L"DumpCount", max_crash_dumps,
+            KEY_WOW64_64KEY);
   return 0;
 }
 
@@ -302,8 +316,8 @@ int uninstall(LANGID language, bool clean_legacy) {
                      target.canonical_directory / L"weasel.ime"))
       result |= error(L"Remove legacy IMM", GetLastError());
   }
-  RegDeleteKeyExW(HKEY_LOCAL_MACHINE, WEASEL_REG_KEY, KEY_WOW64_32KEY, 0);
-  RegDeleteKeyExW(HKEY_LOCAL_MACHINE, RIME_REG_KEY, KEY_WOW64_32KEY, 0);
+  RegDeleteKeyExW(HKEY_LOCAL_MACHINE, weasel_registry_key, KEY_WOW64_32KEY, 0);
+  RegDeleteKeyExW(HKEY_LOCAL_MACHINE, rime_registry_key, KEY_WOW64_32KEY, 0);
   RegDeleteKeyExW(HKEY_LOCAL_MACHINE, wer_key, KEY_WOW64_64KEY, 0);
   return result;
 }
@@ -358,7 +372,9 @@ extern "C" int weasel_setup_register(unsigned short language,
     return installing ? install(language)
                       : uninstall(language, clean_legacy != 0);
   } catch (const std::exception& exception) {
-    std::fprintf(stderr, "Native TSF setup: %s\n", exception.what());
+    std::fputs("Native TSF setup: ", stderr);
+    std::fputs(exception.what(), stderr);
+    std::fputc('\n', stderr);
     return 1;
   } catch (...) {
     return 1;
@@ -366,17 +382,18 @@ extern "C" int weasel_setup_register(unsigned short language,
 }
 
 extern "C" unsigned short weasel_setup_saved_language() noexcept {
-  std::array<wchar_t, 32> profile{};
+  std::array<wchar_t, profile_buffer_size> profile{};
   DWORD size = sizeof(profile);
-  if (RegGetValueW(HKEY_CURRENT_USER, WEASEL_REG_KEY, L"Profile", RRF_RT_REG_SZ,
-                   nullptr, profile.data(), &size) == ERROR_SUCCESS) {
+  if (RegGetValueW(HKEY_CURRENT_USER, weasel_registry_key, L"Profile",
+                   RRF_RT_REG_SZ, nullptr, profile.data(),
+                   &size) == ERROR_SUCCESS) {
     for (const auto& entry : weasel::setup::profiles)
       if (std::wstring_view(profile.data()) == entry.name)
         return entry.language;
   }
   DWORD hant = 0;
   size = sizeof(hant);
-  RegGetValueW(HKEY_CURRENT_USER, WEASEL_REG_KEY, L"Hant", RRF_RT_REG_DWORD,
-               nullptr, &hant, &size);
-  return hant ? 0x0404 : 0x0804;
+  RegGetValueW(HKEY_CURRENT_USER, weasel_registry_key, L"Hant",
+               RRF_RT_REG_DWORD, nullptr, &hant, &size);
+  return hant ? weasel::setup::hant_language : weasel::setup::hans_language;
 }

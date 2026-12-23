@@ -121,11 +121,14 @@ extern "C" HRESULT weasel_portable_start_server(const wchar_t* root) noexcept {
     if (!file || !directory)
       return E_OUTOFMEMORY;
     VARIANT workdir{};
+    VARIANT show{};
+    // COM VARIANT is an ABI-defined discriminated union; the tag is set first.
+    // NOLINTBEGIN(cppcoreguidelines-pro-type-union-access)
     workdir.vt = VT_BSTR;
     workdir.bstrVal = directory.get();
-    VARIANT show{};
     show.vt = VT_I4;
     show.lVal = SW_SHOWNORMAL;
+    // NOLINTEND(cppcoreguidelines-pro-type-union-access)
     // The borrowed BSTRs remain alive for the whole COM call.
     return dispatch->ShellExecute(file.get(), empty, workdir, empty, show);
   } catch (...) {
