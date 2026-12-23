@@ -53,7 +53,7 @@ fn link_native_setup() {
         .expect("build weasel-config through Xmake to provide the native setup archive");
     println!("cargo:rerun-if-changed={archive}");
     println!("cargo:rustc-link-arg-bin=weasel-config={archive}");
-    for lib in ["shell32", "advapi32", "ole32", "uuid", "user32"] {
+    for lib in ["shell32", "advapi32", "ole32", "oleaut32", "uuid", "user32"] {
         println!("cargo:rustc-link-arg-bin=weasel-config={lib}.lib");
     }
 }

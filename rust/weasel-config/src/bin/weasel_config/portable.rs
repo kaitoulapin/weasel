@@ -152,7 +152,7 @@ enum ServerToken {
 
 unsafe extern "C" {
     fn weasel_portable_desktop_state() -> i32;
-    fn weasel_portable_run_server(root: *const u16, stop: i32) -> u32;
+    fn weasel_portable_start_server(root: *const u16) -> i32;
 }
 
 fn select_server_token(admin: i32, desktop: i32) -> Result<ServerToken> {
@@ -197,8 +197,8 @@ pub(super) fn check(elevated: bool) -> Result<i32> {
 }
 
 pub(super) fn stop(elevated: bool) -> Result<i32> {
-    let (root, token) = root(elevated)?;
-    stop_server(&root, token)?;
+    let (root, _) = root(elevated)?;
+    stop_server(&root)?;
     Ok(0)
 }
 
@@ -238,20 +238,19 @@ fn server(root: &Path) -> Command {
     command
 }
 
-fn run_server(root: &Path, token: ServerToken, stop: bool) -> Result<()> {
+fn start_server(root: &Path, token: ServerToken) -> Result<()> {
     if token == ServerToken::Desktop {
         use std::os::windows::ffi::OsStrExt;
         let root: Vec<u16> = root.as_os_str().encode_wide().chain([0]).collect();
         // SAFETY: the root is a terminated absolute path; the native function
-        // rechecks the desktop SID and runs only the sibling WeaselServer.exe.
-        let code = unsafe { weasel_portable_run_server(root.as_ptr(), i32::from(stop)) };
-        if code != 0 {
-            return Err(format!("desktop-user WeaselServer operation failed ({code})").into());
-        }
-    } else if stop {
-        let status = server(root).arg("/quit").status()?;
-        if !status.success() {
-            return Err(format!("could not stop WeaselServer ({status})").into());
+        // rechecks the desktop SID and asks Explorer to launch only the sibling server.
+        let hr = unsafe { weasel_portable_start_server(root.as_ptr()) };
+        if hr < 0 {
+            return Err(format!(
+                "desktop-user WeaselServer launch failed (HRESULT 0x{:08X})",
+                hr.cast_unsigned()
+            )
+            .into());
         }
     } else {
         server(root).spawn()?;
@@ -259,8 +258,13 @@ fn run_server(root: &Path, token: ServerToken, stop: bool) -> Result<()> {
     Ok(())
 }
 
-fn stop_server(root: &Path, token: ServerToken) -> Result<()> {
-    run_server(root, token, true)?;
+fn stop_server(root: &Path) -> Result<()> {
+    // /quit only sends a shutdown message to this user's named pipe and exits.
+    // It never starts the persistent server and does not need a lower token.
+    let status = server(root).arg("/quit").status()?;
+    if !status.success() {
+        return Err(format!("could not stop WeaselServer ({status})").into());
+    }
     // Match the normal installer: the quit request is asynchronous.
     std::thread::sleep(std::time::Duration::from_millis(500));
     Ok(())
@@ -296,22 +300,22 @@ pub(super) fn install(language: Option<ProfileLanguage>, elevated: bool) -> Resu
     }
     fs::create_dir_all(&data)?;
     if registered {
-        stop_server(&root, token)?;
+        stop_server(&root)?;
     }
     SetupCommand::Install { language }.execute(false, true)?;
     preferences::set_user_dir(&data)?;
     preferences::set_automatic_update_checks(false)?;
     Config.deploy()?;
-    run_server(&root, token, false)?;
+    start_server(&root, token)?;
     println!("Weasel registered. User data: {}", data.display());
     Ok(0)
 }
 
 pub(super) fn uninstall(elevated: bool) -> Result<i32> {
-    let (root, token) = root(elevated)?;
+    let (root, _) = root(elevated)?;
     check_registration(&root, true)?;
     let data = root.join("userdata");
-    stop_server(&root, token)?;
+    stop_server(&root)?;
     SetupCommand::Uninstall.execute(false, true)?;
     // Do not reset an alternative data directory that the user configured
     // after installation, and never delete any files in either location.
@@ -346,6 +350,23 @@ mod tests {
         for (admin, desktop) in [(0, -2), (1, -2), (1, -3), (1, -1), (0, -1), (-1, 0)] {
             assert!(select_server_token(admin, desktop).is_err());
         }
+    }
+
+    #[test]
+    #[ignore = "requires an interactive Explorer and an isolated dummy server"]
+    fn desktop_broker_launches_test_server() {
+        let root = PathBuf::from(std::env::var_os("WEASEL_TEST_SERVER_ROOT").unwrap());
+        assert!(root.join("WeaselServer.exe").is_file());
+        let marker = root.join("server-called.txt");
+        assert!(!marker.exists());
+        start_server(&root, ServerToken::Desktop).unwrap();
+        for _ in 0..100 {
+            if marker.is_file() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("Explorer did not launch the isolated test server");
     }
 
     #[test]

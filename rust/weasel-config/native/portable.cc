@@ -1,4 +1,9 @@
 #include <windows.h>
+#include <exdisp.h>
+#include <shlobj.h>
+#include <shldisp.h>
+#include <oleauto.h>
+#include <wil/com.h>
 #include <wil/resource.h>
 #include <filesystem>
 #include <string>
@@ -64,44 +69,64 @@ extern "C" int weasel_portable_desktop_state() noexcept {
   }
 }
 
-// Run only the fixed sibling server executable, using the current desktop's
-// ordinary token. Never run with another account or fall back to elevation.
-extern "C" DWORD weasel_portable_run_server(const wchar_t* root,
-                                            int stop) noexcept {
+// Ask the actual desktop Explorer to launch the fixed sibling executable.
+// Unlike copying a process token, this uses the supported shell broker and
+// needs no access to the shell's token beyond the read-only identity check.
+extern "C" HRESULT weasel_portable_start_server(const wchar_t* root) noexcept {
   try {
-    const auto shell = desktop_token(TOKEN_QUERY | TOKEN_DUPLICATE);
-    if (!shell)
-      return ERROR_ACCESS_DENIED;
-    if (desktop_state(shell.get()) != 0)
-      return ERROR_ACCESS_DENIED;
-    wil::unique_handle token;
-    if (!DuplicateTokenEx(
-            shell.get(), TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY,
-            nullptr, SecurityImpersonation, TokenPrimary, token.put()))
-      return GetLastError();
+    const auto shell = desktop_token(TOKEN_QUERY);
+    if (!shell || desktop_state(shell.get()) != 0)
+      return E_ACCESSDENIED;
+
+    const HRESULT initialized =
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (FAILED(initialized))
+      return initialized;
+    wil::unique_couninitialize_call apartment;
+
+    wil::com_ptr_nothrow<IShellWindows> windows;
+    RETURN_IF_FAILED(CoCreateInstance(CLSID_ShellWindows, nullptr,
+                                      CLSCTX_LOCAL_SERVER,
+                                      IID_PPV_ARGS(windows.put())));
+    VARIANT empty{};
+    LONG hwnd = 0;
+    wil::com_ptr_nothrow<IDispatch> desktop;
+    RETURN_IF_FAILED(windows->FindWindowSW(&empty, &empty, SWC_DESKTOP, &hwnd,
+                                           SWFO_NEEDDISPATCH, desktop.put()));
+    if (!desktop)
+      return E_FAIL;
+
+    wil::com_ptr_nothrow<IServiceProvider> provider;
+    RETURN_IF_FAILED(desktop->QueryInterface(IID_PPV_ARGS(provider.put())));
+    wil::com_ptr_nothrow<IShellBrowser> browser;
+    RETURN_IF_FAILED(provider->QueryService(SID_STopLevelBrowser,
+                                            IID_PPV_ARGS(browser.put())));
+    wil::com_ptr_nothrow<IShellView> view;
+    RETURN_IF_FAILED(browser->QueryActiveShellView(view.put()));
+    wil::com_ptr_nothrow<IDispatch> background;
+    RETURN_IF_FAILED(
+        view->GetItemObject(SVGIO_BACKGROUND, IID_PPV_ARGS(background.put())));
+    wil::com_ptr_nothrow<IShellFolderViewDual> folder;
+    RETURN_IF_FAILED(background->QueryInterface(IID_PPV_ARGS(folder.put())));
+    wil::com_ptr_nothrow<IDispatch> application;
+    RETURN_IF_FAILED(folder->get_Application(application.put()));
+    wil::com_ptr_nothrow<IShellDispatch2> dispatch;
+    RETURN_IF_FAILED(application->QueryInterface(IID_PPV_ARGS(dispatch.put())));
 
     const auto executable = std::filesystem::path(root) / L"WeaselServer.exe";
-    std::wstring command = L"\"" + executable.wstring() + L"\"";
-    if (stop)
-      command += L" /quit";
-    STARTUPINFOW startup{};
-    startup.cb = sizeof(startup);
-    PROCESS_INFORMATION process{};
-    if (!CreateProcessWithTokenW(token.get(), 0, executable.c_str(),
-                                 command.data(), CREATE_NO_WINDOW, nullptr,
-                                 root, &startup, &process))
-      return GetLastError();
-    wil::unique_handle thread{process.hThread};
-    wil::unique_handle child{process.hProcess};
-    if (!stop)
-      return ERROR_SUCCESS;
-    if (WaitForSingleObject(child.get(), INFINITE) != WAIT_OBJECT_0)
-      return GetLastError();
-    DWORD code = 1;
-    if (!GetExitCodeProcess(child.get(), &code))
-      return GetLastError();
-    return code;
+    wil::unique_bstr file{SysAllocString(executable.c_str())};
+    wil::unique_bstr directory{SysAllocString(root)};
+    if (!file || !directory)
+      return E_OUTOFMEMORY;
+    VARIANT workdir{};
+    workdir.vt = VT_BSTR;
+    workdir.bstrVal = directory.get();
+    VARIANT show{};
+    show.vt = VT_I4;
+    show.lVal = SW_SHOWNORMAL;
+    // The borrowed BSTRs remain alive for the whole COM call.
+    return dispatch->ShellExecute(file.get(), empty, workdir, empty, show);
   } catch (...) {
-    return ERROR_GEN_FAILURE;
+    return E_FAIL;
   }
 }
