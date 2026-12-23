@@ -8,6 +8,8 @@ export namespace weasel {
 // Enumerators follow C++ naming conventions; their manifest order is the
 // stable numeric index used by the Rust UTF-16 catalog.
 enum class native_message : std::uint32_t {
+// The X-macro keeps a single ordered catalog shared with Rust.
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
 #define NATIVE_MESSAGE(name, id) name,
 #include "../rust/weasel-core/native-messages.inc"
 #undef NATIVE_MESSAGE
