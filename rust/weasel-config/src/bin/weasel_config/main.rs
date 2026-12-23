@@ -96,6 +96,8 @@ enum Action {
     Setup {
         #[arg(long, hide = true)]
         elevated: bool,
+        #[arg(long, hide = true)]
+        portable_context: bool,
         #[command(subcommand)]
         command: SetupCommand,
     },
@@ -125,7 +127,11 @@ fn execute(action: Action) -> Result<i32> {
     // These commands own their process/IPC lifecycle and may return native
     // exit codes. Keep them outside the ordinary stdout formatting path.
     let action = match action {
-        Action::Setup { command, elevated } => return command.execute(elevated),
+        Action::Setup {
+            command,
+            elevated,
+            portable_context,
+        } => return command.execute(elevated, portable_context),
         Action::Profile { command } => return command.execute(),
         Action::Maintenance { command } => return command.execute(),
         action => action,

@@ -21,10 +21,16 @@ pub(super) enum SetupCommand {
     },
     /// Unregister this extracted copy, retaining its user data.
     PortableUninstall,
+    /// Read-only preflight for the relocation scripts.
+    #[command(hide = true)]
+    PortableCheck,
+    /// Stop the portable server using the desktop user token.
+    #[command(hide = true)]
+    PortableStop,
 }
 
 unsafe extern "C" {
-    fn weasel_setup_is_admin() -> i32;
+    pub(super) fn weasel_setup_is_admin() -> i32;
     fn weasel_setup_elevate(arguments: *const u16) -> i32;
     fn weasel_setup_register(language: u16, installing: i32, clean_legacy: i32) -> i32;
     fn weasel_setup_saved_language() -> u16;
@@ -62,37 +68,40 @@ impl ProfileLanguage {
     }
 }
 
-/// Keep portable deployment and server startup in an ordinary user process.
-pub(super) fn require_ordinary_user() -> Result<()> {
-    // SAFETY: the native function checks token membership without retaining handles.
-    match unsafe { weasel_setup_is_admin() } {
-        0 => Ok(()),
-        1 => Err("run the portable script without administrator rights; setup requests elevation when needed".into()),
-        _ => Err("could not determine the current token".into()),
-    }
-}
-
 impl SetupCommand {
-    fn elevated_arguments(&self) -> String {
+    fn elevated_arguments(&self, portable_context: bool) -> String {
+        let options = if portable_context {
+            "--elevated --portable-context"
+        } else {
+            "--elevated"
+        };
         match self {
             Self::Install { language } => {
                 format!(
-                    "setup --elevated install --language {}",
+                    "setup {options} install --language {}",
                     language.native_name()
                 )
             }
-            Self::Uninstall => "setup --elevated uninstall".into(),
-            Self::PortableInstall { .. } | Self::PortableUninstall => {
+            Self::Uninstall => format!("setup {options} uninstall"),
+            Self::PortableInstall { .. }
+            | Self::PortableUninstall
+            | Self::PortableCheck
+            | Self::PortableStop => {
                 unreachable!("portable orchestration stays in the original user process")
             }
         }
     }
 
-    pub(super) fn execute(&self, elevated: bool) -> Result<i32> {
+    pub(super) fn execute(&self, elevated: bool, portable_context: bool) -> Result<i32> {
         match self {
             Self::PortableInstall { language } => return portable::install(*language, elevated),
             Self::PortableUninstall => return portable::uninstall(elevated),
+            Self::PortableCheck => return portable::check(elevated),
+            Self::PortableStop => return portable::stop(elevated),
             _ => {}
+        }
+        if portable_context {
+            portable::verify_setup_user()?;
         }
         if let Self::Install { language } = self {
             language_profile::validate_setup_profile((*language).into())?;
@@ -102,7 +111,7 @@ impl SetupCommand {
             1 => {}
             0 if !elevated => {
                 let arguments: Vec<u16> = self
-                    .elevated_arguments()
+                    .elevated_arguments(portable_context)
                     .encode_utf16()
                     .chain([0])
                     .collect();
@@ -143,7 +152,10 @@ impl SetupCommand {
                 cleanup?;
                 code
             }
-            Self::PortableInstall { .. } | Self::PortableUninstall => {
+            Self::PortableInstall { .. }
+            | Self::PortableUninstall
+            | Self::PortableCheck
+            | Self::PortableStop => {
                 unreachable!("portable commands are dispatched above")
             }
         };
@@ -175,12 +187,13 @@ mod tests {
             let Action::Setup {
                 command,
                 elevated: false,
+                portable_context: false,
             } = cli.command
             else {
                 panic!("expected normal setup");
             };
             assert_eq!(
-                command.elevated_arguments(),
+                command.elevated_arguments(false),
                 format!("setup --elevated install --language {name}")
             );
             assert!(
@@ -194,7 +207,28 @@ mod tests {
             cli.command,
             Action::Setup {
                 command: SetupCommand::Uninstall,
-                elevated: true
+                elevated: true,
+                portable_context: false,
+            }
+        ));
+        assert_eq!(
+            SetupCommand::Uninstall.elevated_arguments(true),
+            "setup --elevated --portable-context uninstall"
+        );
+        let cli = Cli::try_parse_from([
+            "weasel-config",
+            "setup",
+            "--elevated",
+            "--portable-context",
+            "uninstall",
+        ])
+        .unwrap();
+        assert!(matches!(
+            cli.command,
+            Action::Setup {
+                command: SetupCommand::Uninstall,
+                elevated: true,
+                portable_context: true
             }
         ));
         assert!(Cli::try_parse_from(["weasel-config", "setup", "install"]).is_err());

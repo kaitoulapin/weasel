@@ -1,5 +1,5 @@
-//! Lifecycle of an extracted distribution. Only native TSF setup elevates;
-//! deployment and the server remain in the original user's session.
+//! Lifecycle of an extracted distribution. Native TSF setup requests elevation;
+//! deployment and the server remain in the same desktop user's session.
 
 use std::{
     fs, io,
@@ -33,7 +33,7 @@ use windows_sys::{
 use super::{
     Result,
     profile::ProfileLanguage,
-    setup::{SetupCommand, require_ordinary_user},
+    setup::{SetupCommand, weasel_setup_is_admin},
 };
 
 fn registered_root(view: u32) -> io::Result<Option<PathBuf>> {
@@ -144,17 +144,62 @@ fn check_platform() -> Result<()> {
     Ok(())
 }
 
-fn root(elevated: bool) -> Result<PathBuf> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ServerToken {
+    Current,
+    Desktop,
+}
+
+unsafe extern "C" {
+    fn weasel_portable_desktop_state() -> i32;
+    fn weasel_portable_run_server(root: *const u16, stop: i32) -> u32;
+}
+
+fn select_server_token(admin: i32, desktop: i32) -> Result<ServerToken> {
+    match (admin, desktop) {
+        (_, -2) => Err("run the portable script as the signed-in desktop user, not a different administrator account".into()),
+        (0, 0 | 1 | -3) | (1, 1) => Ok(ServerToken::Current),
+        (1, 0) => Ok(ServerToken::Desktop),
+        (1, -3) => Err("cannot verify the desktop user of this elevated process".into()),
+        _ => Err("could not determine the current desktop user's token".into()),
+    }
+}
+
+fn desktop_user_token() -> Result<ServerToken> {
+    // SAFETY: both native queries inspect tokens and retain no handles.
+    select_server_token(unsafe { weasel_setup_is_admin() }, unsafe {
+        weasel_portable_desktop_state()
+    })
+}
+
+// The UAC child must also be checked; a credential prompt can start it as a
+// different administrator. Reject before touching that account's preferences.
+pub(super) fn verify_setup_user() -> Result<()> {
+    desktop_user_token().map(|_| ())
+}
+
+fn root(elevated: bool) -> Result<(PathBuf, ServerToken)> {
     if elevated {
         return Err("run the portable script directly, not as an elevated setup child".into());
     }
-    require_ordinary_user()?;
+    let token = desktop_user_token()?;
     let root = std::env::current_exe()?
         .parent()
         .ok_or("missing executable directory")?
         .to_owned();
     check_platform()?;
-    Ok(root)
+    Ok((root, token))
+}
+
+pub(super) fn check(elevated: bool) -> Result<i32> {
+    root(elevated)?;
+    Ok(0)
+}
+
+pub(super) fn stop(elevated: bool) -> Result<i32> {
+    let (root, token) = root(elevated)?;
+    stop_server(&root, token)?;
+    Ok(0)
 }
 
 fn profile_from_tag(tag: &str) -> Option<ProfileLanguage> {
@@ -193,18 +238,36 @@ fn server(root: &Path) -> Command {
     command
 }
 
-fn stop_server(root: &Path) -> Result<()> {
-    let status = server(root).arg("/quit").status()?;
-    if !status.success() {
-        return Err(format!("could not stop WeaselServer ({status})").into());
+fn run_server(root: &Path, token: ServerToken, stop: bool) -> Result<()> {
+    if token == ServerToken::Desktop {
+        use std::os::windows::ffi::OsStrExt;
+        let root: Vec<u16> = root.as_os_str().encode_wide().chain([0]).collect();
+        // SAFETY: the root is a terminated absolute path; the native function
+        // rechecks the desktop SID and runs only the sibling WeaselServer.exe.
+        let code = unsafe { weasel_portable_run_server(root.as_ptr(), i32::from(stop)) };
+        if code != 0 {
+            return Err(format!("desktop-user WeaselServer operation failed ({code})").into());
+        }
+    } else if stop {
+        let status = server(root).arg("/quit").status()?;
+        if !status.success() {
+            return Err(format!("could not stop WeaselServer ({status})").into());
+        }
+    } else {
+        server(root).spawn()?;
     }
+    Ok(())
+}
+
+fn stop_server(root: &Path, token: ServerToken) -> Result<()> {
+    run_server(root, token, true)?;
     // Match the normal installer: the quit request is asynchronous.
     std::thread::sleep(std::time::Duration::from_millis(500));
     Ok(())
 }
 
 pub(super) fn install(language: Option<ProfileLanguage>, elevated: bool) -> Result<i32> {
-    let root = root(elevated)?;
+    let (root, token) = root(elevated)?;
     let registered = check_registration(&root, false)?;
     let language = match language {
         Some(language) => language,
@@ -233,23 +296,23 @@ pub(super) fn install(language: Option<ProfileLanguage>, elevated: bool) -> Resu
     }
     fs::create_dir_all(&data)?;
     if registered {
-        stop_server(&root)?;
+        stop_server(&root, token)?;
     }
-    SetupCommand::Install { language }.execute(false)?;
+    SetupCommand::Install { language }.execute(false, true)?;
     preferences::set_user_dir(&data)?;
     preferences::set_automatic_update_checks(false)?;
     Config.deploy()?;
-    server(&root).spawn()?;
+    run_server(&root, token, false)?;
     println!("Weasel registered. User data: {}", data.display());
     Ok(0)
 }
 
 pub(super) fn uninstall(elevated: bool) -> Result<i32> {
-    let root = root(elevated)?;
+    let (root, token) = root(elevated)?;
     check_registration(&root, true)?;
     let data = root.join("userdata");
-    stop_server(&root)?;
-    SetupCommand::Uninstall.execute(false)?;
+    stop_server(&root, token)?;
+    SetupCommand::Uninstall.execute(false, true)?;
     // Do not reset an alternative data directory that the user configured
     // after installation, and never delete any files in either location.
     let current = preferences::user_dir()?;
@@ -268,6 +331,22 @@ mod tests {
     use super::*;
     use crate::{Action, Cli};
     use clap::Parser;
+
+    #[test]
+    fn portable_server_token_preserves_the_desktop_identity() {
+        for (admin, desktop, expected) in [
+            (0, 0, ServerToken::Current), // normal UAC
+            (1, 0, ServerToken::Desktop), // same account, manually elevated
+            (1, 1, ServerToken::Current), // UAC disabled or elevated desktop
+            (0, 1, ServerToken::Current),
+            (0, -3, ServerToken::Current), // no shell, ordinary process
+        ] {
+            assert_eq!(select_server_token(admin, desktop).unwrap(), expected);
+        }
+        for (admin, desktop) in [(0, -2), (1, -2), (1, -3), (1, -1), (0, -1), (-1, 0)] {
+            assert!(select_server_token(admin, desktop).is_err());
+        }
+    }
 
     #[test]
     fn portable_platform_check_matches_native_ci_architecture() {
@@ -303,6 +382,7 @@ mod tests {
                     language: Some(ProfileLanguage::Singapore)
                 },
                 elevated: false,
+                portable_context: false,
             }
         ));
         assert!(matches!(

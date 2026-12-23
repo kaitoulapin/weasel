@@ -2,7 +2,8 @@
 target("weasel-config-native")
   set_kind("static")
   set_default(false)
-  add_files("$(projectdir)/rust/weasel-config/native/setup.cpp")
+  add_files("$(projectdir)/rust/weasel-config/native/setup.cpp",
+            "$(projectdir)/rust/weasel-config/native/portable.cc")
   -- Rust's linker consumes ordinary COFF objects, not MSVC LTCG objects.
   set_policy("build.optimization.lto", false)
 target_end()

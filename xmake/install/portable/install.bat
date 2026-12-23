@@ -14,7 +14,7 @@ for %%A in ("%~1" "%~2" "%~3") do (
   if /i "%%~A"=="--help" goto help
   if /i "%%~A"=="-h" goto help
 )
-if "%language%"=="zh" (echo 正在安装小狼毫便携版。请以普通用户身份运行，安装时将自动请求管理员权限。) else echo Installing portable Weasel. Run as a normal user; administrator permission will be requested when needed.
+if "%language%"=="zh" (echo 正在安装小狼毫便携版。如需管理员权限，安装时将自动请求。) else echo Installing portable Weasel. Administrator permission will be requested when needed.
 rem Installed packages have their own upgrade and uninstall records.
 for %%K in (Rime.Weasel_is1 Weasel) do (
   for %%V in (32 64) do (
@@ -52,9 +52,11 @@ if "%language%"=="zh" (
 )
 if errorlevel 2 goto cancelled
 if not errorlevel 1 goto cancelled
-rem Never bypass the normal portable CLI privilege/platform checks.
+rem Use exactly the same desktop identity and platform checks as the CLI.
 setlocal DisableDelayedExpansion
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; $p=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()); $arch=(Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -Name PROCESSOR_ARCHITECTURE).PROCESSOR_ARCHITECTURE; $build=(Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name CurrentBuildNumber).CurrentBuildNumber; if ($p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or $arch -ne 'AMD64' -or [int]$build -lt 18362 -or ($env:current+'\userdata').Length -ge 260) { exit 1 }"
+"%~dp0weasel-config.exe" setup portable-check
+if errorlevel 1 goto unsupported
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "if (($env:current+'\userdata').Length -ge 260) { exit 1 }"
 if errorlevel 1 goto unsupported
 rem Validate the local payload and documented language option before unregistering.
 for %%F in (weasel-config.exe weasel.dll weaselx64.dll WeaselServer.exe rime.dll data\default.yaml data\weasel.yaml) do (
@@ -70,10 +72,10 @@ if not "%~3"=="" goto invalidArgs
 for %%L in (hans hant hongkong macau singapore) do if /i "%~2"=="%%L" goto migrate
 goto invalidArgs
 :migrate
-"%~dp0WeaselServer.exe" /quit
+"%~dp0weasel-config.exe" setup portable-stop
 set "result=%errorlevel%"
 if not "%result%"=="0" goto done
-"%~dp0weasel-config.exe" setup uninstall
+"%~dp0weasel-config.exe" setup --portable-context uninstall
 set "result=%errorlevel%"
 if not "%result%"=="0" goto done
 call :removeStartup
@@ -123,7 +125,7 @@ set "result=1"
 goto done
 
 :unsupported
-if "%language%"=="zh" (echo 请在原生 x64 Windows 10 1903 或更高版本中以普通用户身份运行。) else echo Run as a normal user on native x64 Windows 10 1903 or later.
+if "%language%"=="zh" (echo 无法确认此安装环境，请检查上方的错误信息。) else echo Unsupported installation environment. Check the error above.
 set "result=1"
 goto done
 

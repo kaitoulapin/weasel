@@ -52,9 +52,9 @@ if "%language%"=="zh" (
 )
 if errorlevel 2 goto cancelled
 if not errorlevel 1 goto cancelled
-rem Never bypass the normal portable CLI privilege/platform checks.
+rem Use exactly the same desktop identity and platform checks as the CLI.
 setlocal DisableDelayedExpansion
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; $p=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()); $arch=(Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -Name PROCESSOR_ARCHITECTURE).PROCESSOR_ARCHITECTURE; $build=(Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name CurrentBuildNumber).CurrentBuildNumber; if ($p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or $arch -ne 'AMD64' -or [int]$build -lt 18362) { exit 1 }"
+"%~dp0weasel-config.exe" setup portable-check
 if errorlevel 1 goto unsupported
 if not "%~1"=="" (
   set "result=1"
@@ -70,10 +70,10 @@ for /f "tokens=1,2,*" %%A in ('""%SystemRoot%\System32\reg.exe" query HKCU\Softw
 setlocal EnableDelayedExpansion
 if /i "!oldUser!"=="!registered32!\userdata" (set "resetUser=yes") else set "resetUser=no"
 setlocal DisableDelayedExpansion
-"%~dp0WeaselServer.exe" /quit
+"%~dp0weasel-config.exe" setup portable-stop
 set "result=%errorlevel%"
 if not "%result%"=="0" goto done
-"%~dp0weasel-config.exe" setup uninstall
+"%~dp0weasel-config.exe" setup --portable-context uninstall
 set "result=%errorlevel%"
 if not "%result%"=="0" goto done
 call :removeStartup
@@ -120,7 +120,7 @@ set "result=1"
 goto done
 
 :unsupported
-if "%language%"=="zh" (echo 请在原生 x64 Windows 10 1903 或更高版本中以普通用户身份运行。) else echo Run as a normal user on native x64 Windows 10 1903 or later.
+if "%language%"=="zh" (echo 无法确认此安装环境，请检查上方的错误信息。) else echo Unsupported installation environment. Check the error above.
 set "result=1"
 goto done
 
