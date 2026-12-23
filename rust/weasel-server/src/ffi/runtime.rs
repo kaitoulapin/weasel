@@ -8,7 +8,7 @@ use std::{
 };
 use windows_sys::Win32::Foundation::{ERROR_GEN_FAILURE, ERROR_INVALID_PARAMETER};
 
-use super::{Callbacks, NativeEffect, NativeHost};
+use super::{Callbacks, EngineBinding, NativeEffect, NativeHost};
 use crate::runtime::Runtime;
 
 fn status(run: impl FnOnce() -> io::Result<()>) -> u32 {
@@ -65,6 +65,8 @@ pub(crate) unsafe extern "C" fn weasel_server_try_effect(
 /// Runtime, name and callbacks remain live during this call. The name and
 /// callback table are copied; the native context must remain live and safe
 /// for synchronous, non-unwinding callbacks until weasel_server_stop returns.
+/// The optional engine/registry handles are also borrowed until stop and may
+/// only be accessed under the runtime dispatch gate after startup.
 /// Requests and reply writers cannot be retained by native callbacks.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn weasel_server_start(
@@ -72,6 +74,7 @@ pub(crate) unsafe extern "C" fn weasel_server_start(
     name: *const u16,
     name_len: usize,
     callbacks: *const Callbacks,
+    binding: EngineBinding,
     context: *mut c_void,
 ) -> u32 {
     if name.is_null() || name_len > isize::MAX as usize / 2 {
@@ -82,12 +85,17 @@ pub(crate) unsafe extern "C" fn weasel_server_start(
     else {
         return ERROR_INVALID_PARAMETER;
     };
+    if !binding.valid(callbacks) {
+        return ERROR_INVALID_PARAMETER;
+    }
     status(|| {
         // SAFETY: the caller retains the name for this call only.
         let name = unsafe { slice::from_raw_parts(name, name_len) }.to_vec();
         let host = NativeHost {
             callbacks: *callbacks,
             context,
+            #[cfg(feature = "native-engine")]
+            binding,
         };
         runtime.start(move |dispatcher, stop| {
             let error = status(|| host.listen(dispatcher, &name, stop));

@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 #include <KeyEvent.h>
+#include <weasel_engine_binding.h>
 
 #define WEASEL_IPC_WINDOW L"WeaselIPCWindow_1.0"
 #define WEASEL_IPC_PIPE_NAME L"WeaselNamedPipe"
@@ -58,6 +59,10 @@ struct RequestHandler {
   virtual ~RequestHandler() {}
   virtual void Initialize() {}
   virtual void Finalize() {}
+  // Production provides the Rust engine handles; independent native test
+  // handlers use the existing virtual request interface.
+  virtual weasel_engine_binding engine_binding() const noexcept { return {}; }
+  virtual void apply_engine_effects(DWORD, std::uint32_t, EatLine) {}
   virtual DWORD FindSession(DWORD session_id) { return 0; }
   virtual DWORD AddSession(LPWSTR buffer, EatLine eat = 0) { return 0; }
   virtual DWORD RemoveSession(DWORD session_id) { return 0; }

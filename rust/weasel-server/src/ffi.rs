@@ -2,6 +2,8 @@
 //! dispatch gate, protocol interpretation, acknowledgement and shutdown.
 //! C++ callbacks only perform native/engine effects and append reply text.
 
+#[cfg(feature = "native-engine")]
+mod engine;
 mod runtime;
 mod startup;
 
@@ -17,6 +19,7 @@ use crate::dispatch::{Dispatcher, InputPosition, Invocation, Operation};
 
 #[repr(C)]
 struct NativeRequest {
+    command_id: u32,
     parameter: u32,
     session_id: u32,
     keycode: u16,
@@ -27,9 +30,47 @@ struct NativeRequest {
     reply: *mut c_void,
 }
 
+impl NativeRequest {
+    fn new(invocation: Invocation, body: &[u8], reply: &mut ReplyWriter<'_>) -> Self {
+        Self {
+            command_id: invocation.command_id,
+            parameter: invocation.parameter,
+            session_id: invocation.session_id,
+            keycode: invocation.keycode,
+            modifiers: invocation.modifiers,
+            position: invocation.position,
+            body: body.as_ptr(),
+            body_len: body.len(),
+            reply: std::ptr::from_mut(reply).cast(),
+        }
+    }
+}
+
 type NativeCall = unsafe extern "C" fn(*mut c_void, *const NativeRequest, *mut u32) -> c_int;
 type NativeEffect = unsafe extern "C" fn(*mut c_void) -> c_int;
 type NativeFailure = unsafe extern "C" fn(*mut c_void, u32);
+type SessionEffects =
+    unsafe extern "C" fn(*mut c_void, *const NativeRequest, u32, u32, c_int) -> c_int;
+
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct EngineBinding {
+    engine: *const c_void,
+    registry: *mut c_void,
+    trace_requests: u32,
+}
+
+impl EngineBinding {
+    fn valid(&self, callbacks: &Callbacks) -> bool {
+        if self.engine.is_null() && self.registry.is_null() {
+            return true;
+        }
+        cfg!(feature = "native-engine")
+            && !self.engine.is_null()
+            && !self.registry.is_null()
+            && callbacks.session_effects.is_some()
+    }
+}
 
 #[derive(Clone, Copy)]
 #[repr(C)]
@@ -51,11 +92,14 @@ pub(crate) struct Callbacks {
     tray_command: Option<NativeCall>,
     shutdown: Option<NativeEffect>,
     listener_failed: Option<NativeFailure>,
+    session_effects: Option<SessionEffects>,
 }
 
 struct NativeHost {
     callbacks: Callbacks,
     context: *mut c_void,
+    #[cfg(feature = "native-engine")]
+    binding: EngineBinding,
 }
 
 // SAFETY: the native caller keeps the context alive until Runtime::stop
@@ -72,6 +116,10 @@ impl NativeHost {
         body: &[u8],
         reply: &mut ReplyWriter<'_>,
     ) -> io::Result<u32> {
+        #[cfg(feature = "native-engine")]
+        if let Some(result) = self.dispatch_engine(invocation, reply) {
+            return result;
+        }
         use Operation::*;
         let callbacks = &self.callbacks;
         let call = match invocation.operation {
@@ -92,16 +140,7 @@ impl NativeHost {
             TrayCommand => callbacks.tray_command,
         }
         .ok_or(io::ErrorKind::InvalidInput)?;
-        let request = NativeRequest {
-            parameter: invocation.parameter,
-            session_id: invocation.session_id,
-            keycode: invocation.keycode,
-            modifiers: invocation.modifiers,
-            position: invocation.position,
-            body: body.as_ptr(),
-            body_len: body.len(),
-            reply: std::ptr::from_mut(reply).cast(),
-        };
+        let request = NativeRequest::new(invocation, body, reply);
         let mut value = 0;
         // SAFETY: scoped borrowed body/reply and writable return storage;
         // the native callback is synchronous and must not unwind.

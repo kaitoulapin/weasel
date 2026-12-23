@@ -148,16 +148,38 @@ LRESULT ServerImpl::OnCommand(UINT uMsg,
                               LPARAM lParam,
                               BOOL& bHandled) {
   UINT uID = LOWORD(wParam);
-  switch (uID) {
-    case ID_WEASELTRAY_ENABLE_ASCII:
+  if (uID == ID_WEASELTRAY_ENABLE_ASCII || uID == ID_WEASELTRAY_DISABLE_ASCII) {
+    // IPC commands already run under the Rust dispatch gate. A direct
+    // WM_COMMAND on the window thread must not borrow engine state while
+    // a pipe worker holds it, or block a worker making a sent window call.
+    const bool ascii = uID == ID_WEASELTRAY_ENABLE_ASCII;
+    if (uMsg == WEASEL_IPC_TRAY_COMMAND) {
       if (m_pRequestHandler)
-        m_pRequestHandler->SetOption(lParam, "ascii_mode", true);
-      return 0;
-    case ID_WEASELTRAY_DISABLE_ASCII:
-      if (m_pRequestHandler)
-        m_pRequestHandler->SetOption(lParam, "ascii_mode", false);
-      return 0;
-    default:;
+        m_pRequestHandler->SetOption(lParam, "ascii_mode", ascii);
+    } else {
+      struct option_effect {
+        RequestHandler* handler;
+        DWORD session;
+        bool value;
+      } effect{m_pRequestHandler, static_cast<DWORD>(lParam), ascii};
+      const int result = weasel_server_try_effect(
+          runtime_.get(),
+          [](void* context) noexcept -> int {
+            try {
+              const auto& option = *static_cast<const option_effect*>(context);
+              if (option.handler)
+                option.handler->SetOption(option.session, "ascii_mode",
+                                          option.value);
+              return 1;
+            } catch (...) {
+              return 0;
+            }
+          },
+          &effect);
+      if (result == 0)
+        ::PostMessageW(m_hWnd, WM_COMMAND, wParam, lParam);
+    }
+    return 0;
   }
 
   std::map<UINT, CommandHandler>::iterator it = m_MenuHandlers.find(uID);

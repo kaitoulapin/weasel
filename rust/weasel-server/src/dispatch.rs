@@ -56,6 +56,7 @@ impl InputPosition {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Invocation {
     pub operation: Operation,
+    pub command_id: u32,
     pub parameter: u32,
     pub session_id: u32,
     pub keycode: u16,
@@ -105,6 +106,7 @@ fn plan(header: RequestHeader) -> Plan {
     };
     let invocation = Invocation {
         operation,
+        command_id: header.command_id,
         parameter: if operation == Op::ChangePage {
             u32::from(header.parameter != 0)
         } else {

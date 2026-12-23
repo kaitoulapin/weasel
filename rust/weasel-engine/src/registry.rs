@@ -16,7 +16,7 @@ struct Entry {
 }
 
 /// The protocol uses nonzero 32-bit IDs, rather than native pointers.
-pub(crate) struct SessionRegistry {
+pub struct SessionRegistry {
     entries: BTreeMap<IpcId, Entry>,
     first: IpcId,
     next: IpcId,
@@ -25,7 +25,7 @@ pub(crate) struct SessionRegistry {
 }
 
 impl SessionRegistry {
-    pub(crate) fn new(pid: u32) -> Self {
+    pub fn new(pid: u32) -> Self {
         // Preserve the legacy process-derived first ID. Unlike the old map
         // allocator, do not reuse IDs when the last entry is removed.
         let prefix = if pid == 0 {

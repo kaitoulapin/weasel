@@ -182,6 +182,30 @@ void listener_failed(void* context, std::uint32_t error) noexcept {
   static_cast<native_context*>(context)->server.get().Stop();
 }
 
+int session_effects(void* context,
+                    const weasel_native_request* request,
+                    std::uint32_t target,
+                    std::uint32_t effects,
+                    int handled) noexcept {
+  try {
+    auto& native = *static_cast<native_context*>(context);
+    if (!native.handler)
+      return 0;
+    weasel::log(weasel::log_level::info)
+        << "Engine IPC command: " << request->command_id
+        << ", parameter = " << request->parameter
+        << ", ipc_id = " << request->session_id << ", handled = " << handled;
+    if (effects) {
+      PipeConnection connection(request->reply, {});
+      native.handler->apply_engine_effects(target, effects,
+                                           eat_line(connection));
+    }
+    return 1;
+  } catch (...) {
+    return 0;
+  }
+}
+
 constexpr weasel_server_callbacks callbacks{
     .find_session = session_call<&RequestHandler::FindSession>,
     .start_session = start_session,
@@ -201,14 +225,18 @@ constexpr weasel_server_callbacks callbacks{
     .tray_command = tray_command,
     .shutdown = shutdown,
     .listener_failed = listener_failed,
+    .session_effects = session_effects,
 };
 }  // namespace
 
 int ServerImpl::Run() {
   native_context context{*this, m_pRequestHandler};
+  auto binding = m_pRequestHandler ? m_pRequestHandler->engine_binding()
+                                   : weasel_engine_binding{};
+  binding.trace_requests = weasel::get_log_level() > 0 ? 1u : 0u;
   if (const auto error =
           weasel_server_start(runtime_.get(), pipe_name_.data(),
-                              pipe_name_.size(), &callbacks, &context))
+                              pipe_name_.size(), &callbacks, binding, &context))
     throw static_cast<DWORD>(error);
   // Native context is borrowed by Rust until the worker and every request
   // callback have joined, including on errors and session shutdown.

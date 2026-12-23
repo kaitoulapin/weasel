@@ -382,3 +382,68 @@ TEST(ServerDispatch, CloseBeforeAcceptAndRunAgain) {
   }
   EXPECT_TRUE(::DestroyWindow(hwnd));
 }
+
+TEST(ServerDispatch, NativeAsciiCommandDefersWhileDispatchGateIsBusy) {
+  auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
+  class Handler final : public weasel::RequestHandler {
+   public:
+    void FocusIn(DWORD, DWORD) override {
+      ::SetEvent(entered);
+      EXPECT_EQ(::WaitForSingleObject(release, 5000), WAIT_OBJECT_0);
+    }
+    void SetOption(DWORD id, const std::string& option, bool value) override {
+      EXPECT_EQ(id, 17u);
+      EXPECT_EQ(option, "ascii_mode");
+      EXPECT_TRUE(value);
+      ::SetEvent(applied);
+    }
+    HANDLE entered = nullptr;
+    HANDLE release = nullptr;
+    HANDLE applied = nullptr;
+  } handler;
+  wil::unique_handle entered(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  wil::unique_handle release(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  wil::unique_handle applied(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  wil::unique_handle finished(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  ASSERT_TRUE(entered && release && applied && finished);
+  handler.entered = entered.get();
+  handler.release = release.get();
+  handler.applied = applied.get();
+  const auto pipe = L"\\\\.\\pipe\\WeaselNativeAsciiGateTest-" +
+                    std::to_wstring(::GetCurrentProcessId());
+  weasel::ServerImpl server(pipe);
+  server.SetRequestHandler(&handler);
+  const HWND hwnd =
+      server.CreateMessageWindow(L"WeaselNativeAsciiGateTestWindow");
+  ASSERT_NE(hwnd, nullptr);
+  std::jthread watchdog([&] {
+    if (::WaitForSingleObject(finished.get(), 10000) != WAIT_OBJECT_0)
+      std::abort();
+  });
+  auto signal = wil::scope_exit([&] { ::SetEvent(finished.get()); });
+  std::jthread client([&] {
+    ASSERT_TRUE(wait_for_pipe(pipe));
+    weasel::PipeChannel<weasel::PipeMessage> channel(pipe);
+    ASSERT_TRUE(channel.Connect());
+    weasel::PipeMessage message{WEASEL_IPC_FOCUS_IN, 0, 17};
+    EXPECT_EQ(channel.Transact(message), 0u);
+  });
+  std::jthread controller([&] {
+    auto unblock = wil::scope_exit([&] {
+      ::SetEvent(release.get());
+      ::PostMessageW(hwnd, WM_CLOSE, 0, 0);
+    });
+    ASSERT_EQ(::WaitForSingleObject(entered.get(), 3000), WAIT_OBJECT_0);
+    DWORD_PTR result = 0;
+    ASSERT_NE(::SendMessageTimeoutW(hwnd, WM_COMMAND, 40013, 17,
+                                    SMTO_ABORTIFHUNG, 1000, &result),
+              0);
+    EXPECT_EQ(::WaitForSingleObject(applied.get(), 0), WAIT_TIMEOUT);
+    ::SetEvent(release.get());
+    EXPECT_EQ(::WaitForSingleObject(applied.get(), 3000), WAIT_OBJECT_0);
+  });
+  EXPECT_EQ(server.Run(), 0);
+  controller.join();
+  client.join();
+  EXPECT_TRUE(::DestroyWindow(hwnd));
+}

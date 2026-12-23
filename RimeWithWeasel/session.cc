@@ -22,10 +22,7 @@ bool RimeWithWeaselHandler::_Dispatch(const WeaselDispatchRequest& request,
     return false;
   // These effects must run in exactly this order. In particular, activating
   // a client before sending its response changes the existing server behavior.
-  if (result.effects & WeaselDispatchEffect::Respond)
-    _Respond(result.target, eat);
-  if (result.effects & WeaselDispatchEffect::Refresh)
-    _UpdateUI(result.target);
+  apply_engine_effects(result.target, result.effects, eat);
   if (result.effects & WeaselDispatchEffect::Activate)
     set_active_session(result.target);
   if (result.effects & WeaselDispatchEffect::EraseStyle)
@@ -33,11 +30,13 @@ bool RimeWithWeaselHandler::_Dispatch(const WeaselDispatchRequest& request,
   return result.handled != 0;
 }
 
-DWORD RimeWithWeaselHandler::FindSession(WeaselSessionId ipc_id) {
-  const bool found = _Dispatch({WeaselCommand::Find, ipc_id});
-  weasel::log(weasel::log_level::info)
-      << "Find session: ipc_id = " << ipc_id << ", found = " << found;
-  return found ? ipc_id : 0;
+void RimeWithWeaselHandler::apply_engine_effects(DWORD ipc_id,
+                                                 std::uint32_t effects,
+                                                 EatLine eat) {
+  if (effects & WeaselDispatchEffect::Respond)
+    _Respond(ipc_id, eat);
+  if (effects & WeaselDispatchEffect::Refresh)
+    _UpdateUI(ipc_id);
 }
 
 DWORD RimeWithWeaselHandler::AddSession(LPWSTR buffer, EatLine eat) {
@@ -79,63 +78,6 @@ DWORD RimeWithWeaselHandler::RemoveSession(WeaselSessionId ipc_id) {
   weasel::log(weasel::log_level::info) << "Remove session: ipc_id = " << ipc_id;
   _Dispatch({WeaselCommand::Remove, ipc_id});
   return 0;
-}
-
-BOOL RimeWithWeaselHandler::ProcessKeyEvent(KeyEvent keyEvent,
-                                            WeaselSessionId ipc_id,
-                                            EatLine eat) {
-  weasel::log(weasel::log_level::info)
-      << "Process key event: keycode = " << keyEvent.keycode
-      << ", mask = " << keyEvent.mask << ", ipc_id = " << ipc_id;
-  return _Dispatch({.command = WeaselCommand::Key,
-                    .id = ipc_id,
-                    .keycode = static_cast<uint16_t>(keyEvent.keycode),
-                    .mask = static_cast<uint16_t>(keyEvent.mask)},
-                   eat);
-}
-
-void RimeWithWeaselHandler::CommitComposition(WeaselSessionId ipc_id) {
-  weasel::log(weasel::log_level::info)
-      << "Commit composition: ipc_id = " << ipc_id;
-  _Dispatch({WeaselCommand::Commit, ipc_id});
-}
-
-void RimeWithWeaselHandler::ClearComposition(WeaselSessionId ipc_id) {
-  weasel::log(weasel::log_level::info)
-      << "Clear composition: ipc_id = " << ipc_id;
-  _Dispatch({WeaselCommand::Clear, ipc_id});
-}
-
-void RimeWithWeaselHandler::SelectCandidateOnCurrentPage(
-    size_t index,
-    WeaselSessionId ipc_id) {
-  weasel::log(weasel::log_level::info)
-      << "Select candidate: ipc_id = " << ipc_id << ", index = " << index;
-  _Dispatch({WeaselCommand::Select, ipc_id, index});
-}
-
-bool RimeWithWeaselHandler::HighlightCandidateOnCurrentPage(
-    size_t index,
-    WeaselSessionId ipc_id,
-    EatLine eat) {
-  weasel::log(weasel::log_level::info)
-      << "Highlight candidate: ipc_id = " << ipc_id << ", index = " << index;
-  return _Dispatch({WeaselCommand::Highlight, ipc_id, index}, eat);
-}
-
-bool RimeWithWeaselHandler::ChangePage(bool backward,
-                                       WeaselSessionId ipc_id,
-                                       EatLine eat) {
-  weasel::log(weasel::log_level::info)
-      << "Change page: ipc_id = " << ipc_id << ", backward = " << backward;
-  return _Dispatch(
-      {.command = WeaselCommand::Page, .id = ipc_id, .value = backward}, eat);
-}
-
-void RimeWithWeaselHandler::FocusIn(DWORD client_caps, WeaselSessionId ipc_id) {
-  weasel::log(weasel::log_level::info)
-      << "Focus in: ipc_id = " << ipc_id << ", client_caps = " << client_caps;
-  _Dispatch({WeaselCommand::FocusIn, ipc_id});
 }
 
 void RimeWithWeaselHandler::FocusOut(DWORD param, WeaselSessionId ipc_id) {

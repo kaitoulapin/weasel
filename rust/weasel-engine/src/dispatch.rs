@@ -14,7 +14,7 @@ pub(crate) const REFRESH: u32 = 2;
 pub(crate) const ACTIVATE: u32 = 4;
 pub(crate) const ERASE_STYLE: u32 = 8;
 
-pub(crate) enum Command<'a> {
+pub enum Command<'a> {
     Find,
     Remove,
     Key(KeyEvent),
@@ -30,13 +30,36 @@ pub(crate) enum Command<'a> {
 }
 
 #[derive(Default, Debug, PartialEq, Eq)]
-pub(crate) struct Plan {
+pub struct Plan {
     pub(crate) target: IpcId,
     pub(crate) effects: u32,
     pub(crate) handled: bool,
 }
 
-pub(crate) fn dispatch(
+impl Plan {
+    pub fn target(&self) -> u32 {
+        self.target
+    }
+
+    pub fn handled(&self) -> bool {
+        self.handled
+    }
+
+    /// Native presentation effects, without the Rust-owned activation step.
+    pub fn native_effects(&self) -> u32 {
+        self.effects & !ACTIVATE
+    }
+
+    /// Activation must follow the response and native UI refresh, not precede
+    /// them. This takes a fresh, exclusive borrow after those effects complete.
+    pub fn finish_activation(&self, registry: &mut SessionRegistry) {
+        if self.effects & ACTIVATE != 0 {
+            registry.set_active(self.target);
+        }
+    }
+}
+
+pub fn dispatch(
     engine: &SessionEngine<'_>,
     registry: &mut SessionRegistry,
     id: IpcId,

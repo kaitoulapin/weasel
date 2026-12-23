@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <weasel_engine_binding.h>
 
 extern "C" {
 
@@ -10,7 +11,7 @@ struct weasel_native_position {
   std::int32_t left, top, right, bottom;
 };
 struct weasel_native_request {
-  std::uint32_t parameter, session_id;
+  std::uint32_t command_id, parameter, session_id;
   std::uint16_t keycode, modifiers;
   weasel_native_position position;
   const std::uint8_t* body;
@@ -42,6 +43,11 @@ struct weasel_server_callbacks {
   weasel_native_call tray_command;
   weasel_native_effect shutdown;
   void (*listener_failed)(void*, std::uint32_t);
+  int (*session_effects)(void*,
+                         const weasel_native_request*,
+                         std::uint32_t,
+                         std::uint32_t,
+                         int);
 };
 
 weasel_server_runtime* weasel_server_runtime_create();
@@ -54,6 +60,7 @@ std::uint32_t weasel_server_start(const weasel_server_runtime*,
                                   const wchar_t* name,
                                   std::size_t name_len,
                                   const weasel_server_callbacks*,
+                                  weasel_engine_binding binding,
                                   void* context);
 // Cancels and joins the listener, pumping sent window messages on the caller.
 std::uint32_t weasel_server_stop(const weasel_server_runtime*);

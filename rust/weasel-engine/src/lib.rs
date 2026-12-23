@@ -11,7 +11,9 @@ mod response;
 mod service;
 mod session;
 
+pub use dispatch::{Command as SessionCommand, Plan as SessionPlan, dispatch as dispatch_session};
 pub use key::KeyEvent;
+pub use registry::SessionRegistry;
 pub use session::SessionEngine;
 
 // The server links a single Rust static archive, including the existing
