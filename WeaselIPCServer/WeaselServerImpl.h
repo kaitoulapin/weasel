@@ -3,6 +3,7 @@
 #include <map>
 #include <thread>
 #include <weasel_server_dispatch.h>
+#include <weasel_server_startup.h>
 #include <wil/resource.h>
 
 namespace weasel {
@@ -66,7 +67,9 @@ class ServerImpl {
   void listen_requests(std::stop_token stop);
 
   HWND m_hWnd = nullptr;
-  wil::unique_handle instanceMutex;
+  std::unique_ptr<weasel_server_instance,
+                  decltype(&weasel_server_instance_free)>
+      instance_guard_{nullptr, weasel_server_instance_free};
   std::wstring pipe_name_;
   std::unique_ptr<weasel_server_dispatcher,
                   decltype(&weasel_server_dispatcher_free)>

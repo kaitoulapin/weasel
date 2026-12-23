@@ -5,6 +5,7 @@
 pub mod dispatch;
 #[cfg(all(windows, feature = "native-host"))]
 mod ffi;
+pub mod startup;
 
 // Keep the native engine exports in the production server's single static
 // archive. The isolated transport/dispatch tests do not require librime.

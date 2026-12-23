@@ -157,6 +157,11 @@ fn read<const N: usize>(pipe: &OwnedHandle, buffer: &mut [u8; N]) -> io::Result<
 
 /// Resolves the legacy pipe for the current Windows account.
 pub fn current_user_pipe_name() -> io::Result<Vec<u16>> {
+    Ok(crate::pipe_name_for_user(&current_username()?))
+}
+
+/// Current Windows account name as raw UTF-16 code units, without NUL.
+pub fn current_username() -> io::Result<Vec<u16>> {
     // UNLEN (256) plus the terminator, as required by GetUserNameW.
     let mut username = [0u16; 257];
     let mut len = 257;
@@ -168,7 +173,7 @@ pub fn current_user_pipe_name() -> io::Result<Vec<u16>> {
         .iter()
         .position(|&unit| unit == 0)
         .unwrap_or(username.len());
-    Ok(crate::pipe_name_for_user(&username[..len]))
+    Ok(username[..len].to_vec())
 }
 
 #[cfg(test)]

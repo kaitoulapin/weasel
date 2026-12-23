@@ -5,7 +5,6 @@
 #include <resource.h>
 
 import std;
-import weasel.process;
 import weasel.log;
 import weasel.system;
 import weasel.system_theme;
@@ -196,18 +195,12 @@ LRESULT ServerImpl::OnServiceNotifyMessage(UINT uMsg,
 }
 
 HWND ServerImpl::Start() {
-  std::wstring instanceName = L"(WEASEL)Furandōru-Sukāretto-";
-  instanceName += weasel::get_username();
-  HANDLE mutex = ::CreateMutexW(nullptr, FALSE, instanceName.c_str());
-  const DWORD error = ::GetLastError();
-  instanceMutex.reset(mutex);
-  const bool areYouOK = !instanceMutex || error == ERROR_ALREADY_EXISTS;
-
-  if (areYouOK) {
-    instanceMutex.reset();
+  std::uint32_t error{};
+  instance_guard_.reset(weasel_server_instance_acquire(&error));
+  if (!instance_guard_) {
     weasel::log(weasel::log_level::error)
         << "unable to acquire WeaselServer instance mutex: " << error;
-    return 0;  // assure single instance
+    return nullptr;
   }
 
   HWND hwnd = CreateMessageWindow(WEASEL_IPC_WINDOW);

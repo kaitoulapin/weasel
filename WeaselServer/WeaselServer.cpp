@@ -4,9 +4,8 @@
 #include <windows.h>
 #include <tchar.h>
 #include "resource.h"
-#include <WeaselIPC.h>
-#include <WeaselUI.h>
-#include <winsparkle.h>
+#include <weasel_server_startup.h>
+#include <imm.h>
 #include <ShellScalingApi.h>
 #include <WinUser.h>
 #include <commctrl.h>
@@ -53,51 +52,27 @@ int WINAPI _tWinMain(HINSTANCE /*hInstance*/,
     weasel::log(weasel::log_level::warning)
         << "Common controls initialization failed";
 
-  if (!wcscmp(L"/userdir", lpstrCmdLine)) {
-    CreateDirectory(weasel::user_data_path().c_str(), NULL);
-    WeaselServerApp::explore(weasel::user_data_path());
-    return 0;
-  }
-  if (!wcscmp(L"/weaseldir", lpstrCmdLine)) {
-    WeaselServerApp::explore(WeaselServerApp::install_dir());
-    return 0;
-  }
-  if (!wcscmp(L"/ascii", lpstrCmdLine) || !wcscmp(L"/nascii", lpstrCmdLine)) {
-    weasel::Client client;
-    bool ascii = !wcscmp(L"/ascii", lpstrCmdLine);
-    if (client.Connect())  // try to connect to running server
-    {
-      if (ascii)
-        client.TrayCommand(ID_WEASELTRAY_ENABLE_ASCII);
-      else
-        client.TrayCommand(ID_WEASELTRAY_DISABLE_ASCII);
-    }
-    return 0;
-  }
-
-  // command line option /q stops the running server
-  bool quit = !wcscmp(L"/q", lpstrCmdLine) || !wcscmp(L"/quit", lpstrCmdLine);
-  // restart if already running
-  {
-    weasel::Client client;
-    if (client.Connect())  // try to connect to running server
-    {
-      client.ShutdownServer();
-      if (quit)
-        return 0;
-      int retry = 0;
-      while (client.Connect() && retry < 10) {
-        client.ShutdownServer();
-        retry++;
-        Sleep(50);
-      }
-      if (retry >= 10)
-        return 0;
-    } else if (quit)
+  const auto next = weasel_server_startup(
+      lpstrCmdLine, std::wstring_view(lpstrCmdLine).size(),
+      ID_WEASELTRAY_ENABLE_ASCII, ID_WEASELTRAY_DISABLE_ASCII);
+  switch (next) {
+    case weasel_startup_next::exit:
       return 0;
+    case weasel_startup_next::open_user_directory:
+      CreateDirectory(weasel::user_data_path().c_str(), nullptr);
+      WeaselServerApp::explore(weasel::user_data_path());
+      return 0;
+    case weasel_startup_next::open_install_directory:
+      WeaselServerApp::explore(WeaselServerApp::install_dir());
+      return 0;
+    case weasel_startup_next::failed:
+      weasel::log(weasel::log_level::error) << "Server startup failed";
+      return -1;
+    case weasel_startup_next::run:
+    case weasel_startup_next::run_with_update:
+      break;
   }
-
-  bool check_updates = !wcscmp(L"/update", lpstrCmdLine);
+  const bool check_updates = next == weasel_startup_next::run_with_update;
 
   CreateDirectory(weasel::user_data_path().c_str(), NULL);
 

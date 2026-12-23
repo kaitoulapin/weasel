@@ -313,3 +313,16 @@ TEST(ServerDispatch, WindowThreadPumpsSentMessagesWhileStopping) {
   EXPECT_TRUE(menu_called.load());
   EXPECT_TRUE(::DestroyWindow(hwnd));
 }
+
+// These FFI routes are deliberately non-IPC effects, so this test does not
+// contact the user's running service.
+TEST(ServerDispatch, StartupDirectoryRoutesMatchNativeAbi) {
+  constexpr std::wstring_view user = L"/userdir";
+  constexpr std::wstring_view install = L"/weaseldir";
+  EXPECT_EQ(weasel_server_startup(user.data(), user.size(), 40013, 40014),
+            weasel_startup_next::open_user_directory);
+  EXPECT_EQ(weasel_server_startup(install.data(), install.size(), 40013, 40014),
+            weasel_startup_next::open_install_directory);
+  EXPECT_EQ(weasel_server_startup(nullptr, 0, 40013, 40014),
+            weasel_startup_next::failed);
+}

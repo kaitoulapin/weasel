@@ -2,6 +2,8 @@
 //! dispatch gate, protocol interpretation, acknowledgement and shutdown.
 //! C++ callbacks only perform native/engine effects and append reply text.
 
+mod startup;
+
 use std::ffi::{c_int, c_void};
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
