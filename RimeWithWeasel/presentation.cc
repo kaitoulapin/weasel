@@ -20,7 +20,7 @@ void RimeWithWeaselHandler::_UpdateUI(WeaselSessionId ipc_id, bool adding) {
   if (ipc_id == 0)
     weasel_status.disabled = _IsDisabled();
 
-  _GetStatus(weasel_status, ipc_id, weasel_context);
+  _GetStatus(weasel_status, ipc_id, session_id, weasel_context);
 
   auto& session_style = get_session_style(ipc_id);
   if (weasel_engine_option(m_engine.get(), session_id, "inline_preedit"))
@@ -89,20 +89,20 @@ bool RimeWithWeaselHandler::_ShowMessage(Context& ctx,
 }
 void RimeWithWeaselHandler::_GetStatus(Status& stat,
                                        WeaselSessionId ipc_id,
+                                       RimeSessionId session_id,
                                        Context& ctx) {
   auto& session_style = get_session_style(ipc_id);
-  RimeSessionId session_id = to_session_id(ipc_id);
-  engine::WithStatus(
-      m_engine.get(), session_id, [&](const WeaselStatusView& status) {
+  engine::WithPresentationStatus(
+      m_presentation.get(), m_sessions.get(), m_engine.get(), ipc_id,
+      session_id,
+      [&](const WeaselStatusView& status, WeaselSchemaChange change) {
         stat.schema_name = u8tow(status.schema_name ? status.schema_name : "");
         stat.schema_id = u8tow(status.schema_id ? status.schema_id : "");
         stat.ascii_mode = !!status.ascii_mode;
         stat.composing = !!status.composing;
         stat.disabled = !!status.disabled;
         stat.full_shape = !!status.full_shape;
-        if (weasel_presentation_observe_schema(
-                m_presentation.get(), m_sessions.get(), ipc_id,
-                status.schema_id) == WeaselSchemaChange::Reload) {
+        if (change == WeaselSchemaChange::Reload) {
           bool inline_preedit = session_style.inline_preedit;
           _LoadSchemaSpecificSettings(ipc_id, status.schema_id);
           _LoadAppInlinePreeditSet(ipc_id, true);

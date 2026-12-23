@@ -23,6 +23,24 @@ using WeaselApplyStyle = int (*)(void*,
 using WeaselApplyIcon = int (*)(void*, WeaselSchemaIcon, const char*);
 
 extern "C" {
+int weasel_presentation_visit_status(WeaselPresentation*,
+                                     WeaselSessionRegistry*,
+                                     const WeaselEngine*,
+                                     uint32_t,
+                                     RimeSessionId,
+                                     void*,
+                                     void (*)(void*,
+                                              const WeaselStatusView*,
+                                              WeaselSchemaChange));
+int weasel_presentation_session_style(WeaselPresentation*,
+                                      WeaselSessionRegistry*,
+                                      const WeaselEngine*,
+                                      uint32_t,
+                                      int,
+                                      void*,
+                                      int (*)(void*,
+                                              RimeSessionId,
+                                              const char*));
 int weasel_presentation_visit_notice(const WeaselPresentation*,
                                      const WeaselEnginePolicy*,
                                      const WeaselEngine*,
@@ -55,6 +73,62 @@ void weasel_presentation_schema(const WeaselPresentation*,
 }
 
 namespace weasel::engine {
+template <typename Fn>
+bool WithPresentationStatus(WeaselPresentation* state,
+                            WeaselSessionRegistry* registry,
+                            const WeaselEngine* engine,
+                            uint32_t id,
+                            RimeSessionId session,
+                            Fn&& fn) {
+  struct Visitor {
+    std::remove_reference_t<Fn>& callback;
+    std::exception_ptr error;
+  } visitor{fn, nullptr};
+  const bool found = weasel_presentation_visit_status(
+      state, registry, engine, id, session, &visitor,
+      [](void* context, const WeaselStatusView* view,
+         WeaselSchemaChange change) noexcept {
+        auto& visitor = *static_cast<Visitor*>(context);
+        try {
+          visitor.callback(*view, change);
+        } catch (...) {
+          visitor.error = std::current_exception();
+        }
+      });
+  if (visitor.error)
+    std::rethrow_exception(visitor.error);
+  return found;
+}
+
+template <typename Fn>
+bool SessionStyle(WeaselPresentation* state,
+                  WeaselSessionRegistry* registry,
+                  const WeaselEngine* engine,
+                  uint32_t id,
+                  bool created,
+                  Fn&& fn) {
+  struct Visitor {
+    std::remove_reference_t<Fn>& callback;
+    std::exception_ptr error;
+  } visitor{fn, nullptr};
+  const bool found = weasel_presentation_session_style(
+      state, registry, engine, id, created, &visitor,
+      [](void* context, RimeSessionId session,
+         const char* schema) noexcept -> int {
+        auto& visitor = *static_cast<Visitor*>(context);
+        try {
+          visitor.callback(session, schema);
+          return 1;
+        } catch (...) {
+          visitor.error = std::current_exception();
+          return 0;
+        }
+      });
+  if (visitor.error)
+    std::rethrow_exception(visitor.error);
+  return found;
+}
+
 template <typename Fn>
 bool WithNotice(const WeaselPresentation* state,
                 const WeaselEnginePolicy* policy,

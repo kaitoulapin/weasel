@@ -6,6 +6,7 @@
 #include <memory>
 #include <weasel_engine.h>
 #include <weasel_engine_config.h>
+#include <weasel_engine_dispatch.h>
 #include <weasel_engine_policy.h>
 #include <weasel_engine_presentation.h>
 #include <weasel_engine_runtime.h>
@@ -67,12 +68,13 @@ class RimeWithWeaselHandler : public weasel::RequestHandler {
                                 bool ignore_app_name = false);
   bool _ShowMessage(weasel::Context& ctx, weasel::Status& status, bool adding);
   bool _Respond(WeaselSessionId ipc_id, EatLine eat);
+  bool _Dispatch(const WeaselDispatchRequest&, EatLine eat = 0);
   void _ReadClientInfo(WeaselSessionId ipc_id, LPWSTR buffer);
   void _GetStatus(weasel::Status& stat,
                   WeaselSessionId ipc_id,
+                  RimeSessionId session_id,
                   weasel::Context& ctx);
-  void _UpdateShowNotifications(const WeaselConfig* config,
-                                bool initialize = false);
+  void _RefreshSessionStyle(WeaselSessionId ipc_id, bool created);
 
   void _UpdateInlinePreeditStatus(WeaselSessionId ipc_id);
 

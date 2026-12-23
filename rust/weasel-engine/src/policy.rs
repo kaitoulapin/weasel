@@ -129,6 +129,24 @@ impl Policy {
         Some(value)
     }
 
+    /// Apply both librime inline options when the renderer's effective style
+    /// changes, preserving the old application override and name cache.
+    pub(crate) fn apply_inline(
+        &mut self,
+        engine: &SessionEngine<'_>,
+        id: SessionId,
+        force: bool,
+        base: bool,
+        current: bool,
+        has_ui: bool,
+    ) -> bool {
+        let inline = self.inline(engine, id, force, base).unwrap_or(current);
+        if inline != current && has_ui {
+            Self::set_inline(engine, id, inline);
+        }
+        inline
+    }
+
     pub fn load_notifications(&mut self, config: &Config<'_>, initialize: bool) {
         let explicit = config.boolean_cstr(c"show_notifications").ok().flatten();
         let mut items = BTreeSet::new();

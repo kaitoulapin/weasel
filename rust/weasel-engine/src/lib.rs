@@ -1,6 +1,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 //! Rime session policy for Weasel, independent of Windows UI and IPC.
 
+mod dispatch;
 mod ffi;
 mod key;
 mod policy;

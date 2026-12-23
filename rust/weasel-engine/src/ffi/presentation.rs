@@ -4,7 +4,10 @@ use std::ptr;
 
 use rime_api::Config;
 
-use super::NativeEngine;
+use super::{
+    NativeEngine,
+    snapshot::{StatusView, status_view},
+};
 use crate::policy::{Notice, Policy};
 use crate::presentation::{
     Presentation, SchemaChange,
@@ -215,5 +218,92 @@ pub unsafe extern "C" fn weasel_presentation_visit_notice(
     };
     // SAFETY: message and view are live for this synchronous callback.
     unsafe { visit(user, &view) };
+    1
+}
+
+/// Resolve the current status and schema transition before calling the native
+/// window. The presentation and registry borrows end before the callback.
+///
+/// # Safety
+/// Engine, registry and presentation must remain live. The latter two must
+/// be uniquely accessible outside the callback. The callback may use them
+/// again but must not finalize the runtime, retain the status or unwind.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weasel_presentation_visit_status(
+    state: *mut Presentation,
+    registry: *mut SessionRegistry,
+    engine: *const NativeEngine,
+    ipc_id: IpcId,
+    session: rime_api::SessionId,
+    user: *mut c_void,
+    visitor: Option<unsafe extern "C" fn(*mut c_void, *const StatusView, SchemaChange)>,
+) -> c_int {
+    // SAFETY: caller retains engine and callback.
+    let (Some(engine), Some(visit)) = (unsafe { engine.as_ref() }, visitor) else {
+        return 0;
+    };
+    let Some(status) = engine.status(session) else {
+        return 0;
+    };
+    let change = {
+        // SAFETY: independent owners are exclusive until this block ends.
+        let (Some(state), Some(registry)) =
+            (unsafe { state.as_mut() }, unsafe { registry.as_mut() })
+        else {
+            return 0;
+        };
+        let name = status.schema_id_view().map_or(c"", |name| name.as_c_str());
+        state.observe_schema(registry, ipc_id, name)
+    };
+    let view = status_view(&status);
+    // SAFETY: status is live; no mutable owner borrow survives this callback.
+    unsafe { visit(user, &view, change) };
+    1
+}
+
+/// Refresh a native session's style using a single status snapshot. This
+/// handles both new-session initialization and system-theme changes.
+///
+/// # Safety
+/// Handles remain live and are independently accessible. The native callback
+/// may re-enter the registry or presentation only while no Rust mutable
+/// borrow is outstanding, must not finalize the engine or retain the schema
+/// pointer, and must not unwind.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weasel_presentation_session_style(
+    state: *mut Presentation,
+    registry: *mut SessionRegistry,
+    engine: *const NativeEngine,
+    id: IpcId,
+    created: c_int,
+    user: *mut c_void,
+    apply: Option<unsafe extern "C" fn(*mut c_void, rime_api::SessionId, *const c_char) -> c_int>,
+) -> c_int {
+    // SAFETY: independent registry borrow is scoped to lookup.
+    let (Some(engine), Some(apply), Some(session)) = (
+        unsafe { engine.as_ref() },
+        apply,
+        unsafe { registry.as_ref() }.map(|r| r.lookup(id)),
+    ) else {
+        return 0;
+    };
+    if state.is_null() {
+        return 0;
+    }
+    let Some(status) = engine.status(session) else {
+        return 0;
+    };
+    let schema = status.schema_id_view();
+    if created != 0 {
+        // SAFETY: the mutable presentation borrow ends before native rendering.
+        unsafe { &mut *state }.remember_schema(schema.map_or(c"", |name| name.as_c_str()));
+    }
+    let schema = schema.map_or(ptr::null(), |name| name.as_ptr());
+    // SAFETY: status remains alive, and no mutable registry/state borrow is held.
+    if unsafe { apply(user, session, schema) } == 0 {
+        return 0;
+    }
+    // SAFETY: rendering has returned; the registry is exclusive again.
+    Presentation::session_style_finished(unsafe { &mut *registry }, id, status.is_ascii_mode);
     1
 }

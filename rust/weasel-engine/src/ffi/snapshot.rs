@@ -30,6 +30,19 @@ pub struct StatusView {
     traditional: c_int,
     ascii_punct: c_int,
 }
+pub(super) fn status_view(status: &rime_api::Status<'_>) -> StatusView {
+    StatusView {
+        schema_id: c_str(status.schema_id_view()),
+        schema_name: c_str(status.schema_name_view()),
+        ascii_mode: status.is_ascii_mode.into(),
+        composing: status.is_composing.into(),
+        disabled: status.is_disabled.into(),
+        full_shape: status.is_full_shape.into(),
+        simplified: status.is_simplified.into(),
+        traditional: status.is_traditional.into(),
+        ascii_punct: status.is_ascii_punct.into(),
+    }
+}
 #[repr(C)]
 pub struct ContextView {
     preedit: *const c_char,
@@ -94,17 +107,7 @@ pub unsafe extern "C" fn weasel_engine_visit_status(
     let Some(status) = engine.status(id) else {
         return 0;
     };
-    let view = StatusView {
-        schema_id: c_str(status.schema_id_view()),
-        schema_name: c_str(status.schema_name_view()),
-        ascii_mode: status.is_ascii_mode.into(),
-        composing: status.is_composing.into(),
-        disabled: status.is_disabled.into(),
-        full_shape: status.is_full_shape.into(),
-        simplified: status.is_simplified.into(),
-        traditional: status.is_traditional.into(),
-        ascii_punct: status.is_ascii_punct.into(),
-    };
+    let view = status_view(&status);
     // SAFETY: status owns all strings until the visitor returns.
     unsafe { visit(user, &view) };
     1

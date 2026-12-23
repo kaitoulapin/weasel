@@ -28,6 +28,13 @@ int weasel_policy_inline(WeaselEnginePolicy*,
                          RimeSessionId,
                          int force,
                          int base);
+int weasel_policy_apply_inline(WeaselEnginePolicy*,
+                               const WeaselEngine*,
+                               RimeSessionId,
+                               int force,
+                               int base,
+                               int current,
+                               int has_ui);
 void weasel_policy_load_notifications(WeaselEnginePolicy*,
                                       const WeaselConfig*,
                                       int initialize);

@@ -65,6 +65,11 @@ impl Presentation {
         }
     }
 
+    pub(crate) fn session_style_finished(registry: &mut SessionRegistry, id: IpcId, ascii: bool) {
+        registry.record_ascii(id, ascii);
+        registry.set_synced(id, false);
+    }
+
     pub(crate) fn notification_time(&self) -> i32 {
         self.notification_time
     }

@@ -21,25 +21,29 @@ void RimeWithWeaselHandler::UpdateColorTheme(BOOL darkMode) {
     config.reset();
   }
 
-  for (auto& pair : m_session_styles) {
-    engine::WithStatus(
-        m_engine.get(), to_session_id(pair.first),
-        [&](const WeaselStatusView& status) {
-          pair.second = m_base_style;
-          if (status.schema_id)
-            _LoadSchemaSpecificSettings(pair.first, status.schema_id);
-          _LoadAppInlinePreeditSet(pair.first, true);
-          _UpdateInlinePreeditStatus(pair.first);
-          weasel_sessions_record_ascii(m_sessions.get(), pair.first,
-                                       status.ascii_mode);
-          weasel_sessions_set_synced(m_sessions.get(), pair.first, false);
-        });
-  }
+  for (const auto& pair : m_session_styles)
+    _RefreshSessionStyle(pair.first, false);
   const auto active = m_session_styles.find(active_session());
   m_ui->style() =
       active == m_session_styles.end() ? m_base_style : active->second;
   if (m_ui->IsShown())
     m_ui->Refresh();
+}
+
+void RimeWithWeaselHandler::_RefreshSessionStyle(WeaselSessionId ipc_id,
+                                                 bool created) {
+  engine::SessionStyle(m_presentation.get(), m_sessions.get(), m_engine.get(),
+                       ipc_id, created,
+                       [&](RimeSessionId session, const char* schema) {
+                         if (!created)
+                           get_session_style(ipc_id) = m_base_style;
+                         if (created || schema)
+                           _LoadSchemaSpecificSettings(ipc_id, schema);
+                         _LoadAppInlinePreeditSet(ipc_id, true);
+                         _UpdateInlinePreeditStatus(ipc_id);
+                         if (created)
+                           _RefreshTrayIcon(session);
+                       });
 }
 
 void RimeWithWeaselHandler::_ApplyBaseLayer(const WeaselConfig* config,
@@ -68,7 +72,7 @@ void RimeWithWeaselHandler::_LoadSchemaSpecificSettings(WeaselSessionId ipc_id,
       [&](const WeaselConfig* config, WeaselStyleLayer layer,
           const char* name) {
         if (layer == WeaselStyleLayer::Schema) {
-          _UpdateShowNotifications(config);
+          weasel_policy_load_notifications(m_policy.get(), config, false);
           m_ui->style() = m_base_style;
           ResolveUIStyle(engine::StyleReader(config), m_ui->style(), false, {},
                          false);
@@ -111,18 +115,11 @@ void RimeWithWeaselHandler::_LoadSchemaSpecificSettings(WeaselSessionId ipc_id,
 void RimeWithWeaselHandler::_LoadAppInlinePreeditSet(WeaselSessionId ipc_id,
                                                      bool ignore_app_name) {
   auto& style = get_session_style(ipc_id);
-  const int value = weasel_policy_inline(m_policy.get(), m_engine.get(),
-                                         to_session_id(ipc_id), ignore_app_name,
-                                         m_base_style.inline_preedit);
-  if (value >= 0 && style.inline_preedit != !!value) {
-    style.inline_preedit = !!value;
-    _UpdateInlinePreeditStatus(ipc_id);
-  }
-}
-
-void RimeWithWeaselHandler::_UpdateShowNotifications(const WeaselConfig* config,
-                                                     bool initialize) {
-  weasel_policy_load_notifications(m_policy.get(), config, initialize);
+  style.inline_preedit =
+      weasel_policy_apply_inline(m_policy.get(), m_engine.get(),
+                                 to_session_id(ipc_id), ignore_app_name,
+                                 m_base_style.inline_preedit,
+                                 style.inline_preedit, m_ui != nullptr) != 0;
 }
 
 void RimeWithWeaselHandler::_UpdateInlinePreeditStatus(WeaselSessionId ipc_id) {

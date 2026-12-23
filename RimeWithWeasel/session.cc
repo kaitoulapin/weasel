@@ -1,5 +1,4 @@
 #include "stdafx.h"
-#include <spanstream>
 #include <RimeWithWeasel.h>
 #include <weasel_engine_snapshot.h>
 #include <WeaselConstants.h>
@@ -9,14 +8,28 @@ import weasel.text;
 
 using namespace weasel;
 
+bool RimeWithWeaselHandler::_Dispatch(const WeaselDispatchRequest& request,
+                                      EatLine eat) {
+  WeaselDispatchResult result{};
+  if (!weasel_dispatch(m_engine.get(), m_sessions.get(), &request, &result))
+    return false;
+  // These effects must run in exactly this order. In particular, activating
+  // a client before sending its response changes the existing server behavior.
+  if (result.effects & WeaselDispatchEffect::Respond)
+    _Respond(result.target, eat);
+  if (result.effects & WeaselDispatchEffect::Refresh)
+    _UpdateUI(result.target);
+  if (result.effects & WeaselDispatchEffect::Activate)
+    set_active_session(result.target);
+  if (result.effects & WeaselDispatchEffect::EraseStyle)
+    m_session_styles.erase(result.target);
+  return result.handled != 0;
+}
+
 DWORD RimeWithWeaselHandler::FindSession(WeaselSessionId ipc_id) {
-  if (_IsDisabled())
-    return 0;
-  const auto session_id = to_session_id(ipc_id);
-  Bool found = session_id && weasel_engine_find(m_engine.get(), session_id);
-  DLOG(INFO) << "Find session: session_id = " << session_id
-             << ", found = " << found;
-  return found ? (ipc_id) : 0;
+  const bool found = _Dispatch({WeaselCommand::Find, ipc_id});
+  DLOG(INFO) << "Find session: ipc_id = " << ipc_id << ", found = " << found;
+  return found ? ipc_id : 0;
 }
 
 DWORD RimeWithWeaselHandler::AddSession(LPWSTR buffer, EatLine eat) {
@@ -40,18 +53,7 @@ DWORD RimeWithWeaselHandler::AddSession(LPWSTR buffer, EatLine eat) {
   session_style = m_base_style;
   _ReadClientInfo(ipc_id, buffer);
 
-  engine::WithStatus(
-      m_engine.get(), session_id, [&](const WeaselStatusView& status) {
-        weasel_presentation_remember_schema(m_presentation.get(),
-                                            status.schema_id);
-        _LoadSchemaSpecificSettings(ipc_id, status.schema_id);
-        _LoadAppInlinePreeditSet(ipc_id, true);
-        _UpdateInlinePreeditStatus(ipc_id);
-        _RefreshTrayIcon(session_id);
-        weasel_sessions_record_ascii(m_sessions.get(), ipc_id,
-                                     status.ascii_mode);
-        weasel_sessions_set_synced(m_sessions.get(), ipc_id, false);
-      });
+  _RefreshSessionStyle(ipc_id, true);
   m_ui->style() = session_style;
   // show session's welcome message :-) if any
   if (eat) {
@@ -65,12 +67,8 @@ DWORD RimeWithWeaselHandler::AddSession(LPWSTR buffer, EatLine eat) {
 DWORD RimeWithWeaselHandler::RemoveSession(WeaselSessionId ipc_id) {
   if (m_ui)
     m_ui->Hide();
-  if (_IsDisabled())
-    return 0;
-  DLOG(INFO) << "Remove session: session_id = " << to_session_id(ipc_id);
-  // TODO: force committing? otherwise current composition would be lost
-  weasel_sessions_remove(m_sessions.get(), m_engine.get(), ipc_id);
-  m_session_styles.erase(ipc_id);
+  DLOG(INFO) << "Remove session: ipc_id = " << ipc_id;
+  _Dispatch({WeaselCommand::Remove, ipc_id});
   return 0;
 }
 
@@ -79,122 +77,81 @@ BOOL RimeWithWeaselHandler::ProcessKeyEvent(KeyEvent keyEvent,
                                             EatLine eat) {
   DLOG(INFO) << "Process key event: keycode = " << keyEvent.keycode
              << ", mask = " << keyEvent.mask << ", ipc_id = " << ipc_id;
-  if (_IsDisabled())
-    return FALSE;
-  RimeSessionId session_id = to_session_id(ipc_id);
-  Bool handled = weasel_engine_process_key(m_engine.get(), session_id,
-                                           keyEvent.keycode, keyEvent.mask);
-  _Respond(ipc_id, eat);
-  _UpdateUI(ipc_id);
-  set_active_session(ipc_id);
-  return (BOOL)handled;
+  return _Dispatch({.command = WeaselCommand::Key,
+                    .id = ipc_id,
+                    .keycode = static_cast<uint16_t>(keyEvent.keycode),
+                    .mask = static_cast<uint16_t>(keyEvent.mask)},
+                   eat);
 }
 
 void RimeWithWeaselHandler::CommitComposition(WeaselSessionId ipc_id) {
   DLOG(INFO) << "Commit composition: ipc_id = " << ipc_id;
-  if (_IsDisabled())
-    return;
-  weasel_engine_commit(m_engine.get(), to_session_id(ipc_id));
-  _UpdateUI(ipc_id);
-  set_active_session(ipc_id);
+  _Dispatch({WeaselCommand::Commit, ipc_id});
 }
 
 void RimeWithWeaselHandler::ClearComposition(WeaselSessionId ipc_id) {
   DLOG(INFO) << "Clear composition: ipc_id = " << ipc_id;
-  if (_IsDisabled())
-    return;
-  weasel_engine_clear(m_engine.get(), to_session_id(ipc_id));
-  _UpdateUI(ipc_id);
-  set_active_session(ipc_id);
+  _Dispatch({WeaselCommand::Clear, ipc_id});
 }
 
 void RimeWithWeaselHandler::SelectCandidateOnCurrentPage(
     size_t index,
     WeaselSessionId ipc_id) {
-  DLOG(INFO) << "select candidate on current page, ipc_id = " << ipc_id
+  DLOG(INFO) << "Select candidate: ipc_id = " << ipc_id
              << ", index = " << index;
-  if (_IsDisabled())
-    return;
-  weasel_engine_select(m_engine.get(), to_session_id(ipc_id), index);
+  _Dispatch({WeaselCommand::Select, ipc_id, index});
 }
 
 bool RimeWithWeaselHandler::HighlightCandidateOnCurrentPage(
     size_t index,
     WeaselSessionId ipc_id,
     EatLine eat) {
-  DLOG(INFO) << "highlight candidate on current page, ipc_id = " << ipc_id
+  DLOG(INFO) << "Highlight candidate: ipc_id = " << ipc_id
              << ", index = " << index;
-  bool res =
-      weasel_engine_highlight(m_engine.get(), to_session_id(ipc_id), index);
-  _Respond(ipc_id, eat);
-  _UpdateUI(ipc_id);
-  return res;
+  return _Dispatch({WeaselCommand::Highlight, ipc_id, index}, eat);
 }
 
 bool RimeWithWeaselHandler::ChangePage(bool backward,
                                        WeaselSessionId ipc_id,
                                        EatLine eat) {
-  DLOG(INFO) << "change page, ipc_id = " << ipc_id
-             << (backward ? "backward" : "foreward");
-  bool res = weasel_engine_change_page(m_engine.get(), to_session_id(ipc_id),
-                                       backward);
-  _Respond(ipc_id, eat);
-  _UpdateUI(ipc_id);
-  return res;
+  DLOG(INFO) << "Change page: ipc_id = " << ipc_id
+             << ", backward = " << backward;
+  return _Dispatch(
+      {.command = WeaselCommand::Page, .id = ipc_id, .value = backward}, eat);
 }
 
 void RimeWithWeaselHandler::FocusIn(DWORD client_caps, WeaselSessionId ipc_id) {
   DLOG(INFO) << "Focus in: ipc_id = " << ipc_id
              << ", client_caps = " << client_caps;
-  if (_IsDisabled())
-    return;
-  _UpdateUI(ipc_id);
-  set_active_session(ipc_id);
+  _Dispatch({WeaselCommand::FocusIn, ipc_id});
 }
 
 void RimeWithWeaselHandler::FocusOut(DWORD param, WeaselSessionId ipc_id) {
   DLOG(INFO) << "Focus out: ipc_id = " << ipc_id;
   if (m_ui)
     m_ui->Hide();
-  set_active_session(0);
-  if (!_IsDisabled())
-    weasel_engine_cleanup_stale_sessions(m_engine.get());
+  _Dispatch({WeaselCommand::FocusOut, ipc_id});
 }
 
 void RimeWithWeaselHandler::UpdateInputPosition(RECT const& rc,
                                                 WeaselSessionId ipc_id) {
   DLOG(INFO) << "Update input position: (" << rc.left << ", " << rc.top
-             << "), ipc_id = " << ipc_id
-             << ", active_session = " << active_session();
+             << "), ipc_id = " << ipc_id;
   if (m_ui)
     m_ui->UpdateInputPosition(rc);
-  if (_IsDisabled())
-    return;
-  if (active_session() != ipc_id) {
-    _UpdateUI(ipc_id);
-    set_active_session(ipc_id);
-  }
+  _Dispatch({WeaselCommand::Position, ipc_id});
 }
 
 void RimeWithWeaselHandler::_ReadClientInfo(WeaselSessionId ipc_id,
                                             LPWSTR buffer) {
   std::string app_name;
-  // parse request text
-  std::wispanstream bs(std::span{buffer, WEASEL_IPC_BUFFER_LENGTH});
-  std::wstring line;
-  while (bs.good()) {
-    std::getline(bs, line);
-    if (!bs.good())
-      break;
-    // file ends
-    if (line == L".")
-      break;
-    const std::wstring kClientAppKey = L"session.client_app=";
-    if (line.starts_with(kClientAppKey)) {
-      std::wstring lwr = line;
-      to_lower(lwr);
-      app_name = wtou8(lwr.substr(kClientAppKey.length()));
-    }
+  size_t offset = 0, length = 0;
+  if (weasel_client_app_span(buffer, WEASEL_IPC_BUFFER_LENGTH, &offset,
+                             &length)) {
+    // Preserve the native locale-dependent folding (including non-ASCII names).
+    std::wstring name(buffer + offset, length);
+    to_lower(name);
+    app_name = wtou8(name);
   }
   weasel_policy_configure_client(m_policy.get(), m_engine.get(),
                                  to_session_id(ipc_id), app_name.c_str(),
@@ -204,9 +161,8 @@ void RimeWithWeaselHandler::_ReadClientInfo(WeaselSessionId ipc_id,
 void RimeWithWeaselHandler::SetOption(WeaselSessionId ipc_id,
                                       const std::string& opt,
                                       bool val) {
-  weasel_sessions_set_option(m_sessions.get(), m_engine.get(), ipc_id,
-                             opt.c_str(), val);
-  // refresh UI (and tray icon) so the option change takes effect immediately,
-  // e.g. when toggling ascii_mode from the TSF language bar
-  _UpdateUI(ipc_id ? ipc_id : active_session());
+  _Dispatch({.command = WeaselCommand::SetOption,
+             .id = ipc_id,
+             .value = val,
+             .name = opt.c_str()});
 }

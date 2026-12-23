@@ -33,11 +33,8 @@ RimeWithWeaselHandler::~RimeWithWeaselHandler() {
 void RimeWithWeaselHandler::_RefreshTrayIcon(RimeSessionId session_id) {
   if (!_UpdateUICallback)
     return;
-  char app_name[256] = {};
-  const bool found = weasel_engine_get_property(
-      m_engine.get(), session_id, "client_app", app_name, sizeof(app_name) - 1);
-  // Preserve the Explorer delay without creating an unmanaged worker thread.
-  _UpdateUICallback(!found || u8tow(app_name) == L"explorer.exe");
+  // Rust decides whether the native tray refresh needs the Explorer delay.
+  _UpdateUICallback(weasel_tray_refresh_delayed(m_engine.get(), session_id));
 }
 
 void RimeWithWeaselHandler::_Setup() {

@@ -88,6 +88,28 @@ pub unsafe extern "C" fn weasel_policy_inline(
 }
 
 /// # Safety
+/// Both handles must be live and separately accessible for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weasel_policy_apply_inline(
+    policy: *mut Policy,
+    engine: *const NativeEngine,
+    id: SessionId,
+    force: c_int,
+    base: c_int,
+    current: c_int,
+    has_ui: c_int,
+) -> c_int {
+    // SAFETY: native dispatch serializes access to the independent owners.
+    let (Some(policy), Some(engine)) = (unsafe { policy.as_mut() }, unsafe { engine.as_ref() })
+    else {
+        return (current != 0).into();
+    };
+    policy
+        .apply_inline(engine, id, force != 0, base != 0, current != 0, has_ui != 0)
+        .into()
+}
+
+/// # Safety
 /// Both handles must be live; the policy must be uniquely accessible.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_policy_load_notifications(
