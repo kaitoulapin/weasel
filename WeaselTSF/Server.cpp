@@ -27,6 +27,8 @@ class CClassFactory : public IClassFactory {
 };
 
 STDMETHODIMP CClassFactory::QueryInterface(REFIID riid, void** ppvObject) {
+  if (!ppvObject)
+    return E_POINTER;
   if (IsEqualIID(riid, IID_IClassFactory) || IsEqualIID(riid, IID_IUnknown)) {
     *ppvObject = this;
     DllAddRef();
@@ -38,29 +40,31 @@ STDMETHODIMP CClassFactory::QueryInterface(REFIID riid, void** ppvObject) {
 
 STDMETHODIMP_(ULONG) CClassFactory::AddRef() {
   DllAddRef();
-  return g_cRefDll + 1;
+  return InterlockedCompareExchange(&g_cRefDll, 0, 0) + 1;
 }
 
 STDMETHODIMP_(ULONG) CClassFactory::Release() {
   DllRelease();
-  return g_cRefDll + 1;
+  return InterlockedCompareExchange(&g_cRefDll, 0, 0) + 1;
 }
 
 STDMETHODIMP CClassFactory::CreateInstance(IUnknown* pUnkOuter,
                                            REFIID riid,
                                            void** ppvObject) {
-  WeaselTSF* pCase;
-  HRESULT hr;
   if (ppvObject == NULL)
     return E_INVALIDARG;
   *ppvObject = NULL;
   if (pUnkOuter != NULL)
     return CLASS_E_NOAGGREGATION;
-  if ((pCase = new WeaselTSF()) == NULL)
+  try {
+    com_ptr<WeaselTSF> service;
+    service.attach(new WeaselTSF());
+    return service->QueryInterface(riid, ppvObject);
+  } catch (const std::bad_alloc&) {
     return E_OUTOFMEMORY;
-  hr = pCase->QueryInterface(riid, ppvObject);
-  pCase->Release();  // caller still holds ref if hr == S_OK
-  return hr;
+  } catch (...) {
+    return E_FAIL;
+  }
 }
 
 STDMETHODIMP CClassFactory::LockServer(BOOL fLock) {
@@ -71,30 +75,20 @@ STDMETHODIMP CClassFactory::LockServer(BOOL fLock) {
   return S_OK;
 }
 
-static CClassFactory* g_classFactory = NULL;
-
-static void BuildGlobalObjects() {
-  g_classFactory = new CClassFactory();
-}
-
 STDAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, void** ppvObject) {
-  if (g_classFactory == NULL) {
-    EnterCriticalSection(&g_cs);
-    if (g_classFactory == NULL)
-      BuildGlobalObjects();
-    LeaveCriticalSection(&g_cs);
-  }
-  if (IsEqualIID(riid, IID_IClassFactory) || IsEqualIID(riid, IID_IUnknown)) {
-    *ppvObject = g_classFactory;
-    DllAddRef();
-    return NOERROR;
-  }
-  *ppvObject = NULL;
-  return CLASS_E_CLASSNOTAVAILABLE;
+  if (!ppvObject)
+    return E_POINTER;
+  *ppvObject = nullptr;
+  if (!IsEqualCLSID(rclsid, c_clsidTextService))
+    return CLASS_E_CLASSNOTAVAILABLE;
+  static CClassFactory factory;
+  if (!IsEqualIID(riid, IID_IClassFactory) && !IsEqualIID(riid, IID_IUnknown))
+    return CLASS_E_CLASSNOTAVAILABLE;
+  return factory.QueryInterface(riid, ppvObject);
 }
 
 STDAPI DllCanUnloadNow() {
-  if (g_cRefDll >= 0)
+  if (InterlockedCompareExchange(&g_cRefDll, 0, 0) >= 0)
     return S_FALSE;
   return S_OK;
 }

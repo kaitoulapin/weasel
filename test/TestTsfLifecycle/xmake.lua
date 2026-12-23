@@ -1,0 +1,12 @@
+target("TestTsfLifecycle")
+  set_kind("binary")
+  set_default(false)
+  add_files("*.cc")
+  add_deps("WeaselTSF", {inherit = false})
+  add_rules("subcmd")
+  add_links("oleaut32")
+  after_build(function(target)
+    os.cp(target:dep("WeaselTSF"):targetfile(),
+          path.join(target:targetdir(), "tsf-under-test.dll"))
+  end)
+target_end()

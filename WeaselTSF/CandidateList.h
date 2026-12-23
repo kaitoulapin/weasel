@@ -1,13 +1,15 @@
 #pragma once
+#include "Globals.h"
 #include <WeaselUI.h>
 #include <ctffunc.h>
+#include <cstdint>
 
 class WeaselTSF;
 
 class CCandidateList : public ITfIntegratableCandidateListUIElement,
                        public ITfCandidateListUIElementBehavior {
  public:
-  CCandidateList(com_ptr<WeaselTSF> pTextService);
+  explicit CCandidateList(WeaselTSF* pTextService);
   ~CCandidateList();
 
   // IUnknown
@@ -53,6 +55,7 @@ class CCandidateList : public ITfIntegratableCandidateListUIElement,
   void DestroyAll();
   void StartUI();
   void EndUI();
+  void DetachOwner();
 
   com_ptr<ITfContext> GetContextDocument();
   bool GetIsReposition() {
@@ -75,16 +78,21 @@ class CCandidateList : public ITfIntegratableCandidateListUIElement,
   void _DisposeUIWindowAll();
   void _MakeUIWindow();
 
+  TsfModuleReference _module;
   std::unique_ptr<weasel::UI> _ui;
   DWORD _cRef;
-  com_ptr<WeaselTSF> _tsf;
-  DWORD uiid;
+  WeaselTSF*
+      _tsf;  // Non-owning STA observer; invalidated before owner teardown.
+  com_ptr<ITfUIElementMgr> _uiElementMgr;
+  DWORD uiid{};
   TfIntegratableCandidateListSelectionStyle _selectionStyle =
       STYLE_ACTIVE_SELECTION;
 
   BOOL _pbShow;
   const wchar_t* _localized_description;
   bool _uiStarted = false;
+  bool _uiStarting = false;
+  std::uint64_t _uiGeneration = 0;
   weasel::UIStyle _style;
   bool _ui_warmed_up = false;
 

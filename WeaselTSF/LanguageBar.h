@@ -1,12 +1,16 @@
 #pragma once
 #include <msctf.h>
 #include <WeaselUI.h>
+#include "Globals.h"
+
+class CCandidateList;
+class WeaselTSF;
 
 class CLangBarItemButton : public ITfLangBarItemButton, public ITfSource {
  public:
-  CLangBarItemButton(com_ptr<WeaselTSF> pTextService,
+  CLangBarItemButton(WeaselTSF* pTextService,
                      REFGUID guid,
-                     weasel::UIStyle& style);
+                     CCandidateList* candidate);
   ~CLangBarItemButton();
 
   /* IUnknown */
@@ -34,10 +38,14 @@ class CLangBarItemButton : public ITfLangBarItemButton, public ITfSource {
 
   void UpdateWeaselStatus(weasel::Status stat);
   void SetLangbarStatus(DWORD dwStatus, BOOL fSet);
+  void DetachOwner() { _pTextService = nullptr; }
+  void ClearSink() { _pLangBarItemSink.reset(); }
 
  private:
+  TsfModuleReference _module;
   GUID _guid;
-  com_ptr<WeaselTSF> _pTextService;
+  WeaselTSF* _pTextService;            // Non-owning STA observer.
+  com_ptr<CCandidateList> _candidate;  // Keeps the referenced style alive.
   com_ptr<ITfLangBarItemSink> _pLangBarItemSink;
   LONG _cRef; /* COM Reference count */
   DWORD _status;

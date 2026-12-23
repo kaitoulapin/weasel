@@ -9,6 +9,10 @@ static BOOL prevfEaten = FALSE;
 static int keyCountToSimulate = 0;
 
 void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
+  if (!IsActive()) {
+    *pfEaten = FALSE;
+    return;
+  }
   // when _IsKeyboardDisabled don't eat the key,
   // when keyboard closable and keyboard closed, don't eat the key
   if ((_isToOpenClose && !_IsKeyboardOpen()) || _IsKeyboardDisabled()) {
@@ -63,6 +67,8 @@ void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
 }
 
 STDMETHODIMP WeaselTSF::OnSetFocus(BOOL fForeground) {
+  if (!IsActive())
+    return S_OK;
   if (fForeground)
     m_client.FocusIn();
   else {
@@ -87,6 +93,10 @@ STDMETHODIMP WeaselTSF::OnTestKeyDown(ITfContext* pContext,
                                       WPARAM wParam,
                                       LPARAM lParam,
                                       BOOL* pfEaten) {
+  if (!IsActive()) {
+    *pfEaten = FALSE;
+    return S_OK;
+  }
   _fTestKeyUpPending = FALSE;
   if (_fTestKeyDownPending) {
     *pfEaten = TRUE;
@@ -103,6 +113,10 @@ STDMETHODIMP WeaselTSF::OnKeyDown(ITfContext* pContext,
                                   WPARAM wParam,
                                   LPARAM lParam,
                                   BOOL* pfEaten) {
+  if (!IsActive()) {
+    *pfEaten = FALSE;
+    return S_OK;
+  }
   _fTestKeyUpPending = FALSE;
   if (_fTestKeyDownPending) {
     _fTestKeyDownPending = FALSE;
@@ -118,6 +132,10 @@ STDMETHODIMP WeaselTSF::OnTestKeyUp(ITfContext* pContext,
                                     WPARAM wParam,
                                     LPARAM lParam,
                                     BOOL* pfEaten) {
+  if (!IsActive()) {
+    *pfEaten = FALSE;
+    return S_OK;
+  }
   _fTestKeyDownPending = FALSE;
   if (_fTestKeyUpPending) {
     *pfEaten = TRUE;
@@ -134,6 +152,10 @@ STDMETHODIMP WeaselTSF::OnKeyUp(ITfContext* pContext,
                                 WPARAM wParam,
                                 LPARAM lParam,
                                 BOOL* pfEaten) {
+  if (!IsActive()) {
+    *pfEaten = FALSE;
+    return S_OK;
+  }
   _fTestKeyDownPending = FALSE;
   if (_fTestKeyUpPending) {
     _fTestKeyUpPending = FALSE;
@@ -154,23 +176,25 @@ STDMETHODIMP WeaselTSF::OnPreservedKey(ITfContext* pContext,
 }
 
 BOOL WeaselTSF::_InitKeyEventSink() {
-  com_ptr<ITfKeystrokeMgr> pKeystrokeMgr;
-  HRESULT hr;
-
-  if (_pThreadMgr->QueryInterface(pKeystrokeMgr.put()) != S_OK)
+  com_ptr<ITfKeystrokeMgr> manager;
+  if (_pThreadMgr->QueryInterface(manager.put()) != S_OK)
     return FALSE;
-
-  hr = pKeystrokeMgr->AdviseKeyEventSink(_tfClientId, (ITfKeyEventSink*)this,
-                                         TRUE);
-
-  return (hr == S_OK);
+  const auto client = _tfClientId;
+  if (manager->AdviseKeyEventSink(client, static_cast<ITfKeyEventSink*>(this),
+                                  TRUE) != S_OK)
+    return FALSE;
+  if (!IsActive()) {
+    manager->UnadviseKeyEventSink(client);
+    return FALSE;
+  }
+  _keySinkClientId = client;
+  _keySinkManager = std::move(manager);
+  return TRUE;
 }
 
 void WeaselTSF::_UninitKeyEventSink() {
-  com_ptr<ITfKeystrokeMgr> pKeystrokeMgr;
-
-  if (_pThreadMgr->QueryInterface(pKeystrokeMgr.put()) != S_OK)
-    return;
-
-  pKeystrokeMgr->UnadviseKeyEventSink(_tfClientId);
+  auto manager = std::move(_keySinkManager);
+  const auto client = std::exchange(_keySinkClientId, TF_CLIENTID_NULL);
+  if (manager)
+    manager->UnadviseKeyEventSink(client);
 }

@@ -44,7 +44,7 @@ add_packages("weasel-wil")
 
 add_links("shell32", "advapi32", "gdi32", "user32", "uuid", "ole32")
 
-includes("WeaselIPC", "WeaselUI", "WeaselTSF")
+includes("WeaselIPC", "WeaselUI", "WeaselTSF", "test/TestTsfLifecycle")
 if is_arch("arm64") then
   includes("xmake/windows/arm64x.lua")
 end

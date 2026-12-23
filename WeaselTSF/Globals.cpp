@@ -5,8 +5,6 @@ HINSTANCE g_hInst;
 
 LONG g_cRefDll = -1;
 
-CRITICAL_SECTION g_cs;
-
 // {A3F4CDED-B1E9-41EE-9CA6-7B4D0DE6CB0A}
 static const GUID c_clsidTextService = {
     0xa3f4cded,

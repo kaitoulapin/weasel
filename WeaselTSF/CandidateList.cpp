@@ -5,11 +5,12 @@
 #include <KeyEvent.h>
 #include <WeaselNativeLocalization.h>
 #include <math.h>
+#include <wil/resource.h>
 
 using namespace std;
 using namespace weasel;
 
-CCandidateList::CCandidateList(com_ptr<WeaselTSF> pTextService)
+CCandidateList::CCandidateList(WeaselTSF* pTextService)
     : _ui(make_unique<UI>()), _tsf(pTextService), _pbShow(TRUE) {
   _cRef = 1;
   _localized_description =
@@ -77,7 +78,7 @@ STDMETHODIMP CCandidateList::GetGUID(GUID* pguid) {
 }
 
 STDMETHODIMP CCandidateList::Show(BOOL showCandidateWindow) {
-  if (showCandidateWindow)
+  if (showCandidateWindow && _tsf)
     _ui->Show();
   else
     _ui->Hide();
@@ -99,8 +100,10 @@ STDMETHODIMP CCandidateList::GetUpdatedFlags(DWORD* pdwFlags) {
 }
 
 STDMETHODIMP CCandidateList::GetDocumentMgr(ITfDocumentMgr** ppdim) {
+  if (!ppdim)
+    return E_POINTER;
   *ppdim = nullptr;
-  auto pThreadMgr = _tsf->_GetThreadMgr();
+  auto pThreadMgr = _tsf ? _tsf->_GetThreadMgr() : nullptr;
   if (pThreadMgr == nullptr) {
     return E_FAIL;
   }
@@ -169,7 +172,10 @@ STDMETHODIMP CCandidateList::Finalize(void) {
 }
 
 STDMETHODIMP CCandidateList::Abort(void) {
-  _tsf->_AbortComposition(true);
+  if (_tsf && _tsf->IsActive()) {
+    const com_ptr<WeaselTSF> owner(_tsf);
+    owner->_AbortComposition(true);
+  }
   Destroy();
   return S_OK;
 }
@@ -187,7 +193,7 @@ STDMETHODIMP CCandidateList::GetSelectionStyle(
 STDMETHODIMP CCandidateList::OnKeyDown(WPARAM wParam,
                                        LPARAM lParam,
                                        BOOL* pIsEaten) {
-  *pIsEaten = TRUE;
+  *pIsEaten = _tsf && _tsf->IsActive();
   return S_OK;
 }
 
@@ -197,7 +203,10 @@ STDMETHODIMP CCandidateList::ShowCandidateNumbers(BOOL* pIsShow) {
 }
 
 STDMETHODIMP CCandidateList::FinalizeExactCompositionString() {
-  _tsf->_AbortComposition(false);
+  if (_tsf && _tsf->IsActive()) {
+    const com_ptr<WeaselTSF> owner(_tsf);
+    owner->_AbortComposition(false);
+  }
   return E_NOTIMPL;
 }
 
@@ -245,7 +254,7 @@ HWND CCandidateList::_GetActiveWnd() {
   com_ptr<ITfDocumentMgr> pDocumentMgr;
   com_ptr<ITfContext> pContext;
   com_ptr<ITfContextView> pContextView;
-  com_ptr<ITfThreadMgr> pThreadMgr = _tsf->_GetThreadMgr();
+  com_ptr<ITfThreadMgr> pThreadMgr = _tsf ? _tsf->_GetThreadMgr() : nullptr;
 
   HWND w = NULL;
 
@@ -253,11 +262,12 @@ HWND CCandidateList::_GetActiveWnd() {
   _pContextDocument = nullptr;
 
   if (pThreadMgr != nullptr &&
-      SUCCEEDED(pThreadMgr->GetFocus(pDocumentMgr.put())) &&
-      SUCCEEDED(pDocumentMgr->GetTop(pContext.put())) &&
-      SUCCEEDED(pContext->GetActiveView(pContextView.put()))) {
-    // Set current context
-    _pContextDocument = pContext;
+      SUCCEEDED(pThreadMgr->GetFocus(pDocumentMgr.put())) && pDocumentMgr &&
+      SUCCEEDED(pDocumentMgr->GetTop(pContext.put())) && pContext &&
+      SUCCEEDED(pContext->GetActiveView(pContextView.put())) && pContextView) {
+    // Do not reacquire a document after a reentrant owner detach.
+    if (_tsf)
+      _pContextDocument = pContext;
     pContextView->GetWnd(&w);
   }
 
@@ -267,55 +277,46 @@ HWND CCandidateList::_GetActiveWnd() {
 }
 
 HRESULT CCandidateList::_UpdateUIElement() {
-  HRESULT hr = S_OK;
-
-  com_ptr<ITfUIElementMgr> pUIElementMgr;
-  com_ptr<ITfThreadMgr> pThreadMgr = _tsf->_GetThreadMgr();
-  if (nullptr == pThreadMgr) {
-    return S_OK;
-  }
-  hr =
-      pThreadMgr->QueryInterface(IID_ITfUIElementMgr, pUIElementMgr.put_void());
-
-  if (hr == S_OK) {
-    pUIElementMgr->UpdateUIElement(uiid);
-  }
-
-  return S_OK;
+  auto manager = _uiElementMgr;
+  return manager ? manager->UpdateUIElement(uiid) : S_OK;
 }
 
 void CCandidateList::StartUI() {
-  if (_uiStarted)
+  if (_uiStarted || _uiStarting || !_tsf || !_tsf->IsActive())
     return;
-
-  com_ptr<ITfThreadMgr> pThreadMgr = _tsf->_GetThreadMgr();
-  if (!pThreadMgr) {
+  const com_ptr<CCandidateList> self(this);
+  _uiStarting = true;
+  const auto generation = _uiGeneration;
+  auto finish = wil::scope_exit([&] { _uiStarting = false; });
+  const com_ptr<WeaselTSF> owner(_tsf);
+  auto threadManager = owner->_GetThreadMgr();
+  com_ptr<ITfUIElementMgr> manager;
+  if (!threadManager || FAILED(threadManager->QueryInterface(manager.put())))
     return;
-  }
-
-  com_ptr<ITfUIElementMgr> pUIElementMgr;
-  auto hr = pThreadMgr->QueryInterface(pUIElementMgr.put());
-  if (FAILED(hr))
-    return;
-
-  if (pUIElementMgr == nullptr) {
-    return;
-  }
-
   if (!_ui->uiCallback())
     _ui->SetUICallBack([this](size_t* const sel, size_t* const hov,
                               bool* const next, bool* const scroll_next) {
-      _tsf->HandleUICallback(sel, hov, next, scroll_next);
+      if (_tsf && _tsf->IsActive()) {
+        const com_ptr<WeaselTSF> owner(_tsf);
+        owner->HandleUICallback(sel, hov, next, scroll_next);
+      }
     });
-  if (FAILED(pUIElementMgr->BeginUIElement(this, &_pbShow, &uiid)))
+  DWORD id{};
+  if (FAILED(manager->BeginUIElement(this, &_pbShow, &id)))
     return;
+  // The host can deactivate during BeginUIElement. Balance the just-issued
+  // registration even if the original owner has already detached.
+  if (!_tsf || !owner->IsActive() || generation != _uiGeneration) {
+    manager->EndUIElement(id);
+    return;
+  }
+  uiid = id;
+  _uiElementMgr = std::move(manager);
   _uiStarted = true;
-  // pUIElementMgr->UpdateUIElement(uiid);
   if (_pbShow) {
     _ui->style() = _style;
     _MakeUIWindow();
     if (!_ui_warmed_up && _ui->hwnd() != nullptr) {
-      // Warm up render resources before first visible paint in TSF path.
       _ui->Refresh();
       _ui->Hide();
       _ui_warmed_up = true;
@@ -324,20 +325,26 @@ void CCandidateList::StartUI() {
 }
 
 void CCandidateList::EndUI() {
+  ++_uiGeneration;
   if (!_uiStarted)
     return;
-
-  com_ptr<ITfThreadMgr> pThreadMgr = _tsf->_GetThreadMgr();
-  if (pThreadMgr) {
-    com_ptr<ITfUIElementMgr> emgr;
-    auto hr = pThreadMgr->QueryInterface(emgr.put());
-    if (FAILED(hr))
-      return;
-    if (emgr != nullptr)
-      emgr->EndUIElement(uiid);
-  }
+  const com_ptr<CCandidateList> self(this);
+  // Invalidate the registration before notifying a potentially reentrant host.
   _uiStarted = false;
-  _DisposeUIWindow();
+  auto manager = std::move(_uiElementMgr);
+  const auto id = uiid;
+  uiid = 0;
+  if (manager)
+    manager->EndUIElement(id);
+  if (!_uiStarted)
+    _DisposeUIWindow();
+}
+
+void CCandidateList::DetachOwner() {
+  _tsf = nullptr;
+  _pContextDocument.reset();
+  EndUI();
+  DestroyAll();
 }
 
 com_ptr<ITfContext> CCandidateList::GetContextDocument() {
@@ -368,23 +375,28 @@ void CCandidateList::_MakeUIWindow() {
 }
 
 void WeaselTSF::_UpdateUI(const Context& ctx, const Status& status) {
-  _cand->UpdateUI(ctx, status);
+  auto candidate = _cand;
+  if (candidate)
+    candidate->UpdateUI(ctx, status);
 }
 
 void WeaselTSF::_ShowUI() {
-  _cand->Show(TRUE);
+  if (_cand)
+    _cand->Show(TRUE);
 }
 
 void WeaselTSF::_HideUI() {
-  _cand->Show(FALSE);
+  if (_cand)
+    _cand->Show(FALSE);
 }
 
 com_ptr<ITfContext> WeaselTSF::_GetUIContextDocument() {
-  return _cand->GetContextDocument();
+  return _cand ? _cand->GetContextDocument() : nullptr;
 }
 
 void WeaselTSF::_DeleteCandidateList() {
-  _cand->Destroy();
+  if (_cand)
+    _cand->Destroy();
 }
 
 void WeaselTSF::_SelectCandidateOnCurrentPage(size_t index) {
@@ -442,6 +454,8 @@ void WeaselTSF::HandleUICallback(size_t* const sel,
                                  size_t* const hov,
                                  bool* const next,
                                  bool* const scroll_next) {
+  if (!IsActive())
+    return;
   if (sel)
     _SelectCandidateOnCurrentPage(*sel);
   else if (hov)

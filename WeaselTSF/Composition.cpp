@@ -22,6 +22,8 @@ class CStartCompositionEditSession : public CEditSession {
 };
 
 STDMETHODIMP CStartCompositionEditSession::DoEditSession(TfEditCookie ec) {
+  if (!IsCurrentActivation())
+    return S_OK;
   HRESULT hr = E_FAIL;
   com_ptr<ITfInsertAtSelection> pInsertAtSelection;
   com_ptr<ITfRange> pRangeComposition;
@@ -41,6 +43,10 @@ STDMETHODIMP CStartCompositionEditSession::DoEditSession(TfEditCookie ec) {
                                              _pTextService.get(),
                                              pComposition.put()) == S_OK) &&
       (pComposition != nullptr)) {
+    if (!IsCurrentActivation()) {
+      pComposition->EndComposition(ec);
+      return S_OK;
+    }
     _pTextService->_SetComposition(pComposition);
 
     /* set selection */
@@ -62,11 +68,16 @@ STDMETHODIMP CStartCompositionEditSession::DoEditSession(TfEditCookie ec) {
 
 void WeaselTSF::_StartComposition(com_ptr<ITfContext> pContext,
                                   BOOL fCUASWorkaroundEnabled) {
+  if (!IsActive() || !pContext || !_cand)
+    return;
+  auto candidate = _cand;
+  const auto generation = ActivationGeneration();
   com_ptr<CStartCompositionEditSession> pStartCompositionEditSession;
   pStartCompositionEditSession.attach(
       new CStartCompositionEditSession(this, pContext, fCUASWorkaroundEnabled));
-  _cand->StartUI();
-  if (pStartCompositionEditSession != nullptr) {
+  candidate->StartUI();
+  if (pStartCompositionEditSession != nullptr &&
+      IsActiveGeneration(generation)) {
     HRESULT hr;
     pContext->RequestEditSession(_tfClientId,
                                  pStartCompositionEditSession.get(),
@@ -101,7 +112,10 @@ STDMETHODIMP CEndCompositionEditSession::DoEditSession(TfEditCookie ec) {
   if (!_pTextService || !_pContext)
     return S_OK;
 
-  _pTextService->_ClearCompositionDisplayAttributes(ec, _pContext.get());
+  // Use the captured old composition, not the service's potentially newer
+  // composition (or its cleared pointer after Deactivate).
+  _pTextService->_ClearCompositionDisplayAttributes(ec, _pContext.get(),
+                                                    _pComposition.get());
 
   com_ptr<ITfRange> pCompositionRange;
   if (_clear && _pComposition->GetRange(pCompositionRange.put()) == S_OK)
@@ -122,17 +136,23 @@ STDMETHODIMP CEndCompositionEditSession::DoEditSession(TfEditCookie ec) {
 void WeaselTSF::_EndComposition(com_ptr<ITfContext> pContext,
                                 BOOL clear,
                                 BOOL endUI) {
-  CEndCompositionEditSession* pEditSession;
-  HRESULT hr;
-  com_ptr<ITfComposition> pComposition = _pComposition;
-
-  if (endUI)
-    _cand->EndUI();
-  if ((pEditSession = new CEndCompositionEditSession(
-           this, pContext, pComposition, clear)) != NULL) {
-    pContext->RequestEditSession(_tfClientId, pEditSession,
+  auto composition = _pComposition;
+  auto candidate = _cand;
+  const auto generation = ActivationGeneration();
+  const auto client = _tfClientId;
+  const bool teardown = _deactivating;
+  if (endUI && candidate)
+    candidate->EndUI();
+  if (!pContext || !composition || client == TF_CLIENTID_NULL ||
+      (!teardown && !IsActiveGeneration(generation)))
+    return;
+  com_ptr<CEndCompositionEditSession> edit;
+  edit.attach(new (std::nothrow) CEndCompositionEditSession(
+      this, pContext, composition, clear));
+  if (edit) {
+    HRESULT hr = E_FAIL;
+    pContext->RequestEditSession(client, edit.get(),
                                  TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &hr);
-    pEditSession->Release();
   }
 }
 
@@ -160,13 +180,15 @@ class CGetTextExtentEditSession : public CEditSession {
 };
 
 STDMETHODIMP CGetTextExtentEditSession::DoEditSession(TfEditCookie ec) {
+  if (!IsCurrentActivation())
+    return S_OK;
   com_ptr<ITfInsertAtSelection> pInsertAtSelection;
   com_ptr<ITfRange> pRangeComposition;
   com_ptr<ITfRange> pRange;
   RECT rc;
   BOOL fClipped;
   TF_SELECTION selection{};
-  ULONG nSelection;
+  ULONG nSelection = 0;
 
   if (FAILED(_pContext->QueryInterface(IID_ITfInsertAtSelection,
                                        pInsertAtSelection.put_void())))
@@ -186,7 +208,8 @@ STDMETHODIMP CGetTextExtentEditSession::DoEditSession(TfEditCookie ec) {
     pRange = std::move(selectionRange);
   }
 
-  if ((_pContextView->GetTextExt(ec, pRange.get(), &rc, &fClipped)) == S_OK &&
+  if (pRange &&
+      (_pContextView->GetTextExt(ec, pRange.get(), &rc, &fClipped)) == S_OK &&
       (rc.left != 0 || rc.top != 0)) {
     // get the foreground window pos and check if rc from GetTextExt is out of
     // window
@@ -210,15 +233,18 @@ STDMETHODIMP CGetTextExtentEditSession::DoEditSession(TfEditCookie ec) {
         rc.bottom += offsety;
       }
     }
-    _pTextService->_SetCompositionPosition(rc);
+    if (IsCurrentActivation())
+      _pTextService->_SetCompositionPosition(rc);
   }
   return S_OK;
 }
 
 /* Composition Window Handling */
 BOOL WeaselTSF::_UpdateCompositionWindow(com_ptr<ITfContext> pContext) {
+  if (!IsActive() || !pContext || !_cand)
+    return FALSE;
   com_ptr<ITfContextView> pContextView;
-  if (pContext->GetActiveView(pContextView.put()) != S_OK)
+  if (pContext->GetActiveView(pContextView.put()) != S_OK || !pContextView)
     return FALSE;
   com_ptr<CGetTextExtentEditSession> pEditSession;
   pEditSession.attach(
@@ -227,13 +253,16 @@ BOOL WeaselTSF::_UpdateCompositionWindow(com_ptr<ITfContext> pContext) {
   if (pEditSession == nullptr) {
     return FALSE;
   }
-  HRESULT hr;
-  pContext->RequestEditSession(_tfClientId, pEditSession.get(),
-                               TF_ES_ASYNCDONTCARE | TF_ES_READ, &hr);
-  return SUCCEEDED(hr);
+  HRESULT hr = E_FAIL;
+  return SUCCEEDED(pContext->RequestEditSession(
+             _tfClientId, pEditSession.get(), TF_ES_ASYNCDONTCARE | TF_ES_READ,
+             &hr)) &&
+         SUCCEEDED(hr);
 }
 
 void WeaselTSF::_SetCompositionPosition(const RECT& rc) {
+  if (!IsActive() || !_cand)
+    return;
   /* Test if rect is valid.
    * If it is invalid during CUAS test, we need to apply CUAS workaround */
   if (!_fCUASWorkaroundTested) {
@@ -252,7 +281,7 @@ void WeaselTSF::_SetCompositionPosition(const RECT& rc) {
 }
 
 void WeaselTSF::_FlushPendingUI() {
-  if (!_hasPendingUI || !_pendingUIContext)
+  if (!IsActive() || !_hasPendingUI || !_pendingUIContext)
     return;
   auto context = std::move(_pendingUIContext);
   auto status = _pendingUIStatus;
@@ -280,6 +309,9 @@ class CInlinePreeditEditSession : public CEditSession {
 };
 
 STDMETHODIMP CInlinePreeditEditSession::DoEditSession(TfEditCookie ec) {
+  if (!IsCurrentActivation() ||
+      !_pTextService->_IsCurrentComposition(_pComposition.get()))
+    return S_OK;
   std::wstring preedit = _context->preedit.str;
 
   com_ptr<ITfRange> pRangeComposition;
@@ -292,6 +324,8 @@ STDMETHODIMP CInlinePreeditEditSession::DoEditSession(TfEditCookie ec) {
                                   static_cast<LONG>(preedit.length()))) != S_OK)
     return E_FAIL;
 
+  if (!IsCurrentActivation())
+    return S_OK;
   /* TODO: Check the availability and correctness of these values */
   int sel_cursor = -1;
   for (size_t i = 0; i < _context->preedit.attributes.size(); i++) {
@@ -324,6 +358,8 @@ STDMETHODIMP CInlinePreeditEditSession::DoEditSession(TfEditCookie ec) {
 BOOL WeaselTSF::_ShowInlinePreedit(
     com_ptr<ITfContext> pContext,
     const std::shared_ptr<weasel::Context> context) {
+  if (!IsActive() || !pContext)
+    return FALSE;
   com_ptr<CInlinePreeditEditSession> pEditSession;
   pEditSession.attach(
       new CInlinePreeditEditSession(this, pContext, _pComposition, context));
@@ -382,6 +418,8 @@ STDMETHODIMP CInsertTextEditSession::DoEditSession(TfEditCookie ec) {
 
 BOOL WeaselTSF::_InsertText(com_ptr<ITfContext> pContext,
                             const std::wstring& text) {
+  if (!IsActive() || !pContext)
+    return FALSE;
   CInsertTextEditSession* pEditSession;
   HRESULT hr;
 
@@ -395,14 +433,31 @@ BOOL WeaselTSF::_InsertText(com_ptr<ITfContext> pContext,
   return TRUE;
 }
 
+// A TSF asynchronous request can outlive its activation or be delivered after
+// another context became current. Capture both instead of submitting the
+// mutable service object itself as the edit session.
+class CResponseEditSession : public CEditSession {
+ public:
+  using CEditSession::CEditSession;
+  STDMETHODIMP DoEditSession(TfEditCookie ec) override {
+    if (!IsCurrentActivation())
+      return S_OK;
+    return _pTextService->HandleResponse(ec, _pContext);
+  }
+};
+
 void WeaselTSF::_UpdateComposition(com_ptr<ITfContext> pContext) {
-  HRESULT hr;
-
+  if (!IsActive() || !pContext)
+    return;
   _pEditSessionContext = pContext;
-
-  _pEditSessionContext->RequestEditSession(
-      _tfClientId, this, TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &hr);
-  _async_edit = !!(hr == TF_S_ASYNC);
+  com_ptr<CResponseEditSession> session;
+  session.attach(new CResponseEditSession(this, pContext));
+  HRESULT hr = E_FAIL;
+  const auto generation = ActivationGeneration();
+  const auto request = pContext->RequestEditSession(
+      _tfClientId, session.get(), TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &hr);
+  if (IsActiveGeneration(generation))
+    _async_edit = SUCCEEDED(request) && hr == TF_S_ASYNC;
 }
 
 /* Composition State */
@@ -414,7 +469,7 @@ STDMETHODIMP WeaselTSF::OnCompositionTerminated(TfEditCookie ecWrite,
 
   // EndComposition() may generate this callback for the composition we just
   // closed. Only an active, matching composition is an external termination.
-  if (!_IsCurrentComposition(pComposition))
+  if (!IsActive() || !_IsCurrentComposition(pComposition))
     return S_OK;
 
   // A host may terminate the empty TSF composition used for a non-inline
@@ -430,16 +485,19 @@ STDMETHODIMP WeaselTSF::OnCompositionTerminated(TfEditCookie ecWrite,
 }
 
 void WeaselTSF::_AbortComposition(bool clear) {
+  if (!IsActive() || !_cand)
+    return;
+  auto candidate = _cand;
   m_client.ClearComposition();
   if (_IsComposing()) {
     _EndComposition(_pEditSessionContext, clear);
   } else {
     // The host may terminate the TSF composition before focus-loss cleanup.
     // End the candidate UI even when the composition pointer is already gone.
-    _cand->EndUI();
+    candidate->EndUI();
   }
   _committed = TRUE;
-  _cand->Destroy();
+  candidate->Destroy();
 }
 
 void WeaselTSF::_FinalizeComposition() {

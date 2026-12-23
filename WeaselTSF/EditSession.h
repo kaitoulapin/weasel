@@ -6,7 +6,9 @@
 class CEditSession : public ITfEditSession {
  public:
   CEditSession(com_ptr<WeaselTSF> pTextService, com_ptr<ITfContext> pContext)
-      : _pTextService(pTextService), _pContext(pContext) {
+      : _pTextService(std::move(pTextService)),
+        _pContext(std::move(pContext)),
+        _activationGeneration(_pTextService->ActivationGeneration()) {
     _cRef = 1;
   }
 
@@ -45,7 +47,11 @@ class CEditSession : public ITfEditSession {
  protected:
   com_ptr<WeaselTSF> _pTextService;
   com_ptr<ITfContext> _pContext;
+  bool IsCurrentActivation() const {
+    return _pTextService->IsActiveGeneration(_activationGeneration);
+  }
 
  private:
+  const std::uint64_t _activationGeneration;
   LONG _cRef; /* COM reference count */
 };

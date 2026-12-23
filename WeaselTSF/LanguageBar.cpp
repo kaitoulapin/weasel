@@ -1,6 +1,6 @@
 #include "stdafx.h"
 #include <resource.h>
-#include <thread>
+#include <wil/resource.h>
 #include <shellapi.h>
 #include <WeaselProcess.h>
 #include "WeaselTSF.h"
@@ -64,18 +64,17 @@ static bool open(const std::wstring& path) {
                                   SW_SHOWNORMAL) > 32;
 }
 
-CLangBarItemButton::CLangBarItemButton(com_ptr<WeaselTSF> pTextService,
+CLangBarItemButton::CLangBarItemButton(WeaselTSF* pTextService,
                                        REFGUID guid,
-                                       weasel::UIStyle& style)
-    : _status(0),
-      _style(style),
+                                       CCandidateList* candidate)
+    : _pTextService(pTextService),
+      _candidate(candidate),
+      _status(0),
+      _style(candidate->style()),
       _current_schema_zhung_icon(),
       _current_schema_ascii_icon() {
-  DllAddRef();
-
   _pLangBarItemSink = nullptr;
   _cRef = 1;
-  _pTextService = pTextService;
   _guid = guid;
   ascii_mode = false;
   const auto language = weasel::NativeUiLanguage();
@@ -85,9 +84,7 @@ CLangBarItemButton::CLangBarItemButton(com_ptr<WeaselTSF> pTextService,
       weasel::NativeText(language, weasel::NativeMessage::LangBarTooltip);
 }
 
-CLangBarItemButton::~CLangBarItemButton() {
-  DllRelease();
-}
+CLangBarItemButton::~CLangBarItemButton() = default;
 
 STDMETHODIMP CLangBarItemButton::QueryInterface(REFIID riid, void** ppvObject) {
   if (ppvObject == NULL)
@@ -149,16 +146,19 @@ STDMETHODIMP CLangBarItemButton::GetTooltipString(BSTR* pbstrToolTip) {
 STDMETHODIMP CLangBarItemButton::OnClick(TfLBIClick click,
                                          POINT pt,
                                          const RECT* prcArea) {
+  if (!_pTextService || !_pTextService->IsActive())
+    return S_OK;
+  const com_ptr<WeaselTSF> owner(_pTextService);
   if (click == TF_LBI_CLK_LEFT) {
-    _pTextService->_HandleLangBarMenuSelect(
-        ascii_mode ? ID_WEASELTRAY_DISABLE_ASCII : ID_WEASELTRAY_ENABLE_ASCII);
+    owner->_HandleLangBarMenuSelect(ascii_mode ? ID_WEASELTRAY_DISABLE_ASCII
+                                               : ID_WEASELTRAY_ENABLE_ASCII);
     ascii_mode = !ascii_mode;
-    if (_pLangBarItemSink) {
-      _pLangBarItemSink->OnUpdate(TF_LBI_STATUS | TF_LBI_ICON);
+    if (auto sink = _pLangBarItemSink) {
+      sink->OnUpdate(TF_LBI_STATUS | TF_LBI_ICON);
     }
   } else if (click == TF_LBI_CLK_RIGHT) {
     /* Open menu */
-    HWND hwnd = _pTextService->_GetFocusedContextWindow();
+    HWND hwnd = owner->_GetFocusedContextWindow();
     if (hwnd != NULL) {
       HMENU menu = LoadLanguageBarMenu();
       if (!menu)
@@ -168,7 +168,8 @@ STDMETHODIMP CLangBarItemButton::OnClick(TfLBIClick click,
           popupMenu, TPM_NONOTIFY | TPM_RETURNCMD | TPM_HORPOSANIMATION, pt.x,
           pt.y, hwnd, NULL);
       DestroyMenu(menu);
-      _pTextService->_HandleLangBarMenuSelect(wID);
+      if (_pTextService && owner->IsActive())
+        owner->_HandleLangBarMenuSelect(wID);
     }
   }
   return S_OK;
@@ -185,7 +186,10 @@ STDMETHODIMP CLangBarItemButton::InitMenu(ITfMenu* pMenu) {
 }
 
 STDMETHODIMP CLangBarItemButton::OnMenuSelect(UINT wID) {
-  _pTextService->_HandleLangBarMenuSelect(wID);
+  if (_pTextService && _pTextService->IsActive()) {
+    const com_ptr<WeaselTSF> owner(_pTextService);
+    owner->_HandleLangBarMenuSelect(wID);
+  }
   return S_OK;
 }
 
@@ -222,6 +226,8 @@ STDMETHODIMP CLangBarItemButton::GetText(BSTR* pbstrText) {
 STDMETHODIMP CLangBarItemButton::AdviseSink(REFIID riid,
                                             IUnknown* punk,
                                             DWORD* pdwCookie) {
+  if (!_pTextService)
+    return CONNECT_E_NOCONNECTION;
   if (!IsEqualIID(riid, IID_ITfLangBarItemSink))
     return CONNECT_E_CANNOTCONNECT;
   if (_pLangBarItemSink != nullptr)
@@ -253,8 +259,8 @@ void CLangBarItemButton::UpdateWeaselStatus(weasel::Status stat) {
   if (_current_schema_ascii_icon != _style.current_ascii_icon) {
     _current_schema_ascii_icon = _style.current_ascii_icon;
   }
-  if (_pLangBarItemSink) {
-    _pLangBarItemSink->OnUpdate(TF_LBI_STATUS | TF_LBI_ICON);
+  if (auto sink = _pLangBarItemSink) {
+    sink->OnUpdate(TF_LBI_STATUS | TF_LBI_ICON);
   }
 }
 
@@ -273,8 +279,8 @@ void CLangBarItemButton::SetLangbarStatus(DWORD dwStatus, BOOL fSet) {
     }
   }
 
-  if (isChange && _pLangBarItemSink) {
-    _pLangBarItemSink->OnUpdate(TF_LBI_STATUS | TF_LBI_ICON);
+  if (auto sink = _pLangBarItemSink; isChange && sink) {
+    sink->OnUpdate(TF_LBI_STATUS | TF_LBI_ICON);
   }
 
   return;
@@ -287,6 +293,8 @@ std::wstring WeaselTSF::_GetRootDir() {
 }
 
 void WeaselTSF::_HandleLangBarMenuSelect(UINT wID) {
+  if (!IsActive())
+    return;
   std::wstring dir{};
   switch (wID) {
     case ID_WEASELTRAY_RERUN_SERVICE:
@@ -294,10 +302,7 @@ void WeaselTSF::_HandleLangBarMenuSelect(UINT wID) {
       if (RegGetStringValue(HKEY_LOCAL_MACHINE, GetWeaselRegName(),
                             L"WeaselRoot", dir) == ERROR_SUCCESS) {
         if (wID == ID_WEASELTRAY_RERUN_SERVICE) {
-          std::thread th([dir]() {
-            weasel::LaunchLocalProgram(dir, L"WeaselServer.exe");
-          });
-          th.detach();
+          weasel::LaunchLocalProgram(dir, L"WeaselServer.exe");
         } else
           open(dir);
       }
@@ -337,6 +342,8 @@ void WeaselTSF::_HandleLangBarMenuSelect(UINT wID) {
 }
 
 HWND WeaselTSF::_GetFocusedContextWindow() {
+  if (!IsActive())
+    return nullptr;
   HWND hwnd = NULL;
   ITfDocumentMgr* pDocMgr;
   if (_pThreadMgr->GetFocus(&pDocMgr) == S_OK && pDocMgr != NULL) {
@@ -363,44 +370,45 @@ HWND WeaselTSF::_GetFocusedContextWindow() {
 }
 
 BOOL WeaselTSF::_InitLanguageBar() {
-  com_ptr<ITfLangBarItemMgr> pLangBarItemMgr;
-  BOOL fRet = FALSE;
-
-  if (_pThreadMgr->QueryInterface(pLangBarItemMgr.put()) != S_OK)
+  com_ptr<ITfLangBarItemMgr> manager;
+  if (_pThreadMgr->QueryInterface(manager.put()) != S_OK)
     return FALSE;
-
-  if ((_pLangBarButton = new CLangBarItemButton(this, GUID_LBI_INPUTMODE,
-                                                _cand->style())) == NULL)
-    return FALSE;
-
-  if (pLangBarItemMgr->AddItem(_pLangBarButton.get()) != S_OK) {
-    _pLangBarButton = nullptr;
+  com_ptr<CLangBarItemButton> button;
+  button.attach(new CLangBarItemButton(this, GUID_LBI_INPUTMODE, _cand.get()));
+  // TSF may query and advise the button during AddItem.
+  if (manager->AddItem(button.get()) != S_OK) {
+    button->DetachOwner();
+    button->ClearSink();
     return FALSE;
   }
-
-  _pLangBarButton->Show(TRUE);
-  fRet = TRUE;
-
-  return fRet;
+  if (!IsActive()) {
+    button->DetachOwner();
+    manager->RemoveItem(button.get());
+    button->ClearSink();
+    return FALSE;
+  }
+  _langBarManager = std::move(manager);
+  _pLangBarButton = button;
+  button->Show(TRUE);
+  return TRUE;
 }
 
 void WeaselTSF::_UninitLanguageBar() {
-  com_ptr<ITfLangBarItemMgr> pLangBarItemMgr;
-
-  if (_pLangBarButton == nullptr)
+  auto button = std::move(_pLangBarButton);
+  auto manager = std::move(_langBarManager);
+  if (!button)
     return;
-
-  if (_pThreadMgr->QueryInterface(pLangBarItemMgr.put()) == S_OK) {
-    pLangBarItemMgr->RemoveItem(_pLangBarButton.get());
-  }
-
-  _pLangBarButton = nullptr;
+  button->DetachOwner();
+  if (manager)
+    manager->RemoveItem(button.get());
+  button->ClearSink();
 }
 
 void WeaselTSF::_UpdateLanguageBar(weasel::Status stat) {
   if (!_pLangBarButton)
     return;
-  DWORD flags;
+  auto button = _pLangBarButton;
+  DWORD flags = 0;
   _GetCompartmentDWORD(flags, GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION);
   if (stat.ascii_mode)
     flags &= (~TF_CONVERSIONMODE_NATIVE);
@@ -412,7 +420,8 @@ void WeaselTSF::_UpdateLanguageBar(weasel::Status stat) {
     flags &= (~TF_CONVERSIONMODE_FULLSHAPE);
   _SetCompartmentDWORD(flags, GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION);
 
-  _pLangBarButton->UpdateWeaselStatus(stat);
+  if (IsActive() && _pLangBarButton == button)
+    button->UpdateWeaselStatus(stat);
 }
 
 void WeaselTSF::_ShowLanguageBar(BOOL show) {

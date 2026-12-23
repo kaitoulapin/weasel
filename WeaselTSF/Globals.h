@@ -22,11 +22,18 @@
 void DllAddRef();
 void DllRelease();
 
+// Keep the module loaded until all of a COM object's members are destroyed.
+class TsfModuleReference {
+ public:
+  TsfModuleReference() { DllAddRef(); }
+  ~TsfModuleReference() { DllRelease(); }
+  TsfModuleReference(const TsfModuleReference&) = delete;
+  TsfModuleReference& operator=(const TsfModuleReference&) = delete;
+};
+
 extern HINSTANCE g_hInst;
 
 extern LONG g_cRefDll;
-
-extern CRITICAL_SECTION g_cs;
 
 extern const CLSID c_clsidTextService;
 

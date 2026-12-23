@@ -11,7 +11,11 @@ STDMETHODIMP WeaselTSF::OnUninitDocumentMgr(ITfDocumentMgr* pDocMgr) {
 
 STDMETHODIMP WeaselTSF::OnSetFocus(ITfDocumentMgr* pDocMgrFocus,
                                    ITfDocumentMgr* pDocMgrPrevFocus) {
+  if (!IsActive())
+    return S_OK;
   _InitTextEditSink(pDocMgrFocus);
+  if (!IsActive())
+    return S_OK;
 
   com_ptr<ITfDocumentMgr> pCandidateListDocumentMgr;
   com_ptr<ITfContext> pTfContext = _GetUIContextDocument();
@@ -36,27 +40,11 @@ STDMETHODIMP WeaselTSF::OnPopContext(ITfContext* pContext) {
 }
 
 BOOL WeaselTSF::_InitThreadMgrEventSink() {
-  ITfSource* pSource;
-  if (_pThreadMgr->QueryInterface(IID_ITfSource, (void**)&pSource) != S_OK)
-    return FALSE;
-  if (pSource->AdviseSink(IID_ITfThreadMgrEventSink,
-                          (ITfThreadMgrEventSink*)this,
-                          &_dwThreadMgrEventSinkCookie) != S_OK) {
-    _dwThreadMgrEventSinkCookie = TF_INVALID_COOKIE;
-    pSource->Release();
-    return FALSE;
-  }
-  pSource->Release();
-  return TRUE;
+  return SUCCEEDED(
+      _threadMgrSink.advise(_pThreadMgr.get(), IID_ITfThreadMgrEventSink,
+                            static_cast<ITfThreadMgrEventSink*>(this)));
 }
 
 void WeaselTSF::_UninitThreadMgrEventSink() {
-  ITfSource* pSource;
-  if (_dwThreadMgrEventSinkCookie == TF_INVALID_COOKIE)
-    return;
-  if (SUCCEEDED(_pThreadMgr->QueryInterface(IID_ITfSource, (void**)&pSource))) {
-    pSource->UnadviseSink(_dwThreadMgrEventSinkCookie);
-    pSource->Release();
-  }
-  _dwThreadMgrEventSinkCookie = TF_INVALID_COOKIE;
+  _threadMgrSink.reset();
 }

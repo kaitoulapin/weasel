@@ -1,7 +1,7 @@
 ﻿#include "stdafx.h"
 
 #include <WeaselIPCData.h>
-#include <thread>
+#include <wil/resource.h>
 #include <WeaselProcess.h>
 #include <tlhelp32.h>
 #include "WeaselTSF.h"
@@ -10,26 +10,12 @@
 #include "Compartment.h"
 #include "ResponseParser.h"
 
-WeaselTSF::WeaselTSF() {
-  _cRef = 1;
-
-  _dwThreadMgrEventSinkCookie = TF_INVALID_COOKIE;
-
-  _dwTextEditSinkCookie = TF_INVALID_COOKIE;
-  _dwTextLayoutSinkCookie = TF_INVALID_COOKIE;
-  _dwThreadFocusSinkCookie = TF_INVALID_COOKIE;
-  _fTestKeyDownPending = FALSE;
-  _fTestKeyUpPending = FALSE;
-
-  _fCUASWorkaroundTested = _fCUASWorkaroundEnabled = FALSE;
-
-  _cand = new CCandidateList(this);
-
-  DllAddRef();
-}
-
+WeaselTSF::WeaselTSF() = default;
 WeaselTSF::~WeaselTSF() {
-  DllRelease();
+  // Active sinks or outstanding edit sessions own references to this service.
+  // A never-activated or fully deactivated service has no live owner callbacks.
+  if (_cand)
+    _cand->DetachOwner();
 }
 
 STDMETHODIMP WeaselTSF::QueryInterface(REFIID riid, void** ppvObject) {
@@ -88,81 +74,90 @@ STDMETHODIMP WeaselTSF::Activate(ITfThreadMgr* pThreadMgr,
 }
 
 STDMETHODIMP WeaselTSF::Deactivate() {
-  m_client.EndSession();
-
-  _InitTextEditSink(com_ptr<ITfDocumentMgr>());
-
+  if (!_pThreadMgr || _deactivating)
+    return S_OK;
+  // Unadvise can release the last TSF-held reference or re-enter a callback.
+  const com_ptr<WeaselTSF> keepAlive(this);
+  _deactivating = true;
+  _UninitThreadFocusSink();
   _UninitThreadMgrEventSink();
-
   _UninitKeyEventSink();
-
+  _InitTextEditSink(nullptr);
+  _UninitCompartment();
   _UninitLanguageBar();
 
-  _UninitCompartment();
-
-  _UninitThreadMgrEventSink();
-
-  _pThreadMgr = nullptr;
-
+  if (_pComposition && _pEditSessionContext)
+    _EndComposition(_pEditSessionContext, TRUE);
+  _pComposition.reset();
+  if (_cand) {
+    _cand->DetachOwner();
+    _cand.reset();
+  }
+  m_client.Disconnect();
+  _pEditSessionContext.reset();
+  _pendingUIContext.reset();
+  _hasPendingUI = false;
+  _fTestKeyDownPending = _fTestKeyUpPending = FALSE;
+  _fCUASWorkaroundTested = _fCUASWorkaroundEnabled = FALSE;
+  _async_edit = _committed = _isToOpenClose = FALSE;
+  _status = {};
+  _pendingUIStatus = {};
+  _reconnectRetries = 0;
+  _pThreadMgr.reset();
   _tfClientId = TF_CLIENTID_NULL;
-
-  _cand->DestroyAll();
-
+  _deactivating = false;
   return S_OK;
 }
 
 STDMETHODIMP WeaselTSF::ActivateEx(ITfThreadMgr* pThreadMgr,
                                    TfClientId tfClientId,
                                    DWORD /*dwFlags*/) {
-  LoadWeaselLogLevelFromRegistry();
-  com_ptr<ITfDocumentMgr> pDocMgrFocus;
+  if (!pThreadMgr || _pThreadMgr || _deactivating)
+    return E_INVALIDARG;
+  const auto fail = [this](HRESULT hr) {
+    Deactivate();
+    return hr;
+  };
+  try {
+    _cand.attach(new CCandidateList(this));
+    ++_activationGeneration;
+    LoadWeaselLogLevelFromRegistry();
+    _pThreadMgr = pThreadMgr;
+    _tfClientId = tfClientId;
+    com_ptr<ITfDocumentMgr> focus;
 
-  _pThreadMgr = pThreadMgr;
-  _tfClientId = tfClientId;
-
-  if (!_InitThreadMgrEventSink())
-    goto ExitError;
-
-  if ((_pThreadMgr->GetFocus(pDocMgrFocus.put()) == S_OK) &&
-      (pDocMgrFocus != nullptr)) {
-    _InitTextEditSink(pDocMgrFocus);
+    if (!_InitThreadMgrEventSink() || !IsActive())
+      return fail(E_FAIL);
+    if (_pThreadMgr->GetFocus(focus.put()) == S_OK && focus)
+      _InitTextEditSink(focus);
+    if (!IsActive() || !_InitKeyEventSink() || !IsActive())
+      return fail(E_FAIL);
+    // Some applications do not provide display attribute information.
+    _InitDisplayAttributeGuidAtom();
+    if (!IsActive() || !_InitLanguageBar() || !IsActive())
+      return fail(E_FAIL);
+    if (!_IsKeyboardOpen())
+      _SetKeyboardOpen(TRUE);
+    if (!IsActive() || !_InitCompartment() || !IsActive() ||
+        !_InitThreadFocusSink() || !IsActive())
+      return fail(E_FAIL);
+    _EnsureServerConnected();
+    return S_OK;
+  } catch (const std::bad_alloc&) {
+    return fail(E_OUTOFMEMORY);
+  } catch (...) {
+    return fail(E_FAIL);
   }
-
-  if (!_InitKeyEventSink())
-    goto ExitError;
-
-  // if (!_InitDisplayAttributeGuidAtom())
-  //	goto ExitError;
-  //	some app might init failed because it not provide DisplayAttributeInfo,
-  // like some opengl stuff
-  _InitDisplayAttributeGuidAtom();
-
-  if (!_InitLanguageBar())
-    goto ExitError;
-
-  if (!_IsKeyboardOpen())
-    _SetKeyboardOpen(TRUE);
-
-  if (!_InitCompartment())
-    goto ExitError;
-  if (!_InitThreadFocusSink())
-    goto ExitError;
-
-  _EnsureServerConnected();
-
-  return S_OK;
-
-ExitError:
-  Deactivate();
-  return E_FAIL;
 }
 
 STDMETHODIMP WeaselTSF::OnSetThreadFocus() {
+  if (!IsActive())
+    return S_OK;
   std::wstring _ToggleImeOnOpenClose{};
   RegGetStringValue(HKEY_CURRENT_USER, L"Software\\Rime\\weasel",
                     L"ToggleImeOnOpenClose", _ToggleImeOnOpenClose);
   _isToOpenClose = (_ToggleImeOnOpenClose == L"yes");
-  if (m_client.Echo()) {
+  if (_EnsureServerConnected() && IsActive()) {
     m_client.ProcessKeyEvent(0);
     weasel::ResponseParser parser(NULL, NULL, &_status, NULL, &_cand->style());
     bool ok = m_client.GetResponseData(std::ref(parser));
@@ -172,31 +167,24 @@ STDMETHODIMP WeaselTSF::OnSetThreadFocus() {
   return S_OK;
 }
 STDMETHODIMP WeaselTSF::OnKillThreadFocus() {
-  _AbortComposition();
+  if (IsActive())
+    _AbortComposition();
   return S_OK;
 }
 BOOL WeaselTSF::_InitThreadFocusSink() {
-  com_ptr<ITfSource> pSource;
-  if (FAILED(_pThreadMgr->QueryInterface(pSource.put())))
-    return FALSE;
-  if (FAILED(pSource->AdviseSink(IID_ITfThreadFocusSink,
-                                 (ITfThreadFocusSink*)this,
-                                 &_dwThreadFocusSinkCookie)))
-    return FALSE;
-  return TRUE;
+  return SUCCEEDED(
+      _threadFocusSink.advise(_pThreadMgr.get(), IID_ITfThreadFocusSink,
+                              static_cast<ITfThreadFocusSink*>(this)));
 }
+
 void WeaselTSF::_UninitThreadFocusSink() {
-  com_ptr<ITfSource> pSource;
-  if (FAILED(_pThreadMgr->QueryInterface(pSource.put())))
-    return;
-  if (FAILED(pSource->UnadviseSink(_dwThreadFocusSinkCookie)))
-    return;
+  _threadFocusSink.reset();
 }
 
 STDMETHODIMP WeaselTSF::OnActivated(REFCLSID clsid,
                                     REFGUID guidProfile,
                                     BOOL isActivated) {
-  if (!IsEqualCLSID(clsid, c_clsidTextService)) {
+  if (!IsActive() || !IsEqualCLSID(clsid, c_clsidTextService)) {
     return S_OK;
   }
 
@@ -221,45 +209,46 @@ void WeaselTSF::_Reconnect() {
   }
 }
 
-static unsigned int retry = 0;
-
 bool WeaselTSF::_EnsureServerConnected() {
+  if (!IsActive())
+    return false;
   if (!m_client.Echo()) {
     _Reconnect();
-    retry++;
-    if (retry >= 6) {
-      HANDLE hMutex = CreateMutex(NULL, TRUE, L"WeaselDeployerExclusiveMutex");
+    if (!IsActive())
+      return false;
+    if (++_reconnectRetries >= 6) {
+      const HANDLE rawMutex =
+          CreateMutexW(nullptr, TRUE, L"WeaselDeployerExclusiveMutex");
+      const auto mutexError = GetLastError();
+      wil::unique_handle mutex(rawMutex);
+      auto releaseMutex = wil::scope_exit([&] {
+        if (mutex && mutexError != ERROR_ALREADY_EXISTS)
+          ReleaseMutex(mutex.get());
+      });
       const auto count_server_process = []() -> int {
         int count = 0;
-        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if (snap == INVALID_HANDLE_VALUE)
+        const HANDLE handle = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (handle == INVALID_HANDLE_VALUE)
           return 0;
-        PROCESSENTRY32 pe;
+        wil::unique_handle snap(handle);
+        PROCESSENTRY32 pe{};
         pe.dwSize = sizeof(pe);
-        if (Process32First(snap, &pe)) {
+        if (Process32First(snap.get(), &pe)) {
           do {
             if (_wcsicmp(pe.szExeFile, L"WeaselServer.exe") == 0)
-              count++;
-          } while (Process32Next(snap, &pe));
+              ++count;
+          } while (Process32Next(snap.get(), &pe));
         }
-        CloseHandle(snap);
         return count;
       };
-      if (!m_client.Echo() && GetLastError() != ERROR_ALREADY_EXISTS &&
+      if (!m_client.Echo() && mutex && mutexError != ERROR_ALREADY_EXISTS &&
           !count_server_process()) {
-        std::wstring dir = _GetRootDir();
-        std::thread th([dir, this]() {
-          weasel::LaunchLocalProgram(dir, L"WeaselServer.exe");
-          // wait 500ms, then reconnect
-          std::this_thread::sleep_for(std::chrono::milliseconds(500));
-          _Reconnect();
-        });
-        th.detach();
+        // LaunchLocalProgram does not wait for the child. Reconnect on the
+        // next key/focus callback, not on a detached thread in another
+        // apartment.
+        weasel::LaunchLocalProgram(_GetRootDir(), L"WeaselServer.exe");
       }
-      if (hMutex) {
-        CloseHandle(hMutex);
-      }
-      retry = 0;
+      _reconnectRetries = 0;
     }
     return (m_client.Echo() != 0);
   } else {

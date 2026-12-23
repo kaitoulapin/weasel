@@ -4,16 +4,27 @@
 #include "ResponseParser.h"
 
 STDMETHODIMP WeaselTSF::DoEditSession(TfEditCookie ec) {
+  return HandleResponse(ec, _pEditSessionContext);
+}
+
+HRESULT WeaselTSF::HandleResponse(TfEditCookie ec,
+                                  com_ptr<ITfContext> document) {
+  if (!IsActive() || !document || !_cand)
+    return S_OK;
+  const auto generation = ActivationGeneration();
+  auto candidate = _cand;
   // get commit string from server
   std::wstring commit;
   weasel::Config config;
   auto context = std::make_shared<weasel::Context>();
   weasel::ResponseParser parser(&commit, context.get(), &_status, &config,
-                                &_cand->style());
+                                &candidate->style());
 
   bool ok = m_client.GetResponseData(std::ref(parser));
 
   _UpdateLanguageBar(_status);
+  if (!IsActiveGeneration(generation))
+    return S_OK;
 
   bool compositionEnded = false;
   if (ok && _status.composing) {
@@ -30,27 +41,27 @@ STDMETHODIMP WeaselTSF::DoEditSession(TfEditCookie ec) {
       // synchronously, so the following state check starts a new TSF
       // composition instead of observing the old one.
       if (!_IsComposing()) {
-        _StartComposition(_pEditSessionContext,
+        _StartComposition(document,
                           _fCUASWorkaroundEnabled && !config.inline_preedit);
       }
-      _InsertText(_pEditSessionContext, commit);
+      _InsertText(document, commit);
       // Keep the candidate UI alive while the replacement composition is
       // being created; otherwise the key-down path destroys the old window
       // and the new one cannot be positioned until key-up.
-      _EndComposition(_pEditSessionContext, false, !_status.composing);
+      _EndComposition(document, false, !_status.composing);
       compositionEnded = true;
       _committed = TRUE;
     } else {
       _committed = FALSE;
     }
     if (_status.composing && (compositionEnded || !_IsComposing())) {
-      _StartComposition(_pEditSessionContext,
+      _StartComposition(document,
                         _fCUASWorkaroundEnabled && !config.inline_preedit);
     } else if (!_status.composing && _IsComposing()) {
-      _EndComposition(_pEditSessionContext, true);
+      _EndComposition(document, true);
     }
     if (_IsComposing() && config.inline_preedit) {
-      _ShowInlinePreedit(_pEditSessionContext, context);
+      _ShowInlinePreedit(document, context);
     }
   }
 
@@ -58,7 +69,7 @@ STDMETHODIMP WeaselTSF::DoEditSession(TfEditCookie ec) {
   // After a commit, the replacement composition's extent session flushes the
   // pending UI from _SetCompositionPosition().
   if (ok && _IsComposing() && !compositionEnded)
-    _UpdateCompositionWindow(_pEditSessionContext);
+    _UpdateCompositionWindow(document);
 
   // Wait for the current composition's real text extent before painting new
   // candidates. This avoids one frame at the previous caret position.

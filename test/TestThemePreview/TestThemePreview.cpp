@@ -1,7 +1,9 @@
 #include <WeaselThemePreview.h>
+#include <WeaselUI.h>
 #include <array>
 #include <cstdint>
 #include <iostream>
+#include <wil/resource.h>
 
 namespace {
 constexpr char kConfig[] = R"(
@@ -33,6 +35,10 @@ bool Check(bool condition, const char* message) {
 bool test_layout_geometry();
 
 int main() {
+  const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  if (FAILED(initialized))
+    return 1;
+  wil::unique_couninitialize_call apartment;
   HWND editor = CreateWindowExW(0, L"STATIC", L"Preview fixture", WS_OVERLAPPED,
                                 100, 200, 640, 480, nullptr, nullptr,
                                 GetModuleHandleW(nullptr), nullptr);
@@ -95,6 +101,25 @@ int main() {
                                              colors.data(), colors.size()),
                 "global preview accepted an unsafe label format");
     weasel_preview_destroy(preview);
+  }
+  // Two hidden panels share the class until the last panel is disposed.
+  // An unloadable TSF DLL must never leave a stale WndProc in the host.
+  const auto instance = GetModuleHandleW(nullptr);
+  WNDCLASSW windowClass{};
+  ok &= Check(!GetClassInfoW(instance, L"WeaselPanel", &windowClass),
+              "preview left its window class registered");
+  {
+    weasel::UI first, second;
+    ok &= Check(first.Create(editor, true) && second.Create(editor, true),
+                "could not create two panels");
+    ok &= Check(GetClassInfoW(instance, L"WeaselPanel", &windowClass),
+                "window class was not registered");
+    first.Destroy(true);
+    ok &= Check(GetClassInfoW(instance, L"WeaselPanel", &windowClass),
+                "first panel unregistered a class still in use");
+    second.Destroy(true);
+    ok &= Check(!GetClassInfoW(instance, L"WeaselPanel", &windowClass),
+                "last panel did not unregister its class");
   }
   DestroyWindow(editor);
   ok &= Check(test_layout_geometry(), "layout geometry fixture failed");

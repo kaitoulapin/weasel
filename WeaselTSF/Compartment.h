@@ -1,12 +1,14 @@
 #pragma once
 #include <functional>
 #include <msctf.h>
+#include "Globals.h"
+#include "TsfSinkSubscription.h"
 
 class CCompartmentEventSink : public ITfCompartmentEventSink {
  public:
   using Callback = std::function<HRESULT(REFGUID guidCompartment)>;
   CCompartmentEventSink(Callback callback)
-      : _callback(callback), _refCount(1) {};
+      : _callback(std::move(callback)), _refCount(1) {}
   ~CCompartmentEventSink() = default;
 
   // IUnknown
@@ -22,8 +24,8 @@ class CCompartmentEventSink : public ITfCompartmentEventSink {
   HRESULT _Unadvise();
 
  private:
-  com_ptr<ITfCompartment> _compartment;
-  DWORD _cookie;
+  TsfModuleReference _module;
+  TsfSinkSubscription _subscription;
   Callback _callback;
 
   LONG _refCount;

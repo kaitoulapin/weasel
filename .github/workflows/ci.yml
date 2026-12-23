@@ -59,7 +59,7 @@ jobs:
             xmake build $target
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
-          foreach ($target in 'TestRustStyle','TestSystemTheme','TestThemePreview','TestConfigMenu') {
+          foreach ($target in 'TestRustStyle','TestSystemTheme','TestThemePreview','TestConfigMenu','TestTsfLifecycle') {
             xmake build $target
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             xmake run $target
@@ -108,7 +108,7 @@ jobs:
         run: |
           xmake build weasel-config-test
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($target in 'TestRustStyle','TestSystemTheme','TestConfigMenu') {
+          foreach ($target in 'TestRustStyle','TestSystemTheme','TestConfigMenu','TestTsfLifecycle') {
             xmake build $target
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             xmake run $target
@@ -169,7 +169,7 @@ jobs:
             xmake build $target
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
-          foreach ($target in 'TestRustStyle','TestSystemTheme','TestThemePreview','TestConfigMenu') {
+          foreach ($target in 'TestRustStyle','TestSystemTheme','TestThemePreview','TestConfigMenu','TestTsfLifecycle') {
             xmake build $target
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             xmake run $target

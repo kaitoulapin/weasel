@@ -43,51 +43,36 @@ STDMETHODIMP_(ULONG) CCompartmentEventSink::Release() {
   return cr;
 }
 
-STDMETHODIMP CCompartmentEventSink::OnChange(_In_ REFGUID guidCompartment) {
-  return _callback(guidCompartment);
+STDMETHODIMP CCompartmentEventSink::OnChange(REFGUID guidCompartment) {
+  // Keep a local copy in case the callback triggers deactivation, which clears
+  // the stored callable and unadvises this object.
+  const com_ptr<CCompartmentEventSink> self(this);
+  auto callback = _callback;
+  return callback ? callback(guidCompartment) : S_OK;
 }
 
-HRESULT CCompartmentEventSink::_Advise(_In_ com_ptr<IUnknown> punk,
-                                       _In_ REFGUID guidCompartment) {
-  HRESULT hr = S_OK;
-  ITfCompartmentMgr* pCompartmentMgr = nullptr;
-  ITfSource* pSource = nullptr;
-
-  hr = punk->QueryInterface(IID_ITfCompartmentMgr, (void**)&pCompartmentMgr);
-  if (FAILED(hr)) {
+HRESULT CCompartmentEventSink::_Advise(com_ptr<IUnknown> punk,
+                                       REFGUID guidCompartment) {
+  com_ptr<ITfCompartmentMgr> manager;
+  HRESULT hr = punk->QueryInterface(manager.put());
+  if (FAILED(hr))
     return hr;
-  }
-
-  hr = pCompartmentMgr->GetCompartment(guidCompartment, _compartment.put());
-  if (SUCCEEDED(hr)) {
-    hr = _compartment->QueryInterface(IID_ITfSource, (void**)&pSource);
-    if (SUCCEEDED(hr)) {
-      hr = pSource->AdviseSink(IID_ITfCompartmentEventSink, this, &_cookie);
-      pSource->Release();
-    }
-  }
-
-  pCompartmentMgr->Release();
-
-  return hr;
+  com_ptr<ITfCompartment> compartment;
+  hr = manager->GetCompartment(guidCompartment, compartment.put());
+  if (FAILED(hr))
+    return hr;
+  return _subscription.advise(compartment.get(), IID_ITfCompartmentEventSink,
+                              static_cast<ITfCompartmentEventSink*>(this));
 }
+
 HRESULT CCompartmentEventSink::_Unadvise() {
-  HRESULT hr = S_OK;
-  ITfSource* pSource = nullptr;
-
-  hr = _compartment->QueryInterface(IID_ITfSource, (void**)&pSource);
-  if (SUCCEEDED(hr)) {
-    hr = pSource->UnadviseSink(_cookie);
-    pSource->Release();
-  }
-
-  _compartment = nullptr;
-  _cookie = 0;
-
-  return hr;
+  _callback = {};
+  return _subscription.reset();
 }
 
 BOOL WeaselTSF::_IsKeyboardDisabled() {
+  if (!IsActive())
+    return TRUE;
   com_ptr<ITfCompartmentMgr> pCompMgr;
   ITfDocumentMgr* pDocMgrFocus = NULL;
   ITfContext* pContext = NULL;
@@ -141,6 +126,8 @@ Exit:
 }
 
 BOOL WeaselTSF::_IsKeyboardOpen() {
+  if (!IsActive())
+    return FALSE;
   com_ptr<ITfCompartmentMgr> pCompMgr;
   BOOL fOpen = FALSE;
 
@@ -159,6 +146,8 @@ BOOL WeaselTSF::_IsKeyboardOpen() {
 }
 
 HRESULT WeaselTSF::_SetKeyboardOpen(BOOL fOpen) {
+  if (!IsActive())
+    return E_FAIL;
   HRESULT hr = E_FAIL;
   com_ptr<ITfCompartmentMgr> pCompMgr;
 
@@ -177,6 +166,8 @@ HRESULT WeaselTSF::_SetKeyboardOpen(BOOL fOpen) {
 }
 
 HRESULT WeaselTSF::_GetCompartmentDWORD(DWORD& value, const GUID guid) {
+  if (!IsActive())
+    return E_FAIL;
   HRESULT hr = E_FAIL;
   com_ptr<ITfCompartmentMgr> pComMgr;
   if (_pThreadMgr->QueryInterface(pComMgr.put()) == S_OK) {
@@ -195,6 +186,8 @@ HRESULT WeaselTSF::_GetCompartmentDWORD(DWORD& value, const GUID guid) {
 }
 
 HRESULT WeaselTSF::_SetCompartmentDWORD(const DWORD& value, const GUID guid) {
+  if (!IsActive())
+    return E_FAIL;
   HRESULT hr = S_OK;
   com_ptr<ITfCompartmentMgr> pComMgr;
   if (_pThreadMgr->QueryInterface(pComMgr.put()) == S_OK) {
@@ -210,35 +203,41 @@ HRESULT WeaselTSF::_SetCompartmentDWORD(const DWORD& value, const GUID guid) {
 }
 
 BOOL WeaselTSF::_InitCompartment() {
-  using namespace std::placeholders;
-
-  auto callback = std::bind(&WeaselTSF::_HandleCompartment, this, _1);
-  _pKeyboardCompartmentSink = new CCompartmentEventSink(callback);
-  if (!_pKeyboardCompartmentSink)
+  auto callback = [this](REFGUID guid) -> HRESULT {
+    if (!IsActive())
+      return S_OK;
+    const com_ptr<WeaselTSF> owner(this);
+    return owner->_HandleCompartment(guid);
+  };
+  com_ptr<CCompartmentEventSink> keyboard;
+  keyboard.attach(new CCompartmentEventSink(callback));
+  _pKeyboardCompartmentSink = keyboard;
+  if (FAILED(keyboard->_Advise(_pThreadMgr.get(),
+                               GUID_COMPARTMENT_KEYBOARD_OPENCLOSE)) ||
+      !IsActive())
     return FALSE;
-  DWORD hr = _pKeyboardCompartmentSink->_Advise(
-      _pThreadMgr.get(), GUID_COMPARTMENT_KEYBOARD_OPENCLOSE);
 
-  _pConvertionCompartmentSink = new CCompartmentEventSink(callback);
-  if (!_pConvertionCompartmentSink)
-    return FALSE;
-  hr = _pConvertionCompartmentSink->_Advise(
-      _pThreadMgr.get(), GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION);
-  return SUCCEEDED(hr);
+  com_ptr<CCompartmentEventSink> conversion;
+  conversion.attach(new CCompartmentEventSink(callback));
+  _pConvertionCompartmentSink = conversion;
+  return SUCCEEDED(conversion->_Advise(
+             _pThreadMgr.get(),
+             GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION)) &&
+         IsActive();
 }
 
 void WeaselTSF::_UninitCompartment() {
-  if (_pKeyboardCompartmentSink) {
-    _pKeyboardCompartmentSink->_Unadvise();
-    _pKeyboardCompartmentSink = nullptr;
-  }
-  if (_pConvertionCompartmentSink) {
-    _pConvertionCompartmentSink->_Unadvise();
-    _pConvertionCompartmentSink = nullptr;
-  }
+  auto keyboard = std::move(_pKeyboardCompartmentSink);
+  auto conversion = std::move(_pConvertionCompartmentSink);
+  if (keyboard)
+    keyboard->_Unadvise();
+  if (conversion)
+    conversion->_Unadvise();
 }
 
 HRESULT WeaselTSF::_HandleCompartment(REFGUID guidCompartment) {
+  if (!IsActive())
+    return S_OK;
   if (IsEqualGUID(guidCompartment, GUID_COMPARTMENT_KEYBOARD_OPENCLOSE)) {
     if (_isToOpenClose) {
       BOOL isOpen = _IsKeyboardOpen();

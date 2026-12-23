@@ -2,54 +2,39 @@
 
 #include "WeaselTSF.h"
 
-void WeaselTSF::_ClearCompositionDisplayAttributes(TfEditCookie ec,
-                                                   _In_ ITfContext* pContext) {
-  ITfRange* pRangeComposition = nullptr;
-  ITfProperty* pDisplayAttributeProperty = nullptr;
-
-  if (FAILED(_pComposition->GetRange(&pRangeComposition))) {
+void WeaselTSF::_ClearCompositionDisplayAttributes(
+    TfEditCookie ec,
+    ITfContext* pContext,
+    ITfComposition* composition) {
+  com_ptr<ITfRange> range;
+  if (!composition || !pContext || FAILED(composition->GetRange(range.put())))
     return;
-  }
-
-  if (SUCCEEDED(pContext->GetProperty(GUID_PROP_ATTRIBUTE,
-                                      &pDisplayAttributeProperty))) {
-    pDisplayAttributeProperty->Clear(ec, pRangeComposition);
-
-    pDisplayAttributeProperty->Release();
-  }
-
-  pRangeComposition->Release();
+  com_ptr<ITfProperty> property;
+  if (SUCCEEDED(pContext->GetProperty(GUID_PROP_ATTRIBUTE, property.put())) &&
+      property)
+    property->Clear(ec, range.get());
 }
 
 BOOL WeaselTSF::_SetCompositionDisplayAttributes(TfEditCookie ec,
-                                                 _In_ ITfContext* pContext,
+                                                 ITfContext* pContext,
                                                  ITfRange* pRangeComposition) {
-  ITfProperty* pDisplayAttributeProperty = nullptr;
-  HRESULT hr = S_OK;
-
-  if (pRangeComposition == nullptr)
-    hr = _pComposition->GetRange(&pRangeComposition);
-  if (FAILED(hr)) {
+  com_ptr<ITfRange> ownedRange;
+  if (!pContext)
     return FALSE;
+  if (!pRangeComposition) {
+    if (!_pComposition || FAILED(_pComposition->GetRange(ownedRange.put())))
+      return FALSE;
+    pRangeComposition = ownedRange.get();
   }
-
-  hr = E_FAIL;
-
-  if (SUCCEEDED(pContext->GetProperty(GUID_PROP_ATTRIBUTE,
-                                      &pDisplayAttributeProperty))) {
-    VARIANT var;
-    var.vt = VT_I4;  // we're going to set a TfGuidAtom
-    var.lVal = _gaDisplayAttributeInput;
-
-    hr = pDisplayAttributeProperty->SetValue(ec, pRangeComposition, &var);
-
-    pDisplayAttributeProperty->Release();
-  }
-
-  // DO NOT release range composition here
-  // it will be released in another function
-  // pRangeComposition->Release();
-  return (hr == S_OK);
+  com_ptr<ITfProperty> property;
+  if (!pRangeComposition ||
+      FAILED(pContext->GetProperty(GUID_PROP_ATTRIBUTE, property.put())) ||
+      !property)
+    return FALSE;
+  VARIANT var{};
+  var.vt = VT_I4;
+  var.lVal = _gaDisplayAttributeInput;
+  return property->SetValue(ec, pRangeComposition, &var) == S_OK;
 }
 
 BOOL WeaselTSF::_InitDisplayAttributeGuidAtom() {

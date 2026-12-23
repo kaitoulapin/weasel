@@ -20,6 +20,8 @@ static BOOL IsRangeCovered(TfEditCookie ec,
 STDMETHODIMP WeaselTSF::OnEndEdit(ITfContext* pContext,
                                   TfEditCookie ecReadOnly,
                                   ITfEditRecord* pEditRecord) {
+  if (!IsActive() || pContext != _pTextEditSinkContext.get())
+    return S_OK;
   BOOL fSelectionChanged;
   IEnumTfRanges* pEnumTextChanges;
   ITfRange* pRange;
@@ -29,18 +31,20 @@ STDMETHODIMP WeaselTSF::OnEndEdit(ITfContext* pContext,
       fSelectionChanged) {
     if (_IsComposing()) {
       /* if the caret moves out of composition range, stop the composition */
-      TF_SELECTION tfSelection;
-      ULONG cFetched;
+      TF_SELECTION tfSelection{};
+      ULONG cFetched = 0;
 
       if (pContext->GetSelection(ecReadOnly, TF_DEFAULT_SELECTION, 1,
                                  &tfSelection, &cFetched) == S_OK &&
           cFetched == 1) {
-        ITfRange* pRangeComposition;
-        if (_pComposition->GetRange(&pRangeComposition) == S_OK) {
-          if (!IsRangeCovered(ecReadOnly, tfSelection.range, pRangeComposition))
-            _EndComposition(pContext, true);
-          pRangeComposition->Release();
-        }
+        com_ptr<ITfRange> selectionRange;
+        selectionRange.attach(tfSelection.range);
+        auto composition = _pComposition;
+        com_ptr<ITfRange> range;
+        if (composition && selectionRange &&
+            composition->GetRange(range.put()) == S_OK && range &&
+            !IsRangeCovered(ecReadOnly, selectionRange.get(), range.get()))
+          _EndComposition(pContext, true);
       }
     }
   }
@@ -59,7 +63,7 @@ STDMETHODIMP WeaselTSF::OnEndEdit(ITfContext* pContext,
 STDMETHODIMP WeaselTSF::OnLayoutChange(ITfContext* pContext,
                                        TfLayoutCode lcode,
                                        ITfContextView* pContextView) {
-  if (!_IsComposing())
+  if (!IsActive() || !_IsComposing())
     return S_OK;
 
   if (pContext != _pTextEditSinkContext)
@@ -71,48 +75,26 @@ STDMETHODIMP WeaselTSF::OnLayoutChange(ITfContext* pContext,
 }
 
 BOOL WeaselTSF::_InitTextEditSink(com_ptr<ITfDocumentMgr> pDocMgr) {
-  com_ptr<ITfSource> pSource;
-  BOOL fRet;
+  // Edit and layout advice may succeed independently. Always retire both.
+  _textEditSink.reset();
+  _textLayoutSink.reset();
+  _pTextEditSinkContext.reset();
 
-  /* clear out any previous sink first */
-  if (_dwTextEditSinkCookie != TF_INVALID_COOKIE) {
-    _pTextEditSinkContext->QueryInterface(pSource.put());
-    if (pSource != nullptr) {
-      pSource->UnadviseSink(_dwTextEditSinkCookie);
-      pSource->UnadviseSink(_dwTextLayoutSinkCookie);
-    }
-    _pTextEditSinkContext = nullptr;
-    _dwTextEditSinkCookie = TF_INVALID_COOKIE;
-  }
-  if (pDocMgr == nullptr)
+  if (!pDocMgr)
     return TRUE;
-
+  if (!IsActive())
+    return FALSE;
   if (pDocMgr->GetTop(_pTextEditSinkContext.put()) != S_OK)
     return FALSE;
-
-  if (_pTextEditSinkContext == nullptr)
+  if (!_pTextEditSinkContext)
     return TRUE;
-
-  fRet = FALSE;
-
-  pSource.reset();
-
-  if (_pTextEditSinkContext->QueryInterface(IID_ITfSource,
-                                            pSource.put_void()) == S_OK) {
-    if (pSource->AdviseSink(IID_ITfTextEditSink, (ITfTextEditSink*)this,
-                            &_dwTextEditSinkCookie) == S_OK)
-      fRet = TRUE;
-    else
-      _dwTextEditSinkCookie = TF_INVALID_COOKIE;
-    if (pSource->AdviseSink(IID_ITfTextLayoutSink, (ITfTextLayoutSink*)this,
-                            &_dwTextLayoutSinkCookie) == S_OK) {
-      fRet = TRUE;
-    } else
-      _dwTextLayoutSinkCookie = TF_INVALID_COOKIE;
-  }
-  if (fRet == FALSE) {
-    _pTextEditSinkContext = nullptr;
-  }
-
-  return fRet;
+  auto context = _pTextEditSinkContext;
+  const bool edit = SUCCEEDED(_textEditSink.advise(
+      context.get(), IID_ITfTextEditSink, static_cast<ITfTextEditSink*>(this)));
+  const bool layout = IsActive() && SUCCEEDED(_textLayoutSink.advise(
+                                        context.get(), IID_ITfTextLayoutSink,
+                                        static_cast<ITfTextLayoutSink*>(this)));
+  if (!edit && !layout)
+    _pTextEditSinkContext.reset();
+  return edit || layout;
 }

@@ -9,17 +9,7 @@ namespace weasel {
 class WeaselPanel {
  public:
   WeaselPanel(UI& ui);
-  ~WeaselPanel() {
-    ReleaseAllResources();
-    if (!m_current_zhung_icon.empty())
-      DestroyIcon(m_iconEnabled);
-    if (!m_current_ascii_icon.empty())
-      DestroyIcon(m_iconAlpha);
-    if (!m_current_half_icon.empty())
-      DestroyIcon(m_iconHalf);
-    if (!m_current_full_icon.empty())
-      DestroyIcon(m_iconFull);
-  }
+  ~WeaselPanel();
   void MoveTo(RECT rc);
   void Refresh();
   void RepositionPreview();
@@ -118,6 +108,7 @@ class WeaselPanel {
   UICallbackFunc& m_uiCallback;
   // window handle and per-instance click timer
   HWND m_hWnd;
+  HINSTANCE m_windowClassInstance = nullptr;
   HWND m_parent = nullptr;
   bool m_preview_mode = false;
   bool m_preview_positioned = false;

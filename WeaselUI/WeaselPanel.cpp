@@ -3,8 +3,10 @@
 #include "HorizontalLayout.h"
 #include "VHorizontalLayout.h"
 #include "VerticalLayout.h"
+#include <cassert>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <resource.h>
 #include <windowsx.h>
 #include <wrl/client.h>
@@ -22,6 +24,48 @@ using namespace weasel;
 
 namespace {
 constexpr UINT WM_WEASEL_REFRESH = WM_APP + 1;
+
+// The same static UI archive is linked into the server, Settings and TSF.
+// Register the class against the module containing the WndProc, not the host
+// executable. Keep a lease for every panel so another STA cannot unregister
+// the class between registration and CreateWindowEx.
+constexpr wchar_t kPanelClass[] = L"WeaselPanel";
+std::mutex panelClassMutex;
+size_t panelClassUsers = 0;
+
+HINSTANCE AcquirePanelClass(WNDPROC windowProc) {
+  HINSTANCE instance = nullptr;
+  if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                              GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                          reinterpret_cast<LPCWSTR>(windowProc), &instance))
+    return nullptr;
+  std::lock_guard lock(panelClassMutex);
+  if (!panelClassUsers) {
+    WNDCLASSW cls{};
+    cls.lpfnWndProc = windowProc;
+    cls.hInstance = instance;
+    cls.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    cls.lpszClassName = kPanelClass;
+    if (!RegisterClassW(&cls)) {
+      WNDCLASSW existing{};
+      if (GetLastError() != ERROR_CLASS_ALREADY_EXISTS ||
+          !GetClassInfoW(instance, kPanelClass, &existing) ||
+          existing.lpfnWndProc != windowProc)
+        return nullptr;
+    }
+  }
+  ++panelClassUsers;
+  return instance;
+}
+
+void ReleasePanelClass(HINSTANCE instance) {
+  if (!instance)
+    return;
+  std::lock_guard lock(panelClassMutex);
+  assert(panelClassUsers > 0);
+  if (--panelClassUsers == 0)
+    UnregisterClassW(kPanelClass, instance);
+}
 
 class ThreadDpiAwarenessScope {
  public:
@@ -106,6 +150,21 @@ WeaselPanel::WeaselPanel(UI& ui)
   m_iconDisabled =
       (HICON)LoadImage(hInstance, MAKEINTRESOURCE(IDI_RELOAD), IMAGE_ICON,
                        STATUS_ICON_SIZE, STATUS_ICON_SIZE, LR_SHARED);
+}
+
+WeaselPanel::~WeaselPanel() {
+  if (IsWindow())
+    DestroyWindow();
+  ReleaseAllResources();
+  ReleasePanelClass(m_windowClassInstance);
+  if (!m_current_zhung_icon.empty())
+    DestroyIcon(m_iconEnabled);
+  if (!m_current_ascii_icon.empty())
+    DestroyIcon(m_iconAlpha);
+  if (!m_current_half_icon.empty())
+    DestroyIcon(m_iconHalf);
+  if (!m_current_full_icon.empty())
+    DestroyIcon(m_iconFull);
 }
 
 BOOL WeaselPanel::IsWindow() const {
@@ -408,23 +467,18 @@ BOOL WeaselPanel::Create(HWND parent, bool preview_mode) {
   } else {
     m_lastCursorPos = POINT(-1, -1);
   }
-  HINSTANCE hInstance = GetModuleHandle(nullptr);
-  WNDCLASS wc = {};
-  wc.lpfnWndProc = WeaselPanel::WindowProc;
-  wc.hInstance = hInstance;
-  wc.hCursor = LoadCursor(NULL, IDC_ARROW);
-  wc.lpszClassName = L"WeaselPanel";
-  ATOM atom = RegisterClass(&wc);
-  if (!atom && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+  if (!m_windowClassInstance)
+    m_windowClassInstance = AcquirePanelClass(WindowProc);
+  if (!m_windowClassInstance)
     return FALSE;
-  }
   ThreadDpiAwarenessScope dpi_scope;
   const DWORD ex_style = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE |
                          (m_preview_mode ? 0 : WS_EX_TOPMOST) |
                          WS_EX_NOREDIRECTIONBITMAP;
-  m_hWnd = CreateWindowEx(
-      ex_style, L"WeaselPanel", L"WeaselPanel", WS_POPUP | WS_CLIPSIBLINGS,
-      CW_USEDEFAULT, CW_USEDEFAULT, 10, 10, parent, nullptr, hInstance, this);
+  m_hWnd =
+      CreateWindowEx(ex_style, kPanelClass, kPanelClass,
+                     WS_POPUP | WS_CLIPSIBLINGS, CW_USEDEFAULT, CW_USEDEFAULT,
+                     10, 10, parent, nullptr, m_windowClassInstance, this);
   if (m_hWnd) {
     if (!m_pD2D) {
       DEBUG << "m_style.font_face: " << m_style.font_face;
@@ -1252,6 +1306,7 @@ LRESULT WeaselPanel::MsgHandler(HWND hwnd,
       return 0;
     case WM_NCDESTROY:
       SetWindowLongPtr(hwnd, GWLP_USERDATA, 0);
+      m_hWnd = nullptr;
       return DefWindowProc(hwnd, uMsg, wParam, lParam);
     case WM_MOUSEMOVE:
       OnMouseMove(uMsg, wParam, lParam);
