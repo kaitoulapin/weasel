@@ -4,7 +4,6 @@ module;
 #include <WeaselUI.h>
 #include <weasel_engine_presentation.h>
 #include <weasel_engine_snapshot.h>
-#include <WeaselUtility.h>
 
 module weasel.engine;
 import std;

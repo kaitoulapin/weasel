@@ -6,5 +6,5 @@ target("RimeWithWeasel")
   set_kind("static")
   set_policy("build.optimization.lto", is_mode("release"))
   add_files("*.ccm", {public = true})
-  add_files("./*.cpp", "./*.cc")
+  add_files("./*.cc")
 

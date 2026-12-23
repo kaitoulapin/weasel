@@ -3,7 +3,6 @@ module;
 #include "resource.h"
 #include <WeaselIPC.h>
 #include <WeaselUI.h>
-#include <WeaselUtility.h>
 #include <winsparkle.h>
 #include "WeaselTrayIcon.h"
 #include <WeaselConfigMenu.h>
@@ -12,12 +11,14 @@ module;
 module weasel.server.app;
 import std;
 import weasel.process;
+import weasel.log;
+import weasel.system;
 
 WeaselServerApp::WeaselServerApp()
     : m_handler(std::make_unique<RimeWithWeaselHandler>(&m_ui)),
       tray_icon(m_ui) {
   // m_handler.reset(new RimeWithWeaselHandler(&m_ui));
-  LOG(INFO) << "WeaselServerApp constructed";
+  weasel::log(weasel::log_level::info) << "WeaselServerApp constructed";
   m_server.SetRequestHandler(m_handler.get());
   SetupMenuHandlers();
 }
@@ -25,12 +26,13 @@ WeaselServerApp::WeaselServerApp()
 WeaselServerApp::~WeaselServerApp() {}
 
 int WeaselServerApp::Run(bool check_updates) {
-  LOG(INFO) << "starting IPC server window";
+  weasel::log(weasel::log_level::info) << "starting IPC server window";
   if (!m_server.Start()) {
-    LOG(ERROR) << "failed to start IPC server window";
+    weasel::log(weasel::log_level::error)
+        << "failed to start IPC server window";
     return -1;
   }
-  LOG(INFO) << "IPC server window started";
+  weasel::log(weasel::log_level::info) << "IPC server window started";
 
   win_sparkle_set_registry_path("Software\\Rime\\Weasel\\Updates");
   // WinSparkle captures its UI locale at initialization. A Windows thread
@@ -40,33 +42,33 @@ int WeaselServerApp::Run(bool check_updates) {
   if (check_updates)
     ConfigureManualUpdateFeed();
   win_sparkle_init();
-  LOG(INFO) << "creating candidate UI";
+  weasel::log(weasel::log_level::info) << "creating candidate UI";
   if (!m_ui.Create(m_server.GetHWnd())) {
-    LOG(ERROR) << "failed to create candidate UI";
+    weasel::log(weasel::log_level::error) << "failed to create candidate UI";
     return -1;
   }
-  LOG(INFO) << "candidate UI created";
+  weasel::log(weasel::log_level::info) << "candidate UI created";
 
-  LOG(INFO) << "initializing Rime handler";
+  weasel::log(weasel::log_level::info) << "initializing Rime handler";
   m_handler->Initialize();
-  LOG(INFO) << "Rime handler initialized";
+  weasel::log(weasel::log_level::info) << "Rime handler initialized";
   m_handler->OnUpdateUI(
       [this](bool delayed) { tray_icon.RequestRefresh(delayed); });
 
-  LOG(INFO) << "creating tray icon";
+  weasel::log(weasel::log_level::info) << "creating tray icon";
   if (!tray_icon.Create(m_server.GetHWnd()))
-    LOG(ERROR) << "failed to create tray icon";
+    weasel::log(weasel::log_level::error) << "failed to create tray icon";
   else
-    LOG(INFO) << "tray icon created";
+    weasel::log(weasel::log_level::info) << "tray icon created";
   m_server.SetTrayRefreshCallback([this]() { tray_icon.ApplyRefresh(); });
   tray_icon.RequestRefresh();
 
   if (check_updates)
     win_sparkle_check_update_with_ui();
 
-  LOG(INFO) << "entering IPC message loop";
+  weasel::log(weasel::log_level::info) << "entering IPC message loop";
   int ret = m_server.Run();
-  LOG(INFO) << "IPC message loop returned: " << ret;
+  weasel::log(weasel::log_level::info) << "IPC message loop returned: " << ret;
 
   tray_icon.DisableRefresh();
   m_handler->Finalize();
@@ -79,12 +81,14 @@ int WeaselServerApp::Run(bool check_updates) {
 
 void WeaselServerApp::ConfigureManualUpdateFeed() {
   // The manually selected feed may include testing versions.
-  std::string feed_url = GetCustomResource("ManualUpdateFeedURL", "APPCAST");
+  std::string feed_url =
+      weasel::read_executable_resource("ManualUpdateFeedURL", "APPCAST");
   std::wstring channel;
-  const auto ret = RegGetStringValue(
+  const auto ret = weasel::read_registry_string(
       HKEY_CURRENT_USER, L"Software\\Rime\\Weasel", L"UpdateChannel", channel);
   if (!ret && channel == L"testing")
-    feed_url = GetCustomResource("TestingManualUpdateFeedURL", "APPCAST");
+    feed_url = weasel::read_executable_resource("TestingManualUpdateFeedURL",
+                                                "APPCAST");
   if (!feed_url.empty())
     win_sparkle_set_appcast_url(feed_url.c_str());
 }
@@ -128,7 +132,7 @@ void WeaselServerApp::SetupMenuHandlers() {
                           [this] { return CheckForUpdates(); });
   m_server.AddMenuHandler(ID_WEASELTRAY_INSTALLDIR, std::bind(explore, dir));
   m_server.AddMenuHandler(ID_WEASELTRAY_USERCONFIG,
-                          std::bind(explore, WeaselUserDataPath()));
+                          std::bind(explore, weasel::user_data_path()));
   m_server.AddMenuHandler(ID_WEASELTRAY_LOGDIR,
-                          std::bind(explore, WeaselLogPath()));
+                          std::bind(explore, weasel::log_path()));
 }

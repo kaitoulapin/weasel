@@ -18,9 +18,12 @@
 #include <mutex>
 #include <string>
 #include <utility>
-#include <WeaselUtility.h>
+#include <wrl/client.h>
+#include <wincodec.h>
 
 namespace weasel {
+
+using Microsoft::WRL::ComPtr;
 
 bool IsLoaderLockHeld();
 
@@ -121,27 +124,27 @@ struct D2D {
   PtTextFormat GetOrCreateTextFormat(const std::wstring& face,
                                      int point,
                                      DWRITE_WORD_WRAPPING wrap);
-  void InitFontFormats(const wstring& label_font_face,
+  void InitFontFormats(const std::wstring& label_font_face,
                        const int label_font_point,
-                       const wstring& font_face,
+                       const std::wstring& font_face,
                        const int font_point,
-                       const wstring& comment_font_face,
+                       const std::wstring& comment_font_face,
                        const int comment_font_point);
   bool OnResize(UINT width, UINT height);
   void SetBrushColor(uint32_t color);
-  HRESULT CreateTextLayout(const wstring& text,
+  HRESULT CreateTextLayout(const std::wstring& text,
                            size_t length,
                            const PtTextFormat& format,
                            float width,
                            float height,
                            ComPtr<IDWriteTextLayout>& layout);
-  void GetTextSize(const wstring& text,
+  void GetTextSize(const std::wstring& text,
                    size_t nCount,
                    PtTextFormat& pTextFormat,
                    LPSIZE lpSize);
   // Horizontal candidate text uses the style's line box. Ink overhang is
   // deliberately not included in this result.
-  void GetStableTextSize(const wstring& text,
+  void GetStableTextSize(const std::wstring& text,
                          size_t nCount,
                          PtTextFormat& pTextFormat,
                          LPSIZE lpSize);

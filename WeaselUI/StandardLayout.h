@@ -115,7 +115,7 @@ class StandardLayout : public Layout {
 
   bool _pageEnabled;
 
-  static const wstring _pre;
-  static const wstring _next;
+  static const std::wstring _pre;
+  static const std::wstring _next;
 };
 }  // namespace weasel

@@ -10,12 +10,12 @@
 #include "WeaselTSF.h"
 #include "LanguageBar.h"
 #include "CandidateList.h"
-#include <WeaselUtility.h>
 #include <WeaselConfigMenu.h>
 #include <WeaselNativeLocalization.h>
 
 import std;
 import weasel.process;
+import weasel.system;
 
 static const DWORD LANGBARITEMSINK_COOKIE = 0x42424242;
 
@@ -59,7 +59,8 @@ static HMENU LoadLanguageBarMenu() {
   if (!menu)
     return nullptr;
   std::wstring dir;
-  RegGetStringValue(HKEY_LOCAL_MACHINE, GetWeaselRegName(), L"WeaselRoot", dir);
+  weasel::read_registry_string(HKEY_LOCAL_MACHINE, GetWeaselRegName(),
+                               L"WeaselRoot", dir);
   weasel::LocalizeNativeMenu(GetSubMenu(menu, 0), weasel::NativeUiLanguage(),
                              true);
   weasel::PruneConfigMenu(GetSubMenu(menu, 0), dir);
@@ -295,7 +296,8 @@ void CLangBarItemButton::SetLangbarStatus(DWORD dwStatus, BOOL fSet) {
 
 std::wstring WeaselTSF::_GetRootDir() {
   std::wstring dir{};
-  RegGetStringValue(HKEY_LOCAL_MACHINE, GetWeaselRegName(), L"WeaselRoot", dir);
+  weasel::read_registry_string(HKEY_LOCAL_MACHINE, GetWeaselRegName(),
+                               L"WeaselRoot", dir);
   return dir;
 }
 
@@ -306,8 +308,8 @@ void WeaselTSF::_HandleLangBarMenuSelect(UINT wID) {
   switch (wID) {
     case ID_WEASELTRAY_RERUN_SERVICE:
     case ID_WEASELTRAY_INSTALLDIR:
-      if (RegGetStringValue(HKEY_LOCAL_MACHINE, GetWeaselRegName(),
-                            L"WeaselRoot", dir) == ERROR_SUCCESS) {
+      if (weasel::read_registry_string(HKEY_LOCAL_MACHINE, GetWeaselRegName(),
+                                       L"WeaselRoot", dir) == ERROR_SUCCESS) {
         if (wID == ID_WEASELTRAY_RERUN_SERVICE) {
           weasel::LaunchLocalProgram(dir, L"WeaselServer.exe");
         } else
@@ -315,14 +317,15 @@ void WeaselTSF::_HandleLangBarMenuSelect(UINT wID) {
       }
       break;
     case ID_WEASELTRAY_USERCONFIG:
-      if (FAILED(RegGetStringValue(HKEY_CURRENT_USER, L"Software\\Rime\\Weasel",
-                                   L"RimeUserDir", dir)) ||
+      if (FAILED(weasel::read_registry_string(HKEY_CURRENT_USER,
+                                              L"Software\\Rime\\Weasel",
+                                              L"RimeUserDir", dir)) ||
           dir.empty()) {
         WCHAR _path[MAX_PATH] = {0};
         ExpandEnvironmentStringsW(L"%AppData%\\Rime", _path, _countof(_path));
         dir = std::wstring(_path);
       }
-      if (!dir.empty() && fs::exists(dir))
+      if (!dir.empty() && std::filesystem::exists(dir))
         open(dir);
       else
         MessageBoxW(
@@ -334,7 +337,7 @@ void WeaselTSF::_HandleLangBarMenuSelect(UINT wID) {
             L"RimeUserDir", MB_ICONERROR | MB_OK);
       break;
     case ID_WEASELTRAY_LOGDIR:
-      open(WeaselLogPath().wstring());
+      open(weasel::log_path().wstring());
       break;
     case ID_WEASELTRAY_WIKI:
       open(L"https://rime.im/docs/");

@@ -1,22 +1,25 @@
 #include "StandardLayout.h"
 
+import weasel.log;
+
 using namespace weasel;
 
-const wstring StandardLayout::_pre = L"<";
-const wstring StandardLayout::_next = L">";
+const std::wstring StandardLayout::_pre = L"<";
+const std::wstring StandardLayout::_next = L">";
 
 namespace {
-wstring FormatCandidateLabel(const wstring& label, const wchar_t* format) {
+std::wstring FormatCandidateLabel(const std::wstring& label,
+                                  const wchar_t* format) {
   wchar_t buffer[128];
   swprintf_s<128>(buffer, format, label.c_str());
-  return wstring(buffer);
+  return std::wstring(buffer);
 }
 }  // namespace
 
 SIZE StandardLayout::_GetPreeditSize(const Text& text,
                                      ComPtr<IDWriteTextFormat1>& pTextFormat) {
-  const wstring& preedit = text.str;
-  const vector<TextAttribute>& attrs = text.attributes;
+  const std::wstring& preedit = text.str;
+  const std::vector<TextAttribute>& attrs = text.attributes;
   SIZE size(0, 0);
   if (!preedit.empty()) {
     weasel::TextRange range;
@@ -24,10 +27,10 @@ SIZE StandardLayout::_GetPreeditSize(const Text& text,
       if (attrs[j].type == weasel::HIGHLIGHTED)
         range = attrs[j].range;
     if (range.start < range.end) {
-      wstring before_str = preedit.substr(0, range.start);
-      wstring hilited_str =
+      std::wstring before_str = preedit.substr(0, range.start);
+      std::wstring hilited_str =
           preedit.substr(range.start, range.end - range.start);
-      wstring after_str = preedit.substr(range.end);
+      std::wstring after_str = preedit.substr(range.end);
       SIZE beforesz{}, hilitedsz{}, aftersz{};
       _pD2D->GetTextSize(before_str, before_str.length(), pTextFormat,
                          &beforesz);
@@ -225,8 +228,8 @@ bool StandardLayout::_IsHighlightOverCandidateWindow(const RECT& rc) {
   if (!_pD2D || !_pD2D->d2Factory)
     return false;
   ComPtr<ID2D1PathGeometry> bgPathGeometry;
-  HR(_pD2D->CreateRoundedRectanglePath(_bgRect, _style.round_corner_ex,
-                                       IsToRoundStruct(), bgPathGeometry));
+  weasel::check_hresult(_pD2D->CreateRoundedRectanglePath(
+      _bgRect, _style.round_corner_ex, IsToRoundStruct(), bgPathGeometry));
   // check if the center of arcs is out of _bgRect
   auto offset = _style.round_corner * 0.414213562f;
   D2D1_POINT_2F lt = D2D1::Point2F(rc.left + offset, rc.top + offset);

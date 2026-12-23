@@ -1,6 +1,5 @@
 ﻿#pragma once
 #include <WeaselIPCData.h>
-#include <WeaselUtility.h>
 #include <windows.h>
 #include <functional>
 #include <memory>

@@ -2,7 +2,7 @@
 
 #include "Layout.h"
 #include "d2d.h"
-#include <WeaselUtility.h>
+#include <string>
 
 namespace weasel {
 
@@ -36,7 +36,7 @@ class WeaselPanel {
   bool _ResizeWindow();
   void _Reposition(bool adj = false);
   void _TextOut(RECT& rc,
-                const wstring& text,
+                const std::wstring& text,
                 size_t cch,
                 uint32_t color,
                 ComPtr<IDWriteTextFormat1>& pTextFormat);
@@ -101,10 +101,10 @@ class WeaselPanel {
   HICON m_iconFull;
   HICON m_iconHalf;
   HICON m_iconDisabled;
-  wstring m_current_zhung_icon;
-  wstring m_current_ascii_icon;
-  wstring m_current_half_icon;
-  wstring m_current_full_icon;
+  std::wstring m_current_zhung_icon;
+  std::wstring m_current_ascii_icon;
+  std::wstring m_current_half_icon;
+  std::wstring m_current_full_icon;
   UICallbackFunc& m_uiCallback;
   // window handle and per-instance click timer
   HWND m_hWnd;

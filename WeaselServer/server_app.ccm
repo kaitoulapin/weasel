@@ -6,7 +6,6 @@ module;
 #include <resource.h>
 #include <WeaselIPC.h>
 #include <WeaselUI.h>
-#include <WeaselUtility.h>
 #include <winsparkle.h>
 
 #include "WeaselTrayIcon.h"

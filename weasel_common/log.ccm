@@ -1,0 +1,52 @@
+module;
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+
+export module weasel.log;
+import std;
+
+export namespace weasel {
+int get_log_level() noexcept;
+void set_log_level(int level) noexcept;
+void load_log_level();
+
+enum class log_level { info, warning, error };
+
+class debug_stream {
+ public:
+  explicit debug_stream(
+      std::source_location location = std::source_location::current());
+  debug_stream(log_level level, std::source_location location);
+  debug_stream(const debug_stream&) = delete;
+  debug_stream& operator=(const debug_stream&) = delete;
+  ~debug_stream() noexcept;
+
+  template <typename T>
+  debug_stream& operator<<(const T& value) {
+    if (stream_)
+      *stream_ << value;
+    return *this;
+  }
+  debug_stream& operator<<(const char* value);
+  debug_stream& operator<<(const std::string& value);
+
+ private:
+  std::optional<std::wstringstream> stream_;
+};
+
+debug_stream log(
+    log_level level,
+    std::source_location location = std::source_location::current());
+
+std::string hresult_to_string(HRESULT result);
+struct com_error {
+  HRESULT result;
+};
+
+// Keep the original strict S_OK contract, including S_FALSE.
+void check_hresult(
+    HRESULT result,
+    std::source_location location = std::source_location::current());
+}  // namespace weasel

@@ -7,6 +7,8 @@
 #include <cmath>
 #include <regex>
 
+import weasel.log;
+
 #pragma comment(lib, "dxguid.lib")
 
 namespace weasel {
@@ -72,16 +74,17 @@ HRESULT DeviceResources::EnsureInitialized() {
       featureLevels, _countof(featureLevels), D3D11_SDK_VERSION,
       direct3dDevice.ReleaseAndGetAddressOf(), nullptr, nullptr);
   if (FAILED(hr)) {
-    DEBUG << "D3D11CreateDevice WARP failed: " << HRESULTToString(hr)
-          << ", retrying hardware";
+    weasel::debug_stream() << "D3D11CreateDevice WARP failed: "
+                           << weasel::hresult_to_string(hr)
+                           << ", retrying hardware";
     hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
                            D3D11_CREATE_DEVICE_BGRA_SUPPORT, featureLevels,
                            _countof(featureLevels), D3D11_SDK_VERSION,
                            direct3dDevice.ReleaseAndGetAddressOf(), nullptr,
                            nullptr);
     if (FAILED(hr)) {
-      DEBUG << "D3D11CreateDevice hardware fallback failed: "
-            << HRESULTToString(hr);
+      weasel::debug_stream() << "D3D11CreateDevice hardware fallback failed: "
+                             << weasel::hresult_to_string(hr);
       return hr;
     }
   }
@@ -223,7 +226,8 @@ void D2D::InitDirect2D() {
   // window
   HRESULT hr = DeviceResources::Get().EnsureInitialized();
   if (FAILED(hr)) {
-    DEBUG << "EnsureInitialized failed: " << HRESULTToString(hr);
+    weasel::debug_stream() << "EnsureInitialized failed: "
+                           << weasel::hresult_to_string(hr);
     return;
   }
 
@@ -241,7 +245,8 @@ void D2D::InitDirect2D() {
   hr = d2Device->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
                                      dc.ReleaseAndGetAddressOf());
   if (FAILED(hr)) {
-    DEBUG << "CreateDeviceContext failed: " << HRESULTToString(hr);
+    weasel::debug_stream() << "CreateDeviceContext failed: "
+                           << weasel::hresult_to_string(hr);
     return;
   }
   dc->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
@@ -267,7 +272,8 @@ void D2D::InitDirect2D() {
       dxgiDevice.Get(), &description, nullptr,
       swapChain.ReleaseAndGetAddressOf());
   if (FAILED(hr)) {
-    DEBUG << "CreateSwapChainForComposition failed: " << HRESULTToString(hr);
+    weasel::debug_stream() << "CreateSwapChainForComposition failed: "
+                           << weasel::hresult_to_string(hr);
     return;
   }
 
@@ -276,7 +282,8 @@ void D2D::InitDirect2D() {
       0, __uuidof(surface.Get()),
       reinterpret_cast<void**>(surface.ReleaseAndGetAddressOf()));
   if (FAILED(hr)) {
-    DEBUG << "GetBuffer failed: " << HRESULTToString(hr);
+    weasel::debug_stream() << "GetBuffer failed: "
+                           << weasel::hresult_to_string(hr);
     return;
   }
   // Create a Direct2D bitmap that points to the swap chain surface
@@ -288,7 +295,8 @@ void D2D::InitDirect2D() {
   hr = dc->CreateBitmapFromDxgiSurface(surface.Get(), properties,
                                        bitmap.ReleaseAndGetAddressOf());
   if (FAILED(hr)) {
-    DEBUG << "CreateBitmapFromDxgiSurface failed: " << HRESULTToString(hr);
+    weasel::debug_stream() << "CreateBitmapFromDxgiSurface failed: "
+                           << weasel::hresult_to_string(hr);
     return;
   }
   // Point the device context to the bitmap for rendering
@@ -299,34 +307,40 @@ void D2D::InitDirect2D() {
                                         true,  // Top most
                                         target.ReleaseAndGetAddressOf());
   if (FAILED(hr)) {
-    DEBUG << "CreateTargetForHwnd failed: " << HRESULTToString(hr);
+    weasel::debug_stream() << "CreateTargetForHwnd failed: "
+                           << weasel::hresult_to_string(hr);
     return;
   }
   hr = dcompDevice->CreateVisual(visual.ReleaseAndGetAddressOf());
   if (FAILED(hr)) {
-    DEBUG << "CreateVisual failed: " << HRESULTToString(hr);
+    weasel::debug_stream() << "CreateVisual failed: "
+                           << weasel::hresult_to_string(hr);
     return;
   }
   hr = visual->SetContent(swapChain.Get());
   if (FAILED(hr)) {
-    DEBUG << "SetContent failed: " << HRESULTToString(hr);
+    weasel::debug_stream() << "SetContent failed: "
+                           << weasel::hresult_to_string(hr);
     return;
   }
   hr = target->SetRoot(visual.Get());
   if (FAILED(hr)) {
-    DEBUG << "SetRoot failed: " << HRESULTToString(hr);
+    weasel::debug_stream() << "SetRoot failed: "
+                           << weasel::hresult_to_string(hr);
     return;
   }
   hr = dcompDevice->Commit();
   if (FAILED(hr)) {
-    DEBUG << "Commit failed: " << HRESULTToString(hr);
+    weasel::debug_stream() << "Commit failed: "
+                           << weasel::hresult_to_string(hr);
     return;
   }
   // create or reuse brush from cache
   static const D2D1_COLOR_F brushColor = D2D1::ColorF(D2D1::ColorF::Black);
   hr = dc->CreateSolidColorBrush(brushColor, m_pBrush.ReleaseAndGetAddressOf());
   if (FAILED(hr)) {
-    DEBUG << "CreateSolidColorBrush failed: " << HRESULTToString(hr);
+    weasel::debug_stream() << "CreateSolidColorBrush failed: "
+                           << weasel::hresult_to_string(hr);
     return;
   }
 }
@@ -340,7 +354,8 @@ bool D2D::OnResize(UINT width, UINT height) {
   }
   // Rebuild at the current client size, then let the caller paint on success.
   auto recover = [this](HRESULT result, const char* operation) {
-    DEBUG << operation << " failed: " << HRESULTToString(result);
+    weasel::debug_stream() << operation
+                           << " failed: " << weasel::hresult_to_string(result);
     InitDirect2D();
     return IsReady();
   };
@@ -352,7 +367,8 @@ bool D2D::OnResize(UINT width, UINT height) {
   HRESULT hr =
       swapChain->ResizeBuffers(2, width, height, DXGI_FORMAT_B8G8R8A8_UNORM, 0);
   if (hr == DXGI_ERROR_DEVICE_RESET || hr == DXGI_ERROR_DEVICE_REMOVED) {
-    DEBUG << "Device lost during ResizeBuffers: " << HRESULTToString(hr);
+    weasel::debug_stream() << "Device lost during ResizeBuffers: "
+                           << weasel::hresult_to_string(hr);
     // attempt device recovery
     DeviceResources::Get().Reset();
     // per-window resources will be recreated by re-initializing
@@ -541,11 +557,11 @@ void D2D::InitFontFormats() {
                   m_style.comment_font_face, m_style.comment_font_point);
 }
 
-void D2D::InitFontFormats(const wstring& label_font_face,
+void D2D::InitFontFormats(const std::wstring& label_font_face,
                           const int label_font_point,
-                          const wstring& font_face,
+                          const std::wstring& font_face,
                           const int font_point,
-                          const wstring& comment_font_face,
+                          const std::wstring& comment_font_face,
                           const int comment_font_point) {
   bool vertical_text_layout =
       (m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
@@ -603,7 +619,7 @@ void D2D::InitDpiInfo() {
     } else {
       HMONITOR const mon = MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST);
       UINT x = 0, y = 0;
-      HR(GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &x, &y));
+      weasel::check_hresult(GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &x, &y));
       m_dpiX = static_cast<float>(x);
       m_dpiY = static_cast<float>(y);
       if (m_dpiY == 0)
@@ -631,11 +647,11 @@ void D2D::SetFontFallback(PtTextFormat textFormat,
   if (!m_pWriteFactory || !textFormat)
     return;
   ComPtr<IDWriteFontFallback> pSysFallback;
-  HR(m_pWriteFactory->GetSystemFontFallback(
+  weasel::check_hresult(m_pWriteFactory->GetSystemFontFallback(
       pSysFallback.ReleaseAndGetAddressOf()));
   ComPtr<IDWriteFontFallback> pFontFallback = NULL;
   ComPtr<IDWriteFontFallbackBuilder> pFontFallbackBuilder = NULL;
-  HR(m_pWriteFactory->CreateFontFallbackBuilder(
+  weasel::check_hresult(m_pWriteFactory->CreateFontFallbackBuilder(
       pFontFallbackBuilder.ReleaseAndGetAddressOf()));
   std::vector<std::wstring> fallbackFontsVector;
   for (UINT32 i = 0; i < fontVector.size(); i++) {
@@ -663,7 +679,7 @@ void D2D::SetFontFallback(PtTextFormat textFormat,
       firstWstr = L"0";
       lastWstr = L"10ffff";
     }
-    const auto func = [](wstring wstr, UINT fallback) -> UINT {
+    const auto func = [](std::wstring wstr, UINT fallback) -> UINT {
       try {
         return std::stoul(wstr.c_str(), 0, 16);
       } catch (...) {
@@ -673,13 +689,14 @@ void D2D::SetFontFallback(PtTextFormat textFormat,
     UINT first = func(firstWstr, 0), last = func(lastWstr, 0x10ffff);
     DWRITE_UNICODE_RANGE range = {first, last};
     const WCHAR* familys = {_fontFaceWstr.c_str()};
-    HR(pFontFallbackBuilder->AddMapping(&range, 1, &familys, 1));
+    weasel::check_hresult(
+        pFontFallbackBuilder->AddMapping(&range, 1, &familys, 1));
   }
   // add system defalt font fallback
-  HR(pFontFallbackBuilder->AddMappings(pSysFallback.Get()));
-  HR(pFontFallbackBuilder->CreateFontFallback(
+  weasel::check_hresult(pFontFallbackBuilder->AddMappings(pSysFallback.Get()));
+  weasel::check_hresult(pFontFallbackBuilder->CreateFontFallback(
       pFontFallback.ReleaseAndGetAddressOf()));
-  HR(textFormat->SetFontFallback(pFontFallback.Get()));
+  weasel::check_hresult(textFormat->SetFontFallback(pFontFallback.Get()));
 }
 
 void D2D::ParseFontFace(const std::wstring& fontFaceStr,
@@ -691,7 +708,7 @@ void D2D::ParseFontFace(const std::wstring& fontFaceStr,
       L":semi_bold|:bold|:extra_bold|:ultra_bold|:black|:heavy|:extra_black|:"
       L"ultra_black)",
       std::basic_regex<wchar_t>::icase);
-  static const std::map<wstring, DWRITE_FONT_WEIGHT> _mapWeight = {
+  static const std::map<std::wstring, DWRITE_FONT_WEIGHT> _mapWeight = {
       {L"thin", DWRITE_FONT_WEIGHT_THIN},
       {L"extra_light", DWRITE_FONT_WEIGHT_EXTRA_LIGHT},
       {L"ultra_light", DWRITE_FONT_WEIGHT_ULTRA_LIGHT},
@@ -708,19 +725,21 @@ void D2D::ParseFontFace(const std::wstring& fontFaceStr,
       {L"extra_black", DWRITE_FONT_WEIGHT_EXTRA_BLACK},
       {L"normal", DWRITE_FONT_WEIGHT_NORMAL},
       {L"ultra_black", DWRITE_FONT_WEIGHT_ULTRA_BLACK}};
-  const wstring weight = MatchWordsOutLowerCaseTrim1st(fontFaceStr, patWeight);
+  const std::wstring weight =
+      MatchWordsOutLowerCaseTrim1st(fontFaceStr, patWeight);
   const auto it = _mapWeight.find(weight);
   fontWeight =
       (it != _mapWeight.end()) ? it->second : DWRITE_FONT_WEIGHT_NORMAL;
 
   static const std::basic_regex<wchar_t> patStyle(
       L"(:italic|:oblique|:normal)", std::basic_regex<wchar_t>::icase);
-  static const std::map<wstring, DWRITE_FONT_STYLE> _mapStyle = {
+  static const std::map<std::wstring, DWRITE_FONT_STYLE> _mapStyle = {
       {L"italic", DWRITE_FONT_STYLE_ITALIC},
       {L"oblique", DWRITE_FONT_STYLE_OBLIQUE},
       {L"normal", DWRITE_FONT_STYLE_NORMAL},
   };
-  const wstring style = MatchWordsOutLowerCaseTrim1st(fontFaceStr, patStyle);
+  const std::wstring style =
+      MatchWordsOutLowerCaseTrim1st(fontFaceStr, patStyle);
   const auto it2 = _mapStyle.find(style);
   fontStyle = (it2 != _mapStyle.end()) ? it2->second : DWRITE_FONT_STYLE_NORMAL;
 
@@ -730,7 +749,7 @@ void D2D::ParseFontFace(const std::wstring& fontFaceStr,
       L":normal_stretch|:medium_stretch|:semi_expanded|"
       L":expanded|:extra_expanded|:ultra_expanded)",
       std::basic_regex<wchar_t>::icase);
-  const std::map<wstring, DWRITE_FONT_STRETCH> _mapStretch = {
+  const std::map<std::wstring, DWRITE_FONT_STRETCH> _mapStretch = {
       {L"undefined", DWRITE_FONT_STRETCH_UNDEFINED},
       {L"ultra_condensed", DWRITE_FONT_STRETCH_ULTRA_CONDENSED},
       {L"extra_condensed", DWRITE_FONT_STRETCH_EXTRA_CONDENSED},
@@ -742,7 +761,7 @@ void D2D::ParseFontFace(const std::wstring& fontFaceStr,
       {L"expanded", DWRITE_FONT_STRETCH_EXPANDED},
       {L"extra_expanded", DWRITE_FONT_STRETCH_EXTRA_EXPANDED},
       {L"ultra_expanded", DWRITE_FONT_STRETCH_ULTRA_EXPANDED}};
-  const wstring stretch =
+  const std::wstring stretch =
       MatchWordsOutLowerCaseTrim1st(fontFaceStr, patStretch);
   const auto it3 = _mapStretch.find(stretch);
   fontStretch =
@@ -751,7 +770,7 @@ void D2D::ParseFontFace(const std::wstring& fontFaceStr,
     fontStretch = DWRITE_FONT_STRETCH_NORMAL;
 }
 
-HRESULT D2D::CreateTextLayout(const wstring& text,
+HRESULT D2D::CreateTextLayout(const std::wstring& text,
                               size_t length,
                               const PtTextFormat& format,
                               float width,
@@ -764,7 +783,7 @@ HRESULT D2D::CreateTextLayout(const wstring& text,
       text.c_str(), static_cast<UINT32>(length), format.Get(), width, height,
       layout.ReleaseAndGetAddressOf());
 }
-void D2D::GetTextSize(const wstring& text,
+void D2D::GetTextSize(const std::wstring& text,
                       size_t nCount,
                       PtTextFormat& pTextFormat,
                       LPSIZE lpSize) {
@@ -789,18 +808,18 @@ void D2D::GetTextSize(const wstring& text,
                                    ? DWRITE_FLOW_DIRECTION_LEFT_TO_RIGHT
                                    : DWRITE_FLOW_DIRECTION_RIGHT_TO_LEFT;
   if (vertical_text_layout) {
-    HR(m_pWriteFactory->CreateTextLayout(
+    weasel::check_hresult(m_pWriteFactory->CreateTextLayout(
         text.c_str(), (int)nCount, pTextFormat.Get(), 0.0f,
         (float)m_style.max_height, pTextLayout.ReleaseAndGetAddressOf()));
-    HR(pTextLayout->SetReadingDirection(
+    weasel::check_hresult(pTextLayout->SetReadingDirection(
         DWRITE_READING_DIRECTION_TOP_TO_BOTTOM));
-    HR(pTextLayout->SetFlowDirection(flow));
+    weasel::check_hresult(pTextLayout->SetFlowDirection(flow));
   } else
-    HR(CreateTextLayout(text, nCount, pTextFormat, (float)m_style.max_width, 0,
-                        pTextLayout));
+    weasel::check_hresult(CreateTextLayout(
+        text, nCount, pTextFormat, (float)m_style.max_width, 0, pTextLayout));
 
   DWRITE_TEXT_METRICS textMetrics;
-  HR(pTextLayout->GetMetrics(&textMetrics));
+  weasel::check_hresult(pTextLayout->GetMetrics(&textMetrics));
   sz = D2D1::SizeF(ceil(textMetrics.widthIncludingTrailingWhitespace),
                    ceil(textMetrics.height));
   lpSize->cx = (int)sz.width;
@@ -809,23 +828,23 @@ void D2D::GetTextSize(const wstring& text,
   if (vertical_text_layout) {
     auto max_height =
         m_style.max_height == 0 ? textMetrics.height : m_style.max_height;
-    HR(m_pWriteFactory->CreateTextLayout(
+    weasel::check_hresult(m_pWriteFactory->CreateTextLayout(
         text.c_str(), (int)nCount, pTextFormat.Get(),
         textMetrics.widthIncludingTrailingWhitespace, max_height,
         pTextLayout.ReleaseAndGetAddressOf()));
-    HR(pTextLayout->SetReadingDirection(
+    weasel::check_hresult(pTextLayout->SetReadingDirection(
         DWRITE_READING_DIRECTION_TOP_TO_BOTTOM));
-    HR(pTextLayout->SetFlowDirection(flow));
+    weasel::check_hresult(pTextLayout->SetFlowDirection(flow));
   } else {
     auto max_width = m_style.max_width == 0
                          ? textMetrics.widthIncludingTrailingWhitespace
                          : m_style.max_width;
-    HR(pTextLayout->SetMaxWidth(max_width));
-    HR(pTextLayout->SetMaxHeight(textMetrics.height));
+    weasel::check_hresult(pTextLayout->SetMaxWidth(max_width));
+    weasel::check_hresult(pTextLayout->SetMaxHeight(textMetrics.height));
   }
 
   DWRITE_OVERHANG_METRICS overhangMetrics;
-  HR(pTextLayout->GetOverhangMetrics(&overhangMetrics));
+  weasel::check_hresult(pTextLayout->GetOverhangMetrics(&overhangMetrics));
   {
     if (overhangMetrics.left > 0)
       lpSize->cx += (LONG)(overhangMetrics.left + 1);
@@ -840,7 +859,7 @@ void D2D::GetTextSize(const wstring& text,
   }
 }
 
-void D2D::GetStableTextSize(const wstring& text,
+void D2D::GetStableTextSize(const std::wstring& text,
                             size_t nCount,
                             PtTextFormat& pTextFormat,
                             LPSIZE lpSize) {
@@ -852,13 +871,13 @@ void D2D::GetStableTextSize(const wstring& text,
     return;
 
   ComPtr<IDWriteTextLayout> pTextLayout;
-  HR(m_pWriteFactory->CreateTextLayout(
+  weasel::check_hresult(m_pWriteFactory->CreateTextLayout(
       text.c_str(), static_cast<UINT32>(nCount), pTextFormat.Get(),
       static_cast<float>(m_style.max_width), 0.0f,
       pTextLayout.ReleaseAndGetAddressOf()));
 
   DWRITE_TEXT_METRICS textMetrics{};
-  HR(pTextLayout->GetMetrics(&textMetrics));
+  weasel::check_hresult(pTextLayout->GetMetrics(&textMetrics));
   lpSize->cx = static_cast<LONG>(
       std::ceil(textMetrics.widthIncludingTrailingWhitespace));
   lpSize->cy = static_cast<LONG>(std::ceil(textMetrics.height));
@@ -1081,7 +1100,8 @@ HRESULT D2D::FillGeometry(const RECT& rect,
     ComPtr<ID2D1BitmapRenderTarget> bitmapRenderTarget;
     hr = dc->CreateCompatibleRenderTarget(&bitmapRenderTarget);
     if (FAILED(hr)) {
-      DEBUG << "CreateCompatibleRenderTarget failed: " << HRESULTToString(hr);
+      weasel::debug_stream() << "CreateCompatibleRenderTarget failed: "
+                             << weasel::hresult_to_string(hr);
       return hr;
     }
     bitmapRenderTarget->BeginDraw();
@@ -1092,14 +1112,16 @@ HRESULT D2D::FillGeometry(const RECT& rect,
     ComPtr<ID2D1Bitmap> bitmap;
     hr = bitmapRenderTarget->GetBitmap(&bitmap);
     if (FAILED(hr)) {
-      DEBUG << "GetBitmap failed: " << HRESULTToString(hr);
+      weasel::debug_stream()
+          << "GetBitmap failed: " << weasel::hresult_to_string(hr);
       return hr;
     }
     //// Create a Gaussian blur effect
     ComPtr<ID2D1Effect> blurEffect;
     hr = dc->CreateEffect(CLSID_D2D1GaussianBlur, &blurEffect);
     if (FAILED(hr)) {
-      DEBUG << "CreateEffect(GaussianBlur) failed: " << HRESULTToString(hr);
+      weasel::debug_stream() << "CreateEffect(GaussianBlur) failed: "
+                             << weasel::hresult_to_string(hr);
       return hr;
     }
     blurEffect->SetInput(0, bitmap.Get());
@@ -1110,7 +1132,8 @@ HRESULT D2D::FillGeometry(const RECT& rect,
   } else {
     hr = CreateRoundedRectanglePath(rect, radius, roundInfo, pGeometry);
     if (FAILED(hr)) {
-      DEBUG << "CreateRoundedRectanglePath failed: " << HRESULTToString(hr);
+      weasel::debug_stream() << "CreateRoundedRectanglePath failed: "
+                             << weasel::hresult_to_string(hr);
       return hr;
     }
     dc->FillGeometry(pGeometry.Get(), m_pBrush.Get());

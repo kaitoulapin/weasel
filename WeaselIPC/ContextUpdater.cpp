@@ -1,4 +1,3 @@
-#include <WeaselUtility.h>
 #include <weasel_archive.h>
 
 #include "Deserializer.h"

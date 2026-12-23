@@ -8,6 +8,7 @@
 
 import std;
 import weasel.server.app;
+import weasel.system;
 
 static UINT mode_icon[] = {IDI_ZH, IDI_ZH, IDI_EN, IDI_RELOAD};
 
@@ -31,9 +32,9 @@ BOOL WeaselTrayIcon::Create(HWND hTargetWnd) {
   HMODULE hModule = GetModuleHandle(NULL);
   // LoadIconW returns a shared resource, owned by the module.
   const HICON icon = ::LoadIconW(hModule, MAKEINTRESOURCEW(IDI_ZH));
-  BOOL bRet =
-      CSystemTray::Create(hModule, NULL, WM_WEASEL_TRAY_NOTIFY,
-                          get_weasel_ime_name().c_str(), icon, IDR_MENU_POPUP);
+  BOOL bRet = CSystemTray::Create(hModule, NULL, WM_WEASEL_TRAY_NOTIFY,
+                                  weasel::ime_display_name().c_str(), icon,
+                                  IDR_MENU_POPUP);
   if (hTargetWnd) {
     SetTargetWnd(hTargetWnd);
   }
@@ -129,7 +130,7 @@ void WeaselTrayIcon::Refresh(const WeaselTrayIconState& state) {
       SetIcon(mode_icon[mode]);
 
     if (mode == DISABLED && !m_disabled) {
-      ShowBalloon(m_maintenance_text, get_weasel_ime_name().c_str());
+      ShowBalloon(m_maintenance_text, weasel::ime_display_name().c_str());
       m_disabled = true;
     }
     if (m_mode != DISABLED)

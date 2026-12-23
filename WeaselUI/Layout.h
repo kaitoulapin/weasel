@@ -2,6 +2,7 @@
 #include "d2d.h"
 #include <WeaselIPCData.h>
 #include <WeaselUI.h>
+#include <vector>
 
 namespace weasel {
 
@@ -62,9 +63,9 @@ class Layout {
  protected:
   const Context& _context;
   const Status& _status;
-  const vector<Text>& candidates;
-  const vector<Text>& labels;
-  const vector<Text>& comments;
+  const std::vector<Text>& candidates;
+  const std::vector<Text>& labels;
+  const std::vector<Text>& comments;
   const int id;
   const int candidates_count;
   const int labelFontValid;

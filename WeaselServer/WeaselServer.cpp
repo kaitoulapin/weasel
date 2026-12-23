@@ -6,7 +6,6 @@
 #include "resource.h"
 #include <WeaselIPC.h>
 #include <WeaselUI.h>
-#include <WeaselUtility.h>
 #include <winsparkle.h>
 #include <ShellScalingApi.h>
 #include <WinUser.h>
@@ -16,13 +15,15 @@
 
 import std;
 import weasel.server.app;
+import weasel.log;
+import weasel.system;
 #pragma comment(lib, "Shcore.lib")
 
 int WINAPI _tWinMain(HINSTANCE /*hInstance*/,
                      HINSTANCE /*hPrevInstance*/,
                      LPTSTR lpstrCmdLine,
                      int nCmdShow) {
-  LoadWeaselLogLevelFromRegistry();
+  weasel::load_log_level();
   LANGID langId = weasel::NativeUiLanguage();
   SetThreadUILanguage(langId);
   SetThreadLocale(langId);
@@ -41,18 +42,20 @@ int WINAPI _tWinMain(HINSTANCE /*hInstance*/,
 
   const HRESULT hr = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
   if (FAILED(hr)) {
-    LOG(ERROR) << "COM initialization failed: " << hr;
+    weasel::log(weasel::log_level::error)
+        << "COM initialization failed: " << hr;
     return -1;
   }
   wil::unique_couninitialize_call com;
 
   INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_BAR_CLASSES};
   if (!::InitCommonControlsEx(&controls))
-    LOG(WARNING) << "Common controls initialization failed";
+    weasel::log(weasel::log_level::warning)
+        << "Common controls initialization failed";
 
   if (!wcscmp(L"/userdir", lpstrCmdLine)) {
-    CreateDirectory(WeaselUserDataPath().c_str(), NULL);
-    WeaselServerApp::explore(WeaselUserDataPath());
+    CreateDirectory(weasel::user_data_path().c_str(), NULL);
+    WeaselServerApp::explore(weasel::user_data_path());
     return 0;
   }
   if (!wcscmp(L"/weaseldir", lpstrCmdLine)) {
@@ -96,24 +99,28 @@ int WINAPI _tWinMain(HINSTANCE /*hInstance*/,
 
   bool check_updates = !wcscmp(L"/update", lpstrCmdLine);
 
-  CreateDirectory(WeaselUserDataPath().c_str(), NULL);
+  CreateDirectory(weasel::user_data_path().c_str(), NULL);
 
   int nRet = 0;
   try {
-    LOG(INFO) << "constructing WeaselServerApp";
+    weasel::log(weasel::log_level::info) << "constructing WeaselServerApp";
     WeaselServerApp app;
     RegisterApplicationRestart(NULL, 0);
-    LOG(INFO) << "starting WeaselServerApp";
+    weasel::log(weasel::log_level::info) << "starting WeaselServerApp";
     nRet = app.Run(check_updates);
-    LOG(INFO) << "WeaselServerApp::Run returned: " << nRet;
+    weasel::log(weasel::log_level::info)
+        << "WeaselServerApp::Run returned: " << nRet;
   } catch (DWORD error) {
-    LOG(ERROR) << "WeaselServer failed with Win32 error: " << error;
+    weasel::log(weasel::log_level::error)
+        << "WeaselServer failed with Win32 error: " << error;
     nRet = -1;
   } catch (const std::exception& ex) {
-    LOG(ERROR) << "WeaselServer failed with exception: " << ex.what();
+    weasel::log(weasel::log_level::error)
+        << "WeaselServer failed with exception: " << ex.what();
     nRet = -1;
   } catch (...) {
-    LOG(ERROR) << "WeaselServer failed with unknown exception";
+    weasel::log(weasel::log_level::error)
+        << "WeaselServer failed with unknown exception";
     nRet = -1;
   }
 

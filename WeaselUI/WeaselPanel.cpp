@@ -11,6 +11,8 @@
 #include <windowsx.h>
 #include <wrl/client.h>
 
+import weasel.log;
+
 namespace fs = std::filesystem;
 
 using namespace weasel;
@@ -93,15 +95,16 @@ class ThreadDpiAwarenessScope {
   DPI_AWARENESS_CONTEXT(WINAPI* setter_)(DPI_AWARENESS_CONTEXT) = nullptr;
 };
 
-wstring FormatCandidateLabel(const wstring& label, const wchar_t* format) {
+std::wstring FormatCandidateLabel(const std::wstring& label,
+                                  const wchar_t* format) {
   wchar_t buffer[128];
   swprintf_s<128>(buffer, format, label.c_str());
-  return wstring(buffer);
+  return std::wstring(buffer);
 }
 }  // namespace
 
-void LoadIconIfNeed(wstring& oicofile,
-                    const wstring& icofile,
+void LoadIconIfNeed(std::wstring& oicofile,
+                    const std::wstring& icofile,
                     HICON& hIcon,
                     UINT id) {
   if (oicofile == icofile)
@@ -301,8 +304,8 @@ bool WeaselPanel::_ResizeWindow() {
   const HWND hwnd = m_hWnd;
   // Reject invalid signed dimensions before OnResize converts them to UINT.
   if (size.cx <= 0 || size.cy <= 0) {
-    DEBUG << "Skipping invalid candidate window size: " << size.cx << "x"
-          << size.cy;
+    weasel::debug_stream() << "Skipping invalid candidate window size: "
+                           << size.cx << "x" << size.cy;
     return false;
   }
   RECT client_rect{};
@@ -403,7 +406,8 @@ void WeaselPanel::Refresh() {
                 ? m_pD2D->direct3dDevice->GetDeviceRemovedReason()
                 : DXGI_ERROR_DEVICE_REMOVED;
   if (hr != S_OK) {
-    DEBUG << "Device removed detected: " << HRESULTToString(hr);
+    weasel::debug_stream() << "Device removed detected: "
+                           << weasel::hresult_to_string(hr);
     DeviceResources::Get().Reset();
     if (m_pD2D->swapChain)  // only reinit window resources if attached
       m_pD2D->InitDirect2D();
@@ -481,7 +485,7 @@ BOOL WeaselPanel::Create(HWND parent, bool preview_mode) {
                      10, 10, parent, nullptr, m_windowClassInstance, this);
   if (m_hWnd) {
     if (!m_pD2D) {
-      DEBUG << "m_style.font_face: " << m_style.font_face;
+      weasel::debug_stream() << "m_style.font_face: " << m_style.font_face;
       m_pD2D = std::make_shared<D2D>(m_style);
     }
     m_pD2D->AttachWindow(m_hWnd);
@@ -534,7 +538,7 @@ void WeaselPanel::DoPaint() {
                 ? m_pD2D->direct3dDevice->GetDeviceRemovedReason()
                 : DXGI_ERROR_DEVICE_REMOVED;
   if (FAILED(hr)) {
-    DEBUG << HRESULTToString(hr);
+    weasel::debug_stream() << weasel::hresult_to_string(hr);
     m_pD2D->InitDirect2D();
     if (!m_pD2D->IsReady())
       return;
@@ -596,7 +600,8 @@ void WeaselPanel::DoPaint() {
 
   auto hrEnd = m_pD2D->dc->EndDraw();
   if (FAILED(hrEnd)) {
-    DEBUG << "EndDraw failed: " << HRESULTToString(hrEnd);
+    weasel::debug_stream() << "EndDraw failed: "
+                           << weasel::hresult_to_string(hrEnd);
     DeviceResources::Get().Reset();
     m_pD2D->InitDirect2D();
     return;
@@ -605,11 +610,13 @@ void WeaselPanel::DoPaint() {
   HRESULT hrPresent = m_pD2D->swapChain->Present(1, 0);  // sync
   if (hrPresent == DXGI_ERROR_DEVICE_REMOVED ||
       hrPresent == DXGI_ERROR_DEVICE_RESET) {
-    DEBUG << "Device lost during Present: " << HRESULTToString(hrPresent);
+    weasel::debug_stream() << "Device lost during Present: "
+                           << weasel::hresult_to_string(hrPresent);
     DeviceResources::Get().Reset();
     m_pD2D->InitDirect2D();
   } else if (FAILED(hrPresent)) {
-    DEBUG << "Present failed: " << HRESULTToString(hrPresent);
+    weasel::debug_stream() << "Present failed: "
+                           << weasel::hresult_to_string(hrPresent);
     DeviceResources::Get().Reset();
     m_pD2D->InitDirect2D();
   }
@@ -617,7 +624,7 @@ void WeaselPanel::DoPaint() {
 
 bool WeaselPanel::_DrawPreedit(const Text& text, bool isPreedit) {
   bool drawn = false;
-  wstring const& t = text.str;
+  std::wstring const& t = text.str;
   PtTextFormat& pTextFormat = m_pD2D->pPreeditFormat;
 
   if (!t.empty()) {
@@ -730,9 +737,9 @@ bool WeaselPanel::_DrawCandidates() {
                            m_ctx.cinfo.highlighted < m_candidateCount)
                               ? m_ctx.cinfo.highlighted
                               : -1;
-  const vector<Text>& candidates(m_ctx.cinfo.candies);
-  const vector<Text>& comments(m_ctx.cinfo.comments);
-  const vector<Text>& labels(m_ctx.cinfo.labels);
+  const std::vector<Text>& candidates(m_ctx.cinfo.candies);
+  const std::vector<Text>& comments(m_ctx.cinfo.comments);
+  const std::vector<Text>& labels(m_ctx.cinfo.labels);
   PtTextFormat& txtFormat = m_pD2D->pTextFormat;
   PtTextFormat& labeltxtFormat = m_pD2D->pLabelFormat;
   PtTextFormat& commenttxtFormat = m_pD2D->pCommentFormat;
@@ -762,7 +769,7 @@ bool WeaselPanel::_DrawCandidates() {
                HALF_ALPHA_COLOR(m_style.hilited_candidate_border_color));
   }
   // draw highlighted background and text
-  const auto drawText = [&](int i, const vector<Text>& texts, int color,
+  const auto drawText = [&](int i, const std::vector<Text>& texts, int color,
                             PtTextFormat& textFormat, RECT rc) {
     if (i < 0 || i >= (int)texts.size())
       return;
@@ -857,7 +864,7 @@ bool WeaselPanel::_DrawCandidates() {
 }
 
 void WeaselPanel::_TextOut(RECT& rc,
-                           const wstring& text,
+                           const std::wstring& text,
                            size_t cch,
                            uint32_t color,
                            PtTextFormat& pTextFormat) {
@@ -925,8 +932,8 @@ void WeaselPanel::_HighlightRect(const RECT& rect,
   if (COLORNOTTRANSPARENT(border_color) && border) {
     float hb = -(float)border / 2;
     ComPtr<ID2D1PathGeometry> pGeometry;
-    HR(m_pD2D->CreateRoundedRectanglePath(rect, radius + hb, roundInfo,
-                                          pGeometry));
+    weasel::check_hresult(m_pD2D->CreateRoundedRectanglePath(
+        rect, radius + hb, roundInfo, pGeometry));
     m_pD2D->SetBrushColor(border_color);
     m_pD2D->dc->DrawGeometry(pGeometry.Get(), m_pD2D->m_pBrush.Get(), border);
   }

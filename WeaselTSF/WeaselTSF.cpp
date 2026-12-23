@@ -13,6 +13,8 @@
 
 import std;
 import weasel.process;
+import weasel.log;
+import weasel.system;
 
 WeaselTSF::WeaselTSF() = default;
 WeaselTSF::~WeaselTSF() {
@@ -125,7 +127,7 @@ STDMETHODIMP WeaselTSF::ActivateEx(ITfThreadMgr* pThreadMgr,
   try {
     _cand.attach(new CCandidateList(this));
     ++_activationGeneration;
-    LoadWeaselLogLevelFromRegistry();
+    weasel::load_log_level();
     _pThreadMgr = pThreadMgr;
     _tfClientId = tfClientId;
     wil::com_ptr_nothrow<ITfDocumentMgr> focus;
@@ -158,8 +160,8 @@ STDMETHODIMP WeaselTSF::OnSetThreadFocus() {
   if (!IsActive())
     return S_OK;
   std::wstring _ToggleImeOnOpenClose{};
-  RegGetStringValue(HKEY_CURRENT_USER, L"Software\\Rime\\weasel",
-                    L"ToggleImeOnOpenClose", _ToggleImeOnOpenClose);
+  weasel::read_registry_string(HKEY_CURRENT_USER, L"Software\\Rime\\weasel",
+                               L"ToggleImeOnOpenClose", _ToggleImeOnOpenClose);
   _isToOpenClose = (_ToggleImeOnOpenClose == L"yes");
   if (_EnsureServerConnected() && IsActive()) {
     m_client.ProcessKeyEvent(0);

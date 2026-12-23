@@ -1,0 +1,133 @@
+module;
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+
+export module weasel.system;
+import std;
+
+namespace weasel {
+namespace {
+constexpr auto settings_key = L"Software\\Rime\\Weasel";
+
+std::wstring expand_environment(const wchar_t* value) {
+  const DWORD required = ExpandEnvironmentStringsW(value, nullptr, 0);
+  if (!required)
+    return {};
+  std::wstring result(required, L'\0');
+  for (;;) {
+    const DWORD count = ExpandEnvironmentStringsW(
+        value, result.data(), static_cast<DWORD>(result.size()));
+    if (!count)
+      return {};
+    if (count <= result.size()) {
+      result.resize(count - 1);
+      return result;
+    }
+    result.resize(count);
+  }
+}
+}  // namespace
+
+// RegGetValueW opens and closes its own key. The destination is unchanged
+// on error, and the supplied buffer length is always expressed in bytes.
+export LSTATUS read_registry_string(HKEY key,
+                                    const wchar_t* subkey,
+                                    const wchar_t* value,
+                                    std::wstring& result) {
+  std::array<wchar_t, MAX_PATH> buffer{};
+  DWORD bytes = sizeof(buffer);
+  auto status = RegGetValueW(key, subkey, value, RRF_RT_REG_SZ, nullptr,
+                             buffer.data(), &bytes);
+  if (status == ERROR_SUCCESS) {
+    result.assign(buffer.data());
+    return status;
+  }
+  std::wstring large;
+  while (status == ERROR_MORE_DATA && bytes > large.size() * sizeof(wchar_t)) {
+    large.resize((bytes + sizeof(wchar_t) - 1) / sizeof(wchar_t));
+    bytes = static_cast<DWORD>(large.size() * sizeof(wchar_t));
+    status = RegGetValueW(key, subkey, value, RRF_RT_REG_SZ, nullptr,
+                          large.data(), &bytes);
+    if (status == ERROR_SUCCESS) {
+      large.resize(std::char_traits<wchar_t>::length(large.data()));
+      result = std::move(large);
+    }
+  }
+  return status;
+}
+
+export std::filesystem::path user_data_path() {
+  std::wstring path;
+  if (read_registry_string(HKEY_CURRENT_USER, settings_key, L"RimeUserDir",
+                           path) == ERROR_SUCCESS &&
+      !path.empty())
+    return path;
+  return expand_environment(L"%AppData%\\Rime");
+}
+
+export std::filesystem::path shared_data_path() {
+  std::wstring path(MAX_PATH, L'\0');
+  for (;;) {
+    const DWORD count = GetModuleFileNameW(nullptr, path.data(),
+                                           static_cast<DWORD>(path.size()));
+    if (!count)
+      return {};
+    if (count < path.size()) {
+      path.resize(count);
+      return std::filesystem::path(path).parent_path() / L"data";
+    }
+    path.resize(path.size() * 2);
+  }
+}
+
+export std::filesystem::path log_path() {
+  const std::filesystem::path path = expand_environment(L"%TEMP%\\rime.weasel");
+  if (!path.empty() && !std::filesystem::exists(path))
+    std::filesystem::create_directories(path);
+  return path;
+}
+
+export bool is_user_dark_mode() {
+  DWORD data = 0;
+  DWORD bytes = sizeof(data);
+  const auto status = RegGetValueW(
+      HKEY_CURRENT_USER,
+      L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+      L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &data, &bytes);
+  return status == ERROR_SUCCESS && data == 0;
+}
+
+export std::wstring ime_display_name() {
+  const auto language = GetUserDefaultUILanguage();
+  switch (language) {
+    case MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL):
+    case MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED):
+    case MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_HONGKONG):
+    case MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SINGAPORE):
+    case MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_MACAU):
+      return L"小狼毫";
+    default:
+      return L"Weasel";
+  }
+}
+
+export std::string read_executable_resource(const char* name,
+                                            const char* type) {
+  const HRSRC resource = FindResourceA(nullptr, name, type);
+  if (!resource)
+    return {};
+  // LoadResource and LockResource borrow storage owned by the image.
+  const HGLOBAL loaded = LoadResource(nullptr, resource);
+  if (!loaded)
+    return {};
+  const auto* data = static_cast<const char*>(LockResource(loaded));
+  auto size = static_cast<std::size_t>(SizeofResource(nullptr, resource));
+  if (!data || !size)
+    return {};
+  if (data[size - 1] == '\0')
+    --size;
+  return {data, size};
+}
+}  // namespace weasel

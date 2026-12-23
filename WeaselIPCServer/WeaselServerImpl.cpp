@@ -3,10 +3,11 @@
 #include <WeaselMessageLoop.h>
 #include <Windows.h>
 #include <resource.h>
-#include <WeaselUtility.h>
 
 import std;
 import weasel.process;
+import weasel.log;
+import weasel.system;
 
 using namespace weasel;
 
@@ -17,7 +18,7 @@ static constexpr UINT_PTR kTrayRefreshTimer = 2;
 ServerImpl::ServerImpl()
     : channel(std::make_unique<PipeServer>(GetPipeName(), sa.get_attr())),
       m_pRequestHandler(NULL),
-      m_darkMode(IsUserDarkMode()) {
+      m_darkMode(weasel::is_user_dark_mode()) {
   m_hUser32Module = GetModuleHandle(_T("user32.dll"));
 }
 
@@ -70,7 +71,7 @@ LRESULT ServerImpl::OnColorChange(UINT uMsg,
   }
   ::KillTimer(m_hWnd, kColorRefreshTimer);
   const bool palette_changed = m_system_colors && m_system_colors->Refresh();
-  const BOOL dark_mode = IsUserDarkMode();
+  const BOOL dark_mode = weasel::is_user_dark_mode();
   if (m_pRequestHandler && (dark_mode != m_darkMode || palette_changed)) {
     m_darkMode = dark_mode;
     m_pRequestHandler->UpdateColorTheme(m_darkMode);
@@ -188,13 +189,15 @@ HWND ServerImpl::Start() {
 
   if (areYouOK) {
     instanceMutex.reset();
-    LOG(ERROR) << "unable to acquire WeaselServer instance mutex: " << error;
+    weasel::log(weasel::log_level::error)
+        << "unable to acquire WeaselServer instance mutex: " << error;
     return 0;  // assure single instance
   }
 
   HWND hwnd = CreateMessageWindow(WEASEL_IPC_WINDOW);
   if (!hwnd)
-    LOG(ERROR) << "ServerImpl::Create failed, error: " << GetLastError();
+    weasel::log(weasel::log_level::error)
+        << "ServerImpl::Create failed, error: " << GetLastError();
 
   return hwnd;
 }
@@ -227,7 +230,7 @@ int ServerImpl::Run() {
             connection.Send(result);
           });
     } catch (...) {
-      LOG(ERROR) << "IPC listener failed";
+      weasel::log(weasel::log_level::error) << "IPC listener failed";
       Stop();
     }
   });

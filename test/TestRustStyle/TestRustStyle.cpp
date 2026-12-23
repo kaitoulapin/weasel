@@ -3,7 +3,6 @@
 #include <rime_api.h>
 #include <WeaselIPCData.h>
 #include <WeaselStyleColor.h>
-#include <WeaselUtility.h>
 
 #include <regex>
 #include <stdexcept>

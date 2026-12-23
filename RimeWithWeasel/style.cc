@@ -7,11 +7,11 @@ module;
 #include <weasel_engine_presentation.h>
 #include <weasel_engine_snapshot.h>
 #include <WeaselStyleRust.h>
-#include <WeaselUtility.h>
 
 module weasel.engine;
 import std;
 import weasel.text;
+import weasel.system;
 
 using namespace weasel;
 
@@ -89,12 +89,12 @@ void RimeWithWeaselHandler::_LoadSchemaSpecificSettings(WeaselSessionId ipc_id,
         // Keep Windows data paths and native wide path semantics here.
         std::wstring path;
         if (name) {
-          const auto user_dir = WeaselUserDataPath();
-          const auto shared_dir = WeaselSharedDataPath();
+          const auto user_dir = weasel::user_data_path();
+          const auto shared_dir = weasel::shared_data_path();
           const auto resource = u8tow(name);
-          if (fs::is_regular_file(user_dir / resource))
+          if (std::filesystem::is_regular_file(user_dir / resource))
             path = (user_dir / resource).wstring();
-          else if (fs::is_regular_file(shared_dir / resource))
+          else if (std::filesystem::is_regular_file(shared_dir / resource))
             path = (shared_dir / resource).wstring();
         }
         auto& style = get_session_style(ipc_id);

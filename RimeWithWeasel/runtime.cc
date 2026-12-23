@@ -6,13 +6,14 @@ module;
 #include <weasel_engine_runtime.h>
 #include <weasel_engine_service.h>
 #include <WeaselConstants.h>
-#include <WeaselUtility.h>
 #include <WeaselNativeLocalization.h>
 #include <wil/resource.h>
 
 module weasel.engine;
 import std;
 import weasel.text;
+import weasel.log;
+import weasel.system;
 
 using namespace weasel;
 
@@ -23,11 +24,11 @@ RimeWithWeaselHandler::RimeWithWeaselHandler(UI* ui)
   m_deploy_start = NativeText(language, NativeMessage::DeployStart);
   m_deploy_success = NativeText(language, NativeMessage::DeploySuccess);
   m_deploy_failure = NativeText(language, NativeMessage::DeployFailure);
-  LOG(INFO) << "constructing RimeWithWeaselHandler";
+  weasel::log(weasel::log_level::info) << "constructing RimeWithWeaselHandler";
   m_ui->InServer() = true;
-  LOG(INFO) << "setting up Rime traits";
+  weasel::log(weasel::log_level::info) << "setting up Rime traits";
   _Setup();
-  LOG(INFO) << "RimeWithWeaselHandler constructed";
+  weasel::log(weasel::log_level::info) << "RimeWithWeaselHandler constructed";
 }
 
 RimeWithWeaselHandler::~RimeWithWeaselHandler() {
@@ -42,10 +43,10 @@ void RimeWithWeaselHandler::_RefreshTrayIcon(RimeSessionId session_id) {
 }
 
 void RimeWithWeaselHandler::_Setup() {
-  const auto shared_dir = wtou8(WeaselSharedDataPath().wstring());
-  const auto user_dir = wtou8(WeaselUserDataPath().wstring());
-  const auto distribution_name = wtou8(get_weasel_ime_name());
-  const auto log_dir = wtou8(WeaselLogPath().wstring());
+  const auto shared_dir = wtou8(weasel::shared_data_path().wstring());
+  const auto user_dir = wtou8(weasel::user_data_path().wstring());
+  const auto distribution_name = wtou8(weasel::ime_display_name());
+  const auto log_dir = wtou8(weasel::log_path().wstring());
   const WeaselRuntimeTraits traits{
       shared_dir.c_str(), user_dir.c_str(),
       shared_dir.c_str(), distribution_name.c_str(),
@@ -67,18 +68,19 @@ bool RimeWithWeaselHandler::_InitializeService(bool resume_only) {
   const bool blocked = probe && _IsDeployerRunning();
   const WeaselServiceOptions options{
       blocked, resume_only, m_ui != nullptr,
-      probe && !blocked && m_ui && IsUserDarkMode()};
+      probe && !blocked && m_ui && weasel::is_user_dark_mode()};
   if (probe && !blocked)
-    LOG(INFO) << "Starting Rime runtime and checking maintenance";
+    weasel::log(weasel::log_level::info)
+        << "Starting Rime runtime and checking maintenance";
   const auto result = engine::StartService(
       m_engine.get(), m_sessions.get(), m_policy.get(), m_presentation.get(),
       options, m_service_state,
       [&](const WeaselConfig* config, WeaselStyleLayer layer,
           const char* name) { _ApplyBaseLayer(config, layer, name); });
   if (result.state == WeaselServiceState::Failed)
-    LOG(ERROR) << "Cannot start the Rime runtime";
+    weasel::log(weasel::log_level::error) << "Cannot start the Rime runtime";
   else if (result.state == WeaselServiceState::MaintenanceFinished)
-    LOG(INFO) << "Rime maintenance finished";
+    weasel::log(weasel::log_level::info) << "Rime maintenance finished";
   if (result.style_loaded) {
     m_base_style = m_ui->style();
     // Warm up native resources with the final style.
@@ -89,7 +91,7 @@ bool RimeWithWeaselHandler::_InitializeService(bool resume_only) {
 }
 
 void RimeWithWeaselHandler::Finalize() {
-  LOG(INFO) << "Finalizing la rime.";
+  weasel::log(weasel::log_level::info) << "Finalizing la rime.";
   m_service_state = weasel_service_stop(m_engine.get(), m_sessions.get());
   m_session_styles.clear();
 }
