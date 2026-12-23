@@ -53,6 +53,7 @@ fn prepare_directory(path: &Path, create: bool) -> io::Result<()> {
     Ok(())
 }
 
+#[allow(unsafe_code, reason = "ShellExecuteExW adapter")]
 fn open_directory(path: &Path) -> io::Result<()> {
     // Shell extensions may require STA. Balance the initialization even on error.
     let _sta = Sta::new()

@@ -1,5 +1,3 @@
-#![deny(unsafe_op_in_unsafe_fn)]
-
 #[cfg(all(windows, feature = "config-api"))]
 mod deployer;
 

@@ -27,6 +27,7 @@ struct PreferenceKey {
     subkey: Vec<u16>,
 }
 
+#[allow(unsafe_code, reason = "registry read/write adapter")]
 impl PreferenceKey {
     fn new(subkey: &str) -> Self {
         Self {
@@ -375,6 +376,7 @@ pub fn set_input_toggle_mode(mode: InputToggleMode) -> io::Result<()> {
 }
 
 /// Resolve the actual UI locale, retaining the process-only diagnostic override.
+#[allow(unsafe_code, reason = "read Windows UI language")]
 pub fn effective_display_language() -> UiLanguage {
     if let Some(language) = std::env::var("WEASEL_CONFIG_UI_LANG")
         .ok()
@@ -396,6 +398,7 @@ mod tests {
 
     // A unique test-only key, never the real Weasel registry subtree.
     struct Fixture(PreferenceKey);
+    #[allow(unsafe_code, reason = "delete isolated registry fixture")]
     impl Drop for Fixture {
         fn drop(&mut self) {
             // SAFETY: this exact path was uniquely allocated by the test.
@@ -444,6 +447,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(unsafe_code, reason = "seed isolated legacy DWORD registry fixture")]
     fn update_preference_roundtrip_uses_winsparkle_strings_and_reads_legacy_dword() {
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

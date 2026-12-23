@@ -29,12 +29,9 @@ pub(super) enum SetupCommand {
     PortableStop,
 }
 
-unsafe extern "C" {
-    pub(super) fn weasel_setup_is_admin() -> i32;
-    fn weasel_setup_elevate(arguments: *const u16) -> i32;
-    fn weasel_setup_register(language: u16, installing: i32, clean_legacy: i32) -> i32;
-    fn weasel_setup_saved_language() -> u16;
-}
+#[allow(unsafe_code, reason = "native TSF setup and UAC ABI")]
+mod ffi;
+pub(super) use ffi::is_admin;
 
 impl ProfileLanguage {
     const fn native_name(self) -> &'static str {
@@ -106,17 +103,10 @@ impl SetupCommand {
         if let Self::Install { language } = self {
             language_profile::validate_setup_profile((*language).into())?;
         }
-        // SAFETY: the native function checks membership without retaining handles.
-        match unsafe { weasel_setup_is_admin() } {
+        match is_admin() {
             1 => {}
             0 if !elevated => {
-                let arguments: Vec<u16> = self
-                    .elevated_arguments(portable_context)
-                    .encode_utf16()
-                    .chain([0])
-                    .collect();
-                // SAFETY: only a fixed, terminated command for this executable is passed.
-                let code = unsafe { weasel_setup_elevate(arguments.as_ptr()) };
+                let code = ffi::elevate(&self.elevated_arguments(portable_context));
                 if code != 0 {
                     return Err(format!("elevated text service setup failed ({code})").into());
                 }
@@ -130,9 +120,7 @@ impl SetupCommand {
 
         let code = match self {
             Self::Install { language } => {
-                // SAFETY: validated LANGID and integer flags; the native boundary
-                // balances COM and catches C++ exceptions.
-                let code = unsafe { weasel_setup_register(language.langid(), 1, 0) };
+                let code = ffi::register(language.langid(), true, false);
                 if code == 0 {
                     language_profile::execute_setup((*language).into(), false)?;
                     language_profile::ensure_setup_profile((*language).into())?;
@@ -140,15 +128,10 @@ impl SetupCommand {
                 code
             }
             Self::Uninstall => {
-                // SAFETY: read-only native registry lookup with a fixed fallback.
-                let language =
-                    ProfileLanguage::from_langid(unsafe { weasel_setup_saved_language() });
+                let language = ProfileLanguage::from_langid(ffi::saved_language());
                 let cleanup = language_profile::execute_setup(language.into(), true);
-                // SAFETY: native setup owns the system DLL and COM lifecycle.
-                // Do not delete legacy IMM files unless its profile cleanup succeeded.
-                let code = unsafe {
-                    weasel_setup_register(language.langid(), 0, i32::from(cleanup.is_ok()))
-                };
+                // Do not delete legacy IMM files unless profile cleanup succeeded.
+                let code = ffi::register(language.langid(), false, cleanup.is_ok());
                 cleanup?;
                 code
             }

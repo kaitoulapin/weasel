@@ -1,6 +1,8 @@
-#![deny(unsafe_op_in_unsafe_fn)]
-
 pub mod archive;
+#[allow(
+    unsafe_code,
+    reason = "native ABI boundary; keep foreign pointer access here"
+)]
 mod ffi;
 mod language;
 

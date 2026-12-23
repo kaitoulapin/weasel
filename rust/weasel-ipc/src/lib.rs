@@ -1,4 +1,3 @@
-#![deny(unsafe_op_in_unsafe_fn)]
 //! The Weasel named-pipe protocol and optional Windows transports.
 //! Independent of the input engine and Windows UI.
 
@@ -6,10 +5,22 @@
 mod frame;
 
 #[cfg(all(windows, feature = "native-client"))]
+#[allow(
+    unsafe_code,
+    reason = "Win32 named-pipe client and owned handle adapter"
+)]
 pub mod client;
 #[cfg(all(windows, feature = "native-server"))]
+#[allow(
+    unsafe_code,
+    reason = "native ABI boundary; keep foreign pointer access here"
+)]
 mod ffi;
 #[cfg(all(windows, feature = "native-server"))]
+#[allow(
+    unsafe_code,
+    reason = "Win32 overlapped pipe transport and security descriptor adapter"
+)]
 pub mod server;
 pub use frame::{
     Command, FrameError, MAX_BODY_BYTES, MAX_FRAME_BYTES, REPLY_HEADER_BYTES, REQUEST_HEADER_BYTES,

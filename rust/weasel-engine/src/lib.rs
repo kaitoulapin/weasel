@@ -1,7 +1,10 @@
-#![deny(unsafe_op_in_unsafe_fn)]
 //! Rime session policy for Weasel, independent of Windows UI and IPC.
 
 mod dispatch;
+#[allow(
+    unsafe_code,
+    reason = "native ABI boundary; keep foreign pointer access here"
+)]
 mod ffi;
 mod key;
 mod policy;

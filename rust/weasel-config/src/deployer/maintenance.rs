@@ -4,7 +4,7 @@ use super::process::Exclusive;
 
 use weasel_ipc::{Command, RequestHeader, client::HeaderClient};
 
-const LOCK: windows_sys::core::PCWSTR = windows_sys::w!("WeaselDeployerMutex");
+const LOCK: &str = "WeaselDeployerMutex";
 
 // Keep the server's maintenance mutex name: the server checks it before
 // opening the user's databases.
@@ -17,17 +17,12 @@ pub struct Maintenance {
 
 impl Maintenance {
     pub fn acquire(name: Vec<u16>) -> io::Result<Option<Self>> {
-        // SAFETY: LOCK is a static, NUL-terminated UTF-16 literal.
-        unsafe { Self::acquire_with_mutex(name, LOCK) }
+        let mutex: Vec<u16> = LOCK.encode_utf16().chain([0]).collect();
+        Self::acquire_with_mutex(name, &mutex)
     }
 
-    // The caller supplies a live, NUL-terminated mutex name.
-    pub(crate) unsafe fn acquire_with_mutex(
-        name: Vec<u16>,
-        mutex: windows_sys::core::PCWSTR,
-    ) -> io::Result<Option<Self>> {
-        // SAFETY: the caller guarantees the Win32 name's lifetime and terminator.
-        let lock = unsafe { Exclusive::acquire_raw(mutex) }?;
+    pub(crate) fn acquire_with_mutex(name: Vec<u16>, mutex: &[u16]) -> io::Result<Option<Self>> {
+        let lock = Exclusive::acquire_named(mutex)?;
         Ok(lock.map(|lock| Self {
             lock: Some(lock),
             name,
@@ -82,4 +77,5 @@ impl Drop for Maintenance {
 }
 
 #[cfg(test)]
+#[allow(unsafe_code, reason = "isolated Win32 named-pipe fixture")]
 mod tests;

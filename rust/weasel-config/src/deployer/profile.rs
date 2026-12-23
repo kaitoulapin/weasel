@@ -19,6 +19,7 @@ pub fn version() -> &'static str {
     option_env!("WEASEL_BUILD_VERSION").unwrap_or_else(distribution_version)
 }
 
+#[allow(unsafe_code, reason = "Win32 registry read of user data directory")]
 pub(crate) fn user_dir() -> io::Result<PathBuf> {
     let mut units = [0u16; 260];
     let mut bytes = 520;
@@ -73,6 +74,7 @@ pub struct Profile {
 }
 
 impl Profile {
+    #[allow(unsafe_code, reason = "read Windows UI language")]
     pub fn installed() -> io::Result<Self> {
         let shared = program_dir()?.join("data");
         if !shared.is_dir() {

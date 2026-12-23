@@ -1,5 +1,6 @@
 pub(crate) mod configuration;
 pub(crate) mod maintenance;
+#[allow(unsafe_code, reason = "Win32 COM and mutex RAII adapters")]
 pub(crate) mod process;
 pub(crate) mod profile;
 

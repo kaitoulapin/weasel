@@ -75,6 +75,7 @@ pub enum ProfileOperation {
     Migrate { dry_run: bool },
 }
 
+#[allow(unsafe_code, reason = "resolve trusted Windows system directory")]
 fn system_powershell() -> io::Result<PathBuf> {
     let mut path = [0u16; 260];
     // SAFETY: path is writable for the supplied number of UTF-16 code units.

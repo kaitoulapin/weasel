@@ -106,8 +106,7 @@ fn operates_on_typed_configuration_in_an_isolated_profile() {
         .encode_utf16()
         .collect();
     let run = |operation: &mut dyn FnMut() -> Result<()>| {
-        // SAFETY: mutex remains alive and NUL-terminated throughout the call.
-        let guard = unsafe { Maintenance::acquire_with_mutex(pipe.clone(), mutex.as_ptr()) }
+        let guard = Maintenance::acquire_with_mutex(pipe.clone(), &mutex)
             .unwrap()
             .expect("fixture lock was not released");
         with_maintenance(guard, operation)

@@ -1,5 +1,6 @@
 //! Own the dispatch gate and worker lifetime independently of the native host.
 
+#[allow(unsafe_code, reason = "Win32 thread wait and message pumping")]
 mod listener;
 
 use std::{

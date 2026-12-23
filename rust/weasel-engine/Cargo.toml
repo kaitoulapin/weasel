@@ -13,3 +13,6 @@ weasel-core = { path = "../weasel-core", features = ["native-localization"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"
+
+[lints]
+workspace = true

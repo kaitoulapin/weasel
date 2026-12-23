@@ -1,9 +1,12 @@
-#![deny(unsafe_op_in_unsafe_fn)]
 //! Server request coordination, separate from Windows presentation and the
 //! message-mode transport.
 
 pub mod dispatch;
 #[cfg(all(windows, feature = "native-host"))]
+#[allow(
+    unsafe_code,
+    reason = "native ABI boundary; keep foreign pointer access here"
+)]
 mod ffi;
 #[cfg(all(windows, feature = "native-host"))]
 mod runtime;

@@ -74,27 +74,16 @@ fn workspace_guard_releases_mutex_before_resuming_server() {
         let mut frame = [0; 12];
         fixture.read_exact(&mut frame).unwrap();
         assert_eq!(u32::from_le_bytes(frame[..4].try_into().unwrap()), START);
-        // SAFETY: this fixture owns the NUL-terminated mutex name.
-        assert!(
-            unsafe { Exclusive::acquire_raw(worker_lock.as_ptr()) }
-                .unwrap()
-                .is_none()
-        );
+        assert!(Exclusive::acquire_named(&worker_lock).unwrap().is_none());
         fixture.write_all(&[0; 4]).unwrap();
 
         fixture.read_exact(&mut frame).unwrap();
         assert_eq!(u32::from_le_bytes(frame[..4].try_into().unwrap()), END);
-        // SAFETY: same fixture name, now released by Maintenance::drop.
-        assert!(
-            unsafe { Exclusive::acquire_raw(worker_lock.as_ptr()) }
-                .unwrap()
-                .is_some()
-        );
+        assert!(Exclusive::acquire_named(&worker_lock).unwrap().is_some());
         fixture.write_all(&[0; 4]).unwrap();
         flush(&fixture);
     });
-    // SAFETY: lock is NUL-terminated storage that is live throughout the call.
-    let mut guard = unsafe { Maintenance::acquire_with_mutex(name, lock.as_ptr()) }
+    let mut guard = Maintenance::acquire_with_mutex(name, &lock)
         .unwrap()
         .unwrap();
     guard.enter(true).unwrap();

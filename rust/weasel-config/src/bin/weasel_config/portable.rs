@@ -33,9 +33,10 @@ use windows_sys::{
 use super::{
     Result,
     profile::ProfileLanguage,
-    setup::{SetupCommand, weasel_setup_is_admin},
+    setup::{SetupCommand, is_admin},
 };
 
+#[allow(unsafe_code, reason = "native registry lookup")]
 fn registered_root(view: u32) -> io::Result<Option<PathBuf>> {
     let mut units = [0u16; 32768];
     let mut bytes = u32::try_from(std::mem::size_of_val(&units)).expect("registry buffer size");
@@ -102,10 +103,12 @@ fn check_registration(root: &Path, uninstall: bool) -> Result<bool> {
 }
 
 #[link(name = "ntdll")]
+#[allow(unsafe_code, reason = "RtlGetVersion native declaration")]
 unsafe extern "system" {
     fn RtlGetVersion(version: *mut OSVERSIONINFOW) -> i32;
 }
 
+#[allow(unsafe_code, reason = "Win32 OS and architecture queries")]
 fn check_platform() -> Result<()> {
     let mut process_machine = 0;
     let mut native_machine = 0;
@@ -150,6 +153,7 @@ enum ServerToken {
     Desktop,
 }
 
+#[allow(unsafe_code, reason = "portable native desktop token and launch ABI")]
 unsafe extern "C" {
     fn weasel_portable_desktop_state() -> i32;
     fn weasel_portable_start_server(root: *const u16) -> i32;
@@ -165,11 +169,10 @@ fn select_server_token(admin: i32, desktop: i32) -> Result<ServerToken> {
     }
 }
 
+#[allow(unsafe_code, reason = "native desktop token query")]
 fn desktop_user_token() -> Result<ServerToken> {
     // SAFETY: both native queries inspect tokens and retain no handles.
-    select_server_token(unsafe { weasel_setup_is_admin() }, unsafe {
-        weasel_portable_desktop_state()
-    })
+    select_server_token(is_admin(), unsafe { weasel_portable_desktop_state() })
 }
 
 // The UAC child must also be checked; a credential prompt can start it as a
@@ -213,6 +216,7 @@ fn profile_from_tag(tag: &str) -> Option<ProfileLanguage> {
     }
 }
 
+#[allow(unsafe_code, reason = "Win32 UI language fallback")]
 fn detect_profile() -> Result<ProfileLanguage> {
     let listing = language_profile::execute(ProfileOperation::List)?;
     if let Some(profile) = listing
@@ -238,6 +242,7 @@ fn server(root: &Path) -> Command {
     command
 }
 
+#[allow(unsafe_code, reason = "invoke desktop-user native launch adapter")]
 fn start_server(root: &Path, token: ServerToken) -> Result<()> {
     if token == ServerToken::Desktop {
         use std::os::windows::ffi::OsStrExt;

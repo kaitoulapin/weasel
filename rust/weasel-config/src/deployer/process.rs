@@ -7,9 +7,8 @@ use std::rc::Rc;
 use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
 use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows_sys::Win32::System::Threading::CreateMutexW;
-use windows_sys::core::PCWSTR;
 
-const INSTANCE_NAME: PCWSTR = windows_sys::w!("WeaselDeployerExclusiveMutex");
+const INSTANCE_NAME: &str = "WeaselDeployerExclusiveMutex";
 
 /// One successful COM initialization on this thread, including S_FALSE.
 pub struct Sta(PhantomData<Rc<()>>);
@@ -39,14 +38,28 @@ pub struct Exclusive {
 
 impl Exclusive {
     pub fn acquire() -> io::Result<Option<Self>> {
-        // SAFETY: the Win32 name is a static NUL-terminated literal.
-        unsafe { Self::acquire_raw(INSTANCE_NAME) }
+        let name: Vec<u16> = INSTANCE_NAME.encode_utf16().chain([0]).collect();
+        Self::acquire_named(&name)
     }
 
-    pub(crate) unsafe fn acquire_raw(name: PCWSTR) -> io::Result<Option<Self>> {
-        // SAFETY: the caller supplies a live, NUL-terminated UTF-16 name.
-        // Null security attributes preserve the native caller's defaults.
-        let handle = unsafe { CreateMutexW(null(), 1, name) };
+    pub(crate) fn acquire_named(name: &[u16]) -> io::Result<Option<Self>> {
+        // A slice owns its validity for this call. Require exactly one final
+        // terminator so no caller is responsible for raw pointer provenance.
+        let Some((0, prefix)) = name.split_last().map(|(last, prefix)| (*last, prefix)) else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "mutex name must be NUL-terminated",
+            ));
+        };
+        if prefix.is_empty() || prefix.contains(&0) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "mutex name must be nonempty and contain no interior NUL",
+            ));
+        }
+        // SAFETY: name is verified terminated; the live slice covers the
+        // entire name. Null security attributes preserve native defaults.
+        let handle = unsafe { CreateMutexW(null(), 1, name.as_ptr()) };
         // SAFETY: GetLastError immediately follows CreateMutexW; any later
         // OS call (including cleanup) might otherwise change its result.
         let status = unsafe { GetLastError() };
@@ -89,6 +102,16 @@ mod tests {
     }
 
     #[test]
+    fn invalid_mutex_names_are_rejected_before_entering_win32() {
+        for name in [&[][..], &[0], &[1], &[1, 0, 2, 0]] {
+            assert_eq!(
+                Exclusive::acquire_named(name).err().unwrap().kind(),
+                io::ErrorKind::InvalidInput
+            );
+        }
+    }
+
+    #[test]
     fn duplicate_instance_is_rejected_and_the_handle_is_closed() {
         let name: Vec<u16> = format!(
             "WeaselDeployerTest-{}-{:?}",
@@ -98,8 +121,7 @@ mod tests {
         .encode_utf16()
         .chain([0])
         .collect();
-        // SAFETY: the terminated name stays live during all three calls.
-        let acquire = || unsafe { Exclusive::acquire_raw(name.as_ptr()).unwrap() };
+        let acquire = || Exclusive::acquire_named(&name).unwrap();
         let first = acquire().unwrap();
         assert!(acquire().is_none());
         drop(first);

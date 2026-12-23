@@ -103,6 +103,7 @@ pub fn coordinate(
 }
 
 #[cfg(all(windows, feature = "native-host"))]
+#[allow(unsafe_code, reason = "Win32 instance mutex and startup transport")]
 pub(crate) mod windows;
 
 #[cfg(test)]

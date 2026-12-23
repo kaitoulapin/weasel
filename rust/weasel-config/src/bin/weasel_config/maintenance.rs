@@ -60,6 +60,7 @@ static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
 struct ManualStop(OwnedHandle);
 
+#[allow(unsafe_code, reason = "Win32 event handle adapter")]
 impl ManualStop {
     fn create(name: &str) -> io::Result<Self> {
         let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
@@ -133,6 +134,7 @@ fn hold_maintenance(mut maintenance: Maintenance) -> Result<()> {
 
 // Let a child still receive Ctrl+C / Ctrl+Break. The parent stays alive
 // until it can release the mutex and ask Weasel to resume.
+#[allow(unsafe_code, reason = "registered Win32 console callback")]
 unsafe extern "system" fn defer_console_interrupt(event: u32) -> i32 {
     if matches!(event, CTRL_C_EVENT | CTRL_BREAK_EVENT) {
         INTERRUPTED.store(true, Ordering::Relaxed);
@@ -144,6 +146,7 @@ unsafe extern "system" fn defer_console_interrupt(event: u32) -> i32 {
 
 struct ConsoleInterruptGuard;
 
+#[allow(unsafe_code, reason = "register console callback")]
 impl ConsoleInterruptGuard {
     fn register() -> io::Result<Self> {
         INTERRUPTED.store(false, Ordering::Relaxed);
@@ -155,6 +158,7 @@ impl ConsoleInterruptGuard {
     }
 }
 
+#[allow(unsafe_code, reason = "unregister console callback")]
 impl Drop for ConsoleInterruptGuard {
     fn drop(&mut self) {
         // SAFETY: remove the same static callback registered by this guard.

@@ -13,3 +13,6 @@ windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Secu
 [features]
 native-server = ["dep:windows-sys"]
 native-client = ["dep:windows-sys", "windows-sys/Win32_System_WindowsProgramming"]
+
+[lints]
+workspace = true
