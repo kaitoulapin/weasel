@@ -1,6 +1,6 @@
 target("TestResponseParser")
   set_kind("binary")
-  add_files("./*.cpp")
+  add_files("./*.cpp", "./*.cc")
   add_deps("WeaselIPC", "WeaselIPCServer")
   add_rules("subcmd")
   before_build(function(target)

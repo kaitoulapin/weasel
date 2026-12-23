@@ -14,7 +14,6 @@
 
 #include <boost/archive/text_woarchive.hpp>
 #include <boost/archive/text_oarchive.hpp>
-#include <boost/thread.hpp>
 
 #pragma warning(default : 4819)
 #include <algorithm>

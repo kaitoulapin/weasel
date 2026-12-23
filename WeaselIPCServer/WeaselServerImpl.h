@@ -4,8 +4,8 @@
 #include <map>
 #include <Winnt.h>   // for security attributes constants
 #include <aclapi.h>  // for ACL
-#include <boost/thread.hpp>
-#include <PipeChannel.h>
+#include <thread>
+#include <WeaselPipeServer.h>
 
 #include "SecurityAttribute.h"
 
@@ -57,9 +57,15 @@ class ServerImpl : public CWindowImpl<ServerImpl, CWindow, ServerWinTraits>
                                  BOOL& bHandled);
   DWORD OnCommand(WEASEL_IPC_COMMAND uMsg, DWORD wParam, DWORD lParam);
   DWORD OnEcho(WEASEL_IPC_COMMAND uMsg, DWORD wParam, DWORD lParam);
-  DWORD OnStartSession(WEASEL_IPC_COMMAND uMsg, DWORD wParam, DWORD lParam);
+  DWORD OnStartSession(WEASEL_IPC_COMMAND uMsg,
+                       DWORD wParam,
+                       DWORD lParam,
+                       PipeConnection& connection);
   DWORD OnEndSession(WEASEL_IPC_COMMAND uMsg, DWORD wParam, DWORD lParam);
-  DWORD OnKeyEvent(WEASEL_IPC_COMMAND uMsg, DWORD wParam, DWORD lParam);
+  DWORD OnKeyEvent(WEASEL_IPC_COMMAND uMsg,
+                   DWORD wParam,
+                   DWORD lParam,
+                   PipeConnection& connection);
   DWORD OnShutdownServer(WEASEL_IPC_COMMAND uMsg, DWORD wParam, DWORD lParam);
   DWORD OnFocusIn(WEASEL_IPC_COMMAND uMsg, DWORD wParam, DWORD lParam);
   DWORD OnFocusOut(WEASEL_IPC_COMMAND uMsg, DWORD wParam, DWORD lParam);
@@ -77,8 +83,12 @@ class ServerImpl : public CWindowImpl<ServerImpl, CWindow, ServerWinTraits>
                                        DWORD lParam);
   DWORD OnHighlightCandidateOnCurrentPage(WEASEL_IPC_COMMAND uMsg,
                                           DWORD wParam,
-                                          DWORD lParam);
-  DWORD OnChangePage(WEASEL_IPC_COMMAND uMsg, DWORD wParam, DWORD lParam);
+                                          DWORD lParam,
+                                          PipeConnection& connection);
+  DWORD OnChangePage(WEASEL_IPC_COMMAND uMsg,
+                     DWORD wParam,
+                     DWORD lParam,
+                     PipeConnection& connection);
 
  public:
   ServerImpl();
@@ -100,16 +110,17 @@ class ServerImpl : public CWindowImpl<ServerImpl, CWindow, ServerWinTraits>
 
  private:
   void _Finailize();
-  template <typename _Resp>
-  void HandlePipeMessage(PipeMessage pipe_msg, _Resp resp);
+  void _StopPipeThread();
+  DWORD HandlePipeMessage(PipeMessage msg, PipeConnection& connection);
 
+  SecurityAttribute sa;
+  wil::unique_handle instanceMutex;
   std::unique_ptr<PipeServer> channel;
-  std::unique_ptr<boost::thread> pipeThread;
+  std::jthread pipeThread;
   RequestHandler* m_pRequestHandler;  // reference
   std::map<UINT, CommandHandler> m_MenuHandlers;
   std::function<void()> m_trayRefreshCallback;
   HMODULE m_hUser32Module;
-  SecurityAttribute sa;
   BOOL m_darkMode;
   std::unique_ptr<system_theme::Observer> m_system_colors;
 };

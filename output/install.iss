@@ -239,6 +239,7 @@ Source: "README.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "COPYING-plum-rs.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "COPYING-WinSparkle.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "COPYING-WinSparkle-expat.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "COPYING-WIL.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\resource\shortcut-icons\*.ico"; DestDir: "{app}\icons"; Flags: ignoreversion
 Source: "..\resource\shortcut-icons\fluent\LICENSE"; DestDir: "{app}\docs"; DestName: "COPYING-FluentSystemIcons.txt"; Flags: ignoreversion
 Source: "data\*"; DestDir: "{app}\data"; Flags: ignoreversion recursesubdirs createallsubdirs

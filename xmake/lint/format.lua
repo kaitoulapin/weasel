@@ -13,7 +13,7 @@ task("lint")
     for _, name in ipairs(io.readfile(path.join(root, ".exclude_pattern.txt")):split("\n")) do
       excludes[name:trim():lower()] = true
     end
-    local files = os.iorunv("git", {"-C", root, "ls-files", "--", "*.cpp", "*.h"})
+    local files = os.iorunv("git", {"-C", root, "ls-files", "--", "*.cpp", "*.cc", "*.ccm", "*.h"})
     local function flags() return option.get("fix") and {"-i"} or {"--dry-run", "--Werror"} end
     local args = flags()
     local first = #args

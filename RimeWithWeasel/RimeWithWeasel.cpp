@@ -73,20 +73,15 @@ static bool _UpdateUIStyleColor(RimeConfig* config,
                                 const std::string& color = std::string());
 void _LoadAppOptions(RimeConfig* config, AppOptionsByAppName& app_options);
 
-void _RefreshTrayIcon(const RimeSessionId session_id,
-                      const std::function<void()> _UpdateUICallback) {
-  // Dangerous, don't touch
-  static char app_name[256] = {0};
-  auto ret = rime_api->get_property(session_id, "client_app", app_name,
-                                    sizeof(app_name) - 1);
-  if (!ret || u8tow(app_name) == std::wstring(L"explorer.exe"))
-    boost::thread th([=]() {
-      ::Sleep(100);
-      if (_UpdateUICallback)
-        _UpdateUICallback();
-    });
-  else if (_UpdateUICallback)
-    _UpdateUICallback();
+void _RefreshTrayIcon(RimeSessionId session_id,
+                      const std::function<void(bool)>& callback) {
+  if (!callback)
+    return;
+  char app_name[256] = {};
+  const bool found = rime_api->get_property(session_id, "client_app", app_name,
+                                            sizeof(app_name) - 1);
+  // Preserve the Explorer delay without creating an unmanaged worker thread.
+  callback(!found || u8tow(app_name) == L"explorer.exe");
 }
 
 void RimeWithWeaselHandler::_Setup() {
@@ -524,7 +519,7 @@ void RimeWithWeaselHandler::SetOption(WeaselSessionId ipc_id,
   _UpdateUI(ipc_id ? ipc_id : m_active_session);
 }
 
-void RimeWithWeaselHandler::OnUpdateUI(std::function<void()> const& cb) {
+void RimeWithWeaselHandler::OnUpdateUI(std::function<void(bool)> const& cb) {
   _UpdateUICallback = cb;
 }
 

@@ -41,7 +41,11 @@ rule("weasel.config-ui")
     if boost then
       local libdir = path.join(boost:installdir(), "lib")
       table.insert(inputs, "dir=" .. path.absolute(libdir))
-      for _, lib in ipairs(os.files(path.join(libdir, "*.lib"))) do
+      -- Only the legacy wire-format codec still needs Boost. Don't pull in
+      -- unrelated libraries left over in an existing package cache.
+      for _, name in ipairs({"libboost_serialization.lib", "libboost_wserialization.lib"}) do
+        local lib = path.join(libdir, name)
+        assert(os.isfile(lib), "missing Boost serialization library: " .. lib)
         table.insert(inputs, "file=" .. path.absolute(lib))
       end
     elseif os.getenv("BOOST_ROOT") then

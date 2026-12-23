@@ -66,9 +66,9 @@ void SecurityAttribute::_Init() {
       LOW_INTEGRITY_SDDL_SACL SDDL_DACL SDDL_DELIMINATOR
           LOCAL_SYSTEM_FILE_ACCESS EVERYONE_FILE_ACCESS
               ALL_APP_PACKAGES_FILE_ACCESS,
-      SDDL_REVISION_1, &pd, NULL);
+      SDDL_REVISION_1, pd.put(), NULL);
   sa.nLength = sizeof(SECURITY_ATTRIBUTES);
-  sa.lpSecurityDescriptor = pd;
+  sa.lpSecurityDescriptor = pd.get();
   sa.bInheritHandle = TRUE;
 }
 

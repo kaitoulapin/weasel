@@ -52,7 +52,7 @@ task("installer")
         end
         for _, file in ipairs({"install.iss", "install-path.iss",
           "COPYING-WinSparkle.txt",
-          "COPYING-WinSparkle-expat.txt", "data/weasel.yaml",
+          "COPYING-WinSparkle-expat.txt", "COPYING-WIL.txt", "data/weasel.yaml",
           "weasel.dll", "weaselx64.dll", "weasel-config-ui.exe"}) do
           copy(file)
         end

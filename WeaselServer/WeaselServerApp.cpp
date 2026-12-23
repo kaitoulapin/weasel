@@ -43,7 +43,8 @@ int WeaselServerApp::Run(bool check_updates) {
   LOG(INFO) << "initializing Rime handler";
   m_handler->Initialize();
   LOG(INFO) << "Rime handler initialized";
-  m_handler->OnUpdateUI([this]() { tray_icon.RequestRefresh(); });
+  m_handler->OnUpdateUI(
+      [this](bool delayed) { tray_icon.RequestRefresh(delayed); });
 
   LOG(INFO) << "creating tray icon";
   if (!tray_icon.Create(m_server.GetHWnd()))

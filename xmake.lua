@@ -27,7 +27,7 @@ if boost_root and boost_root ~= "" and os.isdir(path.join(boost_root, "boost")) 
   add_linkdirs(path.join(boost_root, "stage", "lib"))
 else
   add_requires("boost 1.92.0", {system = false, configs = {
-    cmake = true, filesystem = false, serialization = true, thread = true
+    cmake = true, filesystem = false, serialization = true, thread = false
   }})
   add_packages("boost")
 end
@@ -38,6 +38,7 @@ includes("xmake/packages.lua", "xmake/version/sync-version.lua", "xmake/install/
 add_cxflags("/Zc:inline")
 includes("xmake/windows/compiler.lua")
 add_rules("weasel.native-link")
+add_packages("weasel-wil")
 
 add_includedirs("$(projectdir)/include/wtl")
 

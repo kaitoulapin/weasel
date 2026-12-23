@@ -66,7 +66,7 @@ class WeaselTrayIcon : public CSystemTray {
 
   // Captures the tray-relevant state and posts a refresh request to the server
   // message thread. Never calls Shell_NotifyIcon itself.
-  void RequestRefresh();
+  void RequestRefresh(bool delayed = false);
   void DisableRefresh();
 
   // Runs on the server message thread (no g_api_mutex held).
@@ -88,6 +88,7 @@ class WeaselTrayIcon : public CSystemTray {
   // Guarded by m_state_mutex.
   bool m_refresh_enabled = true;
   bool m_refresh_pending = false;
+  bool m_refresh_delayed = false;
   bool m_refresh_in_progress = false;
   WeaselTrayIconState m_pending_state;
   std::mutex m_state_mutex;

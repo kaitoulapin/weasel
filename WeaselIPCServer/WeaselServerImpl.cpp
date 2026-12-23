@@ -5,33 +5,18 @@
 #include <resource.h>
 #include <WeaselUtility.h>
 
-namespace weasel {
-class PipeServer : public PipeChannel<DWORD, PipeMessage> {
- public:
-  using Respond = std::function<void(Msg)>;
-  using ServerHandler = std::function<void(PipeMessage, Respond)>;
-
-  PipeServer(std::wstring&& pn_cmd, SECURITY_ATTRIBUTES* s);
-
- public:
-  void Listen(ServerHandler const& handler);
-
- private:
-  void _ProcessPipeThread(HANDLE pipe, ServerHandler const& handler);
-};
-}  // namespace weasel
-
 using namespace weasel;
 
 extern CAppModule _Module;
 
 static std::mutex g_api_mutex;
 static constexpr UINT_PTR kColorRefreshTimer = 1;
+static constexpr UINT_PTR kTrayRefreshTimer = 2;
 
 ServerImpl::ServerImpl()
-    : m_pRequestHandler(NULL),
-      m_darkMode(IsUserDarkMode()),
-      channel(std::make_unique<PipeServer>(GetPipeName(), sa.get_attr())) {
+    : channel(std::make_unique<PipeServer>(GetPipeName(), sa.get_attr())),
+      m_pRequestHandler(NULL),
+      m_darkMode(IsUserDarkMode()) {
   m_hUser32Module = GetModuleHandle(_T("user32.dll"));
 }
 
@@ -39,24 +24,38 @@ ServerImpl::~ServerImpl() {
   _Finailize();
 }
 
-void ServerImpl::_Finailize() {
-  if (pipeThread != nullptr) {
-    pipeThread->interrupt();
-    pipeThread = nullptr;
-  } else {
-    // avoid finalize again
+void ServerImpl::_StopPipeThread() {
+  if (!pipeThread.joinable())
     return;
+  pipeThread.request_stop();
+  // Workers can be inside a synchronous window call on this thread. Service
+  // sent messages while waiting, without dispatching new posted commands.
+  const HANDLE thread = pipeThread.native_handle();
+  while (::MsgWaitForMultipleObjectsEx(1, &thread, INFINITE, QS_SENDMESSAGE,
+                                       MWMO_INPUTAVAILABLE) ==
+         WAIT_OBJECT_0 + 1) {
+    MSG message{};
+    ::PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
   }
+  pipeThread.join();
+}
 
-  if (IsWindow()) {
+void ServerImpl::_Finailize() {
+  _StopPipeThread();
+  if (IsWindow())
     DestroyWindow();
-  }
 }
 
 LRESULT ServerImpl::OnColorChange(UINT uMsg,
                                   WPARAM wParam,
                                   LPARAM lParam,
                                   BOOL& bHandled) {
+  if (uMsg == WM_TIMER && wParam == kTrayRefreshTimer) {
+    KillTimer(kTrayRefreshTimer);
+    if (m_trayRefreshCallback)
+      m_trayRefreshCallback();
+    return 0;
+  }
   if (uMsg == WM_TIMER && wParam != kColorRefreshTimer) {
     bHandled = FALSE;
     return 0;
@@ -102,6 +101,7 @@ LRESULT ServerImpl::OnDestroy(UINT uMsg,
                               LPARAM lParam,
                               BOOL& bHandled) {
   KillTimer(kColorRefreshTimer);
+  KillTimer(kTrayRefreshTimer);
   m_system_colors.reset();
   bHandled = FALSE;
   return 1;
@@ -118,6 +118,9 @@ LRESULT ServerImpl::OnEndSystemSession(UINT uMsg,
                                        WPARAM wParam,
                                        LPARAM lParam,
                                        BOOL& bHandled) {
+  if (!wParam)
+    return 0;
+  _StopPipeThread();
   if (m_pRequestHandler) {
     m_pRequestHandler->Finalize();
     m_pRequestHandler = nullptr;
@@ -156,8 +159,13 @@ LRESULT ServerImpl::OnServiceNotifyMessage(UINT uMsg,
   // Runs on the server message thread, NOT on a pipe worker thread and
   // without holding g_api_mutex, so that Shell_NotifyIcon inside the tray
   // update can never deadlock against the taskbar UI thread.
-  if (m_trayRefreshCallback) {
-    m_trayRefreshCallback();
+  if (wParam) {
+    // The Explorer workaround delays applying the newest captured snapshot.
+    SetTimer(kTrayRefreshTimer, 100);
+  } else {
+    KillTimer(kTrayRefreshTimer);
+    if (m_trayRefreshCallback)
+      m_trayRefreshCallback();
   }
   return 0;
 }
@@ -173,12 +181,14 @@ DWORD ServerImpl::OnCommand(WEASEL_IPC_COMMAND uMsg,
 HWND ServerImpl::Start() {
   std::wstring instanceName = L"(WEASEL)Furandōru-Sukāretto-";
   instanceName += getUsername();
-  HANDLE hMutexOneInstance = ::CreateMutex(NULL, FALSE, instanceName.c_str());
-  bool areYouOK = (::GetLastError() == ERROR_ALREADY_EXISTS ||
-                   ::GetLastError() == ERROR_ACCESS_DENIED);
+  HANDLE mutex = ::CreateMutexW(nullptr, FALSE, instanceName.c_str());
+  const DWORD error = ::GetLastError();
+  instanceMutex.reset(mutex);
+  const bool areYouOK = !instanceMutex || error == ERROR_ALREADY_EXISTS;
 
   if (areYouOK) {
-    LOG(ERROR) << "another WeaselServer instance is already running";
+    instanceMutex.reset();
+    LOG(ERROR) << "unable to acquire WeaselServer instance mutex: " << error;
     return 0;  // assure single instance
   }
 
@@ -197,24 +207,38 @@ int ServerImpl::Stop() {
 }
 
 int ServerImpl::Run() {
-  // This workaround causes a VC internal error:
-  // void PipeServer::Listen(ServerHandler handler);
-  //
-  // auto handler = boost::bind(&ServerImpl::HandlePipeMessage, this);
-  // auto listener = boost::bind(&PipeServer::Listen, channel.get(), handler);
-  //
-  auto listener = [this](PipeMessage msg, PipeServer::Respond resp) -> void {
-    std::lock_guard guard(g_api_mutex);
-    HandlePipeMessage(msg, resp);
-  };
-  pipeThread = std::make_unique<boost::thread>(
-      [this, &listener]() { channel->Listen(listener); });
+  pipeThread = std::jthread([this](std::stop_token stop) {
+    try {
+      channel->Listen(
+          stop, [this, stop](PipeMessage msg, PipeConnection& connection) {
+            DWORD result;
+            {
+              std::lock_guard guard(g_api_mutex);
+              if (stop.stop_requested())
+                return;
+              result = HandlePipeMessage(msg, connection);
+            }
+            // Finish the reply before posting shutdown, even if the peer
+            // vanished.
+            auto shutdown = wil::scope_exit([&] {
+              if (msg.Msg == WEASEL_IPC_SHUTDOWN_SERVER)
+                Stop();
+            });
+            connection.Send(result);
+          });
+    } catch (...) {
+      LOG(ERROR) << "IPC listener failed";
+      Stop();
+    }
+  });
 
   CMessageLoop theLoop;
   _Module.AddMessageLoop(&theLoop);
-  int nRet = theLoop.Run();
-  _Module.RemoveMessageLoop();
-  return nRet;
+  auto cleanup = wil::scope_exit([this] {
+    _StopPipeThread();
+    _Module.RemoveMessageLoop();
+  });
+  return theLoop.Run();
 }
 
 DWORD ServerImpl::OnEcho(WEASEL_IPC_COMMAND uMsg, DWORD wParam, DWORD lParam) {
@@ -225,13 +249,14 @@ DWORD ServerImpl::OnEcho(WEASEL_IPC_COMMAND uMsg, DWORD wParam, DWORD lParam) {
 
 DWORD ServerImpl::OnStartSession(WEASEL_IPC_COMMAND uMsg,
                                  DWORD wParam,
-                                 DWORD lParam) {
+                                 DWORD lParam,
+                                 PipeConnection& connection) {
   if (!m_pRequestHandler)
     return 0;
   return m_pRequestHandler->AddSession(
-      reinterpret_cast<LPWSTR>(channel->ReceiveBuffer()),
-      [this](std::wstring& msg) -> bool {
-        *channel << msg;
+      reinterpret_cast<LPWSTR>(connection.ReceiveBuffer()),
+      [&connection](std::wstring& msg) -> bool {
+        connection << msg;
         return true;
       });
 }
@@ -246,12 +271,13 @@ DWORD ServerImpl::OnEndSession(WEASEL_IPC_COMMAND uMsg,
 
 DWORD ServerImpl::OnKeyEvent(WEASEL_IPC_COMMAND uMsg,
                              DWORD wParam,
-                             DWORD lParam) {
+                             DWORD lParam,
+                             PipeConnection& connection) {
   if (!m_pRequestHandler /* || !m_pSharedMemory*/)
     return 0;
 
-  auto eat = [this](std::wstring& msg) -> bool {
-    *channel << msg;
+  auto eat = [&connection](std::wstring& msg) -> bool {
+    connection << msg;
     return true;
   };
   return m_pRequestHandler->ProcessKeyEvent(KeyEvent(wParam), lParam, eat);
@@ -260,7 +286,7 @@ DWORD ServerImpl::OnKeyEvent(WEASEL_IPC_COMMAND uMsg,
 DWORD ServerImpl::OnShutdownServer(WEASEL_IPC_COMMAND uMsg,
                                    DWORD wParam,
                                    DWORD lParam) {
-  Stop();
+  // HandlePipeMessage posts shutdown after the reply is written.
   return 0;
 }
 
@@ -364,12 +390,14 @@ DWORD ServerImpl::OnSelectCandidateOnCurrentPage(WEASEL_IPC_COMMAND uMsg,
   return 0;
 }
 
-DWORD ServerImpl::OnHighlightCandidateOnCurrentPage(WEASEL_IPC_COMMAND uMsg,
-                                                    DWORD wParam,
-                                                    DWORD lParam) {
+DWORD ServerImpl::OnHighlightCandidateOnCurrentPage(
+    WEASEL_IPC_COMMAND uMsg,
+    DWORD wParam,
+    DWORD lParam,
+    PipeConnection& connection) {
   if (m_pRequestHandler) {
-    auto eat = [this](std::wstring& msg) -> bool {
-      *channel << msg;
+    auto eat = [&connection](std::wstring& msg) -> bool {
+      connection << msg;
       return true;
     };
     m_pRequestHandler->HighlightCandidateOnCurrentPage(wParam, lParam, eat);
@@ -379,10 +407,11 @@ DWORD ServerImpl::OnHighlightCandidateOnCurrentPage(WEASEL_IPC_COMMAND uMsg,
 
 DWORD ServerImpl::OnChangePage(WEASEL_IPC_COMMAND uMsg,
                                DWORD wParam,
-                               DWORD lParam) {
+                               DWORD lParam,
+                               PipeConnection& connection) {
   if (m_pRequestHandler) {
-    auto eat = [this](std::wstring& msg) -> bool {
-      *channel << msg;
+    auto eat = [&connection](std::wstring& msg) -> bool {
+      connection << msg;
       return true;
     };
     m_pRequestHandler->ChangePage(wParam, lParam, eat);
@@ -390,78 +419,63 @@ DWORD ServerImpl::OnChangePage(WEASEL_IPC_COMMAND uMsg,
   return 0;
 }
 
-#define MAP_PIPE_MSG_HANDLE(__msg, __wParam, __lParam) \
-  {                                                    \
-    auto lParam = __lParam;                            \
-    auto wParam = __wParam;                            \
-    LRESULT _result = 0;                               \
-    switch (__msg) {
-#define PIPE_MSG_HANDLE(__msg, __func)       \
-  case __msg:                                \
-    _result = __func(__msg, wParam, lParam); \
-    break;
-
-#define END_MAP_PIPE_MSG_HANDLE(__result) \
-  }                                       \
-  __result = _result;                     \
+DWORD ServerImpl::HandlePipeMessage(PipeMessage msg,
+                                    PipeConnection& connection) {
+  DWORD result = 0;
+  switch (msg.Msg) {
+    case WEASEL_IPC_ECHO:
+      result = OnEcho(msg.Msg, msg.wParam, msg.lParam);
+      break;
+    case WEASEL_IPC_START_SESSION:
+      result = OnStartSession(msg.Msg, msg.wParam, msg.lParam, connection);
+      break;
+    case WEASEL_IPC_END_SESSION:
+      result = OnEndSession(msg.Msg, msg.wParam, msg.lParam);
+      break;
+    case WEASEL_IPC_PROCESS_KEY_EVENT:
+      result = OnKeyEvent(msg.Msg, msg.wParam, msg.lParam, connection);
+      break;
+    case WEASEL_IPC_SHUTDOWN_SERVER:
+      result = OnShutdownServer(msg.Msg, msg.wParam, msg.lParam);
+      break;
+    case WEASEL_IPC_FOCUS_IN:
+      result = OnFocusIn(msg.Msg, msg.wParam, msg.lParam);
+      break;
+    case WEASEL_IPC_FOCUS_OUT:
+      result = OnFocusOut(msg.Msg, msg.wParam, msg.lParam);
+      break;
+    case WEASEL_IPC_UPDATE_INPUT_POS:
+      result = OnUpdateInputPosition(msg.Msg, msg.wParam, msg.lParam);
+      break;
+    case WEASEL_IPC_START_MAINTENANCE:
+      result = OnStartMaintenance(msg.Msg, msg.wParam, msg.lParam);
+      break;
+    case WEASEL_IPC_END_MAINTENANCE:
+      result = OnEndMaintenance(msg.Msg, msg.wParam, msg.lParam);
+      break;
+    case WEASEL_IPC_COMMIT_COMPOSITION:
+      result = OnCommitComposition(msg.Msg, msg.wParam, msg.lParam);
+      break;
+    case WEASEL_IPC_CLEAR_COMPOSITION:
+      result = OnClearComposition(msg.Msg, msg.wParam, msg.lParam);
+      break;
+    case WEASEL_IPC_SELECT_CANDIDATE_ON_CURRENT_PAGE:
+      result = OnSelectCandidateOnCurrentPage(msg.Msg, msg.wParam, msg.lParam);
+      break;
+    case WEASEL_IPC_HIGHLIGHT_CANDIDATE_ON_CURRENT_PAGE:
+      result = OnHighlightCandidateOnCurrentPage(msg.Msg, msg.wParam,
+                                                 msg.lParam, connection);
+      break;
+    case WEASEL_IPC_CHANGE_PAGE:
+      result = OnChangePage(msg.Msg, msg.wParam, msg.lParam, connection);
+      break;
+    case WEASEL_IPC_TRAY_COMMAND:
+      result = OnCommand(msg.Msg, msg.wParam, msg.lParam);
+      break;
+    default:
+      break;
   }
-
-template <typename _Resp>
-void ServerImpl::HandlePipeMessage(PipeMessage pipe_msg, _Resp resp) {
-  DWORD result;
-
-  MAP_PIPE_MSG_HANDLE(pipe_msg.Msg, pipe_msg.wParam, pipe_msg.lParam)
-  PIPE_MSG_HANDLE(WEASEL_IPC_ECHO, OnEcho)
-  PIPE_MSG_HANDLE(WEASEL_IPC_START_SESSION, OnStartSession)
-  PIPE_MSG_HANDLE(WEASEL_IPC_END_SESSION, OnEndSession)
-  PIPE_MSG_HANDLE(WEASEL_IPC_PROCESS_KEY_EVENT, OnKeyEvent)
-  PIPE_MSG_HANDLE(WEASEL_IPC_SHUTDOWN_SERVER, OnShutdownServer)
-  PIPE_MSG_HANDLE(WEASEL_IPC_FOCUS_IN, OnFocusIn)
-  PIPE_MSG_HANDLE(WEASEL_IPC_FOCUS_OUT, OnFocusOut)
-  PIPE_MSG_HANDLE(WEASEL_IPC_UPDATE_INPUT_POS, OnUpdateInputPosition)
-  PIPE_MSG_HANDLE(WEASEL_IPC_START_MAINTENANCE, OnStartMaintenance)
-  PIPE_MSG_HANDLE(WEASEL_IPC_END_MAINTENANCE, OnEndMaintenance)
-  PIPE_MSG_HANDLE(WEASEL_IPC_COMMIT_COMPOSITION, OnCommitComposition)
-  PIPE_MSG_HANDLE(WEASEL_IPC_CLEAR_COMPOSITION, OnClearComposition);
-  PIPE_MSG_HANDLE(WEASEL_IPC_SELECT_CANDIDATE_ON_CURRENT_PAGE,
-                  OnSelectCandidateOnCurrentPage);
-  PIPE_MSG_HANDLE(WEASEL_IPC_HIGHLIGHT_CANDIDATE_ON_CURRENT_PAGE,
-                  OnHighlightCandidateOnCurrentPage);
-  PIPE_MSG_HANDLE(WEASEL_IPC_CHANGE_PAGE, OnChangePage);
-  PIPE_MSG_HANDLE(WEASEL_IPC_TRAY_COMMAND, OnCommand);
-  END_MAP_PIPE_MSG_HANDLE(result);
-
-  resp(result);
-}
-
-PipeServer::PipeServer(std::wstring&& pn_cmd, SECURITY_ATTRIBUTES* s)
-    : PipeChannel(std::move(pn_cmd), s) {}
-
-void PipeServer::Listen(ServerHandler const& handler) {
-  for (;;) {
-    HANDLE pipe = INVALID_HANDLE_VALUE;
-    try {
-      boost::this_thread::interruption_point();
-      pipe = _ConnectServerPipe(pname);
-      boost::thread th(
-          [&handler, pipe, this] { _ProcessPipeThread(pipe, handler); });
-    } catch (DWORD ex) {
-      _FinalizePipe(pipe);
-    }
-    boost::this_thread::interruption_point();
-  }
-}
-
-void PipeServer::_ProcessPipeThread(HANDLE pipe, ServerHandler const& handler) {
-  try {
-    for (;;) {
-      Res msg;
-      _Receive(pipe, &msg, sizeof(msg));
-      handler(msg, [this, pipe](Msg resp) { _Send(pipe, resp); });
-    }
-  } catch (...) {
-    _FinalizePipe(pipe);
-  }
+  return result;
 }
 
 // weasel::Server

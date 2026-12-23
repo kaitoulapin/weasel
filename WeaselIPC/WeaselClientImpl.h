@@ -41,6 +41,7 @@ class ClientImpl {
   UINT session_id;
   std::wstring app_name;
 
+  // The client and its session belong to a single TSF COM apartment.
   PipeChannel<PipeMessage> channel;
 };
 

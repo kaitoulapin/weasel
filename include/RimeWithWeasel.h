@@ -69,7 +69,7 @@ class RimeWithWeaselHandler : public weasel::RequestHandler {
                          bool val);
   virtual void UpdateColorTheme(BOOL darkMode);
 
-  void OnUpdateUI(std::function<void()> const& cb);
+  void OnUpdateUI(std::function<void(bool)> const& cb);
 
  private:
   void _Setup();
@@ -110,7 +110,7 @@ class RimeWithWeaselHandler : public weasel::RequestHandler {
   weasel::UIStyle m_base_style;
   std::map<std::string, bool> m_show_notifications;
   std::map<std::string, bool> m_show_notifications_base;
-  std::function<void()> _UpdateUICallback;
+  std::function<void(bool)> _UpdateUICallback;
 
   static void OnNotify(void* context_object,
                        uintptr_t session_id,

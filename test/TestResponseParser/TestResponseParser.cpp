@@ -124,12 +124,17 @@ void test_buffer_boundaries() {
   BOOST_TEST(buffer[4] == L'#');
 }
 
+void test_pipe_lifecycle();
+void test_pipe_shutdown_reply();
+
 int _tmain(int argc, _TCHAR* argv[]) {
   test_1();
   test_2();
   test_3();
   test_4();
   test_buffer_boundaries();
+  test_pipe_lifecycle();
+  test_pipe_shutdown_reply();
 
   return boost::report_errors();
 }

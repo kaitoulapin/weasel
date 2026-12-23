@@ -43,17 +43,17 @@ BOOL WeaselTrayIcon::Create(HWND hTargetWnd) {
   return bRet;
 }
 
-void WeaselTrayIcon::RequestRefresh() {
+void WeaselTrayIcon::RequestRefresh(bool delayed) {
   std::lock_guard<std::mutex> lock(m_state_mutex);
   if (!m_refresh_enabled) {
     return;
   }
   m_pending_state = WeaselTrayIconState::From(m_style, m_status);
-  if (m_refresh_pending) {
+  if (m_refresh_pending && (!m_refresh_delayed || delayed))
     return;
-  }
   m_refresh_pending = true;
-  if (!::PostMessage(GetTargetWnd(), WM_WEASEL_SERVICE_NOTIFY, 0, 0)) {
+  m_refresh_delayed = delayed;
+  if (!::PostMessage(GetTargetWnd(), WM_WEASEL_SERVICE_NOTIFY, delayed, 0)) {
     m_refresh_pending = false;
   }
 }
