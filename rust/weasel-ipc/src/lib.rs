@@ -1,8 +1,14 @@
-#![forbid(unsafe_code)]
+#![deny(unsafe_op_in_unsafe_fn)]
 //! The message-mode Weasel named-pipe wire protocol. Independent of the
 //! transport, the input engine, and Windows UI.
 
+#[forbid(unsafe_code)]
 mod frame;
+
+#[cfg(all(windows, feature = "native-server"))]
+mod ffi;
+#[cfg(all(windows, feature = "native-server"))]
+mod server;
 pub use frame::{
     Command, FrameError, MAX_BODY_BYTES, MAX_FRAME_BYTES, REPLY_HEADER_BYTES, REQUEST_HEADER_BYTES,
     ReplyFrame, ReplyHeader, RequestFrame, RequestHeader, Utf16Body,

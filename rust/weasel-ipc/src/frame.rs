@@ -214,8 +214,12 @@ fn encode_into(header: &[u8], body: &[u16], output: &mut Vec<u8>) -> Result<(), 
     output.clear();
     output.reserve(header.len() + body.len() * 2);
     output.extend_from_slice(header);
-    output.extend(body.iter().flat_map(|unit| unit.to_le_bytes()));
+    append_utf16(body, output);
     Ok(())
+}
+
+pub(crate) fn append_utf16(body: &[u16], output: &mut Vec<u8>) {
+    output.extend(body.iter().flat_map(|unit| unit.to_le_bytes()));
 }
 
 #[cfg(test)]

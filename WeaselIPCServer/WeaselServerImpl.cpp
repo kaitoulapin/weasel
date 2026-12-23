@@ -22,7 +22,8 @@ struct ServerImpl::theme_observer {
 };
 
 ServerImpl::ServerImpl()
-    : channel(std::make_unique<PipeServer>(GetPipeName(), sa.get_attr())),
+    : channel(
+          std::make_unique<PipeServer>(GetPipeName(), pipe_security::weasel)),
       m_pRequestHandler(NULL),
       m_darkMode(weasel::is_user_dark_mode()) {
   m_hUser32Module = GetModuleHandle(_T("user32.dll"));
@@ -259,8 +260,7 @@ DWORD ServerImpl::OnStartSession(WEASEL_IPC_COMMAND uMsg,
   if (!m_pRequestHandler)
     return 0;
   return m_pRequestHandler->AddSession(
-      reinterpret_cast<LPWSTR>(connection.ReceiveBuffer()),
-      [&connection](std::wstring& msg) -> bool {
+      connection.ReceiveBuffer(), [&connection](std::wstring& msg) -> bool {
         connection << msg;
         return true;
       });

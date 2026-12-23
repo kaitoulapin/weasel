@@ -7,8 +7,8 @@
 
 namespace weasel {
 
-// Each channel owns one connection and its buffers. Client channels belong
-// to their TSF apartment; server channels belong to their connection worker.
+// The native TSF client owns one synchronous connection and its buffers.
+// Server channels now live in weasel-ipc.
 class PipeChannelBase {
  public:
   using Stream = std::wospanstream;
@@ -25,13 +25,11 @@ class PipeChannelBase {
   };
 
   explicit PipeChannelBase(std::wstring name, size_t size);
-  PipeChannelBase(wil::unique_hfile pipe, HANDLE stop_event, size_t size);
 
   bool _Ensure();
   void _Reconnect();
   size_t _WritePipe(size_t size, char* buffer);
   void _Receive(LPVOID message, size_t message_size);
-  bool _IsServer() const { return stop_event_ != nullptr; }
   void _ResetContext() { context_.reset(); }
 
   ChannelContext* _GetContext() const {
@@ -47,12 +45,8 @@ class PipeChannelBase {
   wil::unique_hfile _Connect();
   wil::unique_hfile _TryConnect();
   DWORD _ReadPipe(void* buffer, DWORD size, DWORD& read);
-  DWORD _CompleteIo(BOOL success, OVERLAPPED& operation, DWORD& transferred);
 
   std::wstring pname_;
-  // Borrowed stop event outlives all server connections.
-  HANDLE stop_event_ = nullptr;
-  wil::unique_handle io_event_;
   mutable std::unique_ptr<ChannelContext> context_;
 };
 
@@ -67,10 +61,6 @@ class PipeChannel : public PipeChannelBase {
 
   explicit PipeChannel(std::wstring name, size_t size = 64 * 1024)
       : PipeChannelBase(std::move(name), size) {}
-  PipeChannel(wil::unique_hfile pipe,
-              HANDLE stop_event,
-              size_t size = 64 * 1024)
-      : PipeChannelBase(std::move(pipe), stop_event, size) {}
 
   bool Connect() { return _Ensure(); }
   bool Connected() const { return static_cast<bool>(pipe_); }
@@ -129,9 +119,6 @@ class PipeChannel : public PipeChannelBase {
     try {
       _WritePipe(size, buffer);
     } catch (...) {
-      // Only clients reconnect. A server response belongs to exactly one peer.
-      if (_IsServer())
-        throw;
       _Reconnect();
       _WritePipe(size, buffer);
     }

@@ -14,17 +14,6 @@ namespace {
 PipeChannelBase::PipeChannelBase(std::wstring name, size_t size)
     : buff_size(size), pname_(std::move(name)) {}
 
-PipeChannelBase::PipeChannelBase(wil::unique_hfile pipe,
-                                 HANDLE stop_event,
-                                 size_t size)
-    : pipe_(std::move(pipe)),
-      buff_size(size),
-      stop_event_(stop_event),
-      io_event_(::CreateEventW(nullptr, TRUE, FALSE, nullptr)) {
-  if (!io_event_)
-    ThrowLastError();
-}
-
 bool PipeChannelBase::_Ensure() {
   try {
     if (!pipe_)
@@ -63,66 +52,18 @@ wil::unique_hfile PipeChannelBase::_TryConnect() {
   return {};
 }
 
-DWORD PipeChannelBase::_CompleteIo(BOOL success,
-                                   OVERLAPPED& operation,
-                                   DWORD& transferred) {
-  if (!success) {
-    const DWORD error = ::GetLastError();
-    if (error != ERROR_IO_PENDING && error != ERROR_MORE_DATA)
-      return error;
-    if (error == ERROR_IO_PENDING) {
-      const HANDLE events[] = {stop_event_, io_event_.get()};
-      const DWORD result = ::WaitForMultipleObjects(2, events, FALSE, INFINITE);
-      if (result != WAIT_OBJECT_0 + 1) {
-        // Drain the operation before OVERLAPPED or the buffer leaves scope.
-        const DWORD wait_error = result == WAIT_OBJECT_0
-                                     ? ERROR_OPERATION_ABORTED
-                                     : ::GetLastError();
-        ::CancelIoEx(pipe_.get(), &operation);
-        ::GetOverlappedResult(pipe_.get(), &operation, &transferred, TRUE);
-        return wait_error;
-      }
-    }
-  }
-  if (!::GetOverlappedResult(pipe_.get(), &operation, &transferred, FALSE))
-    return ::GetLastError();
-  return ERROR_SUCCESS;
-}
-
 DWORD PipeChannelBase::_ReadPipe(void* buffer, DWORD size, DWORD& read) {
-  if (!_IsServer()) {
-    return ::ReadFile(pipe_.get(), buffer, size, &read, nullptr)
-               ? ERROR_SUCCESS
-               : ::GetLastError();
-  }
-  if (::WaitForSingleObject(stop_event_, 0) == WAIT_OBJECT_0)
-    return ERROR_OPERATION_ABORTED;
-  ::ResetEvent(io_event_.get());
-  OVERLAPPED operation{};
-  operation.hEvent = io_event_.get();
-  const BOOL success = ::ReadFile(pipe_.get(), buffer, size, &read, &operation);
-  return _CompleteIo(success, operation, read);
+  return ::ReadFile(pipe_.get(), buffer, size, &read, nullptr)
+             ? ERROR_SUCCESS
+             : ::GetLastError();
 }
 
 size_t PipeChannelBase::_WritePipe(size_t size, char* buffer) {
   DWORD written = 0;
   const DWORD bytes = static_cast<DWORD>(size);
-  if (_IsServer()) {
-    ::ResetEvent(io_event_.get());
-    OVERLAPPED operation{};
-    operation.hEvent = io_event_.get();
-    const BOOL success =
-        ::WriteFile(pipe_.get(), buffer, bytes, &written, &operation);
-    const DWORD error = _CompleteIo(success, operation, written);
-    if (error != ERROR_SUCCESS)
-      throw error;
-    // FlushFileBuffers would wait indefinitely for a client that stops reading.
-    // A completed message-mode write already transfers the entire frame.
-  } else {
-    if (!::WriteFile(pipe_.get(), buffer, bytes, &written, nullptr))
-      ThrowLastError();
-    ::FlushFileBuffers(pipe_.get());
-  }
+  if (!::WriteFile(pipe_.get(), buffer, bytes, &written, nullptr))
+    ThrowLastError();
+  ::FlushFileBuffers(pipe_.get());
   if (written != bytes)
     throw static_cast<DWORD>(ERROR_WRITE_FAULT);
   return written;

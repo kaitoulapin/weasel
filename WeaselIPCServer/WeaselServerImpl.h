@@ -5,8 +5,7 @@
 #include <aclapi.h>  // for ACL
 #include <thread>
 #include <WeaselPipeServer.h>
-
-#include "SecurityAttribute.h"
+#include <wil/resource.h>
 
 namespace weasel {
 class PipeServer;
@@ -104,7 +103,6 @@ class ServerImpl {
   DWORD HandlePipeMessage(PipeMessage msg, PipeConnection& connection);
 
   HWND m_hWnd = nullptr;
-  SecurityAttribute sa;
   wil::unique_handle instanceMutex;
   std::unique_ptr<PipeServer> channel;
   std::jthread pipeThread;

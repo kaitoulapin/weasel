@@ -2,6 +2,9 @@
 #include <wil/resource.h>
 #include <gtest/gtest.h>
 #include <WeaselPipeServer.h>
+#include <PipeChannel.h>
+#include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <string_view>
@@ -10,14 +13,13 @@
 TEST(PipeLifecycle, IndependentClientsAndCancellation) {
   const auto name =
       L"\\\\.\\pipe\\WeaselIpcTest-" + std::to_wstring(::GetCurrentProcessId());
-  weasel::PipeServer server(name, nullptr);
+  weasel::PipeServer server(name, weasel::pipe_security::system_default);
   std::jthread listener([&](std::stop_token stop) {
     server.Listen(
         stop, [](weasel::PipeMessage msg, weasel::PipeConnection& connection) {
           DWORD result = msg.wParam;
           if (msg.Msg == WEASEL_IPC_START_SESSION) {
-            const auto* body =
-                reinterpret_cast<const wchar_t*>(connection.ReceiveBuffer());
+            const auto* body = connection.ReceiveBuffer();
             const std::wstring echoed(body);
             connection << echoed;
           }
@@ -96,7 +98,7 @@ TEST(PipeLifecycle, IndependentClientsAndCancellation) {
 TEST(PipeLifecycle, ShutdownReplyRemainsReadable) {
   const auto name = L"\\\\.\\pipe\\WeaselIpcShutdown-" +
                     std::to_wstring(::GetCurrentProcessId());
-  weasel::PipeServer server(name, nullptr);
+  weasel::PipeServer server(name, weasel::pipe_security::system_default);
   std::stop_source stop;
   std::jthread listener([&](std::stop_token token) {
     std::stop_callback cancel(token, [&] { stop.request_stop(); });
@@ -144,4 +146,165 @@ TEST(PipeLifecycle, ShutdownReplyRemainsReadable) {
   EXPECT_TRUE(::ReadFile(raw.get(), &reply, sizeof(reply), &bytes, nullptr));
   EXPECT_EQ(static_cast<DWORD>(sizeof(reply)), bytes);
   EXPECT_EQ(404u, reply);
+}
+
+namespace {
+class TestListener {
+ public:
+  TestListener(
+      std::wstring name,
+      weasel::PipeServer::ServerHandler handler,
+      weasel::pipe_security security = weasel::pipe_security::system_default)
+      : name_(std::move(name)),
+        server_(name_, security),
+        listener_([this, handler = std::move(handler)](std::stop_token stop) {
+          server_.Listen(stop, handler);
+        }) {}
+
+  ~TestListener() { Stop(); }
+
+  bool Ready() const {
+    for (int attempt = 0; attempt < 100; ++attempt) {
+      if (::WaitNamedPipeW(name_.c_str(), 30))
+        return true;
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return false;
+  }
+
+  void Stop() {
+    if (!listener_.joinable())
+      return;
+    listener_.request_stop();
+    const DWORD wait = ::WaitForSingleObject(listener_.native_handle(), 3000);
+    EXPECT_EQ(static_cast<DWORD>(WAIT_OBJECT_0), wait);
+    if (wait != WAIT_OBJECT_0)
+      std::abort();
+    listener_.join();
+  }
+
+ private:
+  std::wstring name_;
+  weasel::PipeServer server_;
+  std::jthread listener_;
+};
+
+wil::unique_hfile connect_raw(const std::wstring& name) {
+  wil::unique_hfile pipe(::CreateFileW(name.c_str(),
+                                       GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                                       OPEN_EXISTING, 0, nullptr));
+  if (pipe) {
+    DWORD mode = PIPE_READMODE_MESSAGE;
+    if (!::SetNamedPipeHandleState(pipe.get(), &mode, nullptr, nullptr))
+      pipe.reset();
+  }
+  return pipe;
+}
+}  // namespace
+
+TEST(PipeLifecycle, MalformedPeerIsolationAndClientReconnect) {
+  const auto name = L"\\\\.\\pipe\\WeaselIpcReconnect-" +
+                    std::to_wstring(::GetCurrentProcessId());
+  const auto handler = [](weasel::PipeMessage msg,
+                          weasel::PipeConnection& connection) {
+    if (msg.wParam == 909) {
+      // An oversized response must keep the acknowledgement but not send
+      // a partial archive, and must not contaminate the next response.
+      connection << std::wstring(32 * 1024, L'X');
+    } else {
+      connection << L"候選😀";
+    }
+    connection.Send(msg.wParam);
+  };
+  weasel::PipeChannel<weasel::PipeMessage> client(name);
+  weasel::PipeMessage echo{WEASEL_IPC_ECHO, 303, 0};
+  const weasel::ResponseHandler valid_reply = [](LPWSTR text, DWORD) {
+    return std::wstring_view(text) == L"候選😀";
+  };
+  {
+    TestListener listener(name, handler, weasel::pipe_security::weasel);
+    ASSERT_TRUE(listener.Ready());
+    ASSERT_TRUE(client.Connect());
+    ASSERT_EQ(303u, client.Transact(echo));
+    EXPECT_TRUE(client.HandleResponseData(valid_reply));
+
+    weasel::PipeMessage overflow{WEASEL_IPC_ECHO, 909, 0};
+    EXPECT_EQ(909u, client.Transact(overflow));
+    EXPECT_FALSE(client.HandleResponseData(valid_reply));
+    EXPECT_EQ(303u, client.Transact(echo));
+    EXPECT_TRUE(client.HandleResponseData(valid_reply));
+
+    ASSERT_TRUE(::WaitNamedPipeW(name.c_str(), 1000));
+    auto raw = connect_raw(name);
+    ASSERT_TRUE(raw);
+    const std::array<DWORD, 3> unknown{0xffffffffu, 0, 0};
+    DWORD bytes = 0;
+    ASSERT_TRUE(::WriteFile(raw.get(), unknown.data(), sizeof(unknown), &bytes,
+                            nullptr));
+    DWORD reply = 1;
+    ASSERT_TRUE(::ReadFile(raw.get(), &reply, sizeof(reply), &bytes, nullptr));
+    EXPECT_EQ(0u, reply);
+
+    // Odd UTF-16 data is invalid; the Rust worker must close only this peer.
+    const std::array<std::uint8_t, 13> malformed{2, 0x80};
+    DWORD mode = PIPE_READMODE_MESSAGE | PIPE_NOWAIT;
+    ASSERT_TRUE(::SetNamedPipeHandleState(raw.get(), &mode, nullptr, nullptr));
+    ASSERT_TRUE(::WriteFile(raw.get(), malformed.data(), sizeof(malformed),
+                            &bytes, nullptr));
+    bool disconnected = false;
+    for (int attempt = 0; attempt < 100; ++attempt) {
+      if (::ReadFile(raw.get(), &reply, sizeof(reply), &bytes, nullptr))
+        break;
+      const auto error = ::GetLastError();
+      if (error == ERROR_BROKEN_PIPE || error == ERROR_PIPE_NOT_CONNECTED) {
+        disconnected = true;
+        break;
+      }
+      if (error != ERROR_NO_DATA)
+        break;
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    EXPECT_TRUE(disconnected);
+    EXPECT_EQ(303u, client.Transact(echo));
+    EXPECT_TRUE(client.HandleResponseData(valid_reply));
+    listener.Stop();
+  }
+  {
+    TestListener restarted(name, handler, weasel::pipe_security::weasel);
+    ASSERT_TRUE(restarted.Ready());
+    // No explicit reconnect: exercise the unchanged TSF transport's retry.
+    EXPECT_EQ(303u, client.Transact(echo));
+    EXPECT_TRUE(client.HandleResponseData(valid_reply));
+  }
+}
+
+TEST(PipeLifecycle, CancellationWithUnreadLargeReplies) {
+  const auto name = L"\\\\.\\pipe\\WeaselIpcPendingWrite-" +
+                    std::to_wstring(::GetCurrentProcessId());
+  wil::unique_handle second_started(
+      ::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  ASSERT_TRUE(second_started);
+  const std::wstring payload(30 * 1024, L'X');
+  std::atomic_uint requests{0};
+  TestListener listener(
+      name, [&](weasel::PipeMessage msg, weasel::PipeConnection& connection) {
+        connection << payload;
+        if (++requests == 2)
+          ::SetEvent(second_started.get());
+        connection.Send(msg.wParam);
+      });
+  ASSERT_TRUE(listener.Ready());
+  auto raw = connect_raw(name);
+  ASSERT_TRUE(raw);
+  const weasel::PipeMessage request{WEASEL_IPC_ECHO, 404, 0};
+  DWORD bytes = 0;
+  for (int i = 0; i < 2; ++i)
+    ASSERT_TRUE(
+        ::WriteFile(raw.get(), &request, sizeof(request), &bytes, nullptr));
+  ASSERT_EQ(static_cast<DWORD>(WAIT_OBJECT_0),
+            ::WaitForSingleObject(second_started.get(), 3000));
+  // The client has not consumed either ~60 KiB reply. Stopping must cancel
+  // a waiting write as well as accept/read, without waiting for a flush.
+  listener.Stop();
+  EXPECT_EQ(requests.load(), 2u);
 }
