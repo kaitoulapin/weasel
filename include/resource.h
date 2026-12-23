@@ -2,6 +2,8 @@
 // Microsoft Visual C++ generated include file.
 // Used by WeaselTSF.rc
 //
+// Resource compiler IDs must remain preprocessor constants.
+// NOLINTBEGIN(cppcoreguidelines-macro-to-enum,cppcoreguidelines-macro-usage)
 #define IDI_WEASEL 100
 #define IDI_EN 101
 #define IDI_ZH 102
@@ -26,6 +28,7 @@
 #define ID_WEASELTRAY_LOGDIR 40016
 #define ID_WEASELTRAY_INPUT_SCHEMES 40017
 #define ID_WEASELTRAY_APPEARANCE 40018
+// NOLINTEND(cppcoreguidelines-macro-to-enum,cppcoreguidelines-macro-usage)
 
 // Next default values for new objects
 //
