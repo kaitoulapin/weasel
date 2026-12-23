@@ -59,13 +59,7 @@ jobs:
             xmake build $target
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
-          foreach ($target in 'TestRustStyle','TestSystemTheme','TestThemePreview','TestConfigMenu','TestTsfLifecycle') {
-            xmake build $target
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-            xmake run $target
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
-          xmake test -v --output-on-failure test_common/common
+          xmake test -v --output-on-failure -g native
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Test language profile helper
         shell: powershell
@@ -110,13 +104,7 @@ jobs:
         run: |
           xmake build weasel-config-test
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($target in 'TestRustStyle','TestSystemTheme','TestConfigMenu','TestTsfLifecycle') {
-            xmake build $target
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-            xmake run $target
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
-          xmake test -v --output-on-failure test_common/common
+          xmake test -v --output-on-failure -g native
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v7
         with:
@@ -173,13 +161,7 @@ jobs:
             xmake build $target
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
-          foreach ($target in 'TestRustStyle','TestSystemTheme','TestThemePreview','TestConfigMenu','TestTsfLifecycle') {
-            xmake build $target
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-            xmake run $target
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
-          xmake test -v --output-on-failure test_common/common
+          xmake test -v --output-on-failure -g native
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v7
         with:

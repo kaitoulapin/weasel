@@ -1,5 +1,7 @@
 #include <windows.h>
 #include <dwmapi.h>
+#include <gtest/gtest.h>
+#include <wil/resource.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -15,17 +17,16 @@ namespace {
 using namespace weasel;
 namespace fs = std::filesystem;
 
-void Check(bool condition, const char* message) {
-  if (!condition)
-    throw std::runtime_error(message);
-}
-
 class Config {
  public:
   explicit Config(const char* yaml) {
-    Check(api_->config_load_string(&config, yaml) != 0, "invalid test YAML");
+    if (!api_ || !(api_->config_load_string(&config, yaml) != 0))
+      throw std::runtime_error("invalid test YAML");
   }
-  ~Config() { api_->config_close(&config); }
+  ~Config() {
+    if (config.ptr)
+      api_->config_close(&config);
+  }
   RimeConfig config{};
 
  private:
@@ -87,57 +88,61 @@ void TestResolution(const system_theme::Palette& real_palette) {
     for (auto format : {COLOR_ABGR, COLOR_ARGB, COLOR_RGBA}) {
       unsigned int actual = 0;
       const auto name = std::string(system_theme::kColors[i].name);
-      Check(ResolveThemeColor(name, format, &actual, snapshot),
-            "known system color did not resolve");
-      Check(actual == fixture[i], "system color must keep ABGR and alpha");
+      ASSERT_TRUE(ResolveThemeColor(name, format, &actual, snapshot))
+          << "known system color did not resolve";
+      ASSERT_TRUE(actual == fixture[i])
+          << "system color must keep ABGR and alpha";
     }
   }
   unsigned int unchanged = 42;
-  Check(
+  ASSERT_TRUE(
       !ResolveThemeColor("system.unknown", COLOR_RGBA, &unchanged, snapshot) &&
-          unchanged == 42,
-      "unknown token should not assign a color");
+      unchanged == 42)
+      << "unknown token should not assign a color";
 
   Config config(kThemeYaml);
   PublishTestPalette(fixture);
   UIStyle light;
   LoadWeaselUIStyle(&config.config, light, true, "light");
-  Check(static_cast<unsigned int>(light.back_color) == 0xfff9f9f9 &&
-            static_cast<unsigned int>(light.hilited_mark_color) == fixture[0] &&
-            static_cast<unsigned int>(light.hilited_candidate_back_color) ==
-                fixture[3],
-        "runtime YAML integration or RGBA literal changed");
+  ASSERT_TRUE(static_cast<unsigned int>(light.back_color) == 0xfff9f9f9 &&
+              static_cast<unsigned int>(light.hilited_mark_color) ==
+                  fixture[0] &&
+              static_cast<unsigned int>(light.hilited_candidate_back_color) ==
+                  fixture[3])
+      << "runtime YAML integration or RGBA literal changed";
 
   auto changed = fixture;
   changed[0] = 0xff114488;
   PublishTestPalette(changed);
   // Reuse the same parsed YAML, as when Windows sends a color change.
   LoadWeaselUIStyle(&config.config, light, true, "light");
-  Check(static_cast<unsigned int>(light.hilited_mark_color) == changed[0],
-        "palette change requires reloading YAML");
+  ASSERT_TRUE(static_cast<unsigned int>(light.hilited_mark_color) == changed[0])
+      << "palette change requires reloading YAML";
 
   UIStyle fixed;
   LoadWeaselUIStyle(&config.config, fixed, true, "static");
-  Check(static_cast<unsigned int>(fixed.hilited_mark_color) == 0xff275ec4 &&
-            fixed.hilited_candidate_back_color == fixed.back_color,
-        "literal color or unknown-token fallback changed");
+  ASSERT_TRUE(static_cast<unsigned int>(fixed.hilited_mark_color) ==
+                  0xff275ec4 &&
+              fixed.hilited_candidate_back_color == fixed.back_color)
+      << "literal color or unknown-token fallback changed";
   PublishTestPalette(real_palette);
   LoadWeaselUIStyle(&config.config, fixed, true, "static");
-  Check(static_cast<unsigned int>(fixed.hilited_mark_color) == 0xff275ec4 &&
-            fixed.hilited_candidate_back_color == fixed.back_color,
-        "system palette affected a literal color");
+  ASSERT_TRUE(static_cast<unsigned int>(fixed.hilited_mark_color) ==
+                  0xff275ec4 &&
+              fixed.hilited_candidate_back_color == fixed.back_color)
+      << "system palette affected a literal color";
   std::cout
       << "All tokens, formats, fallbacks and cached palette refresh passed\n";
 }
 
 void Capture(HWND hwnd, const fs::path& path, unsigned int expected) {
   RECT rect{};
-  Check(GetWindowRect(hwnd, &rect) && IsWindowVisible(hwnd),
-        "candidate window is not visible");
+  ASSERT_TRUE(GetWindowRect(hwnd, &rect) && IsWindowVisible(hwnd))
+      << "candidate window is not visible";
   const int width = rect.right - rect.left;
   const int height = rect.bottom - rect.top;
-  Check(width > 0 && width < 1600 && height > 0 && height < 1200,
-        "candidate frame is out of expected bounds");
+  ASSERT_TRUE(width > 0 && width < 1600 && height > 0 && height < 1200)
+      << "candidate frame is out of expected bounds";
 
   BITMAPINFO info{};
   info.bmiHeader.biSize = sizeof(info.bmiHeader);
@@ -151,7 +156,15 @@ void Capture(HWND hwnd, const fs::path& path, unsigned int expected) {
   void* pixels = nullptr;
   auto bitmap =
       CreateDIBSection(screen, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
-  Check(screen && mem && bitmap && pixels, "capture allocation failed");
+  const auto release = wil::scope_exit([&] {
+    if (bitmap)
+      DeleteObject(bitmap);
+    if (mem)
+      DeleteDC(mem);
+    if (screen)
+      ReleaseDC(nullptr, screen);
+  });
+  ASSERT_TRUE(screen && mem && bitmap && pixels) << "capture allocation failed";
   auto old = SelectObject(mem, bitmap);
   const BOOL copied = BitBlt(mem, 0, 0, width, height, screen, rect.left,
                              rect.top, SRCCOPY | CAPTUREBLT);
@@ -159,9 +172,6 @@ void Capture(HWND hwnd, const fs::path& path, unsigned int expected) {
   std::vector<DWORD> frame(static_cast<size_t>(width) * height);
   std::copy_n(static_cast<DWORD*>(pixels), frame.size(), frame.begin());
   SelectObject(mem, old);
-  DeleteObject(bitmap);
-  DeleteDC(mem);
-  ReleaseDC(nullptr, screen);
 
   const auto rgb =
       RGB(GetBValue(expected), GetGValue(expected), GetRValue(expected));
@@ -169,8 +179,8 @@ void Capture(HWND hwnd, const fs::path& path, unsigned int expected) {
     return (v & 0xffffff) == rgb;
   });
   // Don't retain a frame if the actual candidate panel wasn't captured.
-  Check(copied && matches > 100,
-        "capture does not contain the expected highlight");
+  ASSERT_TRUE(copied && matches > 100)
+      << "capture does not contain the expected highlight";
   BITMAPFILEHEADER file_header{};
   file_header.bfType = 0x4d42;
   file_header.bfOffBits = sizeof(file_header) + sizeof(info.bmiHeader);
@@ -181,7 +191,7 @@ void Capture(HWND hwnd, const fs::path& path, unsigned int expected) {
   out.write(reinterpret_cast<const char*>(&info.bmiHeader),
             sizeof(info.bmiHeader));
   out.write(reinterpret_cast<const char*>(frame.data()), frame.size() * 4);
-  Check(out.good(), "failed to write capture");
+  ASSERT_TRUE(out.good()) << "failed to write capture";
 }
 
 void ShowAndCapture(const fs::path& directory,
@@ -206,7 +216,7 @@ void ShowAndCapture(const fs::path& directory,
   status.schema_id = L"fixture";
   UI ui;
   LoadWeaselUIStyle(&config.config, ui.style(), true, "light");
-  Check(ui.Create(nullptr), "candidate window creation failed");
+  ASSERT_TRUE(ui.Create(nullptr)) << "candidate window creation failed";
   ui.UpdateInputPosition(RECT{80, 80, 82, 104});
   ui.Update(context, status);
   ui.Show();
@@ -235,25 +245,39 @@ void ShowAndCapture(const fs::path& directory,
   capture(L"system-accent-alternate.bmp");
   ui.Hide();
 }
+
+std::optional<fs::path> captureDirectory;
+
+TEST(SystemTheme, TokensFormatsFallbacksAndRefresh) {
+  const system_theme::RuntimeApartment apartment;
+  auto settings = system_theme::OpenSettings();
+  ASSERT_TRUE(settings);
+  const auto palette = system_theme::ReadPalette(settings.Get());
+  std::cout << "Windows runtime palette: " << std::hex << palette[0] << ", "
+            << palette[3] << ", " << palette[6] << std::dec << "\n";
+  const auto reset = wil::scope_exit([] { PublishTestPalette(std::nullopt); });
+  TestResolution(palette);
+}
+
+TEST(SystemTheme, CaptureFrames) {
+  if (!captureDirectory)
+    GTEST_SKIP() << "Pass an output directory for the manual screenshot test";
+  const system_theme::RuntimeApartment apartment;
+  auto settings = system_theme::OpenSettings();
+  ASSERT_TRUE(settings);
+  const auto palette = system_theme::ReadPalette(settings.Get());
+  const auto reset = wil::scope_exit([] { PublishTestPalette(std::nullopt); });
+  ShowAndCapture(*captureDirectory, palette);
+}
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
-  try {
-    const weasel::system_theme::RuntimeApartment apartment;
-    auto settings = weasel::system_theme::OpenSettings();
-    Check(settings.Get() != nullptr, "Windows UISettings3 unavailable");
-    const auto palette = weasel::system_theme::ReadPalette(settings.Get());
-    std::cout << "Windows runtime palette: " << std::hex << palette[0] << ", "
-              << palette[3] << ", " << palette[6] << "\n";
-    TestResolution(palette);
-    if (argc == 2) {
-      ShowAndCapture(argv[1], palette);
-      std::cout << "Three candidate frames matched the expected highlight\n";
-    }
-    PublishTestPalette(std::nullopt);
-    return 0;
-  } catch (const std::exception& error) {
-    std::cerr << error.what() << '\n';
+  testing::InitGoogleTest(&argc, argv);
+  if (argc > 2) {
+    std::cerr << "Expected at most one screenshot directory\n";
     return 1;
   }
+  if (argc == 2)
+    captureDirectory = argv[1];
+  return RUN_ALL_TESTS();
 }

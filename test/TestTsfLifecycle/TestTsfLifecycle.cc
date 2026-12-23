@@ -2,7 +2,7 @@
 #include "../../WeaselTSF/TsfSinkSubscription.h"
 #include <functional>
 #include <map>
-#include <boost/detail/lightweight_test.hpp>
+#include <gtest/gtest.h>
 #include <filesystem>
 #include <iostream>
 #include <wil/resource.h>
@@ -108,8 +108,8 @@ class FakeThreadManager final : public ITfThreadMgr,
     return S_OK;
   }
   STDMETHODIMP UnadviseKeyEventSink(TfClientId client) override {
-    BOOST_TEST_EQ(client, keyClient);
-    BOOST_TEST(keySink);
+    EXPECT_EQ(client, keyClient);
+    EXPECT_TRUE(keySink);
     keySink.reset();
     ++keyUnadvised;
     return S_OK;
@@ -156,7 +156,7 @@ class FakeThreadManager final : public ITfThreadMgr,
     return S_OK;
   }
   STDMETHODIMP RemoveItem(ITfLangBarItem* item) override {
-    BOOST_TEST(langBar.get() == item);
+    EXPECT_TRUE(langBar.get() == item);
     langBar.reset();
     ++barRemoved;
     return S_OK;
@@ -220,51 +220,52 @@ class FakeThreadManager final : public ITfThreadMgr,
   std::function<void()> onAdvise, onUnadvise;
 };
 
-void TestSubscriptions() {
+TEST(TsfLifecycle, Subscriptions) {
+  auto apartment = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
   FakeThreadManager manager;
   auto* source = static_cast<ITfSource*>(&manager);
   TsfSinkSubscription edit, layout;
-  BOOST_TEST_EQ(edit.advise(source, IID_ITfTextEditSink, source), S_OK);
+  EXPECT_EQ(edit.advise(source, IID_ITfTextEditSink, source), S_OK);
   manager.failAdvice = IID_ITfTextLayoutSink;
-  BOOST_TEST_EQ(layout.advise(source, IID_ITfTextLayoutSink, source), E_FAIL);
-  BOOST_TEST_EQ(layout.reset(), S_OK);
-  BOOST_TEST_EQ(manager.advised, 1);
-  BOOST_TEST_EQ(manager.unadvised, 0);
-  manager.onUnadvise = [&] { BOOST_TEST_EQ(edit.reset(), S_OK); };
-  BOOST_TEST_EQ(edit.reset(), S_OK);
-  BOOST_TEST_EQ(edit.reset(), S_OK);
-  BOOST_TEST_EQ(manager.unadvised, 1);
-  BOOST_TEST_EQ(manager.invalidUnadvises, 0);
-  BOOST_TEST_EQ(manager.refs, 1u);
+  EXPECT_EQ(layout.advise(source, IID_ITfTextLayoutSink, source), E_FAIL);
+  EXPECT_EQ(layout.reset(), S_OK);
+  EXPECT_EQ(manager.advised, 1);
+  EXPECT_EQ(manager.unadvised, 0);
+  manager.onUnadvise = [&] { EXPECT_EQ(edit.reset(), S_OK); };
+  EXPECT_EQ(edit.reset(), S_OK);
+  EXPECT_EQ(edit.reset(), S_OK);
+  EXPECT_EQ(manager.unadvised, 1);
+  EXPECT_EQ(manager.invalidUnadvises, 0);
+  EXPECT_EQ(manager.refs, 1u);
 
   manager.onUnadvise = {};
   manager.failAdvice = IID_ITfTextEditSink;
-  BOOST_TEST_EQ(edit.advise(source, IID_ITfTextEditSink, source), E_FAIL);
-  BOOST_TEST_EQ(layout.advise(source, IID_ITfTextLayoutSink, source), S_OK);
-  BOOST_TEST_EQ(edit.reset(), S_OK);
-  BOOST_TEST_EQ(layout.reset(), S_OK);
-  BOOST_TEST_EQ(manager.advised, 2);
-  BOOST_TEST_EQ(manager.unadvised, 2);
-  BOOST_TEST_EQ(manager.refs, 1u);
+  EXPECT_EQ(edit.advise(source, IID_ITfTextEditSink, source), E_FAIL);
+  EXPECT_EQ(layout.advise(source, IID_ITfTextLayoutSink, source), S_OK);
+  EXPECT_EQ(edit.reset(), S_OK);
+  EXPECT_EQ(layout.reset(), S_OK);
+  EXPECT_EQ(manager.advised, 2);
+  EXPECT_EQ(manager.unadvised, 2);
+  EXPECT_EQ(manager.refs, 1u);
 
   manager.failAdvice = GUID{};
   manager.onAdvise = [&] { layout.reset(); };
-  BOOST_TEST_EQ(layout.advise(source, IID_ITfTextLayoutSink, source), E_ABORT);
-  BOOST_TEST_EQ(manager.advised, 3);
-  BOOST_TEST_EQ(manager.unadvised, 3);
-  BOOST_TEST_EQ(manager.invalidUnadvises, 0);
-  BOOST_TEST_EQ(manager.refs, 1u);
+  EXPECT_EQ(layout.advise(source, IID_ITfTextLayoutSink, source), E_ABORT);
+  EXPECT_EQ(manager.advised, 3);
+  EXPECT_EQ(manager.unadvised, 3);
+  EXPECT_EQ(manager.invalidUnadvises, 0);
+  EXPECT_EQ(manager.refs, 1u);
 
   manager.onAdvise = {};
-  BOOST_TEST_EQ(edit.advise(source, IID_ITfThreadMgrEventSink, source), S_OK);
-  BOOST_TEST_EQ(layout.advise(source, IID_ITfThreadFocusSink, source), S_OK);
-  BOOST_TEST_EQ(manager.sinks.size(), 2u);
-  BOOST_TEST_EQ(layout.reset(), S_OK);
-  BOOST_TEST_EQ(edit.reset(), S_OK);
-  BOOST_TEST_EQ(manager.advised, 5);
-  BOOST_TEST_EQ(manager.unadvised, 5);
-  BOOST_TEST_EQ(manager.invalidUnadvises, 0);
-  BOOST_TEST_EQ(manager.refs, 1u);
+  EXPECT_EQ(edit.advise(source, IID_ITfThreadMgrEventSink, source), S_OK);
+  EXPECT_EQ(layout.advise(source, IID_ITfThreadFocusSink, source), S_OK);
+  EXPECT_EQ(manager.sinks.size(), 2u);
+  EXPECT_EQ(layout.reset(), S_OK);
+  EXPECT_EQ(edit.reset(), S_OK);
+  EXPECT_EQ(manager.advised, 5);
+  EXPECT_EQ(manager.unadvised, 5);
+  EXPECT_EQ(manager.invalidUnadvises, 0);
+  EXPECT_EQ(manager.refs, 1u);
 }
 
 LONG WINAPI TestExceptionFilter(EXCEPTION_POINTERS*) {
@@ -273,7 +274,8 @@ LONG WINAPI TestExceptionFilter(EXCEPTION_POINTERS*) {
 
 // No activation of the installed system input method. The production DLL is
 // loaded directly; the class factory and its reference counts are real.
-void TestFactory() {
+TEST(TsfLifecycle, FactoryAndActivation) {
+  auto apartment = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
   wchar_t executable[MAX_PATH]{};
   GetModuleFileNameW(nullptr, executable, ARRAYSIZE(executable));
   const auto dll =
@@ -282,144 +284,128 @@ void TestFactory() {
   const auto restoreFilter =
       wil::scope_exit([&] { SetUnhandledExceptionFilter(previousFilter); });
   wil::unique_hmodule module(LoadLibraryW(dll.c_str()));
-  BOOST_TEST(SetUnhandledExceptionFilter(TestExceptionFilter) ==
-             TestExceptionFilter);
-  BOOST_TEST(module);
-  if (!module)
-    return;
+  EXPECT_TRUE(SetUnhandledExceptionFilter(TestExceptionFilter) ==
+              TestExceptionFilter);
+  ASSERT_TRUE(module);
   using Factory = HRESULT(STDAPICALLTYPE*)(REFCLSID, REFIID, void**);
   using CanUnload = HRESULT(STDAPICALLTYPE*)();
   const auto getFactory = reinterpret_cast<Factory>(
       GetProcAddress(module.get(), "DllGetClassObject"));
   const auto canUnload = reinterpret_cast<CanUnload>(
       GetProcAddress(module.get(), "DllCanUnloadNow"));
-  BOOST_TEST(getFactory && canUnload);
-  if (!getFactory || !canUnload)
-    return;
-  BOOST_TEST_EQ(canUnload(), S_OK);
+  ASSERT_TRUE(getFactory && canUnload);
+  const auto keepLoadedOnLeak = wil::scope_exit([&] {
+    if (canUnload() != S_OK)
+      (void)module.release();
+  });
+  EXPECT_EQ(canUnload(), S_OK);
   // This is the original regression: construction alone used to create a
   // strong service/candidate reference cycle.
   {
     com_ptr<IClassFactory> factory;
-    BOOST_TEST_EQ(
-        getFactory(kTextService, IID_IClassFactory, factory.put_void()), S_OK);
+    EXPECT_EQ(getFactory(kTextService, IID_IClassFactory, factory.put_void()),
+              S_OK);
     com_ptr<ITfTextInputProcessorEx> service;
-    if (!factory)
-      return;
-    BOOST_TEST_EQ(factory->CreateInstance(nullptr, IID_ITfTextInputProcessorEx,
-                                          service.put_void()),
-                  S_OK);
+    ASSERT_TRUE(factory);
+    EXPECT_EQ(factory->CreateInstance(nullptr, IID_ITfTextInputProcessorEx,
+                                      service.put_void()),
+              S_OK);
     factory.reset();
     service.reset();
-    BOOST_TEST_EQ(canUnload(), S_OK);
+    EXPECT_EQ(canUnload(), S_OK);
   }
   for (int i = 0; i < 5; ++i) {
     com_ptr<IClassFactory> factory;
-    BOOST_TEST_EQ(
-        getFactory(kTextService, IID_IClassFactory, factory.put_void()), S_OK);
-    if (!factory)
-      return;
+    EXPECT_EQ(getFactory(kTextService, IID_IClassFactory, factory.put_void()),
+              S_OK);
+    ASSERT_TRUE(factory);
     com_ptr<ITfTextInputProcessorEx> service;
-    BOOST_TEST_EQ(factory->CreateInstance(nullptr, IID_ITfTextInputProcessorEx,
-                                          service.put_void()),
-                  S_OK);
-    if (!service)
-      return;
-    BOOST_TEST_EQ(canUnload(), S_FALSE);
+    EXPECT_EQ(factory->CreateInstance(nullptr, IID_ITfTextInputProcessorEx,
+                                      service.put_void()),
+              S_OK);
+    ASSERT_TRUE(service);
+    EXPECT_EQ(canUnload(), S_FALSE);
     // Failure after successful ThreadMgr advice must roll back the host's
     // owning reference, and repeating Deactivate must be harmless.
     FakeThreadManager manager;
-    BOOST_TEST_EQ(service->ActivateEx(&manager, 123, 0), E_FAIL);
-    BOOST_TEST_EQ(manager.advised, 1);
-    BOOST_TEST_EQ(manager.unadvised, 1);
-    BOOST_TEST_EQ(manager.invalidUnadvises, 0);
-    BOOST_TEST_EQ(manager.refs, 1u);
-    BOOST_TEST_EQ(service->Deactivate(), S_OK);
-    BOOST_TEST_EQ(manager.unadvised, 1);
+    EXPECT_EQ(service->ActivateEx(&manager, 123, 0), E_FAIL);
+    EXPECT_EQ(manager.advised, 1);
+    EXPECT_EQ(manager.unadvised, 1);
+    EXPECT_EQ(manager.invalidUnadvises, 0);
+    EXPECT_EQ(manager.refs, 1u);
+    EXPECT_EQ(service->Deactivate(), S_OK);
+    EXPECT_EQ(manager.unadvised, 1);
     // A retained sink called after deactivation must not consume keys.
     com_ptr<ITfKeyEventSink> keys;
-    BOOST_TEST_EQ(service->QueryInterface(keys.put()), S_OK);
+    EXPECT_EQ(service->QueryInterface(keys.put()), S_OK);
+    ASSERT_TRUE(keys);
     BOOL eaten = TRUE;
-    BOOST_TEST_EQ(keys->OnTestKeyDown(nullptr, 'A', 0, &eaten), S_OK);
-    BOOST_TEST_EQ(eaten, FALSE);
+    EXPECT_EQ(keys->OnTestKeyDown(nullptr, 'A', 0, &eaten), S_OK);
+    EXPECT_EQ(eaten, FALSE);
     keys.reset();
     // A fresh activation on the same instance must subscribe independently.
-    BOOST_TEST_EQ(service->ActivateEx(&manager, 124, 0), E_FAIL);
-    BOOST_TEST_EQ(manager.advised, 2);
-    BOOST_TEST_EQ(manager.unadvised, 2);
-    BOOST_TEST_EQ(manager.refs, 1u);
+    EXPECT_EQ(service->ActivateEx(&manager, 124, 0), E_FAIL);
+    EXPECT_EQ(manager.advised, 2);
+    EXPECT_EQ(manager.unadvised, 2);
+    EXPECT_EQ(manager.refs, 1u);
     factory.reset();
-    BOOST_TEST_EQ(canUnload(), S_FALSE);
+    EXPECT_EQ(canUnload(), S_FALSE);
     service.reset();
-    BOOST_TEST_EQ(canUnload(), S_OK);
+    EXPECT_EQ(canUnload(), S_OK);
   }
   // Fail/re-enter at the last subscription so no real Rime connection can
   // happen. Exercise key, language bar, compartment and thread-focus rollback.
   for (bool reentrant : {false, true}) {
     com_ptr<IClassFactory> factory;
-    BOOST_TEST_EQ(
-        getFactory(kTextService, IID_IClassFactory, factory.put_void()), S_OK);
+    EXPECT_EQ(getFactory(kTextService, IID_IClassFactory, factory.put_void()),
+              S_OK);
     com_ptr<ITfTextInputProcessorEx> service;
-    if (!factory)
-      return;
-    BOOST_TEST_EQ(factory->CreateInstance(nullptr, IID_ITfTextInputProcessorEx,
-                                          service.put_void()),
-                  S_OK);
-    if (!service)
-      return;
+    ASSERT_TRUE(factory);
+    EXPECT_EQ(factory->CreateInstance(nullptr, IID_ITfTextInputProcessorEx,
+                                      service.put_void()),
+              S_OK);
+    ASSERT_TRUE(service);
     FakeThreadManager manager;
     manager.extended = true;
     if (reentrant)
       manager.onThreadFocusAdvice = [&] {
-        BOOST_TEST_EQ(service->Deactivate(), S_OK);
+        EXPECT_EQ(service->Deactivate(), S_OK);
       };
     else
       manager.failAdvice = IID_ITfThreadFocusSink;
 
-    BOOST_TEST_EQ(service->ActivateEx(&manager, 456, 0), E_FAIL);
-    BOOST_TEST_EQ(manager.advised, reentrant ? 4 : 3);
-    BOOST_TEST_EQ(manager.unadvised, manager.advised);
-    BOOST_TEST_EQ(manager.invalidUnadvises, 0);
-    BOOST_TEST_EQ(manager.keyAdvised, 1);
-    BOOST_TEST_EQ(manager.keyUnadvised, 1);
-    BOOST_TEST_EQ(manager.barAdded, 1);
-    BOOST_TEST_EQ(manager.barRemoved, 1);
-    BOOST_TEST_EQ(manager.refs, 1u);
-    BOOST_TEST_EQ(service->Deactivate(), S_OK);
+    EXPECT_EQ(service->ActivateEx(&manager, 456, 0), E_FAIL);
+    EXPECT_EQ(manager.advised, reentrant ? 4 : 3);
+    EXPECT_EQ(manager.unadvised, manager.advised);
+    EXPECT_EQ(manager.invalidUnadvises, 0);
+    EXPECT_EQ(manager.keyAdvised, 1);
+    EXPECT_EQ(manager.keyUnadvised, 1);
+    EXPECT_EQ(manager.barAdded, 1);
+    EXPECT_EQ(manager.barRemoved, 1);
+    EXPECT_EQ(manager.refs, 1u);
+    EXPECT_EQ(service->Deactivate(), S_OK);
     factory.reset();
     service.reset();
 
     // The host intentionally retains the detached item. It must no longer
     // call the destroyed service, while its module and style remain valid.
-    BOOST_TEST_EQ(canUnload(), S_FALSE);
+    EXPECT_EQ(canUnload(), S_FALSE);
     com_ptr<ITfLangBarItemButton> button;
-    BOOST_TEST_EQ(manager.retainedLangBar->QueryInterface(button.put()), S_OK);
+    ASSERT_TRUE(manager.retainedLangBar);
+    EXPECT_EQ(manager.retainedLangBar->QueryInterface(button.put()), S_OK);
     if (button) {
-      BOOST_TEST_EQ(button->OnMenuSelect(0), S_OK);
+      EXPECT_EQ(button->OnMenuSelect(0), S_OK);
       BSTR text = nullptr;
-      BOOST_TEST_EQ(button->GetText(&text), S_OK);
-      BOOST_TEST(text != nullptr);
+      EXPECT_EQ(button->GetText(&text), S_OK);
+      EXPECT_TRUE(text != nullptr);
       SysFreeString(text);
       HICON icon = nullptr;
-      BOOST_TEST_EQ(button->GetIcon(&icon), S_OK);
-      BOOST_TEST(icon != nullptr);
+      EXPECT_EQ(button->GetIcon(&icon), S_OK);
+      EXPECT_TRUE(icon != nullptr);
     }
     button.reset();
     manager.retainedLangBar.reset();
-    BOOST_TEST_EQ(canUnload(), S_OK);
+    EXPECT_EQ(canUnload(), S_OK);
   }
-  // Don't forcibly unload a module if a regression has leaked COM objects.
-  if (canUnload() != S_OK)
-    (void)module.release();
 }
 }  // namespace
-
-int main() {
-  const HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-  if (FAILED(hr))
-    return 1;
-  wil::unique_couninitialize_call apartment;
-  TestSubscriptions();
-  TestFactory();
-  return boost::report_errors();
-}

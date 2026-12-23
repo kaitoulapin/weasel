@@ -1,8 +1,8 @@
+#include <gtest/gtest.h>
 #include <RimeWithWeasel.h>
 #include <WeaselStyleColor.h>
 #include <WeaselUtility.h>
 
-#include <iostream>
 #include <regex>
 #include <stdexcept>
 #include <utility>
@@ -79,15 +79,11 @@ style:
     corner_radius: 8
 )yaml";
 
-bool Compare(const char* stage,
+void Compare(const char* stage,
              const weasel::UIStyle& a,
              const weasel::UIStyle& b) {
-  bool ok = true;
-#define CHECK(field)                                      \
-  if (a.field != b.field) {                               \
-    std::cerr << stage << ": " << #field << " differs\n"; \
-    ok = false;                                           \
-  }
+  SCOPED_TRACE(stage);
+#define CHECK(field) EXPECT_EQ(a.field, b.field) << #field;
 #define STYLE_INT(field) CHECK(field)
 #define STYLE_FLAG(field) CHECK(field)
 #define STYLE_ENUM(field) CHECK(field)
@@ -108,7 +104,6 @@ bool Compare(const char* stage,
   CHECK(current_half_icon)
   CHECK(current_full_icon)
 #undef CHECK
-  return ok;
 }
 
 class ScopeConfig {
@@ -128,37 +123,35 @@ class ScopeConfig {
 };
 }  // namespace
 
-int main() {
+TEST(RustStyle, MatchesLegacyFieldByField) {
   auto* api = rime_get_api();
-  if (!api)
-    return 1;
+  ASSERT_NE(api, nullptr);
   ScopeConfig base(api, kBase);
   ScopeConfig overlay(api, kOverlay);
-  if (!base.ok || !overlay.ok)
-    return 2;
+  ASSERT_TRUE(base.ok);
+  ASSERT_TRUE(overlay.ok);
 
   weasel::UIStyle legacy_style, rust_style;
   legacy_style.client_caps = rust_style.client_caps = 37;
   legacy_style.current_ascii_icon = rust_style.current_ascii_icon = L"keep.ico";
   legacy::LoadWeaselUIStyle(&base.config, legacy_style, true, "");
   LoadWeaselUIStyle(&base.config, rust_style, true, "");
-  bool ok = Compare("base", legacy_style, rust_style);
+  Compare("base", legacy_style, rust_style);
   legacy::LoadWeaselUIStyle(&overlay.config, legacy_style, false, "");
   LoadWeaselUIStyle(&overlay.config, rust_style, false, "");
-  ok = Compare("overlay", legacy_style, rust_style) && ok;
+  Compare("overlay", legacy_style, rust_style);
   const bool old_selected =
       legacy::_UpdateUIStyleColor(&base.config, legacy_style, "dark");
   const bool new_selected =
       LoadWeaselUIStyleColors(&base.config, rust_style, "dark");
-  ok = old_selected && new_selected &&
-       Compare("dark preview", legacy_style, rust_style) && ok;
+  EXPECT_TRUE(old_selected);
+  EXPECT_TRUE(new_selected);
+  Compare("dark preview", legacy_style, rust_style);
   const bool old_missing =
       legacy::_UpdateUIStyleColor(&overlay.config, legacy_style, "");
   const bool new_missing =
       LoadWeaselUIStyleColors(&overlay.config, rust_style, "");
-  ok = !old_missing && !new_missing &&
-       Compare("missing theme", legacy_style, rust_style) && ok;
-  if (ok)
-    std::cout << "Rust and legacy style match field by field.\n";
-  return ok ? 0 : 1;
+  EXPECT_FALSE(old_missing);
+  EXPECT_FALSE(new_missing);
+  Compare("missing theme", legacy_style, rust_style);
 }

@@ -42,10 +42,15 @@ xmake build weasel-config-test
 xmake build weasel-config-ui-test
 ```
 
-GoogleTest (the same release as librime) handles the new native tests. Use
-`xmake test -v test_common/common` to see individual test cases; use
-`xmake run test_common --gtest_filter=Text.*` to filter within the suite.
+GoogleTest (the same release as librime) handles the native regression suite.
+Run `xmake test -g native` for the native test targets and add `-v` to see
+individual test cases and timing output.
+Use `xmake run test_common --gtest_filter=Text.*` to filter within a suite.
 To configure without the GoogleTest targets or dependency, pass `--tests=n`.
+The system palette screenshot test is manual: pass an existing output directory
+to `xmake run TestSystemTheme <directory>`. It is skipped in automated CI.
+The live installed-server IPC test remains manual and is not registered with
+`xmake test`.
 
 ## Build script layout
 

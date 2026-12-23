@@ -2,7 +2,7 @@
 #include <WeaselUI.h>
 #include <array>
 #include <cstdint>
-#include <iostream>
+#include <gtest/gtest.h>
 #include <wil/resource.h>
 
 namespace {
@@ -25,103 +25,98 @@ preset_color_schemes:
     text_color: 0xFFFFFFFF
 )";
 
-bool Check(bool condition, const char* message) {
-  if (!condition)
-    std::cerr << message << '\n';
-  return condition;
+class ThemePreview : public testing::Test {
+ protected:
+  void SetUp() override {
+    const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    ASSERT_TRUE(SUCCEEDED(initialized));
+    apartment_ = true;
+    editor_ = CreateWindowExW(0, L"STATIC", L"Preview fixture", WS_OVERLAPPED,
+                              100, 200, 640, 480, nullptr, nullptr,
+                              GetModuleHandleW(nullptr), nullptr);
+    ASSERT_NE(editor_, nullptr);
+  }
+  void TearDown() override {
+    if (editor_)
+      DestroyWindow(editor_);
+    if (apartment_)
+      CoUninitialize();
+  }
+  HWND editor_ = nullptr;
+
+ private:
+  bool apartment_ = false;
+};
+
+TEST_F(ThemePreview, RejectsNullPickerOutput) {
+  EXPECT_EQ(weasel_preview_pick_color(nullptr), -1);
 }
-}  // namespace
 
-bool test_layout_geometry();
-
-int main() {
-  const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-  if (FAILED(initialized))
-    return 1;
-  wil::unique_couninitialize_call apartment;
-  HWND editor = CreateWindowExW(0, L"STATIC", L"Preview fixture", WS_OVERLAPPED,
-                                100, 200, 640, 480, nullptr, nullptr,
-                                GetModuleHandleW(nullptr), nullptr);
-  if (!Check(editor != nullptr, "could not create hidden test owner"))
-    return 1;
-  bool ok = Check(weasel_preview_pick_color(nullptr) == -1,
-                  "picker accepted null output buffer");
+TEST_F(ThemePreview, DraftPresetAndGlobalStyle) {
   for (int i = 0; i < 2; ++i) {
-    void* preview = weasel_preview_create(editor, nullptr);
-    if (!Check(preview != nullptr, "could not create preview")) {
-      ok = false;
-      break;
-    }
+    SCOPED_TRACE(i);
+    void* preview = weasel_preview_create(editor_, nullptr);
+    ASSERT_NE(preview, nullptr);
+    const auto cleanup =
+        wil::scope_exit([&] { weasel_preview_destroy(preview); });
     std::array<uint32_t, 22> colors{};
-    ok &=
-        Check(weasel_preview_update(preview, kConfig, "light", nullptr, nullptr,
-                                    0, colors.data(), colors.size()) != 0,
-              "base preview failed");
-    ok &=
-        Check(colors[0] == 0xff332211, "RGBA background resolved incorrectly");
+    ASSERT_NE(weasel_preview_update(preview, kConfig, "light", nullptr, nullptr,
+                                    0, colors.data(), colors.size()),
+              0);
+    EXPECT_EQ(colors[0], 0xff332211u);
     const char* key[] = {"back_color"};
     const char* value[] = {"0xABCDEF80"};
-    ok &= Check(weasel_preview_update(preview, kConfig, "light", key, value, 1,
-                                      colors.data(), colors.size()) != 0,
-                "draft preview failed");
-    ok &= Check(colors[0] == 0x80efcdab, "draft alpha/channel order wrong");
-    ok &=
-        Check(weasel_preview_update(preview, kConfig, "light", nullptr, nullptr,
-                                    0, colors.data(), colors.size()) != 0 &&
-                  colors[0] == 0xff332211,
-              "revert did not restore original");
-    ok &=
-        Check(weasel_preview_update(preview, kConfig, "other", nullptr, nullptr,
-                                    0, colors.data(), colors.size()) != 0 &&
-                  colors[0] == 0xff010203,
-              "editing inactive preset failed");
+    ASSERT_NE(weasel_preview_update(preview, kConfig, "light", key, value, 1,
+                                    colors.data(), colors.size()),
+              0);
+    EXPECT_EQ(colors[0], 0x80efcdabu);
+    ASSERT_NE(weasel_preview_update(preview, kConfig, "light", nullptr, nullptr,
+                                    0, colors.data(), colors.size()),
+              0);
+    EXPECT_EQ(colors[0], 0xff332211u);
+    ASSERT_NE(weasel_preview_update(preview, kConfig, "other", nullptr, nullptr,
+                                    0, colors.data(), colors.size()),
+              0);
+    EXPECT_EQ(colors[0], 0xff010203u);
     const char* invalid[] = {"style/font_point"};
-    ok &= Check(!weasel_preview_update(preview, kConfig, "light", invalid,
-                                       value, 1, colors.data(), colors.size()),
-                "invalid key accepted");
+    EXPECT_FALSE(weasel_preview_update(preview, kConfig, "light", invalid,
+                                       value, 1, colors.data(), colors.size()));
     const char* style_keys[] = {"style/layout/type", "style/layout/border",
                                 "style/inline_preedit"};
     const char* style_values[] = {"horizontal", "3", "true"};
-    ok &= Check(weasel_preview_update_style(
-                    preview, kConfig, "light", style_keys, style_values, 3,
-                    colors.data(), colors.size()) != 0 &&
-                    colors[0] == 0xff332211,
-                "global style preview changed the preset color or rejected a "
-                "valid style");
+    ASSERT_NE(weasel_preview_update_style(preview, kConfig, "light", style_keys,
+                                          style_values, 3, colors.data(),
+                                          colors.size()),
+              0);
+    EXPECT_EQ(colors[0], 0xff332211u);
     const char* forbidden[] = {"style/color_scheme"};
     const char* other[] = {"other"};
-    ok &= Check(
-        !weasel_preview_update_style(preview, kConfig, "light", forbidden,
-                                     other, 1, colors.data(), colors.size()),
-        "global preview accepted theme selection");
+    EXPECT_FALSE(weasel_preview_update_style(preview, kConfig, "light",
+                                             forbidden, other, 1, colors.data(),
+                                             colors.size()));
     const char* label_key[] = {"style/label_format"};
     const char* invalid_label[] = {"%n"};
-    ok &= Check(!weasel_preview_update_style(preview, kConfig, "light",
+    EXPECT_FALSE(weasel_preview_update_style(preview, kConfig, "light",
                                              label_key, invalid_label, 1,
-                                             colors.data(), colors.size()),
-                "global preview accepted an unsafe label format");
-    weasel_preview_destroy(preview);
+                                             colors.data(), colors.size()));
   }
+  WNDCLASSW windowClass{};
+  EXPECT_FALSE(
+      GetClassInfoW(GetModuleHandleW(nullptr), L"WeaselPanel", &windowClass));
+}
+
+TEST_F(ThemePreview, WindowClassLifetime) {
   // Two hidden panels share the class until the last panel is disposed.
-  // An unloadable TSF DLL must never leave a stale WndProc in the host.
   const auto instance = GetModuleHandleW(nullptr);
   WNDCLASSW windowClass{};
-  ok &= Check(!GetClassInfoW(instance, L"WeaselPanel", &windowClass),
-              "preview left its window class registered");
-  {
-    weasel::UI first, second;
-    ok &= Check(first.Create(editor, true) && second.Create(editor, true),
-                "could not create two panels");
-    ok &= Check(GetClassInfoW(instance, L"WeaselPanel", &windowClass),
-                "window class was not registered");
-    first.Destroy(true);
-    ok &= Check(GetClassInfoW(instance, L"WeaselPanel", &windowClass),
-                "first panel unregistered a class still in use");
-    second.Destroy(true);
-    ok &= Check(!GetClassInfoW(instance, L"WeaselPanel", &windowClass),
-                "last panel did not unregister its class");
-  }
-  DestroyWindow(editor);
-  ok &= Check(test_layout_geometry(), "layout geometry fixture failed");
-  return ok ? 0 : 1;
+  ASSERT_FALSE(GetClassInfoW(instance, L"WeaselPanel", &windowClass));
+  weasel::UI first, second;
+  ASSERT_TRUE(first.Create(editor_, true));
+  ASSERT_TRUE(second.Create(editor_, true));
+  EXPECT_TRUE(GetClassInfoW(instance, L"WeaselPanel", &windowClass));
+  first.Destroy(true);
+  EXPECT_TRUE(GetClassInfoW(instance, L"WeaselPanel", &windowClass));
+  second.Destroy(true);
+  EXPECT_FALSE(GetClassInfoW(instance, L"WeaselPanel", &windowClass));
 }
+}  // namespace
