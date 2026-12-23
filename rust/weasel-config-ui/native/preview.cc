@@ -13,25 +13,33 @@ import weasel.system_theme;
 namespace {
 
 enum class style_kind {
-  Boolean,
-  Integer,
-  Text,
-  LayoutType,
-  AlignType,
-  PreeditType,
-  Antialias,
-  HoverType
+  boolean,
+  integer,
+  text,
+  layout_type,
+  align_type,
+  preedit_type,
+  antialias,
+  hover_type
 };
 struct global_style_field {
   std::string_view key;
   style_kind kind;
 };
 constexpr std::array global_style_fields{
+// One declaration list supplies both the Rust and C++ style schemas.
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
 #define STYLE_FIELD(key, kind) global_style_field{key, style_kind::kind},
 #include <WeaselGlobalStyleFields.inc>
 #undef STYLE_FIELD
 };
 enum class preview_scope { preset, global_style };
+constexpr std::size_t max_style_text_length = 2000;
+constexpr int max_layout_extent = 4096;
+constexpr int max_font_point = 256;
+constexpr int max_label_format_length_with_nul = 65;
+constexpr std::size_t color_format_buffer_size = 32;
+constexpr int preview_highlight_end = 9;
 
 bool apply_global_style_value(RimeApi* api,
                               RimeConfig* config,
@@ -43,33 +51,33 @@ bool apply_global_style_value(RimeApi* api,
   if (field == global_style_fields.end())
     return false;
   const auto kind = field->kind;
-  if (text.size() > 2000)
+  if (text.size() > max_style_text_length)
     return false;
-  if (kind == style_kind::Boolean) {
+  if (kind == style_kind::boolean) {
     return (text == "true" || text == "false") &&
            api->config_set_bool(config, key, text == "true");
   }
-  if (kind == style_kind::Integer) {
+  if (kind == style_kind::integer) {
     int number = 0;
-    const auto parsed =
-        std::from_chars(text.data() + (!text.empty() && text.front() == '+'),
-                        text.data() + text.size(), number);
-    if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() ||
-        number < -4096 || number > 4096 ||
+    auto number_text = text;
+    if (!number_text.empty() && number_text.front() == '+')
+      number_text.remove_prefix(1);
+    const auto last = std::to_address(number_text.end());
+    const auto parsed = std::from_chars(number_text.data(), last, number);
+    if (parsed.ec != std::errc{} || parsed.ptr != last ||
+        number < -max_layout_extent || number > max_layout_extent ||
         ((path == "style/font_point" || path == "style/label_font_point" ||
           path == "style/comment_font_point") &&
-         (number < 0 || number > 256)))
+         (number < 0 || number > max_font_point)))
       return false;
     return api->config_set_int(config, key, number);
   }
-  if (kind != style_kind::Text) {
-    const auto& legacy = weasel::GetStyleKeys();
-    const auto entry =
-        std::find_if(legacy.begin(), legacy.end(),
-                     [&](const auto& item) { return path == item.key; });
-    if (entry == legacy.end() || !entry->choices ||
-        std::none_of(entry->choices, entry->choices + entry->choice_count,
-                     [&](const auto& choice) { return text == choice.value; }))
+  if (kind != style_kind::text) {
+    const auto& legacy = weasel::get_style_keys();
+    const auto entry = std::ranges::find_if(
+        legacy, [&](const auto& item) { return path == item.key; });
+    if (entry == legacy.end() ||
+        std::ranges::find(entry->choices, text) == entry->choices.end())
       return false;
   }
   if (path == "style/label_format") {
@@ -77,19 +85,23 @@ bool apply_global_style_value(RimeApi* api,
     bool placeholder = false;
     const auto wide_length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
                                                  value, -1, nullptr, 0);
-    if (wide_length <= 0 || wide_length > 65)
+    if (wide_length <= 0 || wide_length > max_label_format_length_with_nul)
       return false;
-    for (size_t i = 0; i < text.size(); ++i) {
-      if (text[i] != '%')
+    bool pending_percent = false;
+    for (const char character : text) {
+      if (!pending_percent) {
+        pending_percent = character == '%';
         continue;
-      if (++i == text.size())
-        return false;
-      if (text[i] == '%')
+      }
+      pending_percent = false;
+      if (character == '%')
         continue;
-      if (text[i] != 's' || placeholder)
+      if (character != 's' || placeholder)
         return false;
       placeholder = true;
     }
+    if (pending_percent)
+      return false;
   }
   if (path == "style/layout/type" &&
       (!api->config_set_bool(config, "style/fullscreen", False) ||
@@ -105,8 +117,9 @@ class theme_preview {
  public:
   explicit theme_preview(HWND editor) : editor_(editor) {
     context_.preedit = weasel::Text(L"小狼毫pei se\u2038");
-    weasel::TextAttribute attribute(3, 9, weasel::HIGHLIGHTED);
-    attribute.range.cursor = 9;
+    weasel::TextAttribute attribute(3, preview_highlight_end,
+                                    weasel::HIGHLIGHTED);
+    attribute.range.cursor = preview_highlight_end;
     context_.preedit.attributes.push_back(attribute);
     context_.cinfo.currentPage = 0;
     context_.cinfo.totalPages = 2;
@@ -133,19 +146,21 @@ class theme_preview {
 
   ~theme_preview() {
     if (subclassed_ && editor_ && IsWindow(editor_))
-      RemoveWindowSubclass(editor_, subclass, reinterpret_cast<UINT_PTR>(this));
+      RemoveWindowSubclass(editor_, subclass, subclass_id());
     ui_.Destroy(true);
   }
 
   bool attach(HWND owner) {
     if (FAILED(com_) && com_ != RPC_E_CHANGED_MODE)
       return false;
+    // GWLP_HWNDPARENT accepts an HWND encoded as LONG_PTR.
+    // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast)
     if (owner && IsWindow(owner))
       SetWindowLongPtrW(editor_, GWLP_HWNDPARENT,
                         reinterpret_cast<LONG_PTR>(owner));
-    subclassed_ =
-        SetWindowSubclass(editor_, subclass, reinterpret_cast<UINT_PTR>(this),
-                          reinterpret_cast<DWORD_PTR>(this)) != FALSE;
+    // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
+    subclassed_ = SetWindowSubclass(editor_, subclass, subclass_id(),
+                                    subclass_id()) != FALSE;
     return subclassed_;
   }
 
@@ -170,7 +185,7 @@ class theme_preview {
 
     const std::string prefix =
         std::string("preset_color_schemes/") + preset + "/";
-    std::array<char, 32> format_buffer{};
+    std::array<char, color_format_buffer_size> format_buffer{};
     api->config_get_string(&config, (prefix + "color_format").c_str(),
                            format_buffer.data(), format_buffer.size());
     const std::string_view format_name(format_buffer.begin(),
@@ -179,23 +194,22 @@ class theme_preview {
                         : format_name == "argb" ? weasel::color_format::argb
                                                 : weasel::color_format::abgr;
     std::optional<weasel::system_theme::palette> palette;
-    for (size_t i = 0; i < keys.size(); ++i) {
-      if (!keys[i] || !values[i])
+    for (const auto [key, value] : std::views::zip(keys, values)) {
+      if (!key || !value)
         return false;
       if (scope == preview_scope::global_style) {
-        if (!apply_global_style_value(api, &config, keys[i], values[i]))
+        if (!apply_global_style_value(api, &config, key, value))
           return false;
         continue;
       }
       const auto& allowed = weasel::get_color_keys();
-      if (std::none_of(allowed.begin(), allowed.end(), [&](const char* key) {
-            return std::string_view(key) == keys[i];
+      if (std::ranges::none_of(allowed, [key](const char* allowed_key) {
+            return std::string_view(allowed_key) == key;
           }))
         return false;
       unsigned int parsed = 0;
-      if (!weasel::resolve_theme_color(values[i], format, &parsed, palette) ||
-          !api->config_set_string(&config, (prefix + keys[i]).c_str(),
-                                  values[i]))
+      if (!weasel::resolve_theme_color(value, format, &parsed, palette) ||
+          !api->config_set_string(&config, (prefix + key).c_str(), value))
         return false;
     }
 
@@ -218,12 +232,13 @@ class theme_preview {
       style.layout_type = weasel::UIStyle::LAYOUT_VERTICAL;
     if (style.layout_type == weasel::UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN)
       style.layout_type = weasel::UIStyle::LAYOUT_VERTICAL_TEXT;
-    for (size_t i = 0; i < resolved.size(); ++i) {
-      const auto* field = weasel::get_style_color_field(
-          std::as_const(style), weasel::get_color_keys()[i]);
+    for (auto&& [output, key] :
+         std::views::zip(resolved, weasel::get_color_keys())) {
+      const auto* field =
+          weasel::get_style_color_field(std::as_const(style), key);
       if (!field)
         return false;
-      resolved[i] = static_cast<std::uint32_t>(*field);
+      output = static_cast<std::uint32_t>(*field);
     }
     ui_.style() = std::move(style);
     if (!ui_.hwnd() && !ui_.Create(editor_, true))
@@ -235,6 +250,12 @@ class theme_preview {
   }
 
  private:
+  UINT_PTR subclass_id() const noexcept {
+    // Win32 subclass IDs and reference data carry pointer-sized integers.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    return reinterpret_cast<UINT_PTR>(this);
+  }
+
   void sync() {
     if (!editor_ || !ui_.hwnd())
       return;
@@ -253,6 +274,8 @@ class theme_preview {
                                    LPARAM lp,
                                    UINT_PTR id,
                                    DWORD_PTR ref) noexcept {
+    // The reference data is the same pointer passed to SetWindowSubclass.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
     auto* self = reinterpret_cast<theme_preview*>(ref);
     if (message == WM_NCDESTROY) {
       self->editor_ = nullptr;

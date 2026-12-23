@@ -26,10 +26,10 @@ pub fn style_fields() -> impl Iterator<Item = StyleField> {
             let definition = line.strip_prefix("STYLE_FIELD(\"")?.strip_suffix(')')?;
             let (key, kind) = definition.split_once("\", ")?;
             let kind = match kind {
-                "Boolean" => StyleKind::Boolean,
-                "Integer" => StyleKind::Integer,
-                "Text" => StyleKind::Text,
-                "LayoutType" => StyleKind::Choice(&[
+                "boolean" => StyleKind::Boolean,
+                "integer" => StyleKind::Integer,
+                "text" => StyleKind::Text,
+                "layout_type" => StyleKind::Choice(&[
                     "vertical",
                     "horizontal",
                     "vertical_text",
@@ -37,16 +37,16 @@ pub fn style_fields() -> impl Iterator<Item = StyleField> {
                     "horizontal+fullscreen",
                     "vertical_text+fullscreen",
                 ]),
-                "AlignType" => StyleKind::Choice(&["top", "center", "bottom"]),
-                "PreeditType" => StyleKind::Choice(&["composition", "preview", "preview_all"]),
-                "Antialias" => StyleKind::Choice(&[
+                "align_type" => StyleKind::Choice(&["top", "center", "bottom"]),
+                "preedit_type" => StyleKind::Choice(&["composition", "preview", "preview_all"]),
+                "antialias" => StyleKind::Choice(&[
                     "default",
                     "cleartype",
                     "grayscale",
                     "aliased",
                     "force_dword",
                 ]),
-                "HoverType" => StyleKind::Choice(&["none", "semi_hilite", "hilite"]),
+                "hover_type" => StyleKind::Choice(&["none", "semi_hilite", "hilite"]),
                 _ => return None,
             };
             Some(StyleField { key, kind })

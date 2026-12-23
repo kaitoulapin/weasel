@@ -110,6 +110,28 @@ TEST_F(ThemePreview, DraftPresetAndGlobalStyle) {
       GetClassInfoW(GetModuleHandleW(nullptr), L"WeaselPanel", &windowClass));
 }
 
+TEST_F(ThemePreview, PreservesStyleValidationBoundaries) {
+  const auto preview = create_preview();
+  ASSERT_TRUE(preview);
+  std::array<std::uint32_t, 22> colors{};
+  const auto update = [&](const char* key, const char* value) {
+    const std::array keys{key};
+    const std::array values{value};
+    return weasel_preview_update_style(preview.get(), kConfig, "light",
+                                       keys.data(), values.data(), keys.size(),
+                                       colors.data(), colors.size());
+  };
+  EXPECT_TRUE(update("style/layout/border", "+3"));
+  EXPECT_FALSE(update("style/layout/border", "+"));
+  EXPECT_FALSE(update("style/layout/border", "4097"));
+  EXPECT_FALSE(update("style/font_point", "257"));
+  EXPECT_TRUE(update("style/layout/type", "horizontal"));
+  EXPECT_FALSE(update("style/layout/type", "unknown"));
+  EXPECT_TRUE(update("style/label_format", "%s. %%"));
+  EXPECT_FALSE(update("style/label_format", "%"));
+  EXPECT_FALSE(update("style/label_format", "%s%s"));
+}
+
 TEST_F(ThemePreview, RejectsMalformedAbiInputsWithoutWritingOutput) {
   const auto preview = create_preview();
   ASSERT_TRUE(preview);

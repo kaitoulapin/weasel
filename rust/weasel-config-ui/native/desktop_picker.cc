@@ -46,17 +46,17 @@ class desktop_picker {
     }
 
     const auto instance = GetModuleHandleW(nullptr);
-    constexpr wchar_t window_class[] = L"WeaselDesktopColorPicker";
+    constexpr std::wstring_view window_class = L"WeaselDesktopColorPicker";
     WNDCLASSW wc{};
     wc.lpfnWndProc = window_proc;
     wc.hInstance = instance;
     wc.hCursor = LoadCursorW(nullptr, IDC_CROSS);
-    wc.lpszClassName = window_class;
+    wc.lpszClassName = window_class.data();
     if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
       return -1;
-    window_ = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, window_class,
-                              L"", WS_POPUP, x_, y_, width_, height_, nullptr,
-                              nullptr, instance, this);
+    window_ = CreateWindowExW(
+        WS_EX_TOPMOST | WS_EX_TOOLWINDOW, window_class.data(), L"", WS_POPUP,
+        x_, y_, width_, height_, nullptr, nullptr, instance, this);
     if (!window_)
       return -1;
     ShowWindow(window_, SW_SHOW);
@@ -75,7 +75,8 @@ class desktop_picker {
     }
     if (!picked_)
       return 0;
-    result = 0xff000000u | static_cast<std::uint32_t>(color_);
+    constexpr std::uint32_t opaque_alpha = 0xff000000u;
+    result = opaque_alpha | static_cast<std::uint32_t>(color_);
     return 1;
   }
 
@@ -91,6 +92,8 @@ class desktop_picker {
                                       UINT message,
                                       WPARAM wp,
                                       LPARAM lp) noexcept {
+    // Windows transports the creating object pointer via LPARAM and user data.
+    // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast)
     if (message == WM_NCCREATE) {
       const auto* create = reinterpret_cast<CREATESTRUCTW*>(lp);
       SetWindowLongPtrW(window, GWLP_USERDATA,
@@ -98,6 +101,7 @@ class desktop_picker {
     }
     auto* self = reinterpret_cast<desktop_picker*>(
         GetWindowLongPtrW(window, GWLP_USERDATA));
+    // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
     if (!self)
       return DefWindowProcW(window, message, wp, lp);
     switch (message) {
