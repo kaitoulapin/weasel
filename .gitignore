@@ -111,3 +111,7 @@ msbuild/
 /weasel.props
 /librime/
 /plum/
+
+# Agent Skills
+.agents
+skills-lock.json
