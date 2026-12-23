@@ -57,11 +57,7 @@ std::uint64_t Fingerprint(Layout& layout, int count) {
   add(layout.mark_gap);
   return hash;
 }
-}  // namespace
-
-bool test_layout_geometry() {
-  using namespace weasel;
-  auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
+bool RunGeometryFixture() {
   Context context;
   context.preedit.str = L"ni hao";
   context.preedit.attributes.emplace_back(1, 3, HIGHLIGHTED);
@@ -151,4 +147,31 @@ bool test_layout_geometry() {
     }
   }
   return true;
+}
+
+}  // namespace
+
+bool test_layout_geometry() {
+  using namespace weasel;
+  auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
+  bool ok = false;
+  {
+    // The layout fixture creates D2D/DirectWrite objects directly, bypassing
+    // UI::Destroy(true), which normally resets the shared graphics devices.
+    // Drain resources before CoUninitialize and before the DXGI module starts
+    // process-detach; on debug-layer machines live graphics objects may break.
+    auto cleanup = wil::scope_exit([] {
+      D2D::ReleaseDeferred();
+      DeviceResources::Get().Reset();
+    });
+    ok = RunGeometryFixture();
+  }
+  const auto& resources = DeviceResources::Get();
+  const bool released = !resources.direct3dDevice && !resources.dxgiDevice &&
+                        !resources.dxFactory && !resources.d2Factory &&
+                        !resources.d2Device && !resources.dcompDevice &&
+                        !resources.m_pWriteFactory && !resources.wicFactory;
+  if (!released)
+    std::cerr << "layout fixture retained shared graphics resources\n";
+  return ok && released;
 }
