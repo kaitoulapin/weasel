@@ -6,6 +6,8 @@ target("weasel-config-native")
             "$(projectdir)/rust/weasel-config/native/portable.cc")
   -- Rust's linker consumes ordinary COFF objects, not MSVC LTCG objects.
   set_policy("build.optimization.lto", false)
+  -- This static archive imports std without declaring a module interface.
+  set_policy("build.c++.modules", true)
 target_end()
 
 -- Cargo CLI with a private native archive for TSF registration.

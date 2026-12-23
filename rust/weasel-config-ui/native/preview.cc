@@ -2,18 +2,11 @@
 #include <preview.h>
 #include <WeaselStyleColor.h>
 #include <WeaselStyleKeys.h>
-#include <charconv>
 #include <commctrl.h>
 #include <rime_api.h>
-#include <algorithm>
-#include <memory>
-#include <string>
-#include <string_view>
-#include <span>
-#include <array>
-#include <optional>
-#include <utility>
 #include <wil/resource.h>
+
+import std;
 
 namespace {
 
@@ -158,7 +151,7 @@ class theme_preview {
               const char* preset,
               std::span<const char* const> keys,
               std::span<const char* const> values,
-              std::span<uint32_t> resolved,
+              std::span<std::uint32_t> resolved,
               preview_scope scope) {
     if (!editor_)
       return false;
@@ -228,7 +221,7 @@ class theme_preview {
                                                      weasel::GetColorKeys()[i]);
       if (!field)
         return false;
-      resolved[i] = static_cast<uint32_t>(*field);
+      resolved[i] = static_cast<std::uint32_t>(*field);
     }
     ui_.style() = std::move(style);
     if (!ui_.hwnd() && !ui_.Create(editor_, true))
@@ -292,7 +285,7 @@ int update_preview(void* handle,
                    const char* const* keys,
                    const char* const* values,
                    size_t count,
-                   uint32_t* resolved,
+                   std::uint32_t* resolved,
                    size_t capacity,
                    preview_scope scope) noexcept {
   if (!handle || !yaml || !preset || (!keys && count) || (!values && count) ||
@@ -329,7 +322,7 @@ extern "C" int weasel_preview_update(void* handle,
                                      const char* const* keys,
                                      const char* const* values,
                                      size_t count,
-                                     uint32_t* resolved,
+                                     std::uint32_t* resolved,
                                      size_t capacity) noexcept {
   return update_preview(handle, yaml, preset, keys, values, count, resolved,
                         capacity, preview_scope::preset);
@@ -341,7 +334,7 @@ extern "C" int weasel_preview_update_style(void* handle,
                                            const char* const* keys,
                                            const char* const* values,
                                            size_t count,
-                                           uint32_t* resolved,
+                                           std::uint32_t* resolved,
                                            size_t capacity) noexcept {
   return update_preview(handle, yaml, preset, keys, values, count, resolved,
                         capacity, preview_scope::global_style);

@@ -6,8 +6,8 @@
 #include <wil/com.h>
 #include <wil/resource.h>
 #include <wil/token_helpers.h>
-#include <filesystem>
-#include <string>
+
+import std;
 
 namespace {
 // Read the owner of the actual desktop shell, not an arbitrary explorer.exe

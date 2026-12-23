@@ -1,10 +1,9 @@
 #include <preview.h>
 #include <WeaselUI.h>
-#include <array>
-#include <cstdint>
-#include <memory>
 #include <gtest/gtest.h>
 #include <wil/resource.h>
+
+import std;
 
 namespace {
 constexpr char kConfig[] = R"(
@@ -62,7 +61,7 @@ TEST_F(ThemePreview, DraftPresetAndGlobalStyle) {
     SCOPED_TRACE(i);
     const auto preview = create_preview();
     ASSERT_TRUE(preview);
-    std::array<uint32_t, 22> colors{};
+    std::array<std::uint32_t, 22> colors{};
     ASSERT_NE(weasel_preview_update(preview.get(), kConfig, "light", nullptr,
                                     nullptr, 0, colors.data(), colors.size()),
               0);
@@ -114,7 +113,7 @@ TEST_F(ThemePreview, DraftPresetAndGlobalStyle) {
 TEST_F(ThemePreview, RejectsMalformedAbiInputsWithoutWritingOutput) {
   const auto preview = create_preview();
   ASSERT_TRUE(preview);
-  std::array<uint32_t, 22> colors{};
+  std::array<std::uint32_t, 22> colors{};
   colors.fill(0x12345678u);
   const auto expected = colors;
   constexpr std::array keys{"back_color"};
@@ -149,7 +148,7 @@ TEST_F(ThemePreview, RejectsMalformedAbiInputsWithoutWritingOutput) {
 TEST_F(ThemePreview, EditorCanBeDestroyedBeforePreview) {
   const auto preview = create_preview();
   ASSERT_TRUE(preview);
-  std::array<uint32_t, 22> colors{};
+  std::array<std::uint32_t, 22> colors{};
   ASSERT_TRUE(weasel_preview_update(preview.get(), kConfig, "light", nullptr,
                                     nullptr, 0, colors.data(), colors.size()));
   editor_.reset();

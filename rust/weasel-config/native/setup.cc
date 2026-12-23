@@ -4,19 +4,12 @@
 #include <shellapi.h>
 #include <objbase.h>
 #include <cstdio>
-#include <filesystem>
-#include <string>
-#include <string_view>
-#include <stdexcept>
-#include <vector>
-#include <array>
-#include <limits>
-#include <span>
-#include <cstddef>
 #include <wil/com.h>
 #include <wil/resource.h>
 
 #include <WeaselConstants.h>
+
+import std;
 
 namespace {
 namespace fs = std::filesystem;
@@ -35,7 +28,7 @@ constexpr GUID profile_id = {0x3d02cab6,
 using weasel::setup::profile_name;
 
 int error(const wchar_t* operation, DWORD code) {
-  fwprintf(stderr, L"%ls failed (Windows error %lu)\n", operation, code);
+  std::fwprintf(stderr, L"%ls failed (Windows error %lu)\n", operation, code);
   return 1;
 }
 
@@ -365,7 +358,7 @@ extern "C" int weasel_setup_register(unsigned short language,
     return installing ? install(language)
                       : uninstall(language, clean_legacy != 0);
   } catch (const std::exception& exception) {
-    fprintf(stderr, "Native TSF setup: %s\n", exception.what());
+    std::fprintf(stderr, "Native TSF setup: %s\n", exception.what());
     return 1;
   } catch (...) {
     return 1;

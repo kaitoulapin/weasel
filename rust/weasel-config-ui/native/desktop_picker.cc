@@ -1,6 +1,7 @@
 #include <preview.h>
-#include <cstdint>
 #include <wil/resource.h>
+
+import std;
 
 namespace {
 
@@ -15,7 +16,7 @@ class desktop_picker {
   desktop_picker& operator=(desktop_picker&&) = delete;
   ~desktop_picker() { close(); }
 
-  int run(uint32_t& result) {
+  int run(std::uint32_t& result) {
     dpi_.reset(SetThreadDpiAwarenessContext(
         DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2));
     if (!dpi_)
@@ -74,7 +75,7 @@ class desktop_picker {
     }
     if (!picked_)
       return 0;
-    result = 0xff000000u | static_cast<uint32_t>(color_);
+    result = 0xff000000u | static_cast<std::uint32_t>(color_);
     return 1;
   }
 
@@ -175,7 +176,7 @@ class desktop_picker {
 
 }  // namespace
 
-extern "C" int weasel_preview_pick_color(uint32_t* result) noexcept {
+extern "C" int weasel_preview_pick_color(std::uint32_t* result) noexcept {
   if (!result)
     return -1;
   try {
