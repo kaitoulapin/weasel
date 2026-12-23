@@ -100,7 +100,6 @@ fn operates_on_typed_configuration_in_an_isolated_profile() {
     let suffix = format!("{}-{:?}", std::process::id(), std::thread::current().id());
     let mutex: Vec<u16> = format!("WeaselConfigTest-{suffix}")
         .encode_utf16()
-        .chain([0])
         .collect();
     let pipe: Vec<u16> = format!(r"\\.\pipe\WeaselConfigTest-{suffix}")
         .encode_utf16()

@@ -31,57 +31,58 @@ impl Drop for Sta {
     }
 }
 
-/// A newly created named Windows mutex; closing the last handle removes it.
+/// A named-object presence guard, not a thread-owned mutex lock.
+/// Configuration and server startup use object existence as their protocol;
+/// never acquire thread ownership, so there is no unbalanced ReleaseMutex.
 pub struct NamedMutex {
     _handle: OwnedHandle,
 }
 
+fn terminated_name(name: &[u16]) -> io::Result<Vec<u16>> {
+    if name.is_empty() || name.contains(&0) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "mutex name must be nonempty and contain no NUL",
+        ));
+    }
+    Ok(name.iter().copied().chain([0]).collect())
+}
+
 impl NamedMutex {
-    /// Observe object presence without prolonging its lifetime.
-    pub fn present(name: &[u16]) -> bool {
-        if name.is_empty() || name.contains(&0) {
-            return true;
-        }
-        let terminated = name.iter().copied().chain([0]).collect::<Vec<_>>();
-        // SAFETY: terminated name and a presence-only handle request.
+    /// Observe presence without prolonging the lifetime of the named object.
+    pub fn exists(name: &[u16]) -> io::Result<bool> {
+        let terminated = terminated_name(name)?;
+        // SAFETY: the name is terminated and only presence is queried.
         let raw = unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, 0, terminated.as_ptr()) };
         if raw.is_null() {
-            // Access errors cannot establish absence.
-            return unsafe { GetLastError() } != ERROR_FILE_NOT_FOUND;
+            // An access error is not proof that an instance has exited.
+            let error = io::Error::last_os_error();
+            return if error.raw_os_error() == Some(ERROR_FILE_NOT_FOUND as i32) {
+                Ok(false)
+            } else {
+                Err(error)
+            };
         }
-        // SAFETY: OpenMutexW returned a new owned handle.
+        // SAFETY: this new handle is returned owned and must be closed immediately.
         drop(unsafe { OwnedHandle::from_raw_handle(raw) });
-        true
+        Ok(true)
     }
 
-    pub fn acquire_terminated(name: &[u16], initially_owned: bool) -> io::Result<Option<Self>> {
-        // A slice owns its validity for this call. Require exactly one final
-        // terminator so no caller is responsible for raw pointer provenance.
-        let Some((0, prefix)) = name.split_last().map(|(last, prefix)| (*last, prefix)) else {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "mutex name must be NUL-terminated",
-            ));
-        };
-        if prefix.is_empty() || prefix.contains(&0) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "mutex name must be nonempty and contain no interior NUL",
-            ));
-        }
-        // SAFETY: name is verified terminated; the live slice covers the
-        // entire name. Null security attributes preserve native defaults.
-        let handle = unsafe { CreateMutexW(null(), initially_owned.into(), name.as_ptr()) };
-        // SAFETY: GetLastError immediately follows CreateMutexW; any later
-        // OS call (including cleanup) might otherwise change its result.
+    /// Atomically create a named object or report an existing owner.
+    /// The input is un-terminated UTF-16, as with the pipe APIs.
+    pub fn try_create(name: &[u16]) -> io::Result<Option<Self>> {
+        let terminated = terminated_name(name)?;
+        // SAFETY: name is terminated; default security with no thread ownership.
+        let handle = unsafe { CreateMutexW(null(), 0, terminated.as_ptr()) };
+        // SAFETY: inspect status immediately, before any other native call.
         let status = unsafe { GetLastError() };
         if handle.is_null() {
             return Err(io::Error::from_raw_os_error(status as i32));
         }
-        // SAFETY: CreateMutexW returned a new handle owned by this process.
+        // SAFETY: successful CreateMutexW returns an owned handle.
         let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
         if status == ERROR_ALREADY_EXISTS {
-            // Close our duplicate handle without acquiring the mutex.
+            // The duplicate is dropped; never keep another instance alive.
             return Ok(None);
         }
         Ok(Some(Self { _handle: handle }))
@@ -115,12 +116,9 @@ mod tests {
 
     #[test]
     fn invalid_mutex_names_are_rejected_before_entering_win32() {
-        for name in [&[][..], &[0], &[1], &[1, 0, 2, 0]] {
+        for name in [&[][..], &[0], &[1, 0], &[1, 0, 2, 0]] {
             assert_eq!(
-                NamedMutex::acquire_terminated(name, true)
-                    .err()
-                    .unwrap()
-                    .kind(),
+                NamedMutex::try_create(name).err().unwrap().kind(),
                 io::ErrorKind::InvalidInput
             );
         }
@@ -134,12 +132,50 @@ mod tests {
             std::thread::current().id()
         )
         .encode_utf16()
-        .chain([0])
         .collect();
-        let acquire = || NamedMutex::acquire_terminated(&name, true).unwrap();
+        let acquire = || NamedMutex::try_create(&name).unwrap();
         let first = acquire().unwrap();
         assert!(acquire().is_none());
+        assert!(NamedMutex::exists(&name).unwrap());
         drop(first);
+        assert!(!NamedMutex::exists(&name).unwrap());
         assert!(acquire().is_some());
+    }
+    #[test]
+    fn presence_guard_does_not_acquire_thread_ownership() {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+        use windows_sys::Win32::System::Threading::{
+            MUTEX_MODIFY_STATE, ReleaseMutex, WaitForSingleObject,
+        };
+        let name: Vec<u16> = format!("Local\\WeaselPresenceTest-{}", std::process::id())
+            .encode_utf16()
+            .collect();
+        let first = NamedMutex::try_create(&name).unwrap().unwrap();
+        let terminated = terminated_name(&name).unwrap();
+        std::thread::spawn(move || {
+            // SAFETY: this is the isolated named fixture; query and acquire only here.
+            let raw = unsafe {
+                OpenMutexW(
+                    SYNCHRONIZATION_SYNCHRONIZE | MUTEX_MODIFY_STATE,
+                    0,
+                    terminated.as_ptr(),
+                )
+            };
+            assert!(!raw.is_null());
+            // SAFETY: OpenMutexW returned a new owned handle.
+            let handle = unsafe { OwnedHandle::from_raw_handle(raw) };
+            assert_eq!(
+                unsafe { WaitForSingleObject(handle.as_raw_handle(), 0) },
+                WAIT_OBJECT_0
+            );
+            // SAFETY: this same thread acquired the mutex above.
+            assert_ne!(unsafe { ReleaseMutex(handle.as_raw_handle()) }, 0);
+        })
+        .join()
+        .unwrap();
+        assert!(NamedMutex::exists(&name).unwrap());
+        drop(first);
+        assert!(!NamedMutex::exists(&name).unwrap());
     }
 }

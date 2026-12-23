@@ -66,7 +66,7 @@ fn flush(pipe: &File) {
 #[test]
 fn workspace_guard_releases_mutex_before_resuming_server() {
     let name = name();
-    let lock = name.iter().skip(9).copied().chain([0]).collect::<Vec<_>>();
+    let lock = name.iter().skip(9).copied().collect::<Vec<_>>();
     let mut fixture = server(&name);
     let worker_lock = lock.clone();
     let worker = thread::spawn(move || {

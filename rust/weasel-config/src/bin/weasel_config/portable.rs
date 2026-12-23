@@ -15,15 +15,12 @@ use weasel_config::{
 };
 use weasel_platform::{
     registry::{RegistryView, registered_root},
-    setup, system,
+    setup::{self, DesktopState, Privilege},
+    system,
 };
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
-use super::{
-    Result,
-    profile::ProfileLanguage,
-    setup::{SetupCommand, is_admin},
-};
+use super::{Result, profile::ProfileLanguage, setup::SetupCommand};
 
 fn same_directory(left: &Path, right: &Path) -> bool {
     // Canonicalize the existing directories so aliases and trailing
@@ -74,18 +71,20 @@ enum ServerToken {
     Desktop,
 }
 
-fn select_server_token(admin: i32, desktop: i32) -> Result<ServerToken> {
+fn select_server_token(admin: Privilege, desktop: DesktopState) -> Result<ServerToken> {
+    use DesktopState::*;
+    use Privilege::*;
     match (admin, desktop) {
-        (_, -2) => Err("run the portable script as the signed-in desktop user, not a different administrator account".into()),
-        (0, 0 | 1 | -3) | (1, 1) => Ok(ServerToken::Current),
-        (1, 0) => Ok(ServerToken::Desktop),
-        (1, -3) => Err("cannot verify the desktop user of this elevated process".into()),
+        (_, DifferentUser) => Err("run the portable script as the signed-in desktop user, not a different administrator account".into()),
+        (Standard, Ordinary | Elevated | NoShell) | (Administrator, Elevated) => Ok(ServerToken::Current),
+        (Administrator, Ordinary) => Ok(ServerToken::Desktop),
+        (Administrator, NoShell) => Err("cannot verify the desktop user of this elevated process".into()),
         _ => Err("could not determine the current desktop user's token".into()),
     }
 }
 
 fn desktop_user_token() -> Result<ServerToken> {
-    select_server_token(is_admin(), setup::desktop_state())
+    select_server_token(setup::privilege(), setup::desktop_state())
 }
 
 // The UAC child must also be checked; a credential prompt can start it as a
@@ -155,14 +154,8 @@ fn server(root: &Path) -> Command {
 
 fn start_server(root: &Path, token: ServerToken) -> Result<()> {
     if token == ServerToken::Desktop {
-        let hr = setup::start_desktop_server(root);
-        if hr < 0 {
-            return Err(format!(
-                "desktop-user WeaselServer launch failed (HRESULT 0x{:08X})",
-                hr.cast_unsigned()
-            )
-            .into());
-        }
+        setup::start_desktop_server(root)
+            .map_err(|error| format!("desktop-user WeaselServer launch failed ({error})"))?;
     } else {
         server(root).spawn()?;
     }
@@ -249,16 +242,25 @@ mod tests {
 
     #[test]
     fn portable_server_token_preserves_the_desktop_identity() {
+        use DesktopState::*;
+        use Privilege::*;
         for (admin, desktop, expected) in [
-            (0, 0, ServerToken::Current), // normal UAC
-            (1, 0, ServerToken::Desktop), // same account, manually elevated
-            (1, 1, ServerToken::Current), // UAC disabled or elevated desktop
-            (0, 1, ServerToken::Current),
-            (0, -3, ServerToken::Current), // no shell, ordinary process
+            (Standard, Ordinary, ServerToken::Current),
+            (Administrator, Ordinary, ServerToken::Desktop),
+            (Administrator, Elevated, ServerToken::Current),
+            (Standard, Elevated, ServerToken::Current),
+            (Standard, NoShell, ServerToken::Current),
         ] {
             assert_eq!(select_server_token(admin, desktop).unwrap(), expected);
         }
-        for (admin, desktop) in [(0, -2), (1, -2), (1, -3), (1, -1), (0, -1), (-1, 0)] {
+        for (admin, desktop) in [
+            (Standard, DifferentUser),
+            (Administrator, DifferentUser),
+            (Administrator, NoShell),
+            (Administrator, QueryFailed),
+            (Standard, QueryFailed),
+            (Unknown, Ordinary),
+        ] {
             assert!(select_server_token(admin, desktop).is_err());
         }
     }

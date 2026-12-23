@@ -17,7 +17,7 @@ pub struct Maintenance {
 
 impl Maintenance {
     pub fn acquire(name: Vec<u16>) -> io::Result<Option<Self>> {
-        let mutex: Vec<u16> = LOCK.encode_utf16().chain([0]).collect();
+        let mutex: Vec<u16> = LOCK.encode_utf16().collect();
         Self::acquire_with_mutex(name, &mutex)
     }
 

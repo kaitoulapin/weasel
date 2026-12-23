@@ -29,7 +29,7 @@ pub(super) enum SetupCommand {
     PortableStop,
 }
 
-pub(super) use ffi::is_admin;
+use ffi::{Privilege, Registration};
 use weasel_platform::setup as ffi;
 
 impl ProfileLanguage {
@@ -102,13 +102,11 @@ impl SetupCommand {
         if let Self::Install { language } = self {
             language_profile::validate_setup_profile((*language).into())?;
         }
-        match is_admin() {
-            1 => {}
-            0 if !elevated => {
-                let code = ffi::elevate(&self.elevated_arguments(portable_context));
-                if code != 0 {
-                    return Err(format!("elevated text service setup failed ({code})").into());
-                }
+        match ffi::privilege() {
+            Privilege::Administrator => {}
+            Privilege::Standard if !elevated => {
+                ffi::elevate(&self.elevated_arguments(portable_context))
+                    .map_err(|code| format!("elevated text service setup failed ({code})"))?;
                 if let Self::Install { language } = self {
                     language_profile::ensure_setup_profile((*language).into())?;
                 }
@@ -117,22 +115,27 @@ impl SetupCommand {
             _ => return Err("administrator permission is required for text service setup".into()),
         }
 
-        let code = match self {
+        let result = match self {
             Self::Install { language } => {
-                let code = ffi::register(language.langid(), true, false);
-                if code == 0 {
+                let result = ffi::register(language.langid(), Registration::Install);
+                if result.is_ok() {
                     language_profile::execute_setup((*language).into(), false)?;
                     language_profile::ensure_setup_profile((*language).into())?;
                 }
-                code
+                result
             }
             Self::Uninstall => {
                 let language = ProfileLanguage::from_langid(ffi::saved_language());
                 let cleanup = language_profile::execute_setup(language.into(), true);
                 // Do not delete legacy IMM files unless profile cleanup succeeded.
-                let code = ffi::register(language.langid(), false, cleanup.is_ok());
+                let result = ffi::register(
+                    language.langid(),
+                    Registration::Uninstall {
+                        clean_legacy: cleanup.is_ok(),
+                    },
+                );
                 cleanup?;
-                code
+                result
             }
             Self::PortableInstall { .. }
             | Self::PortableUninstall
@@ -141,9 +144,7 @@ impl SetupCommand {
                 unreachable!("portable commands are dispatched above")
             }
         };
-        if code != 0 {
-            return Err(format!("native text service setup failed ({code})").into());
-        }
+        result.map_err(|code| format!("native text service setup failed ({code})"))?;
         Ok(0)
     }
 }

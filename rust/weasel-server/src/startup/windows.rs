@@ -61,12 +61,11 @@ impl InstanceGuard {
     }
 
     fn present(name: &[u16]) -> bool {
-        NamedMutex::present(name)
+        NamedMutex::exists(name).unwrap_or(true)
     }
 
     fn acquire(name: &[u16]) -> io::Result<Self> {
-        let terminated = name.iter().copied().chain([0]).collect::<Vec<_>>();
-        NamedMutex::acquire_terminated(&terminated, false)?
+        NamedMutex::try_create(name)?
             .map(|guard| Self { _guard: guard })
             .ok_or_else(|| io::Error::from_raw_os_error(ERROR_ALREADY_EXISTS as i32))
     }
