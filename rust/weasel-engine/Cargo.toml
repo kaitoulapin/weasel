@@ -7,6 +7,9 @@ publish = false
 [lib]
 crate-type = ["staticlib", "rlib"]
 
+[features]
+native-test-api = []
+
 [dependencies]
 rime-api = { version = "=0.16.0", package = "rime-api-xbuild" }
 weasel-core = { path = "../weasel-core", features = ["native-localization"] }

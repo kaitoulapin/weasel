@@ -223,8 +223,8 @@ style:
 
   effect_context context{view.engine, view.registry, {}};
   weasel_server_callbacks callbacks{};
-  // Every legacy engine-operation callback is null: any accidental round
-  // trip through the native handler would disconnect the pipe.
+  // Native request fallback is null: any accidental engine round trip
+  // through the native handler would disconnect the pipe.
   callbacks.ui = {
       .session_effects = record_effect,
       .hide_candidates = record_native<hide_name>,

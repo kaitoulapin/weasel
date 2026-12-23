@@ -40,10 +40,17 @@ struct WeaselDispatchResult {
 };
 
 extern "C" {
+int weasel_engine_set_ascii_mode(const WeaselEngine*,
+                                 WeaselSessionRegistry*,
+                                 uint32_t id,
+                                 int enabled,
+                                 uint32_t* target);
+#if defined(WEASEL_ENGINE_TEST_API)
 int weasel_dispatch(const WeaselEngine*,
                     WeaselSessionRegistry*,
                     const WeaselDispatchRequest*,
                     WeaselDispatchResult*);
 int weasel_client_app_span(const wchar_t*, size_t, size_t*, size_t*);
+#endif
 int weasel_tray_refresh_delayed(const WeaselEngine*, RimeSessionId);
 }

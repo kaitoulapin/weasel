@@ -70,6 +70,7 @@ impl Presentation {
         registry.set_synced(id, false);
     }
 
+    #[cfg(feature = "native-test-api")]
     pub(crate) fn notification_time(&self) -> i32 {
         self.notification_time
     }

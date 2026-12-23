@@ -182,6 +182,15 @@ TEST_F(EngineFixture, DispatchPreservesEffectsAndRealInput) {
       {.command = Cmd::SetOption, .id = 0, .value = true, .name = "ascii_mode"},
       refresh, false, new_id);
   EXPECT_TRUE(weasel_engine_option(engine.get(), b, "ascii_mode"));
+  std::uint32_t target{};
+  ASSERT_TRUE(
+      weasel_engine_set_ascii_mode(engine.get(), now.get(), 0, false, &target));
+  EXPECT_EQ(target, new_id);
+  EXPECT_FALSE(weasel_engine_option(engine.get(), b, "ascii_mode"));
+  ASSERT_TRUE(weasel_engine_set_ascii_mode(engine.get(), now.get(), new_id,
+                                           true, &target));
+  EXPECT_EQ(target, new_id);
+  EXPECT_TRUE(weasel_engine_option(engine.get(), b, "ascii_mode"));
   weasel_sessions_set_synced(now.get(), new_id, true);
   EXPECT_TRUE(engine::SessionStyle(
       presentation.get(), now.get(), engine.get(), new_id, true,

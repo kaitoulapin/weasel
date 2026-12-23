@@ -1,10 +1,13 @@
-//! Synchronous C ABI for the native window adapter's independent session registry.
+//! Native UI registry lookups and independent parity-test operations.
 use crate::registry::{IpcId, SessionRegistry};
 use rime_api::SessionId;
+#[cfg(feature = "native-test-api")]
 use std::ffi::{CStr, c_char, c_int};
 
+#[cfg(feature = "native-test-api")]
 use super::NativeEngine;
 
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub extern "C" fn weasel_sessions_new(pid: u32) -> *mut SessionRegistry {
     Box::into_raw(Box::new(SessionRegistry::new(pid)))
@@ -12,6 +15,7 @@ pub extern "C" fn weasel_sessions_new(pid: u32) -> *mut SessionRegistry {
 
 /// # Safety
 /// Non-null registry must be a live, uniquely owned pointer from weasel_sessions_new.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_sessions_free(registry: *mut SessionRegistry) {
     if !registry.is_null() {
@@ -23,6 +27,7 @@ pub unsafe extern "C" fn weasel_sessions_free(registry: *mut SessionRegistry) {
 /// # Safety
 /// The registry must be live and uniquely accessible.
 /// The engine must also be live and must not alias the registry.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_sessions_create(
     registry: *mut SessionRegistry,
@@ -56,6 +61,7 @@ pub unsafe extern "C" fn weasel_sessions_lookup(
 /// # Safety
 /// The registry must be live and uniquely accessible.
 /// The engine must also be live and must not alias the registry.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_sessions_remove(
     registry: *mut SessionRegistry,
@@ -75,6 +81,7 @@ pub unsafe extern "C" fn weasel_sessions_remove(
 
 /// # Safety
 /// The registry must be live and uniquely accessible.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_sessions_clear(
     registry: *mut SessionRegistry,
@@ -104,6 +111,7 @@ pub unsafe extern "C" fn weasel_sessions_active(registry: *const SessionRegistry
 
 /// # Safety
 /// The registry must be live and uniquely accessible.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_sessions_set_active(registry: *mut SessionRegistry, id: IpcId) {
     // SAFETY: native dispatch serializes access to this independent owner.
@@ -115,6 +123,7 @@ pub unsafe extern "C" fn weasel_sessions_set_active(registry: *mut SessionRegist
 
 /// # Safety
 /// The registry must be live and uniquely accessible.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_sessions_set_global_ascii(
     registry: *mut SessionRegistry,
@@ -129,6 +138,7 @@ pub unsafe extern "C" fn weasel_sessions_set_global_ascii(
 
 /// # Safety
 /// The registry must be live and uniquely accessible.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_sessions_record_ascii(
     registry: *mut SessionRegistry,
@@ -145,6 +155,7 @@ pub unsafe extern "C" fn weasel_sessions_record_ascii(
 /// # Safety
 /// The registry must be live and uniquely accessible.
 /// The engine must also be live and must not alias the registry.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_sessions_observe_ascii(
     registry: *mut SessionRegistry,
@@ -167,6 +178,7 @@ pub unsafe extern "C" fn weasel_sessions_observe_ascii(
 /// The registry must be live and borrowed for the duration of this call.
 /// The engine must also be live and must not alias the registry.
 /// A non-null name must be a live NUL-terminated string.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_sessions_set_option(
     registry: *const SessionRegistry,
@@ -191,6 +203,7 @@ pub unsafe extern "C" fn weasel_sessions_set_option(
 
 /// # Safety
 /// The registry must be live and borrowed for the duration of this call.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_sessions_synced(
     registry: *const SessionRegistry,
@@ -205,6 +218,7 @@ pub unsafe extern "C" fn weasel_sessions_synced(
 
 /// # Safety
 /// The registry must be live and uniquely accessible.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_sessions_set_synced(
     registry: *mut SessionRegistry,

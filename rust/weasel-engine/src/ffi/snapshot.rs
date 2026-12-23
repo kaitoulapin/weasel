@@ -1,19 +1,27 @@
 //! Synchronous borrowed views across the C ABI. Rust releases each native
 //! allocation after the visitor returns; no snapshot or string escapes.
-use std::ffi::{c_char, c_int, c_void};
+#[cfg(feature = "native-test-api")]
+use std::ffi::c_void;
+use std::ffi::{c_char, c_int};
 use std::ptr;
 
+#[cfg(feature = "native-test-api")]
 use rime_api::SessionId;
 
-use rime_api::{Context, SnapshotText};
+#[cfg(feature = "native-test-api")]
+use rime_api::Context;
+use rime_api::SnapshotText;
 
+#[cfg(feature = "native-test-api")]
 use super::NativeEngine;
+#[cfg(feature = "native-test-api")]
 type Visitor<T> = unsafe extern "C" fn(*mut c_void, *const T);
 
 fn c_str(value: Option<SnapshotText<'_>>) -> *const c_char {
     value.map_or(ptr::null(), SnapshotText::as_ptr)
 }
 
+#[cfg(feature = "native-test-api")]
 #[repr(C)]
 pub struct CommitView {
     text: *const c_char,
@@ -43,6 +51,7 @@ pub(super) fn status_view(status: &rime_api::Status<'_>) -> StatusView {
         ascii_punct: status.is_ascii_punct.into(),
     }
 }
+#[cfg(feature = "native-test-api")]
 #[repr(C)]
 pub struct ContextView {
     preedit: *const c_char,
@@ -57,6 +66,7 @@ pub struct ContextView {
     is_last_page: c_int,
     snapshot: *const c_void,
 }
+#[cfg(feature = "native-test-api")]
 #[repr(C)]
 pub struct CandidateView {
     text: *const c_char,
@@ -68,6 +78,7 @@ pub struct CandidateView {
 /// # Safety
 /// Engine and visitor must be valid for the synchronous call. The visitor
 /// must not retain any pointer, finalize the runtime, or unwind across the FFI boundary.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_visit_commit(
     engine: *const NativeEngine,
@@ -93,6 +104,7 @@ pub unsafe extern "C" fn weasel_engine_visit_commit(
 /// # Safety
 /// Engine and visitor must be valid for the synchronous call. The visitor
 /// must not retain any pointer, finalize the runtime, or unwind across the FFI boundary.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_visit_status(
     engine: *const NativeEngine,
@@ -116,6 +128,7 @@ pub unsafe extern "C" fn weasel_engine_visit_status(
 /// # Safety
 /// Engine and visitor must be valid for the synchronous call. The visitor
 /// must not retain any pointer, finalize the runtime, or unwind across the FFI boundary.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_visit_context(
     engine: *const NativeEngine,
@@ -154,6 +167,7 @@ pub unsafe extern "C" fn weasel_engine_visit_context(
 /// View must be the live view supplied to the context visitor, and output
 /// must point to writable CandidateView storage. Result pointers are valid
 /// only until that visitor returns.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_candidate_at(
     view: *const ContextView,

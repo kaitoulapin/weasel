@@ -17,3 +17,4 @@ windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Secu
 [features]
 native-host = ["weasel-ipc/native-server", "weasel-ipc/native-client", "dep:windows-sys"]
 native-engine = ["native-host", "dep:weasel-engine"]
+native-test-api = ["native-engine", "weasel-engine/native-test-api"]

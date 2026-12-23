@@ -1,4 +1,4 @@
-//! The temporary native presentation/handler boundary. Rust owns the
+//! Native presentation boundary. Rust owns the
 //! dispatch gate, protocol interpretation, acknowledgement and shutdown.
 //! C++ callbacks only perform native/engine effects and append reply text.
 
@@ -15,7 +15,9 @@ use weasel_ipc::{
     server::{self, Cancellation, ReplyWriter},
 };
 
-use crate::dispatch::{Dispatcher, InputPosition, Invocation, Operation};
+#[cfg(feature = "native-engine")]
+use crate::dispatch::Operation;
+use crate::dispatch::{Dispatcher, InputPosition, Invocation};
 
 #[repr(C)]
 struct NativeRequest {
@@ -137,21 +139,7 @@ impl ServerOptions {
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct Callbacks {
-    find_session: Option<NativeCall>,
-    start_session: Option<NativeCall>,
-    end_session: Option<NativeCall>,
-    process_key: Option<NativeCall>,
-    focus_in: Option<NativeCall>,
-    focus_out: Option<NativeCall>,
-    input_position: Option<NativeCall>,
-    start_maintenance: Option<NativeCall>,
-    end_maintenance: Option<NativeCall>,
-    commit_composition: Option<NativeCall>,
-    clear_composition: Option<NativeCall>,
-    select_candidate: Option<NativeCall>,
-    highlight_candidate: Option<NativeCall>,
-    change_page: Option<NativeCall>,
-    tray_command: Option<NativeCall>,
+    request: Option<NativeCall>,
     shutdown: Option<NativeEffect>,
     listener_failed: Option<NativeFailure>,
     ui: NativeUi,
@@ -184,37 +172,13 @@ impl NativeHost {
         if let Some(result) = self.dispatch_engine(invocation, body, reply) {
             return result;
         }
-        // Only the separate native-host test adapter can dispatch legacy
-        // requests. A production server may delegate non-engine tray actions,
-        // but never fall back to the old virtual engine interface.
+        // Production only delegates non-engine tray actions. The independent
+        // native-host test build uses a single mock callback for all commands.
         #[cfg(feature = "native-engine")]
-        let call = match invocation.operation {
-            Operation::TrayCommand => self.callbacks.tray_command,
-            _ => None,
-        };
-        #[cfg(not(feature = "native-engine"))]
-        let call = {
-            use Operation::*;
-            let callbacks = &self.callbacks;
-            match invocation.operation {
-                FindSession => callbacks.find_session,
-                StartSession => callbacks.start_session,
-                EndSession => callbacks.end_session,
-                ProcessKey => callbacks.process_key,
-                FocusIn => callbacks.focus_in,
-                FocusOut => callbacks.focus_out,
-                InputPosition => callbacks.input_position,
-                StartMaintenance => callbacks.start_maintenance,
-                EndMaintenance => callbacks.end_maintenance,
-                CommitComposition => callbacks.commit_composition,
-                ClearComposition => callbacks.clear_composition,
-                SelectCandidate => callbacks.select_candidate,
-                HighlightCandidate => callbacks.highlight_candidate,
-                ChangePage => callbacks.change_page,
-                TrayCommand => callbacks.tray_command,
-            }
-        };
-        let call = call.ok_or(io::ErrorKind::InvalidInput)?;
+        if invocation.operation != Operation::TrayCommand {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let call = self.callbacks.request.ok_or(io::ErrorKind::InvalidInput)?;
         let request = NativeRequest::new(invocation, body, reply);
         let mut value = 0;
         // SAFETY: scoped borrowed body/reply and writable return storage;

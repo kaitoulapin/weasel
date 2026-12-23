@@ -1,9 +1,15 @@
-//! Narrow C ABI used by the existing Windows request handler.
-use std::ffi::{CStr, c_char, c_int, c_void};
+//! Native UI option read and independent parity-test engine operations.
+#[cfg(feature = "native-test-api")]
+use std::ffi::c_void;
+use std::ffi::{CStr, c_char, c_int};
+#[cfg(feature = "native-test-api")]
 use std::ptr;
 
-use rime_api::{RuntimeRef, SessionId};
+#[cfg(feature = "native-test-api")]
+use rime_api::RuntimeRef;
+use rime_api::SessionId;
 
+#[cfg(feature = "native-test-api")]
 use crate::{KeyEvent, SessionEngine};
 
 use super::NativeEngine;
@@ -12,6 +18,7 @@ use super::NativeEngine;
 /// This borrowed constructor is used for native parity tests.
 /// The table must be valid for the opaque handle's lifetime and contain
 /// at least the version word. The host owns the loaded librime DLL.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_new(api: *const c_void) -> *mut NativeEngine {
     // SAFETY: the native test host retains the table and serializes access.
@@ -25,6 +32,7 @@ pub unsafe extern "C" fn weasel_engine_new(api: *const c_void) -> *mut NativeEng
 /// # Safety
 /// A non-null handle must come from weasel_engine_new or weasel_engine_prepare
 /// and be freed only once.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_free(engine: *mut NativeEngine) {
     if !engine.is_null() {
@@ -33,10 +41,11 @@ pub unsafe extern "C" fn weasel_engine_free(engine: *mut NativeEngine) {
     }
 }
 
-// Each call borrows the same engine handle synchronously. The production
-// handle owns the runtime; C++ continues to serialize incoming requests.
+// Each call borrows the engine synchronously. Production requests are
+// serialized and dispatched by Rust; independent owners are test-only.
 /// # Safety
 /// Non-null handle and any string argument must be valid for the call.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_create(engine: *const NativeEngine) -> SessionId {
     // SAFETY: the native owner retains the handle through this call.
@@ -48,6 +57,7 @@ pub unsafe extern "C" fn weasel_engine_create(engine: *const NativeEngine) -> Se
 
 /// # Safety
 /// Non-null handle and any string argument must be valid for the call.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_find(engine: *const NativeEngine, id: SessionId) -> c_int {
     // SAFETY: the native owner retains the handle through this call.
@@ -59,6 +69,7 @@ pub unsafe extern "C" fn weasel_engine_find(engine: *const NativeEngine, id: Ses
 
 /// # Safety
 /// Engine must be live and schema must be a NUL-terminated string.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_select_schema(
     engine: *const NativeEngine,
@@ -78,6 +89,7 @@ pub unsafe extern "C" fn weasel_engine_select_schema(
 
 /// # Safety
 /// Non-null handle and any string argument must be valid for the call.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_destroy(
     engine: *const NativeEngine,
@@ -92,6 +104,7 @@ pub unsafe extern "C" fn weasel_engine_destroy(
 
 /// # Safety
 /// Non-null handle and any string argument must be valid for the call.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_commit(engine: *const NativeEngine, id: SessionId) -> c_int {
     // SAFETY: the native owner retains the handle through this call.
@@ -103,6 +116,7 @@ pub unsafe extern "C" fn weasel_engine_commit(engine: *const NativeEngine, id: S
 
 /// # Safety
 /// Non-null handle and any string argument must be valid for the call.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_clear(engine: *const NativeEngine, id: SessionId) {
     // SAFETY: the native owner retains the handle through this call.
@@ -114,6 +128,7 @@ pub unsafe extern "C" fn weasel_engine_clear(engine: *const NativeEngine, id: Se
 
 /// # Safety
 /// Non-null handle and any string argument must be valid for the call.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_select(
     engine: *const NativeEngine,
@@ -129,6 +144,7 @@ pub unsafe extern "C" fn weasel_engine_select(
 
 /// # Safety
 /// Non-null handle and any string argument must be valid for the call.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_highlight(
     engine: *const NativeEngine,
@@ -144,6 +160,7 @@ pub unsafe extern "C" fn weasel_engine_highlight(
 
 /// # Safety
 /// Non-null handle and any string argument must be valid for the call.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_change_page(
     engine: *const NativeEngine,
@@ -179,6 +196,7 @@ pub unsafe extern "C" fn weasel_engine_option(
 
 /// # Safety
 /// Non-null handle and any string argument must be valid for the call.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_set_option(
     engine: *const NativeEngine,
@@ -200,16 +218,7 @@ pub unsafe extern "C" fn weasel_engine_set_option(
 
 /// # Safety
 /// Non-null handle must remain valid for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn weasel_engine_cleanup_stale_sessions(engine: *const NativeEngine) {
-    // SAFETY: the native owner retains the handle through this call.
-    if let Some(engine) = unsafe { engine.as_ref() } {
-        engine.cleanup_stale_sessions();
-    }
-}
-
-/// # Safety
-/// Non-null handle must remain valid for this call.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_process_key(
     engine: *const NativeEngine,

@@ -1,13 +1,17 @@
 //! Bridge the existing Windows handler to the reusable rime-api configuration
 //! and property wrappers. Config handles own their native allocation in Rust.
-use std::ffi::{CStr, CString, c_char, c_int, c_void};
+use std::ffi::{CStr, c_char, c_int};
+#[cfg(feature = "native-test-api")]
+use std::ffi::{CString, c_void};
 use std::{ptr, slice};
 
 use rime_api::Config;
+#[cfg(feature = "native-test-api")]
 use rime_api::SessionId;
 
 use super::NativeEngine;
 type NativeConfig = Config<'static>;
+#[cfg(feature = "native-test-api")]
 type EntryVisitor = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> c_int;
 
 /// # Safety
@@ -125,6 +129,7 @@ pub unsafe extern "C" fn weasel_engine_config_string(
 
 /// # Safety
 /// Handle and NUL-terminated key must be valid.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_config_is_map(
     config: *const NativeConfig,
@@ -146,6 +151,7 @@ pub unsafe extern "C" fn weasel_engine_config_is_map(
 /// # Safety
 /// Handle, key and visitor must remain valid. Visitor must not unwind or
 /// retain pointers; returning zero stops traversal.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_config_visit_entries(
     config: *const NativeConfig,
@@ -189,6 +195,7 @@ pub unsafe extern "C" fn weasel_engine_config_visit_entries(
 
 /// # Safety
 /// Engine, name and output buffer must remain valid for the synchronous call.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_get_property(
     engine: *const NativeEngine,
@@ -217,6 +224,7 @@ pub unsafe extern "C" fn weasel_engine_get_property(
 
 /// # Safety
 /// Engine, name and value must remain valid during the call.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_set_property(
     engine: *const NativeEngine,

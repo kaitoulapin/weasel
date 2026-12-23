@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 #include <PipeChannel.h>
 #include "../../WeaselIPCServer/WeaselServerImpl.h"
+#include "../test_common/ipc/legacy_request_handler.h"
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -11,7 +12,7 @@
 #include <vector>
 
 namespace {
-class RecordingHandler final : public weasel::RequestHandler {
+class RecordingHandler final : public weasel::test::legacy_request_handler {
  public:
   DWORD FindSession(DWORD id) override {
     calls.push_back("echo");
@@ -184,7 +185,7 @@ TEST(ServerDispatch, NativeClientAllCommandsAndShutdown) {
     completed = true;
   });
 
-  EXPECT_EQ(server.Run(), 0);
+  EXPECT_EQ(weasel::test::run_mock_server(server, handler), 0);
   client.join();
   EXPECT_EQ(handler.calls,
             (std::vector<std::string>{
@@ -195,7 +196,7 @@ TEST(ServerDispatch, NativeClientAllCommandsAndShutdown) {
 }
 
 namespace {
-class StopCallbackHandler final : public weasel::RequestHandler {
+class StopCallbackHandler final : public weasel::test::legacy_request_handler {
  public:
   void FocusIn(DWORD, DWORD) override {
     ::SetEvent(entered);
@@ -314,7 +315,7 @@ TEST(ServerDispatch, WindowThreadPumpsSentMessagesWhileStopping) {
     ::SetEvent(release.get());
   });
 
-  EXPECT_EQ(server.Run(), 0);
+  EXPECT_EQ(weasel::test::run_mock_server(server, handler), 0);
   controller.join();
   client.join();
   EXPECT_TRUE(handler.sent.load());
@@ -343,6 +344,7 @@ TEST(ServerDispatch, ListenerFailureStopsNativeLoop) {
   auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
   // Invalid UTF-16 pipe name is deliberately rejected by the Rust listener.
   const std::wstring invalid{L'a', wchar_t{}, L'b'};
+  weasel::test::legacy_request_handler handler;
   weasel::ServerImpl server(invalid);
   const HWND hwnd =
       server.CreateMessageWindow(L"WeaselServerListenerFailureTestWindow");
@@ -354,7 +356,7 @@ TEST(ServerDispatch, ListenerFailureStopsNativeLoop) {
       std::abort();
   });
   auto signal = wil::scope_exit([&] { ::SetEvent(finished.get()); });
-  EXPECT_EQ(server.Run(), 0);
+  EXPECT_EQ(weasel::test::run_mock_server(server, handler), 0);
   EXPECT_TRUE(::DestroyWindow(hwnd));
 }
 
@@ -362,6 +364,7 @@ TEST(ServerDispatch, CloseBeforeAcceptAndRunAgain) {
   auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
   const auto pipe = L"\\\\.\\pipe\\WeaselServerEarlyCloseTest-" +
                     std::to_wstring(::GetCurrentProcessId());
+  weasel::test::legacy_request_handler handler;
   weasel::ServerImpl server(pipe);
   const HWND hwnd =
       server.CreateMessageWindow(L"WeaselServerEarlyCloseTestWindow");
@@ -375,7 +378,7 @@ TEST(ServerDispatch, CloseBeforeAcceptAndRunAgain) {
   auto signal = wil::scope_exit([&] { ::SetEvent(finished.get()); });
   for (int repetition = 0; repetition < 5; ++repetition) {
     ASSERT_TRUE(::PostMessageW(hwnd, WM_CLOSE, 0, 0));
-    EXPECT_EQ(server.Run(), 0);
+    EXPECT_EQ(weasel::test::run_mock_server(server, handler), 0);
     // A stopped listener must not leave any pipe instances behind.
     EXPECT_FALSE(::WaitNamedPipeW(pipe.c_str(), 0));
     EXPECT_EQ(::GetLastError(), static_cast<DWORD>(ERROR_FILE_NOT_FOUND));
@@ -385,15 +388,14 @@ TEST(ServerDispatch, CloseBeforeAcceptAndRunAgain) {
 
 TEST(ServerDispatch, NativeAsciiCommandDefersWhileDispatchGateIsBusy) {
   auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
-  class Handler final : public weasel::RequestHandler {
+  class Handler final : public weasel::test::legacy_request_handler {
    public:
     void FocusIn(DWORD, DWORD) override {
       ::SetEvent(entered);
       EXPECT_EQ(::WaitForSingleObject(release, 5000), WAIT_OBJECT_0);
     }
-    void SetOption(DWORD id, const std::string& option, bool value) override {
+    void set_ascii_mode(DWORD id, bool value) override {
       EXPECT_EQ(id, 17u);
-      EXPECT_EQ(option, "ascii_mode");
       EXPECT_TRUE(value);
       ::SetEvent(applied);
     }
@@ -442,7 +444,7 @@ TEST(ServerDispatch, NativeAsciiCommandDefersWhileDispatchGateIsBusy) {
     ::SetEvent(release.get());
     EXPECT_EQ(::WaitForSingleObject(applied.get(), 3000), WAIT_OBJECT_0);
   });
-  EXPECT_EQ(server.Run(), 0);
+  EXPECT_EQ(weasel::test::run_mock_server(server, handler), 0);
   controller.join();
   client.join();
   EXPECT_TRUE(::DestroyWindow(hwnd));

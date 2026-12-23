@@ -6,6 +6,8 @@
 #include <shellapi.h>
 #include <cstdio>
 #include <WeaselIPC.h>
+#include "../../WeaselIPCServer/WeaselServerImpl.h"
+#include "../test_common/ipc/legacy_request_handler.h"
 #include <wil/resource.h>
 
 import std;
@@ -125,7 +127,7 @@ int client_main() {
   return 0;
 }
 
-class TestRequestHandler : public weasel::RequestHandler {
+class TestRequestHandler : public weasel::test::legacy_request_handler {
  public:
   TestRequestHandler() : m_counter(0) {
     std::cerr << "handler ctor." << std::endl;
@@ -166,17 +168,13 @@ int server_main() {
     return -5;
   wil::unique_couninitialize_call com;
 
-  weasel::Server server;
-  // weasel::UI ui;
-  // const std::unique_ptr<weasel::RequestHandler> handler(new
-  // RimeWithWeaselHandler(&ui));
-  const std::unique_ptr<weasel::RequestHandler> handler(new TestRequestHandler);
-
-  server.SetRequestHandler(handler.get());
+  weasel::ServerImpl server;
+  TestRequestHandler handler;
+  server.SetRequestHandler(&handler);
   if (!server.Start())
     return -4;
   std::cerr << "server running." << std::endl;
-  int ret = server.Run();
+  int ret = weasel::test::run_mock_server(server, handler);
   std::cerr << "server quitting." << std::endl;
   return ret;
 }

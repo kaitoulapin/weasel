@@ -5,6 +5,7 @@
 #include <weasel_engine.h>
 
 namespace weasel::engine {
+#if defined(WEASEL_ENGINE_TEST_API)
 // Keep C++ exception propagation on the C++ side of the ABI. Rust always
 // sees the visitor return normally and drops its native snapshot first.
 template <typename View, typename Fn>
@@ -45,4 +46,5 @@ template <typename Fn>
 bool WithContext(const WeaselEngine* engine, RimeSessionId id, Fn&& fn) {
   return Visit(weasel_engine_visit_context, engine, id, std::forward<Fn>(fn));
 }
+#endif
 }  // namespace weasel::engine

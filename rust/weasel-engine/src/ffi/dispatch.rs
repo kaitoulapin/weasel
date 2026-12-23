@@ -1,12 +1,17 @@
 //! Compact C ABI for request dispatch and client metadata parsing.
-use std::ffi::{CStr, c_char, c_int};
+use std::ffi::c_int;
+#[cfg(feature = "native-test-api")]
+use std::ffi::{CStr, c_char};
+#[cfg(feature = "native-test-api")]
 use std::slice;
 
 use super::NativeEngine;
 use crate::dispatch::{self, Command};
+#[cfg(feature = "native-test-api")]
 use crate::key::KeyEvent;
 use crate::registry::{IpcId, SessionRegistry};
 
+#[cfg(feature = "native-test-api")]
 #[repr(C)]
 pub struct Request {
     command: c_int,
@@ -18,6 +23,7 @@ pub struct Request {
     name: *const c_char,
 }
 
+#[cfg(feature = "native-test-api")]
 #[repr(C)]
 pub struct ResultView {
     target: IpcId,
@@ -28,6 +34,7 @@ pub struct ResultView {
 /// # Safety
 /// Engine and registry are separate live handles; registry is exclusive.
 /// Request, optional NUL-terminated name, and output remain valid.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_dispatch(
     engine: *const NativeEngine,
@@ -82,6 +89,7 @@ pub unsafe extern "C" fn weasel_dispatch(
 /// # Safety
 /// Input must point to len UTF-16 units. Offset and length are distinct
 /// writable size_t outputs. No pointers are retained.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_client_app_span(
     input: *const u16,
@@ -116,4 +124,32 @@ pub unsafe extern "C" fn weasel_tray_refresh_delayed(
     unsafe { engine.as_ref() }
         .is_none_or(|engine| dispatch::tray_delayed(engine, session))
         .into()
+}
+
+/// # Safety
+/// Both state handles are live and exclusively accessed under the dispatch
+/// gate. Target points to writable storage; no borrow survives this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weasel_engine_set_ascii_mode(
+    engine: *const NativeEngine,
+    registry: *mut SessionRegistry,
+    id: IpcId,
+    enabled: c_int,
+    target: *mut IpcId,
+) -> c_int {
+    let (Some(engine), Some(registry), Some(target)) = (
+        unsafe { engine.as_ref() },
+        unsafe { registry.as_mut() },
+        unsafe { target.as_mut() },
+    ) else {
+        return 0;
+    };
+    let plan = dispatch::dispatch(
+        engine,
+        registry,
+        id,
+        Command::SetOption(c"ascii_mode", enabled != 0),
+    );
+    *target = plan.target();
+    1
 }

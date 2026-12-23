@@ -3,14 +3,17 @@
 #include <cstddef>
 #include <rime_api.h>
 
-// Opaque Rust engine handle. Production uses weasel_engine_prepare;
-// weasel_engine_new borrows an already-initialized runtime for parity tests.
+// Borrowed from Rust's Server Runtime in production. Independent owners
+// and foreign runtime adapters exist only in the native parity tests.
 struct WeaselEngine;
 extern "C" {
+#if defined(WEASEL_ENGINE_TEST_API)
 WeaselEngine* weasel_engine_new(const RimeApi* api);
 void weasel_engine_free(WeaselEngine* engine);
+#endif
 // An owned engine returns opaque API-generated identities, not native
 // librime addresses. Only the foreign parity adapter uses native IDs.
+#if defined(WEASEL_ENGINE_TEST_API)
 RimeSessionId weasel_engine_create(const WeaselEngine* engine);
 int weasel_engine_find(const WeaselEngine* engine, RimeSessionId id);
 int weasel_engine_select_schema(const WeaselEngine* engine,
@@ -28,18 +31,20 @@ int weasel_engine_highlight(const WeaselEngine* engine,
 int weasel_engine_change_page(const WeaselEngine* engine,
                               RimeSessionId id,
                               int backward);
+#endif
 int weasel_engine_option(const WeaselEngine* engine,
                          RimeSessionId id,
                          const char* name);
+#if defined(WEASEL_ENGINE_TEST_API)
 void weasel_engine_set_option(const WeaselEngine* engine,
                               RimeSessionId id,
                               const char* name,
                               int enabled);
-void weasel_engine_cleanup_stale_sessions(const WeaselEngine* engine);
 int weasel_engine_process_key(const WeaselEngine* engine,
                               RimeSessionId id,
                               uint16_t code,
                               uint16_t modifiers);
+#endif
 }
 
 // These views borrow Rust-owned snapshots only for the duration of a visitor.
@@ -69,6 +74,7 @@ struct WeaselCandidateView {
 };
 
 extern "C" {
+#if defined(WEASEL_ENGINE_TEST_API)
 int weasel_engine_visit_commit(const WeaselEngine*,
                                RimeSessionId,
                                void*,
@@ -84,4 +90,5 @@ int weasel_engine_visit_context(const WeaselEngine*,
 int weasel_engine_candidate_at(const WeaselContextView*,
                                size_t,
                                WeaselCandidateView*);
+#endif
 }

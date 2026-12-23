@@ -1,9 +1,15 @@
 //! Ownership of the process-wide librime runtime for the native frontend.
-use std::ffi::{CStr, c_char, c_int, c_void};
+use std::ffi::{CStr, c_char};
+#[cfg(feature = "native-test-api")]
+use std::ffi::{c_int, c_void};
+#[cfg(feature = "native-test-api")]
 use std::ptr;
 
-use rime_api::{MaintenanceOutcome, Traits};
+#[cfg(feature = "native-test-api")]
+use rime_api::MaintenanceOutcome;
+use rime_api::Traits;
 
+#[cfg(feature = "native-test-api")]
 use super::NativeEngine;
 
 /// The native frontend resolves Windows paths and product metadata, then
@@ -23,6 +29,7 @@ pub struct RuntimeTraitsView {
 /// # Safety
 /// View and its non-null NUL-terminated UTF-8 strings must remain valid
 /// for this call. The result is an owning engine handle.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_prepare(
     view: *const RuntimeTraitsView,
@@ -69,6 +76,7 @@ impl RuntimeTraitsView {
 /// # Safety
 /// Handle must be live, uniquely accessible, and have no outstanding
 /// configuration or snapshot borrows.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_start(engine: *mut NativeEngine) -> c_int {
     // SAFETY: caller exclusively owns the engine during the transition.
@@ -85,6 +93,7 @@ pub unsafe extern "C" fn weasel_engine_start(engine: *mut NativeEngine) -> c_int
 /// # Safety
 /// Handle must be valid and exclusively accessible, with no outstanding
 /// native snapshot or configuration borrows.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_stop(engine: *mut NativeEngine) {
     // SAFETY: caller guarantees that no other call is in progress.
@@ -93,6 +102,7 @@ pub unsafe extern "C" fn weasel_engine_stop(engine: *mut NativeEngine) {
     }
 }
 
+#[cfg(feature = "native-test-api")]
 #[repr(C)]
 pub struct NotificationView {
     kind: *const c_char,
@@ -108,6 +118,7 @@ pub struct NotificationView {
 /// # Safety
 /// Engine and visitor must be valid during the call. The visitor must
 /// not unwind, and its borrowed strings must not escape the callback.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_visit_notification(
     engine: *const NativeEngine,

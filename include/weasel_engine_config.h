@@ -18,6 +18,7 @@ int weasel_engine_config_string(const WeaselConfig*,
                                 const char*,
                                 char*,
                                 size_t);
+#if defined(WEASEL_ENGINE_TEST_API)
 int weasel_engine_config_is_map(const WeaselConfig*, const char*);
 int weasel_engine_config_visit_entries(const WeaselConfig*,
                                        const char*,
@@ -35,6 +36,7 @@ void weasel_engine_set_property(const WeaselEngine*,
                                 RimeSessionId,
                                 const char*,
                                 const char*);
+#endif
 }
 
 namespace weasel::engine {
@@ -45,11 +47,13 @@ inline ConfigPtr OpenConfig(const WeaselEngine* engine, const char* id) {
   return ConfigPtr(weasel_engine_config_open(engine, id, 0),
                    weasel_engine_config_free);
 }
+#if defined(WEASEL_ENGINE_TEST_API)
 inline ConfigPtr OpenSchema(const WeaselEngine* engine, const char* id) {
   return ConfigPtr(weasel_engine_config_open(engine, id, 1),
                    weasel_engine_config_free);
 }
 
+#endif
 // Keep native configuration ownership and all reads within the safe API.
 inline StyleConfigReader StyleReader(const WeaselConfig* config) {
   return {config,
@@ -67,6 +71,7 @@ inline StyleConfigReader StyleReader(const WeaselConfig* config) {
           }};
 }
 
+#if defined(WEASEL_ENGINE_TEST_API)
 // Entries are copied in Rust before the visitor runs. Never let C++ exceptions
 // unwind across the C ABI; rethrow once the Rust frame has returned.
 template <typename Fn>
@@ -94,4 +99,5 @@ bool ForEachEntry(const WeaselConfig* config,
     std::rethrow_exception(state.error);
   return found;
 }
+#endif
 }  // namespace weasel::engine

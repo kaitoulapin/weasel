@@ -155,7 +155,7 @@ LRESULT ServerImpl::OnCommand(UINT uMsg,
     const bool ascii = uID == ID_WEASELTRAY_ENABLE_ASCII;
     if (uMsg == WEASEL_IPC_TRAY_COMMAND) {
       if (m_pRequestHandler)
-        m_pRequestHandler->SetOption(lParam, "ascii_mode", ascii);
+        m_pRequestHandler->set_ascii_mode(lParam, ascii);
     } else {
       struct option_effect {
         RequestHandler* handler;
@@ -168,8 +168,7 @@ LRESULT ServerImpl::OnCommand(UINT uMsg,
             try {
               const auto& option = *static_cast<const option_effect*>(context);
               if (option.handler)
-                option.handler->SetOption(option.session, "ascii_mode",
-                                          option.value);
+                option.handler->set_ascii_mode(option.session, option.value);
               return 1;
             } catch (...) {
               return 0;

@@ -1,11 +1,10 @@
 //! Borrowed UTF-16 input and caller-owned output buffers.
 use super::NativeEngine;
+#[cfg(feature = "native-test-api")]
+use crate::response::{Response, Status};
 use crate::{
     registry::{IpcId, SessionRegistry},
-    response::{
-        Response, Status,
-        assembly::{self, Options, PreeditMode},
-    },
+    response::assembly::{self, Options, PreeditMode},
 };
 use std::{
     ffi::{c_int, c_void},
@@ -30,6 +29,7 @@ impl WideText {
     }
 }
 
+#[cfg(feature = "native-test-api")]
 #[repr(C)]
 pub struct ResponseView {
     commit: WideText,
@@ -46,6 +46,7 @@ pub struct ResponseView {
     reserve_mark_space: c_int,
 }
 
+#[cfg(feature = "native-test-api")]
 #[repr(C)]
 pub struct ResponseLengths {
     header: usize,
@@ -56,6 +57,7 @@ pub struct ResponseLengths {
 /// All non-null input slices must be live for the call. The two output
 /// buffers and lengths must be writable, mutually disjoint and not overlap
 /// input storage. Neither input nor output is retained by Rust.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_response_encode(
     view: *const ResponseView,

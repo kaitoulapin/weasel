@@ -36,6 +36,7 @@ fn schema_name(schema: *const c_char) -> *const c_char {
     }
 }
 
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub extern "C" fn weasel_presentation_new() -> *mut Presentation {
     Box::into_raw(Box::new(Presentation::default()))
@@ -43,6 +44,7 @@ pub extern "C" fn weasel_presentation_new() -> *mut Presentation {
 
 /// # Safety
 /// A non-null state must be owned and released exactly once.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_presentation_free(state: *mut Presentation) {
     if !state.is_null() {
@@ -53,6 +55,7 @@ pub unsafe extern "C" fn weasel_presentation_free(state: *mut Presentation) {
 
 /// # Safety
 /// State is uniquely accessible; config is a live borrowed API handle.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_presentation_configure(
     state: *mut Presentation,
@@ -66,6 +69,7 @@ pub unsafe extern "C" fn weasel_presentation_configure(
 
 /// # Safety
 /// State is uniquely accessible and schema is null or NUL-terminated.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_presentation_remember_schema(
     state: *mut Presentation,
@@ -80,6 +84,7 @@ pub unsafe extern "C" fn weasel_presentation_remember_schema(
 /// # Safety
 /// State and registry are independently and uniquely accessible; schema is
 /// null or NUL-terminated.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_presentation_observe_schema(
     state: *mut Presentation,
@@ -111,6 +116,7 @@ pub unsafe extern "C" fn weasel_presentation_schema_timeout(
 
 /// # Safety
 /// State remains live throughout the synchronous call.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_presentation_notification_time(
     state: *const Presentation,

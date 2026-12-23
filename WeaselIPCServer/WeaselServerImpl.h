@@ -41,6 +41,7 @@ class ServerImpl {
   HWND GetHWnd() const noexcept { return m_hWnd; }
   int Stop();
   int Run();
+  int run_with_callbacks(const weasel_server_callbacks&, void* context);
   weasel_engine_view prepare_engine(const WeaselRuntimeTraits& traits) {
     return weasel_server_prepare_engine(runtime_.get(), &traits,
                                         GetCurrentProcessId());

@@ -24,12 +24,14 @@ struct WeaselResponseLengths {
   size_t header, body;
 };
 
+#if defined(WEASEL_ENGINE_TEST_API)
 extern "C" int weasel_response_encode(const WeaselResponseView*,
                                       wchar_t*,
                                       size_t,
                                       wchar_t*,
                                       size_t,
                                       WeaselResponseLengths*);
+#endif
 
 struct WeaselAssemblyOptions {
   WeaselWideText mark;
@@ -60,6 +62,7 @@ inline WeaselWideText WideText(const std::wstring& value) {
   return {value.data(), value.size()};
 }
 
+#if defined(WEASEL_ENGINE_TEST_API)
 // Allocate directly in the caller's strings; Rust only borrows buffers.
 inline bool EncodeResponse(const WeaselResponseView& view,
                            std::wstring& header,
@@ -76,4 +79,5 @@ inline bool EncodeResponse(const WeaselResponseView& view,
   body.resize(lengths.body);
   return true;
 }
+#endif
 }  // namespace weasel::engine

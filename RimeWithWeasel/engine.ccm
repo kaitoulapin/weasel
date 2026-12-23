@@ -42,9 +42,7 @@ export class RimeWithWeaselHandler : public weasel::RequestHandler {
                         WeaselStyleLayer,
                         const char*) override;
   void warmup_base_style() override;
-  virtual void SetOption(WeaselSessionId ipc_id,
-                         const std::string& opt,
-                         bool val);
+  void set_ascii_mode(WeaselSessionId ipc_id, bool enabled) override;
   virtual void UpdateColorTheme(BOOL darkMode);
 
   void OnUpdateUI(std::function<void(bool)> const& cb);

@@ -41,121 +41,11 @@ int invoke_native(void* context,
   }
 }
 
-// These adapters are effects selected by the Rust dispatcher, not another
-// IPC command switch. The handler's native UI callbacks remain unchanged.
-template <auto Method>
-int session_call(void* context,
-                 const weasel_native_request* request,
-                 std::uint32_t* output) noexcept {
-  return invoke_native(
-      context, output, [&](native_context& native) -> std::uint32_t {
-        if (!native.handler)
-          return 0;
-        return result_word(
-            [&] { return (native.handler->*Method)(request->session_id); });
-      });
-}
-
-template <auto Method>
-int parameter_session_call(void* context,
-                           const weasel_native_request* request,
-                           std::uint32_t* output) noexcept {
-  return invoke_native(context, output,
-                       [&](native_context& native) -> std::uint32_t {
-                         if (!native.handler)
-                           return 0;
-                         return result_word([&] {
-                           return (native.handler->*Method)(
-                               request->parameter, request->session_id);
-                         });
-                       });
-}
-
-template <auto Method>
-int maintenance_call(void* context,
-                     const weasel_native_request*,
-                     std::uint32_t* output) noexcept {
-  return invoke_native(context, output, [&](native_context& native) {
-    if (native.handler)
-      (native.handler->*Method)();
-  });
-}
-
 RequestHandler::EatLine eat_line(PipeConnection& connection) {
   return [&connection](std::wstring& message) {
     connection << message;
     return true;
   };
-}
-
-int start_session(void* context,
-                  const weasel_native_request* request,
-                  std::uint32_t* output) noexcept {
-  return invoke_native(
-      context, output, [&](native_context& native) -> std::uint32_t {
-        if (!native.handler)
-          return 0;
-        PipeConnection connection(request->reply,
-                                  std::span{request->body, request->body_len});
-        return native.handler->AddSession(connection.ReceiveBuffer(),
-                                          eat_line(connection));
-      });
-}
-
-int process_key(void* context,
-                const weasel_native_request* request,
-                std::uint32_t* output) noexcept {
-  return invoke_native(context, output,
-                       [&](native_context& native) -> std::uint32_t {
-                         if (!native.handler)
-                           return 0;
-                         PipeConnection connection(request->reply, {});
-                         return native.handler->ProcessKeyEvent(
-                             KeyEvent(request->keycode, request->modifiers),
-                             request->session_id, eat_line(connection));
-                       });
-}
-
-int input_position(void* context,
-                   const weasel_native_request* request,
-                   std::uint32_t* output) noexcept {
-  return invoke_native(context, output, [&](native_context& native) {
-    if (!native.handler)
-      return;
-    // The wire-level geometry is already decoded; DPI conversion stays native.
-    POINT lt{request->position.left, request->position.top};
-    POINT rb{request->position.right, request->position.bottom};
-    ::PhysicalToLogicalPointForPerMonitorDPI(nullptr, &lt);
-    ::PhysicalToLogicalPointForPerMonitorDPI(nullptr, &rb);
-    native.handler->UpdateInputPosition({lt.x, lt.y, rb.x, rb.y},
-                                        request->session_id);
-  });
-}
-
-int highlight_candidate(void* context,
-                        const weasel_native_request* request,
-                        std::uint32_t* output) noexcept {
-  return invoke_native(
-      context, output, [&](native_context& native) -> std::uint32_t {
-        if (!native.handler)
-          return 0;
-        PipeConnection connection(request->reply, {});
-        return native.handler->HighlightCandidateOnCurrentPage(
-            request->parameter, request->session_id, eat_line(connection));
-      });
-}
-
-int change_page(void* context,
-                const weasel_native_request* request,
-                std::uint32_t* output) noexcept {
-  return invoke_native(
-      context, output, [&](native_context& native) -> std::uint32_t {
-        if (!native.handler)
-          return 0;
-        PipeConnection connection(request->reply, {});
-        return native.handler->ChangePage(
-            request->parameter != 0, request->session_id, eat_line(connection));
-      });
 }
 
 int tray_command(void* context,
@@ -301,22 +191,7 @@ int apply_base_layer(void* context,
 }
 
 constexpr weasel_server_callbacks callbacks{
-    .find_session = session_call<&RequestHandler::FindSession>,
-    .start_session = start_session,
-    .end_session = session_call<&RequestHandler::RemoveSession>,
-    .process_key = process_key,
-    .focus_in = parameter_session_call<&RequestHandler::FocusIn>,
-    .focus_out = parameter_session_call<&RequestHandler::FocusOut>,
-    .input_position = input_position,
-    .start_maintenance = maintenance_call<&RequestHandler::StartMaintenance>,
-    .end_maintenance = maintenance_call<&RequestHandler::EndMaintenance>,
-    .commit_composition = session_call<&RequestHandler::CommitComposition>,
-    .clear_composition = session_call<&RequestHandler::ClearComposition>,
-    .select_candidate =
-        parameter_session_call<&RequestHandler::SelectCandidateOnCurrentPage>,
-    .highlight_candidate = highlight_candidate,
-    .change_page = change_page,
-    .tray_command = tray_command,
+    .request = tray_command,
     .shutdown = shutdown,
     .listener_failed = listener_failed,
     .ui =
@@ -337,12 +212,17 @@ constexpr weasel_server_callbacks callbacks{
 
 int ServerImpl::Run() {
   native_context context{*this, m_pRequestHandler};
+  return run_with_callbacks(callbacks, &context);
+}
+
+int ServerImpl::run_with_callbacks(const weasel_server_callbacks& callbacks,
+                                   void* context) {
   const weasel_server_options options{weasel::get_log_level() > 0 ? 1u : 0u,
                                       ID_WEASELTRAY_ENABLE_ASCII,
                                       ID_WEASELTRAY_DISABLE_ASCII};
   if (const auto error =
           weasel_server_start(runtime_.get(), pipe_name_.data(),
-                              pipe_name_.size(), &callbacks, options, &context))
+                              pipe_name_.size(), &callbacks, options, context))
     throw static_cast<DWORD>(error);
   // Native context is borrowed by Rust until the worker and every request
   // callback have joined, including on errors and session shutdown.

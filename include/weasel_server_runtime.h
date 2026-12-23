@@ -51,21 +51,9 @@ struct weasel_native_ui {
 };
 
 struct weasel_server_callbacks {
-  weasel_native_call find_session;
-  weasel_native_call start_session;
-  weasel_native_call end_session;
-  weasel_native_call process_key;
-  weasel_native_call focus_in;
-  weasel_native_call focus_out;
-  weasel_native_call input_position;
-  weasel_native_call start_maintenance;
-  weasel_native_call end_maintenance;
-  weasel_native_call commit_composition;
-  weasel_native_call clear_composition;
-  weasel_native_call select_candidate;
-  weasel_native_call highlight_candidate;
-  weasel_native_call change_page;
-  weasel_native_call tray_command;
+  // Production delegates only non-engine tray commands; the engine-free
+  // test host uses this single callback to exercise all wire commands.
+  weasel_native_call request;
   weasel_native_effect shutdown;
   void (*listener_failed)(void*, std::uint32_t);
   weasel_native_ui ui;

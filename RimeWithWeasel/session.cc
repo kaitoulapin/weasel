@@ -52,16 +52,11 @@ void RimeWithWeaselHandler::clear_session_styles() {
   m_session_styles.clear();
 }
 
-void RimeWithWeaselHandler::SetOption(WeaselSessionId ipc_id,
-                                      const std::string& opt,
-                                      bool val) {
-  // Local WM_COMMAND uses the same engine plan. IPC ASCII commands now go
-  // directly through Rust and never round-trip through this adapter.
-  const WeaselDispatchRequest request{.command = WeaselCommand::SetOption,
-                                      .id = ipc_id,
-                                      .value = val,
-                                      .name = opt.c_str()};
-  WeaselDispatchResult result{};
-  if (weasel_dispatch(m_state.engine, m_state.registry, &request, &result))
-    apply_engine_effects(result.target, result.effects, {});
+void RimeWithWeaselHandler::set_ascii_mode(WeaselSessionId ipc_id,
+                                           bool enabled) {
+  // The local window command uses the same Rust plan as IPC ASCII mode.
+  std::uint32_t target{};
+  if (weasel_engine_set_ascii_mode(m_state.engine, m_state.registry, ipc_id,
+                                   enabled, &target))
+    _UpdateUI(target);
 }

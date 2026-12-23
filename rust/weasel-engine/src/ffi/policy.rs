@@ -4,8 +4,11 @@ use super::NativeEngine;
 use crate::policy::Policy;
 use rime_api::Config;
 use rime_api::SessionId;
-use std::ffi::{CStr, c_char, c_int};
+use std::ffi::c_int;
+#[cfg(feature = "native-test-api")]
+use std::ffi::{CStr, c_char};
 
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub extern "C" fn weasel_policy_new() -> *mut Policy {
     Box::into_raw(Box::new(Policy::default()))
@@ -13,6 +16,7 @@ pub extern "C" fn weasel_policy_new() -> *mut Policy {
 
 /// # Safety
 /// A non-null handle must be owned and freed exactly once.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_policy_free(policy: *mut Policy) {
     if !policy.is_null() {
@@ -23,6 +27,7 @@ pub unsafe extern "C" fn weasel_policy_free(policy: *mut Policy) {
 
 /// # Safety
 /// Both handles must be live; the policy must be uniquely accessible.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_policy_load_apps(
     policy: *mut Policy,
@@ -36,6 +41,7 @@ pub unsafe extern "C" fn weasel_policy_load_apps(
 
 /// # Safety
 /// Handles and the NUL-terminated application name must remain live.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_policy_configure_client(
     policy: *const Policy,
@@ -69,6 +75,7 @@ pub unsafe extern "C" fn weasel_policy_set_inline(
 /// # Safety
 /// Both handles must be live; the policy must be uniquely accessible.
 /// Returns -1 if the cached application is unchanged, otherwise 0 or 1.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_policy_inline(
     policy: *mut Policy,
@@ -125,6 +132,7 @@ pub unsafe extern "C" fn weasel_policy_load_notifications(
 
 /// # Safety
 /// The policy must be live.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_policy_schema_notice(policy: *const Policy) -> c_int {
     // SAFETY: the caller retains the policy for the call.
@@ -135,6 +143,7 @@ pub unsafe extern "C" fn weasel_policy_schema_notice(policy: *const Policy) -> c
 
 /// # Safety
 /// Policy, strings and writable show flag must remain live.
+#[cfg(feature = "native-test-api")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_policy_notice(
     policy: *const Policy,

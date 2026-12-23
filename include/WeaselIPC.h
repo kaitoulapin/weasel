@@ -70,31 +70,7 @@ struct RequestHandler {
                                 WeaselStyleLayer,
                                 const char*) {}
   virtual void warmup_base_style() {}
-  virtual DWORD FindSession(DWORD session_id) { return 0; }
-  virtual DWORD AddSession(LPWSTR buffer, EatLine eat = 0) { return 0; }
-  virtual DWORD RemoveSession(DWORD session_id) { return 0; }
-  virtual BOOL ProcessKeyEvent(KeyEvent keyEvent,
-                               DWORD session_id,
-                               EatLine eat) {
-    return FALSE;
-  }
-  virtual void CommitComposition(DWORD session_id) {}
-  virtual void ClearComposition(DWORD session_id) {}
-  virtual void SelectCandidateOnCurrentPage(size_t index, DWORD session_id) {}
-  virtual bool HighlightCandidateOnCurrentPage(size_t index,
-                                               DWORD session_id,
-                                               EatLine eat) {
-    return false;
-  }
-  virtual bool ChangePage(bool backward, DWORD session_id, EatLine eat) {
-    return false;
-  }
-  virtual void FocusIn(DWORD param, DWORD session_id) {}
-  virtual void FocusOut(DWORD param, DWORD session_id) {}
-  virtual void UpdateInputPosition(RECT const& rc, DWORD session_id) {}
-  virtual void StartMaintenance() {}
-  virtual void EndMaintenance() {}
-  virtual void SetOption(DWORD session_id, const std::string& opt, bool val) {}
+  virtual void set_ascii_mode(DWORD session_id, bool enabled) {}
   virtual void UpdateColorTheme(BOOL darkMode) {}
 };
 
