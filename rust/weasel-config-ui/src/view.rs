@@ -1,6 +1,7 @@
 use crate::appearance::{ColorWatch, Palette, SystemColors};
 use crate::localization::{tr, tr_args};
 use crate::scrollbar::Scrollbar;
+use crate::worker::{self, WorkerError};
 use gpui::{
     AnyElement, Context, ElementId, Image, ImageFormat, Render, SharedString, Task, Window, div,
     img, prelude::*, px,
@@ -381,7 +382,7 @@ impl Settings {
         // Only one operation runs at a time; the library owns the native locks.
         let job = cx
             .background_executor()
-            .spawn(async move { operation(Config) });
+            .spawn(async move { worker::run(|| operation(Config)) });
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |state, cx| {
@@ -440,7 +441,7 @@ impl Settings {
                         state.report = Some(Ok(message));
                         state.output_path = Some(path);
                     }
-                    Err(Error::DeployerBusy | Error::MaintenanceBusy) => {
+                    Err(WorkerError::Operation(Error::DeployerBusy | Error::MaintenanceBusy)) => {
                         state.report = Some(Err(tr("operation-busy")));
                     }
                     Err(err) => state.report = Some(Err(localized!("operation-error", "error" => err.to_string()))),
@@ -460,7 +461,7 @@ impl Settings {
         }
         let job = cx
             .background_executor()
-            .spawn(async move { Config.open_folder(folder) });
+            .spawn(async move { worker::run(|| Config.open_folder(folder)) });
         cx.spawn(async move |this, cx| {
             let result = job
                 .await

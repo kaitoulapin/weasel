@@ -1,11 +1,57 @@
 //! Native candidate preview and desktop picker ABI.
 use std::{
     collections::BTreeMap,
-    ffi::{CString, c_char, c_void},
+    ffi::{CString, NulError, c_char, c_void},
+    fmt,
     marker::PhantomData,
     ptr::NonNull,
     rc::Rc,
 };
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PreviewScope {
+    #[default]
+    PresetColors,
+    GlobalStyle,
+}
+
+#[derive(Debug)]
+pub enum PreviewError {
+    WrongThread,
+    CreateFailed,
+    ResolveFailed,
+    PickerFailed,
+    InvalidString(NulError),
+}
+
+impl fmt::Display for PreviewError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::WrongThread => f.write_str("preview requires a window on the current thread"),
+            Self::CreateFailed => f.write_str("could not create native candidate preview"),
+            Self::ResolveFailed => {
+                f.write_str("native candidate preview could not resolve this theme")
+            }
+            Self::PickerFailed => f.write_str("native desktop color picker failed"),
+            Self::InvalidString(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for PreviewError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::InvalidString(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<NulError> for PreviewError {
+    fn from(error: NulError) -> Self {
+        Self::InvalidString(error)
+    }
+}
+
 type Update = unsafe extern "C" fn(
     *mut c_void,
     *const c_char,
@@ -46,13 +92,13 @@ unsafe extern "C" {
 }
 
 #[inline]
-pub fn pick_desktop_color() -> Result<Option<u32>, String> {
+pub fn pick_desktop_color() -> Result<Option<u32>, PreviewError> {
     let mut result = 0;
     // SAFETY: result is writable for the entire call.
     match unsafe { weasel_preview_pick_color(&mut result) } {
         1 => Ok(Some(result)),
         0 => Ok(None),
-        _ => Err("native desktop color picker failed".into()),
+        _ => Err(PreviewError::PickerFailed),
     }
 }
 
@@ -64,7 +110,7 @@ pub struct NativePreview {
 
 impl NativePreview {
     #[inline]
-    pub fn new(window: isize, owner: isize) -> Result<Self, String> {
+    pub fn new(window: isize, owner: isize) -> Result<Self, PreviewError> {
         use windows_sys::Win32::{
             System::Threading::GetCurrentThreadId,
             UI::WindowsAndMessaging::GetWindowThreadProcessId,
@@ -75,11 +121,11 @@ impl NativePreview {
             || unsafe { GetWindowThreadProcessId(window as _, std::ptr::null_mut()) }
                 != unsafe { GetCurrentThreadId() }
         {
-            return Err("preview requires a window on the current thread".into());
+            return Err(PreviewError::WrongThread);
         }
         // SAFETY: native bridge validates the opaque HWND and catches exceptions.
         let handle = unsafe { weasel_preview_create(window, owner) };
-        let handle = NonNull::new(handle).ok_or("could not create native candidate preview")?;
+        let handle = NonNull::new(handle).ok_or(PreviewError::CreateFailed)?;
         Ok(Self {
             handle,
             _ui_thread: PhantomData,
@@ -92,19 +138,18 @@ impl NativePreview {
         yaml: &str,
         preset: &str,
         changes: &BTreeMap<String, String>,
-        global_style: bool,
+        scope: PreviewScope,
         color_count: usize,
-    ) -> Result<Vec<u32>, String> {
-        let c_string = |value: &str| CString::new(value).map_err(|error| error.to_string());
-        let yaml = c_string(yaml)?;
-        let preset = c_string(preset)?;
+    ) -> Result<Vec<u32>, PreviewError> {
+        let yaml = CString::new(yaml)?;
+        let preset = CString::new(preset)?;
         let keys = changes
             .keys()
-            .map(|key| c_string(key))
+            .map(|key| CString::new(key.as_str()))
             .collect::<Result<Vec<_>, _>>()?;
         let values = changes
             .values()
-            .map(|value| c_string(value))
+            .map(|value| CString::new(value.as_str()))
             .collect::<Result<Vec<_>, _>>()?;
         let key_ptrs = keys.iter().map(|value| value.as_ptr()).collect::<Vec<_>>();
         let value_ptrs = values
@@ -114,10 +159,9 @@ impl NativePreview {
         let mut colors = vec![0; color_count];
         // SAFETY: the unique handle and all input strings/arrays stay alive
         // throughout the call. The bridge writes only the supplied color capacity.
-        let update: Update = if global_style {
-            weasel_preview_update_style
-        } else {
-            weasel_preview_update
+        let update: Update = match scope {
+            PreviewScope::GlobalStyle => weasel_preview_update_style,
+            PreviewScope::PresetColors => weasel_preview_update,
         };
         let ok = unsafe {
             update(
@@ -132,7 +176,7 @@ impl NativePreview {
             )
         };
         if ok == 0 {
-            Err("native candidate preview could not resolve this theme".into())
+            Err(PreviewError::ResolveFailed)
         } else {
             Ok(colors)
         }

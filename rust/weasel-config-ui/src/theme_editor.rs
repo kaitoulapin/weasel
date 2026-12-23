@@ -4,7 +4,8 @@ use gpui::{
     Context, FocusHandle, KeyDownEvent, Render, Subscription, Task, WeakEntity, Window, div,
     prelude::*, px, rgba,
 };
-use weasel_config::{Config, SYSTEM_COLORS, ThemeEdit, color_keys};
+use weasel_config::{Config, GlobalStyleEdit, SYSTEM_COLORS, ThemeEdit, color_keys};
+use weasel_platform::preview::PreviewScope;
 
 use crate::{
     appearance::{ColorWatch, Palette, SystemColors},
@@ -32,7 +33,7 @@ fn alphabetical_color_order() -> Vec<usize> {
 }
 
 pub(crate) struct ThemeEditor {
-    global_mode: bool,
+    scope: PreviewScope,
     style: StyleEditor,
     parent: WeakEntity<Settings>,
     owner: isize,
@@ -62,7 +63,25 @@ pub(crate) struct ThemeEditor {
     _color_updates: Option<Task<()>>,
 }
 
+enum ApplyDraft {
+    Preset(ThemeEdit, BTreeMap<String, String>),
+    Global(GlobalStyleEdit, BTreeMap<String, String>),
+}
+
+impl ApplyDraft {
+    fn apply(self) -> weasel_config::Result<()> {
+        match self {
+            Self::Preset(edit, draft) => Config.apply_theme_colors(&edit, &draft),
+            Self::Global(edit, draft) => Config.apply_global_style(&edit, &draft),
+        }
+    }
+}
+
 impl ThemeEditor {
+    fn global_mode(&self) -> bool {
+        self.scope == PreviewScope::GlobalStyle
+    }
+
     pub(crate) fn new(
         parent: WeakEntity<Settings>,
         owner: isize,
@@ -82,7 +101,7 @@ impl ThemeEditor {
         });
         let job = cx
             .background_executor()
-            .spawn(async move { Config.edit_appearance(&id) });
+            .spawn(async move { crate::worker::run(|| Config.edit_appearance(&id)) });
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |state, cx| {
@@ -142,7 +161,7 @@ impl ThemeEditor {
         }
 
         Self {
-            global_mode: false,
+            scope: PreviewScope::PresetColors,
             style,
             parent,
             owner,
@@ -206,7 +225,7 @@ impl ThemeEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.busy || self.global_mode {
+        if self.busy || self.global_mode() {
             return false;
         }
         match action {
@@ -242,7 +261,7 @@ impl ThemeEditor {
         };
         // During partial typing keep the most recent valid rendering. Do not
         // send unvalidated values through the ABI or allow them to be applied.
-        let changes = if self.global_mode {
+        let changes = if self.global_mode() {
             let Some(style) = &self.style.snapshot else {
                 return;
             };
@@ -257,19 +276,17 @@ impl ThemeEditor {
             &self.draft
         };
         let result = (|| {
-            if self.preview.is_none() {
-                self.preview = Some(Preview::new(window, self.owner)?);
-            }
-            self.preview
-                .as_mut()
-                .expect("preview created")
-                .update(edit, changes, self.global_mode)
+            let preview = match &mut self.preview {
+                Some(preview) => preview,
+                None => self.preview.insert(Preview::new(window, self.owner)?),
+            };
+            preview.update(edit, changes, self.scope)
         })();
         match result {
             Ok(resolved) => {
                 self.resolved = resolved;
                 self.preview_error = None;
-                if !self.global_mode
+                if !self.global_mode()
                     && edit.colors[self.selected].value.is_none()
                     && !self.draft.contains_key(&edit.colors[self.selected].key)
                     && self
@@ -453,47 +470,49 @@ impl ThemeEditor {
     }
 
     fn apply(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let Some(edit) = self.edit.clone() else {
-            return;
-        };
-        let global = self.global_mode;
-        if self.busy
-            || if global {
-                !self.style.dirty()
-            } else {
-                edit.changes(&self.draft)
-                    .map_or(true, |changes| changes.is_empty())
-            }
-        {
+        if self.busy {
             return;
         }
-        let style = self.style.snapshot.clone();
-        let other_pending = if global {
-            !self.draft.is_empty()
-        } else {
-            !self.style.draft.is_empty()
+        let Some(edit) = self.edit.as_ref() else {
+            return;
+        };
+        let id = edit.id.clone();
+        let global = self.global_mode();
+        let (draft, other_pending) = match self.scope {
+            PreviewScope::GlobalStyle => {
+                let Some(style) = self.style.snapshot.as_ref() else {
+                    return;
+                };
+                if !self.style.dirty() {
+                    return;
+                }
+                (
+                    ApplyDraft::Global(style.clone(), self.style.draft.clone()),
+                    !self.draft.is_empty(),
+                )
+            }
+            PreviewScope::PresetColors => {
+                if !edit
+                    .changes(&self.draft)
+                    .is_ok_and(|changes| !changes.is_empty())
+                {
+                    return;
+                }
+                (
+                    ApplyDraft::Preset(edit.clone(), self.draft.clone()),
+                    !self.style.draft.is_empty(),
+                )
+            }
         };
         self.busy = true;
         self.error = None;
-        let draft = if global {
-            self.style.draft.clone()
-        } else {
-            self.draft.clone()
-        };
         let job = cx.background_executor().spawn(async move {
-            let result = if global {
-                match style {
-                    Some(style) => Config.apply_global_style(&style, &draft),
-                    None => unreachable!("global apply requires the loaded snapshot"),
-                }
-            } else {
-                Config.apply_theme_colors(&edit, &draft)
-            };
+            let result = crate::worker::run(|| draft.apply());
             // Preserve the other tab's unsaved edits. Only update the shared
             // preview YAML after applying; keep its original baselines so an
             // external change still causes the stale-draft check to fail.
             let refreshed = if result.is_ok() && other_pending {
-                Some(Config.edit_appearance(&edit.id))
+                Some(crate::worker::run(|| Config.edit_appearance(&id)))
             } else {
                 None
             };
@@ -552,7 +571,7 @@ impl ThemeEditor {
             (false, "editor-colors", !self.draft.is_empty()),
             (true, "editor-global-style", !self.style.draft.is_empty()),
         ] {
-            let selected = self.global_mode == global;
+            let selected = self.global_mode() == global;
             let mut name = tr(label);
             if pending {
                 name.push_str(" •");
@@ -578,14 +597,18 @@ impl ThemeEditor {
                     })
                     .child(name)
                     .on_click(cx.listener(move |state, _, window, cx| {
-                        if !state.busy && state.global_mode != global {
+                        if !state.busy && state.global_mode() != global {
                             if state.input_focus.is_focused(window)
                                 || state.style.focus_handle().is_focused(window)
                             {
                                 window.blur(cx);
                             }
                             state.close_style_dropdown(cx);
-                            state.global_mode = global;
+                            state.scope = if global {
+                                PreviewScope::GlobalStyle
+                            } else {
+                                PreviewScope::PresetColors
+                            };
                             state.channel_drag.set(None);
                             state.preview_pending = true;
                             state.error = None;
@@ -798,7 +821,7 @@ impl Render for ThemeEditor {
                             .text_size(px(22.))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .whitespace_normal()
-                            .child(if self.global_mode {
+                            .child(if self.global_mode() {
                                 tr("editor-global-title")
                             } else {
                                 self.name.clone()
@@ -811,7 +834,7 @@ impl Render for ThemeEditor {
                     .text_sm()
                     .text_color(p.muted)
                     .whitespace_normal()
-                    .when(self.global_mode, |el| {
+                    .when(self.global_mode(), |el| {
                         el.p_3()
                             .rounded_md()
                             .bg(p.card_fill)
@@ -819,7 +842,7 @@ impl Render for ThemeEditor {
                             .border_color(p.accent)
                             .text_color(p.fg)
                     })
-                    .child(tr(if self.global_mode {
+                    .child(tr(if self.global_mode() {
                         "editor-global-description"
                     } else {
                         "theme-edit-description"
@@ -836,7 +859,7 @@ impl Render for ThemeEditor {
                     .child(error.clone()),
             );
         }
-        if self.global_mode {
+        if self.global_mode() {
             frame = frame.child(
                 self.style
                     .render(self.busy, self.caret_visible, window, &p, cx),
@@ -1181,7 +1204,7 @@ impl Render for ThemeEditor {
         } else {
             frame = frame.child(div().flex_1());
         }
-        let dirty = if self.global_mode {
+        let dirty = if self.global_mode() {
             self.style.dirty()
         } else {
             self.edit.as_ref().is_some_and(|edit| {
@@ -1199,7 +1222,7 @@ impl Render for ThemeEditor {
                     "revert-theme-colors",
                     tr("revert-changes"),
                     !self.busy
-                        && if self.global_mode {
+                        && if self.global_mode() {
                             !self.style.draft.is_empty()
                         } else {
                             !self.draft.is_empty()
@@ -1207,7 +1230,7 @@ impl Render for ThemeEditor {
                     false,
                     &p,
                     |state, _, cx| {
-                        if state.global_mode {
+                        if state.global_mode() {
                             state.style.reset_all();
                         } else {
                             state.draft.clear();
@@ -1238,7 +1261,7 @@ impl Render for ThemeEditor {
                     cx,
                 )),
         );
-        if self.global_mode && !self.busy {
+        if self.global_mode() && !self.busy {
             frame = frame.when_some(self.style.choice_popup(&p, cx), |el, popup| el.child(popup));
         }
         frame

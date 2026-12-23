@@ -3,7 +3,7 @@ use gpui::Window;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::collections::BTreeMap;
 use weasel_config::{ThemeEdit, color_keys};
-use weasel_platform::preview::NativePreview;
+use weasel_platform::preview::{NativePreview, PreviewScope};
 
 pub(crate) fn hwnd(window: &Window) -> Result<isize, String> {
     match HasWindowHandle::window_handle(window)
@@ -24,22 +24,26 @@ pub(crate) struct Preview(NativePreview);
 
 impl Preview {
     pub(crate) fn new(window: &Window, owner: isize) -> Result<Self, String> {
-        NativePreview::new(hwnd(window)?, owner).map(Self)
+        NativePreview::new(hwnd(window)?, owner)
+            .map(Self)
+            .map_err(|error| error.to_string())
     }
 
     pub(crate) fn update(
         &mut self,
         edit: &ThemeEdit,
         changes: &BTreeMap<String, String>,
-        global_style: bool,
+        scope: PreviewScope,
     ) -> Result<Vec<u32>, String> {
-        self.0.update(
-            &edit.preview_yaml,
-            &edit.id,
-            changes,
-            global_style,
-            color_keys().count(),
-        )
+        self.0
+            .update(
+                &edit.preview_yaml,
+                &edit.id,
+                changes,
+                scope,
+                color_keys().count(),
+            )
+            .map_err(|error| error.to_string())
     }
 }
 
@@ -86,12 +90,24 @@ mod tests {
             NativePreview::new(owner.0 as isize, 0).expect("create static native preview");
         let yaml = "style:\n  font_face: Segoe UI\n  font_point: 14\n  color_scheme: light\n  layout:\n    type: horizontal\npreset_color_schemes:\n  light:\n    color_format: rgba\n    back_color: 0x112233FF\n    text_color: 0x000000FF\n";
         let colors = preview
-            .update(yaml, "light", &BTreeMap::new(), false, color_keys().count())
+            .update(
+                yaml,
+                "light",
+                &BTreeMap::new(),
+                PreviewScope::PresetColors,
+                color_keys().count(),
+            )
             .unwrap();
         assert_eq!(colors[0], 0xff332211);
         let changes = BTreeMap::from([("style/layout/border".to_owned(), "3".to_owned())]);
         let colors = preview
-            .update(yaml, "light", &changes, true, color_keys().count())
+            .update(
+                yaml,
+                "light",
+                &changes,
+                PreviewScope::GlobalStyle,
+                color_keys().count(),
+            )
             .unwrap();
         assert_eq!(colors[0], 0xff332211);
     }

@@ -17,7 +17,7 @@ impl ThemeEditor {
         if self.busy {
             return None;
         }
-        if self.global_mode && self.style.focus_handle().is_focused(window) {
+        if self.global_mode() && self.style.focus_handle().is_focused(window) {
             let field = self.style.field()?;
             if matches!(
                 field.kind,
@@ -25,7 +25,7 @@ impl ThemeEditor {
             ) {
                 return Some((&self.style.input, InputKind::Text));
             }
-        } else if !self.global_mode && self.input_focus.is_focused(window) {
+        } else if !self.global_mode() && self.input_focus.is_focused(window) {
             return Some((&self.input, InputKind::Color));
         }
         None
@@ -34,7 +34,7 @@ impl ThemeEditor {
     fn native_input_mut(&mut self, window: &Window) -> Option<(&mut TextEdit, InputKind)> {
         let (_, kind) = self.native_input(window)?;
         Some((
-            if self.global_mode {
+            if self.global_mode() {
                 &mut self.style.input
             } else {
                 &mut self.input
@@ -45,7 +45,7 @@ impl ThemeEditor {
 
     fn native_input_changed(&mut self, changed: bool, window: &Window, cx: &mut Context<Self>) {
         if changed {
-            if self.global_mode {
+            if self.global_mode() {
                 self.style.record_value(false);
                 self.error = None;
                 self.preview_pending = true;
@@ -53,7 +53,7 @@ impl ThemeEditor {
                 self.change_input(false);
             }
         }
-        let focus = if self.global_mode {
+        let focus = if self.global_mode() {
             self.style.focus_handle()
         } else {
             &self.input_focus
@@ -116,7 +116,7 @@ impl EntityInputHandler for ThemeEditor {
     ) {
         if let Some((edit, _)) = self.native_input_mut(window) {
             edit.select_utf16(range);
-            let focus = if self.global_mode {
+            let focus = if self.global_mode() {
                 self.style.focus_handle()
             } else {
                 &self.input_focus

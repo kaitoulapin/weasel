@@ -75,7 +75,7 @@ fn boolean_switch(
         p,
         |state, cx| {
             if !state.busy
-                && state.global_mode
+                && state.global_mode()
                 && state
                     .style
                     .field()
@@ -372,7 +372,7 @@ impl StyleEditor {
                     p,
                     move |action, window, cx| {
                         view.update(cx, |state, cx| {
-                            if state.busy || !state.global_mode {
+                            if state.busy || !state.global_mode() {
                                 return false;
                             }
                             let handled = state.style.pointer(action, window, cx);
@@ -556,7 +556,7 @@ impl StyleEditor {
 
 impl ThemeEditor {
     fn toggle_style_dropdown(&mut self, cx: &mut Context<Self>) {
-        if self.busy || !self.global_mode {
+        if self.busy || !self.global_mode() {
             return;
         }
         if let Some(StyleField {
@@ -580,7 +580,7 @@ impl ThemeEditor {
 
     fn choose_style_dropdown(&mut self, index: usize, cx: &mut Context<Self>) {
         self.close_style_dropdown(cx);
-        if self.busy || !self.global_mode {
+        if self.busy || !self.global_mode() {
             return;
         }
         if let Some(StyleField {
@@ -598,7 +598,7 @@ impl ThemeEditor {
     }
 
     pub(super) fn style_dropdown_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
-        if !self.global_mode || self.busy {
+        if !self.global_mode() || self.busy {
             return false;
         }
         let Some(StyleField {

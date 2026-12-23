@@ -17,6 +17,8 @@ mod scrollbar;
 mod toggle;
 #[cfg(windows)]
 mod view;
+#[cfg(windows)]
+mod worker;
 
 #[cfg(windows)]
 mod preview;
