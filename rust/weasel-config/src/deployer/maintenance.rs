@@ -1,8 +1,8 @@
 use std::io;
 
-use super::{ipc::MaintenanceClient, process::Exclusive};
+use super::process::Exclusive;
 
-use weasel_ipc::Command;
+use weasel_ipc::{Command, RequestHeader, client::HeaderClient};
 
 const LOCK: windows_sys::core::PCWSTR = windows_sys::w!("WeaselDeployerMutex");
 
@@ -11,7 +11,7 @@ const LOCK: windows_sys::core::PCWSTR = windows_sys::w!("WeaselDeployerMutex");
 pub struct Maintenance {
     lock: Option<Exclusive>,
     name: Vec<u16>,
-    client: Option<MaintenanceClient>,
+    client: Option<HeaderClient>,
     resume: bool,
 }
 
@@ -38,7 +38,7 @@ impl Maintenance {
 
     fn notify(&mut self, command: Command, required: bool) -> io::Result<()> {
         if self.client.is_none() {
-            match MaintenanceClient::connect(&self.name) {
+            match HeaderClient::connect(&self.name) {
                 Ok(client) => self.client = Some(client),
                 Err(error) if !required && error.kind() == io::ErrorKind::NotFound => return Ok(()),
                 Err(error) => return Err(error),
@@ -47,7 +47,7 @@ impl Maintenance {
         self.client
             .as_mut()
             .expect("connected above")
-            .send(command)
+            .send(RequestHeader::new(command, 0, 0))
             .map(|_| ())
     }
 
@@ -80,3 +80,6 @@ impl Drop for Maintenance {
         let _ = self.finish();
     }
 }
+
+#[cfg(test)]
+mod tests;

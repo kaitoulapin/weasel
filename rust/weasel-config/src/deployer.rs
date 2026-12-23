@@ -1,5 +1,4 @@
 pub(crate) mod configuration;
-pub(crate) mod ipc;
 pub(crate) mod maintenance;
 pub(crate) mod process;
 pub(crate) mod profile;

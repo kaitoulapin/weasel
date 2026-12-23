@@ -5,7 +5,6 @@ use std::ptr::null_mut;
 use windows_sys::Win32::Foundation::ERROR_SUCCESS;
 use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
-use windows_sys::Win32::System::WindowsProgramming::GetUserNameW;
 use windows_sys::w;
 
 use super::Settings;
@@ -18,21 +17,6 @@ fn distribution_version() -> &'static str {
 #[cfg(feature = "deploy-cli")]
 pub fn version() -> &'static str {
     option_env!("WEASEL_BUILD_VERSION").unwrap_or_else(distribution_version)
-}
-
-pub fn pipe_name() -> io::Result<Vec<u16>> {
-    // UNLEN (256) plus the terminator, as required by GetUserNameW.
-    let mut username = [0u16; 257];
-    let mut len = 257;
-    // SAFETY: the buffer is writable for the supplied UTF-16 unit count.
-    if unsafe { GetUserNameW(username.as_mut_ptr(), &mut len) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let len = username
-        .iter()
-        .position(|&unit| unit == 0)
-        .unwrap_or(username.len());
-    Ok(weasel_ipc::pipe_name_for_user(&username[..len]))
 }
 
 pub(crate) fn user_dir() -> io::Result<PathBuf> {

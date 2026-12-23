@@ -1,10 +1,12 @@
 #![deny(unsafe_op_in_unsafe_fn)]
-//! The message-mode Weasel named-pipe wire protocol. Independent of the
-//! transport, the input engine, and Windows UI.
+//! The Weasel named-pipe protocol and optional Windows transports.
+//! Independent of the input engine and Windows UI.
 
 #[forbid(unsafe_code)]
 mod frame;
 
+#[cfg(all(windows, feature = "native-client"))]
+pub mod client;
 #[cfg(all(windows, feature = "native-server"))]
 mod ffi;
 #[cfg(all(windows, feature = "native-server"))]

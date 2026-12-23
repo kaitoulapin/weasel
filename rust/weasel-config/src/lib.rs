@@ -37,5 +37,6 @@ pub use deployer::profile::{UiLanguage, ui_language};
 pub mod maintenance_cli {
     pub use crate::deployer::maintenance::Maintenance;
     pub use crate::deployer::process::Exclusive;
-    pub use crate::deployer::profile::{pipe_name, version};
+    pub use crate::deployer::profile::version;
+    pub use weasel_ipc::client::current_user_pipe_name as pipe_name;
 }

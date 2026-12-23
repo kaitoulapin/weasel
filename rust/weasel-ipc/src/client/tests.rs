@@ -1,0 +1,172 @@
+use super::*;
+use crate::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
+use windows_sys::Win32::Foundation::ERROR_PIPE_CONNECTED;
+use windows_sys::Win32::Storage::FileSystem::{FlushFileBuffers, PIPE_ACCESS_DUPLEX};
+use windows_sys::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, PIPE_TYPE_MESSAGE};
+
+fn name() -> Vec<u16> {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!(
+        r"\\.\pipe\WeaselHeaderClientTest-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    )
+    .encode_utf16()
+    .collect()
+}
+
+fn server(name: &[u16]) -> OwnedHandle {
+    let name = name.iter().copied().chain([0]).collect::<Vec<_>>();
+    // SAFETY: the name is NUL-terminated, and the fixture uses synchronous
+    // message mode and default security in a uniquely named local pipe.
+    let raw = unsafe {
+        CreateNamedPipeW(
+            name.as_ptr(),
+            PIPE_ACCESS_DUPLEX,
+            PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE,
+            1,
+            4096,
+            4096,
+            0,
+            null(),
+        )
+    };
+    assert_ne!(raw, INVALID_HANDLE_VALUE, "{}", io::Error::last_os_error());
+    // SAFETY: CreateNamedPipeW succeeded and transfers ownership to the fixture.
+    unsafe { OwnedHandle::from_raw_handle(raw) }
+}
+
+fn accept(pipe: &OwnedHandle) {
+    // SAFETY: the handle is live and synchronous; no OVERLAPPED is needed.
+    let ok = unsafe { ConnectNamedPipe(pipe.as_raw_handle(), null_mut()) };
+    if ok == 0 {
+        assert_eq!(
+            io::Error::last_os_error().raw_os_error(),
+            Some(ERROR_PIPE_CONNECTED as i32)
+        );
+    }
+}
+
+fn flush(pipe: &OwnedHandle) {
+    // SAFETY: the fixture owns the live pipe. Flush waits for the client to
+    // read the last reply before the fixture closes its end of the connection.
+    assert_ne!(unsafe { FlushFileBuffers(pipe.as_raw_handle()) }, 0);
+}
+
+#[test]
+fn absent_server_returns_not_found() {
+    assert_eq!(
+        HeaderClient::connect(&name()).err().unwrap().kind(),
+        io::ErrorKind::NotFound
+    );
+}
+
+#[test]
+fn sends_native_frames_and_accepts_zero_ack_on_one_connection() {
+    let name = name();
+    let fixture = server(&name);
+    let worker = thread::spawn(move || {
+        accept(&fixture);
+        for low_byte in [0x09, 0x0a] {
+            let mut frame = [0; 12];
+            read(&fixture, &mut frame).unwrap();
+            assert_eq!(frame, [low_byte, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+            write(&fixture, &[0; 4]).unwrap();
+        }
+        flush(&fixture);
+    });
+    let mut client = HeaderClient::connect(&name).unwrap();
+    client
+        .send(RequestHeader::new(Command::StartMaintenance, 0, 0))
+        .unwrap();
+    client
+        .send(RequestHeader::new(Command::EndMaintenance, 0, 0))
+        .unwrap();
+    worker.join().unwrap();
+}
+
+#[test]
+fn reconnects_after_server_restart_between_start_and_end() {
+    let name = name();
+    let first = server(&name);
+    let worker = thread::spawn(move || {
+        accept(&first);
+        read(&first, &mut [0; 12]).unwrap();
+        write(&first, &[0; 4]).unwrap();
+        flush(&first);
+    });
+    let mut client = HeaderClient::connect(&name).unwrap();
+    client
+        .send(RequestHeader::new(Command::StartMaintenance, 0, 0))
+        .unwrap();
+    worker.join().unwrap();
+
+    let second = server(&name);
+    let worker = thread::spawn(move || {
+        accept(&second);
+        let mut frame = [0; 12];
+        read(&second, &mut frame).unwrap();
+        assert_eq!(frame, [0x0a, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        write(&second, &[0; 4]).unwrap();
+        flush(&second);
+    });
+    client
+        .send(RequestHeader::new(Command::EndMaintenance, 0, 0))
+        .unwrap();
+    worker.join().unwrap();
+}
+
+#[test]
+fn drops_the_connection_on_a_short_reply() {
+    let name = name();
+    let fixture = server(&name);
+    let worker = thread::spawn(move || {
+        accept(&fixture);
+        read(&fixture, &mut [0; 12]).unwrap();
+        write(&fixture, &[0; 2]).unwrap();
+        flush(&fixture);
+    });
+    let mut client = HeaderClient::connect(&name).unwrap();
+    assert_eq!(
+        client
+            .send(RequestHeader::new(Command::StartMaintenance, 0, 0))
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::UnexpectedEof
+    );
+    assert!(client.pipe.is_none());
+    worker.join().unwrap();
+}
+
+#[test]
+fn sends_nonzero_parameter_and_session_and_decodes_reply() {
+    let name = name();
+    let fixture = server(&name);
+    let worker = thread::spawn(move || {
+        accept(&fixture);
+        let mut frame = [0; 12];
+        read(&fixture, &mut frame).unwrap();
+        assert_eq!(
+            frame,
+            [
+                0x0d, 0x80, 0, 0, 0x78, 0x56, 0x34, 0x12, 0xef, 0xcd, 0xab, 0x90
+            ]
+        );
+        write(&fixture, &[0x44, 0x33, 0x22, 0x11]).unwrap();
+        flush(&fixture);
+    });
+    let mut client = HeaderClient::connect(&name).unwrap();
+    assert_eq!(
+        client
+            .send(RequestHeader::new(
+                Command::TrayCommand,
+                0x12345678,
+                0x90abcdef
+            ))
+            .unwrap(),
+        ReplyHeader(0x11223344)
+    );
+    worker.join().unwrap();
+}

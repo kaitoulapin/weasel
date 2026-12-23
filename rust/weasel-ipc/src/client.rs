@@ -2,7 +2,7 @@ use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::ptr::{null, null_mut};
 
-use weasel_ipc::{Command, REPLY_HEADER_BYTES, ReplyHeader, RequestHeader};
+use crate::{REPLY_HEADER_BYTES, ReplyHeader, RequestHeader};
 
 use windows_sys::Win32::Foundation::{
     ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_NOT_CONNECTED, ERROR_SEM_TIMEOUT,
@@ -12,14 +12,17 @@ use windows_sys::Win32::Storage::FileSystem::{CreateFileW, OPEN_EXISTING, ReadFi
 use windows_sys::Win32::System::Pipes::{
     PIPE_READMODE_MESSAGE, SetNamedPipeHandleState, WaitNamedPipeW,
 };
+use windows_sys::Win32::System::WindowsProgramming::GetUserNameW;
 
-pub(crate) struct MaintenanceClient {
+/// Synchronous message-mode connection for header-only control requests.
+/// A disconnected write can reconnect once; a lost reply is never replayed.
+pub struct HeaderClient {
     name: Box<[u16]>,
     pipe: Option<OwnedHandle>,
 }
 
-impl MaintenanceClient {
-    pub(crate) fn connect(name: &[u16]) -> io::Result<Self> {
+impl HeaderClient {
+    pub fn connect(name: &[u16]) -> io::Result<Self> {
         if name.is_empty() || name.contains(&0) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -72,8 +75,10 @@ impl MaintenanceClient {
         }
     }
 
-    pub(crate) fn send(&mut self, command: Command) -> io::Result<ReplyHeader> {
-        let request = RequestHeader::new(command, 0, 0).encode();
+    /// Sends a fixed-size request and expects exactly one reply DWORD.
+    /// Commands that return response bodies require a different client.
+    pub fn send(&mut self, request: RequestHeader) -> io::Result<ReplyHeader> {
+        let request = request.encode();
 
         let mut pipe = match self.pipe.take() {
             Some(pipe) => pipe,
@@ -87,7 +92,7 @@ impl MaintenanceClient {
                 return Err(error);
             }
 
-            // The server may have restarted since StartMaintenance. Only
+            // The server may have restarted since the previous request. Only
             // reconnect when the write hit a disconnected pipe; never replay
             // after a successful write and a lost acknowledgement.
             drop(pipe);
@@ -148,6 +153,22 @@ fn read<const N: usize>(pipe: &OwnedHandle, buffer: &mut [u8; N]) -> io::Result<
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
     Ok(())
+}
+
+/// Resolves the legacy pipe for the current Windows account.
+pub fn current_user_pipe_name() -> io::Result<Vec<u16>> {
+    // UNLEN (256) plus the terminator, as required by GetUserNameW.
+    let mut username = [0u16; 257];
+    let mut len = 257;
+    // SAFETY: the buffer is writable for the supplied UTF-16 unit count.
+    if unsafe { GetUserNameW(username.as_mut_ptr(), &mut len) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let len = username
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(username.len());
+    Ok(crate::pipe_name_for_user(&username[..len]))
 }
 
 #[cfg(test)]

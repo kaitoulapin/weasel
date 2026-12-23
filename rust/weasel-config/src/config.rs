@@ -6,12 +6,13 @@ use std::{
 };
 
 use thiserror::Error;
+use weasel_ipc::client::current_user_pipe_name;
 
 use crate::deployer::{
     self, configuration,
     maintenance::Maintenance,
     process::Exclusive,
-    profile::{Profile, pipe_name, program_dir, user_dir},
+    profile::{Profile, program_dir, user_dir},
 };
 
 mod folders;
@@ -203,7 +204,8 @@ impl Config {
     fn run<T>(self, operation: impl FnOnce(&Profile) -> Result<T>) -> Result<T> {
         let _exclusive = Exclusive::acquire()?.ok_or(Error::DeployerBusy)?;
         let profile = Profile::installed()?;
-        let maintenance = Maintenance::acquire(pipe_name()?)?.ok_or(Error::MaintenanceBusy)?;
+        let maintenance =
+            Maintenance::acquire(current_user_pipe_name()?)?.ok_or(Error::MaintenanceBusy)?;
         with_maintenance(maintenance, || operation(&profile))
     }
 }
