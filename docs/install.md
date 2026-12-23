@@ -1,7 +1,7 @@
 # Build Weasel with Xmake
 
 This branch uses Xmake for local builds and CI. From a clean checkout, no Git
-submodules or manually staged Boost/librime SDK are required.
+submodules or manually staged librime SDK are required.
 
 ## Prerequisites
 
@@ -14,9 +14,9 @@ submodules or manually staged Boost/librime SDK are required.
   (WINVER/_WIN32_WINNT 0x0A00, NTDDI_WIN10_19H1).
 - Inno Setup 7 (automatically downloaded for packaging if unavailable) and clang-format 18/rustfmt (only for formatting).
 
-Xmake downloads Boost, WIL, the librime SDK and WinSparkle; Cargo downloads the published
-`rime-api-xbuild` crate. You can optionally set `BOOST_ROOT` to an already built
-Boost tree for the configured architecture.
+Xmake downloads WIL, the librime SDK and WinSparkle; Cargo downloads the published
+`rime-api-xbuild` crate. Boost.Serialization is used only by optional native
+compatibility tests, not by the application or installer.
 
 ## Local build
 
@@ -56,7 +56,8 @@ The owned runtime test verifies incremental deployment, option notifications,
 shutdown, restart, and native session cleanup using the same isolated fixture.
 It also exercises cross-session ASCII propagation, cached style synchronization,
 and non-reusable IPC identities; a separate benchmark compares session lookup.
-To configure without the GoogleTest targets or dependency, pass `--tests=n`.
+After packaging, reconfigure with `--tests=y` to restore the native test targets.
+To configure without GoogleTest and the Boost compatibility oracle, pass `--tests=n`.
 The system palette screenshot test is manual: pass an existing output directory
 to `xmake run TestSystemTheme <directory>`. It is skipped in automated CI.
 The isolated IPC response and lifecycle tests are enabled in Debug mode; run
@@ -98,7 +99,7 @@ xmake installer --iscc=C:/tools/InnoSetup7
 This builds Release for x64 (including Config UI) and the x86 TSF/Setup targets, stages the pinned input
 schemes and OpenCC data, and writes the installer and PDB archive under
 `output/archives/`. It does not stop or modify the installed input method.
-The installer ignores a single-architecture BOOST_ROOT override and uses Xrepo.
+Packaging configures with tests disabled, so test-only dependencies are not downloaded.
 Inno Setup handles packaging, installation and uninstallation. It selects the input region and calls the configuration CLI for TSF registration and deployment; the native x86 registration helper remains behind the CLI. Existing installations are upgraded in place to preserve their data and input profiles. This branch currently packages native x64
 Windows 10 1903 (Build 18362) or later. This is the installer version gate;
 Windows 10 runtime compatibility awaits real-machine validation. Other

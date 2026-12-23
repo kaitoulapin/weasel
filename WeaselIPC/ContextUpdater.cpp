@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include <WeaselUtility.h>
+#include <weasel_archive.h>
 
 #include "Deserializer.h"
 #include "ContextUpdater.h"
@@ -72,15 +73,15 @@ void ContextUpdater::_StoreText(Text& target,
 void ContextUpdater::_StoreCand(Deserializer::KeyType k,
                                 std::wstring const& value) {
   CandidateInfo& cinfo = m_pTarget->p_context->cinfo;
-  std::wstringstream ss(value);
-  boost::archive::text_wiarchive ia(ss);
-
-  TryDeserialize(ia, cinfo);
+  if (!archive::DecodeCandidates(value, cinfo)) {
+    m_pTarget->RejectArchive();
+    return;
+  }
 
   for (auto& cand : cinfo.candies)
     cand.str = unescape_string(cand.str);
-  for (auto& lalel : cinfo.labels)
-    lalel.str = unescape_string(lalel.str);
+  for (auto& label : cinfo.labels)
+    label.str = unescape_string(label.str);
   for (auto& comment : cinfo.comments)
     comment.str = unescape_string(comment.str);
 }

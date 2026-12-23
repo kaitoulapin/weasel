@@ -45,14 +45,14 @@ jobs:
       - name: Test response parser
         shell: pwsh
         run: |
-          xmake f -a x64 -m debug -y
+          xmake f -a x64 -m debug --tests=y -y
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           xmake test -v --output-on-failure TestResponseParser/native
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Test configuration and theme behavior
         shell: pwsh
         run: |
-          xmake f -a x64 -m release -y
+          xmake f -a x64 -m release --tests=y -y
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           foreach ($target in 'weasel-config-test','weasel-config-ui-test') {
             xmake build $target

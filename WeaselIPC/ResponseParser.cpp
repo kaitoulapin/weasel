@@ -21,6 +21,7 @@ ResponseParser::ResponseParser(std::wstring* commit,
 }
 
 bool ResponseParser::operator()(LPWSTR buffer, UINT length) {
+  archive_valid_ = true;
   std::wispanstream bs(std::span{buffer, length});
   std::wstring line;
   while (bs.good()) {
@@ -33,6 +34,8 @@ bool ResponseParser::operator()(LPWSTR buffer, UINT length) {
       break;
 
     Feed(line);
+    if (!archive_valid_)
+      return false;
   }
   return bs.good();
 }

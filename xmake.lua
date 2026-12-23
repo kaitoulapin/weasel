@@ -26,16 +26,11 @@ add_defines("MSVC")
 add_rules("weasel.version")
 
 add_includedirs("$(projectdir)/include")
--- Use an explicit Boost override when provided, otherwise use Xrepo.
-local boost_root = os.getenv("BOOST_ROOT")
-if boost_root and boost_root ~= "" and os.isdir(path.join(boost_root, "boost")) and os.isdir(path.join(boost_root, "stage", "lib")) then
-  add_includedirs(boost_root)
-  add_linkdirs(path.join(boost_root, "stage", "lib"))
-else
+-- Boost is only an independent compatibility oracle for native tests.
+if has_config("tests") then
   add_requires("boost 1.92.0", {system = false, configs = {
     cmake = true, filesystem = false, serialization = true, thread = false
   }})
-  add_packages("boost")
 end
 
 includes("xmake/packages.lua", "xmake/version/sync-version.lua", "xmake/install/installer.lua", "xmake/install/portable.lua", "xmake/lint/format.lua", "xmake/packages/plum.lua")

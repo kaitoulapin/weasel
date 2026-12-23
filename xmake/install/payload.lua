@@ -1,12 +1,11 @@
 -- Shared Release binaries and pinned input data for both distribution formats.
 function build(root)
   local function xmake(args)
-    -- An explicit BOOST_ROOT is valid for a single architecture only.
-    os.execv(os.programfile(), args, {curdir = root, envs = {BOOST_ROOT = ""}})
+    os.execv(os.programfile(), args, {curdir = root})
   end
   local function configure_and_build(arch, target)
     print("Configuring Weasel for " .. arch)
-    xmake({"f", "-p", "windows", "-a", arch, "-m", "release", "--toolchain=msvc", "-y"})
+    xmake({"f", "-p", "windows", "-a", arch, "-m", "release", "--toolchain=msvc", "--tests=n", "-y"})
     print("Building Weasel for " .. arch)
     xmake(target and {"build", target} or {"build"})
   end

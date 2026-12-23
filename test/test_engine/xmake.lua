@@ -1,7 +1,7 @@
 target("test_engine")
   set_kind("binary")
   set_default(false)
-  add_packages("gtest", "weasel-librime-sdk")
+  add_packages("gtest", "boost", "weasel-librime-sdk")
   add_deps("weasel_engine", "WeaselIPC", "RimeWithWeasel")
   add_rules("weasel.link-rust-engine", "weasel.rime-sdk", "subcmd")
   add_files("../gtest_main.cc", "*.cc")

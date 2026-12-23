@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "Deserializer.h"
 #include "Styler.h"
+#include <weasel_archive.h>
 
 using namespace weasel;
 
@@ -13,11 +14,8 @@ void Styler::Store(weasel::Deserializer::KeyType const& key,
   if (!m_pTarget->p_style)
     return;
 
-  UIStyle& sty = *m_pTarget->p_style;
-  std::wstringstream ss(value);
-  boost::archive::text_wiarchive ia(ss);
-
-  TryDeserialize(ia, sty);
+  if (!archive::DecodeStyle(value, *m_pTarget->p_style))
+    m_pTarget->RejectArchive();
 }
 
 weasel::Deserializer::Ptr Styler::Create(weasel::ResponseParser* pTarget) {

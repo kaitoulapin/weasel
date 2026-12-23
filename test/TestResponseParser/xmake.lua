@@ -1,7 +1,7 @@
 target("TestResponseParser")
   set_kind("binary")
   set_default(false)
-  add_packages("gtest")
+  add_packages("gtest", "boost")
   add_tests("native", {group = "native"})
   add_files("../gtest_main.cc")
   add_files("./*.cpp", "./*.cc")

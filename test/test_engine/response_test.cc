@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include <ResponseParser.h>
 #include <boost/archive/text_woarchive.hpp>
+#include "../boost_archive_oracle.h"
 #include <weasel_engine_response.h>
 #include <weasel_archive.h>
 #include <chrono>
@@ -190,6 +191,23 @@ TEST(ResponseParity, ExistingClientParsesRealArchives) {
   EXPECT_EQ(received.font_point, sent_style.font_point);
   EXPECT_EQ(received.hilited_mark_color, sent_style.hilited_mark_color);
   EXPECT_TRUE(received.reserve_mark_space);
+}
+
+TEST(ResponseParity, MalformedArchiveFailsWithoutReplacingDestination) {
+  weasel::Context context;
+  context.cinfo.candies.emplace_back(L"previous");
+  weasel::UIStyle style;
+  style.font_face = L"previous";
+  weasel::ResponseParser parser(nullptr, &context, nullptr, nullptr, &style);
+  std::wstring invalid_candidates = L"action=ctx\nctx.cand=invalid\n.\n";
+  EXPECT_FALSE(parser(invalid_candidates.data(),
+                      static_cast<UINT>(invalid_candidates.size())));
+  ASSERT_EQ(context.cinfo.candies.size(), 1u);
+  EXPECT_EQ(context.cinfo.candies.front().str, L"previous");
+  std::wstring invalid_style = L"action=style\nstyle=invalid\n.\n";
+  EXPECT_FALSE(
+      parser(invalid_style.data(), static_cast<UINT>(invalid_style.size())));
+  EXPECT_EQ(style.font_face, L"previous");
 }
 
 TEST(ResponseParity, FramingBenchmark) {

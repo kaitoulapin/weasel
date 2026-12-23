@@ -29,6 +29,11 @@ struct ResponseParser {
 
   // 處理一行回應文本
   void Feed(const std::wstring& line);
+
+  void RejectArchive() noexcept { archive_valid_ = false; }
+
+ private:
+  bool archive_valid_ = true;
 };
 
 }  // namespace weasel

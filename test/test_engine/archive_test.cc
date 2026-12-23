@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 #include <weasel_archive.h>
 #include <boost/archive/text_woarchive.hpp>
+#include <boost/archive/text_wiarchive.hpp>
+#include "../boost_archive_oracle.h"
 #include <chrono>
 #include <iostream>
 #include <limits>
@@ -46,7 +48,13 @@ TEST(ArchiveParity, AllVectorAndClassRegistrationCombinations) {
             value.labels.push_back(Item(i + 2, flags & 4 ? i + 1 : 0));
           std::wstring actual;
           ASSERT_TRUE(weasel::archive::EncodeCandidates(value, actual));
-          EXPECT_EQ(actual, Legacy(value))
+          const auto legacy = Legacy(value);
+          weasel::CandidateInfo decoded;
+          ASSERT_TRUE(weasel::archive::DecodeCandidates(legacy, decoded));
+          EXPECT_EQ(decoded, value);
+          ASSERT_TRUE(weasel::archive::DecodeCandidates(actual, decoded));
+          EXPECT_EQ(decoded, value);
+          EXPECT_EQ(actual, legacy)
               << "groups " << n << ", " << m << ", " << k << " flags " << flags;
         }
       }
@@ -75,13 +83,34 @@ TEST(ArchiveParity, EveryStyleFieldAndSignedColors) {
 #include <weasel_style_archive_fields.inc>
 #undef ARCHIVE_FIELD
     value.antialias_mode =
-        sample % 2 ? weasel::UIStyle::FORCE_DWORD : weasel::UIStyle::GRAYSCALE;
+        sample % 5 == 4
+            ? weasel::UIStyle::FORCE_DWORD
+            : static_cast<weasel::UIStyle::AntiAliasMode>(sample % 5);
+    value.hover_type = static_cast<weasel::UIStyle::HoverType>(sample % 3);
+    value.preedit_type = static_cast<weasel::UIStyle::PreeditType>(sample % 3);
+    value.align_type =
+        static_cast<weasel::UIStyle::LayoutAlignType>(sample % 3);
+    value.layout_type = static_cast<weasel::UIStyle::LayoutType>(sample % 6);
     value.text_color = std::numeric_limits<int>::min();
     value.back_color = std::numeric_limits<int>::max();
     value.reserve_mark_space = sample % 2;  // not part of the archive
     std::wstring actual;
     ASSERT_TRUE(weasel::archive::EncodeStyle(value, actual));
-    EXPECT_EQ(actual, Legacy(value)) << "sample " << sample;
+    const auto legacy = Legacy(value);
+    EXPECT_EQ(actual, legacy) << "sample " << sample;
+    weasel::UIStyle decoded;
+    decoded.reserve_mark_space = true;
+    ASSERT_TRUE(weasel::archive::DecodeStyle(legacy, decoded));
+#define ARCHIVE_FIELD(name) EXPECT_EQ(decoded.name, value.name) << #name;
+#include <weasel_style_archive_fields.inc>
+#undef ARCHIVE_FIELD
+    EXPECT_TRUE(decoded.reserve_mark_space);
+    decoded.reserve_mark_space = false;
+    ASSERT_TRUE(weasel::archive::DecodeStyle(actual, decoded));
+#define ARCHIVE_FIELD(name) EXPECT_EQ(decoded.name, value.name) << #name;
+#include <weasel_style_archive_fields.inc>
+#undef ARCHIVE_FIELD
+    EXPECT_FALSE(decoded.reserve_mark_space);
   }
 }
 
@@ -128,5 +157,124 @@ TEST(ArchiveParity, CandidateAndStyleBenchmarks) {
             << " ns, Rust " << rust_candidates.first << " ns\n"
             << "Style archive: Boost " << legacy_style.first << " ns, Rust "
             << rust_style.first << " ns\n";
+}
+
+TEST(ArchiveParity, CompatibleArchiveVersions) {
+  // The version field does not affect metadata for these fixed schemas.
+  // Verify the supported headers with Boost's own backward-compatible reader.
+  weasel::CandidateInfo original;
+  original.candies.push_back(Item(2, 2));
+  original.comments.push_back(Item(3, 0));
+  auto payload = Legacy(original);
+  const auto version_pos =
+      std::wstring_view(L"22 serialization::archive ").size();
+  ASSERT_EQ(payload.substr(version_pos, 2), L"20");
+  for (int version : {18, 19, 20}) {
+    payload.replace(version_pos, 2, std::to_wstring(version));
+    std::wstringstream stream(payload);
+    boost::archive::text_wiarchive archive(stream);
+    weasel::CandidateInfo legacy, decoded;
+    archive >> legacy;
+    ASSERT_TRUE(weasel::archive::DecodeCandidates(payload, decoded));
+    EXPECT_EQ(decoded, legacy);
+    EXPECT_EQ(decoded, original);
+  }
+}
+
+TEST(ArchiveParity, InvalidPayloadsLeaveDestinationUnchanged) {
+  weasel::CandidateInfo original;
+  original.candies.push_back(Item(2, 2));
+  original.highlighted = 1;
+  auto decoded = original;
+  const auto good = Legacy(original);
+  for (size_t i = 0; i < good.size(); ++i) {
+    EXPECT_FALSE(weasel::archive::DecodeCandidates(
+        std::wstring_view(good).substr(0, i), decoded))
+        << i;
+    EXPECT_EQ(decoded, original);
+  }
+  for (const auto& malformed : {
+           L"22 serialization::archive 99 0 0 0 0 0 0",
+           L"22 serialization::archive 20 1 0 0 0 0 0",
+           L"22 serialization::archive 20 0 0 2147483648 0 0 0",
+           L"22 serialization::archive 20 0 0 -2147483649 0 0 0",
+           L"22 serialization::archive 20 0 0 0 0 0 2",
+           L"22 serialization::archive 20 0 0 0 0 0 0 0 0 "
+           L"999999999999999999999 0",
+           L"22 serialization::archive 20 0 0 0 0 0 0 0 0 1 0 0 0 9999999999 x",
+       }) {
+    EXPECT_FALSE(weasel::archive::DecodeCandidates(malformed, decoded));
+    EXPECT_EQ(decoded, original);
+  }
+  EXPECT_FALSE(weasel::archive::DecodeCandidates(good + L" junk", decoded));
+  EXPECT_EQ(decoded, original);
+
+  weasel::UIStyle style;
+  style.font_face = L"Existing font";
+  style.reserve_mark_space = true;
+  weasel::UIStyle sent;
+  sent.font_face = L"New font";
+  const auto style_payload = Legacy(sent);
+  for (size_t i = 0; i < style_payload.size(); ++i) {
+    EXPECT_FALSE(weasel::archive::DecodeStyle(
+        std::wstring_view(style_payload).substr(0, i), style))
+        << i;
+    EXPECT_EQ(style.font_face, L"Existing font");
+    EXPECT_TRUE(style.reserve_mark_space);
+  }
+  EXPECT_FALSE(weasel::archive::DecodeStyle(style_payload + L" 99", style));
+  EXPECT_EQ(style.font_face, L"Existing font");
+  EXPECT_TRUE(style.reserve_mark_space);
+}
+
+TEST(ArchiveParity, CandidateAndStyleDecodeBenchmarks) {
+  weasel::CandidateInfo candidates;
+  for (int i = 0; i < 9; ++i) {
+    candidates.candies.emplace_back(L"\u5019\u9009\u8bcd" + std::to_wstring(i));
+    candidates.comments.emplace_back(L"comment");
+    candidates.labels.emplace_back(std::to_wstring(i + 1));
+  }
+  weasel::UIStyle style;
+  style.font_face = style.label_font_face = style.comment_font_face =
+      L"Segoe UI";
+  style.font_point = 18;
+  constexpr size_t iterations = 20000;
+  const auto run = [&]<typename T>(const T& original, auto decode,
+                                   auto observe) {
+    const auto payload = Legacy(original);
+    const auto measure = [&](auto operation) {
+      size_t checksum = 0;
+      bool ok = true;
+      const auto begin = std::chrono::steady_clock::now();
+      for (size_t i = 0; i < iterations; ++i) {
+        T value;
+        ok &= operation(payload, value);
+        checksum += observe(value);
+      }
+      const auto elapsed = std::chrono::steady_clock::now() - begin;
+      EXPECT_TRUE(ok);
+      return std::pair{
+          std::chrono::duration<double, std::nano>(elapsed).count() /
+              iterations,
+          checksum};
+    };
+    const auto old = measure([](const auto& payload, T& result) {
+      std::wstringstream stream(payload);
+      boost::archive::text_wiarchive archive(stream);
+      archive >> result;
+      return true;
+    });
+    const auto native = measure(decode);
+    EXPECT_EQ(native.second, old.second);
+    EXPECT_EQ(native.second, iterations * observe(original));
+    return std::pair{old.first, native.first};
+  };
+  const auto c = run(candidates, weasel::archive::DecodeCandidates,
+                     [](const auto& value) { return value.candies.size(); });
+  const auto s = run(style, weasel::archive::DecodeStyle,
+                     [](const auto& value) { return value.font_face.size(); });
+  std::cout << "Candidate decode: Boost " << c.first << " ns, C++23 "
+            << c.second << " ns\nStyle decode: Boost " << s.first
+            << " ns, C++23 " << s.second << " ns\n";
 }
 }  // namespace
