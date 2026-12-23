@@ -19,8 +19,8 @@ pub use ffi::runtime::RuntimeTraitsView;
 pub use state::EngineState;
 
 pub use dispatch::{
-    Command as SessionCommand, Plan as SessionPlan, REFRESH as REFRESH_EFFECT,
-    client_app as client_app_span, dispatch as dispatch_session,
+    Command as SessionCommand, ERASE_STYLE as ERASE_STYLE_EFFECT, Plan as SessionPlan,
+    REFRESH as REFRESH_EFFECT, client_app as client_app_span, dispatch as dispatch_session,
 };
 pub use key::KeyEvent;
 pub use policy::Policy as EnginePolicy;

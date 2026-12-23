@@ -136,6 +136,30 @@ fn plan(header: RequestHeader) -> Plan {
     }
 }
 
+/// A completed invocation may carry an unacknowledged resource. The transport
+/// owner receives it outside the dispatch gate and must commit or roll it back
+/// according to whether the reply is sent.
+pub struct Outcome<T = ()> {
+    value: u32,
+    rollback: Option<T>,
+}
+
+impl<T> Outcome<T> {
+    pub fn value(value: u32) -> Self {
+        Self {
+            value,
+            rollback: None,
+        }
+    }
+
+    pub fn with_rollback(value: u32, rollback: T) -> Self {
+        Self {
+            value,
+            rollback: Some(rollback),
+        }
+    }
+}
+
 /// The engine and its presentation state are shared by all pipe workers.
 /// It must never be held while waiting for a peer to read the response.
 #[derive(Default)]
@@ -156,20 +180,31 @@ impl Dispatcher {
         Some(effect())
     }
 
+    /// Worker-only blocking coordination for post-transport cleanup.
+    /// Unlike the native window thread, workers may wait for the gate.
+    #[cfg(all(windows, feature = "native-engine"))]
+    pub(crate) fn run_locked(&self, effect: impl FnOnce()) {
+        let _guard = self
+            .gate
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        effect();
+    }
+
     /// Run a single protocol request, preserving the old acknowledgement
     /// and shutdown order. Native callbacks may append output under the
     /// lock, but the actual transport write happens after releasing it.
-    pub fn handle<W>(
+    pub fn handle<W, T>(
         &self,
         header: RequestHeader,
         reply: &mut W,
         stopped: impl FnOnce() -> bool,
-        invoke: impl FnOnce(Invocation, &mut W) -> io::Result<u32>,
-        send: impl FnOnce(u32, &mut W) -> io::Result<()>,
+        invoke: impl FnOnce(Invocation, &mut W) -> io::Result<Outcome<T>>,
+        send: impl FnOnce(u32, Option<T>, &mut W) -> io::Result<()>,
         shutdown: impl FnOnce(),
     ) -> io::Result<()> {
         let plan = plan(header);
-        let value = {
+        let outcome = {
             let _guard = self
                 .gate
                 .lock()
@@ -179,14 +214,14 @@ impl Dispatcher {
             }
             match plan.invocation {
                 Some(invocation) => invoke(invocation, reply)?,
-                None => 0,
+                None => Outcome::value(0),
             }
         };
         let ack = match plan.acknowledge {
             Acknowledge::Zero => 0,
-            Acknowledge::Value => value,
+            Acknowledge::Value => outcome.value,
         };
-        let sent = send(ack, reply);
+        let sent = send(ack, outcome.rollback, reply);
         if plan.shutdown {
             // Even a disconnected peer must not prevent a shutdown request
             // that already reached the dispatch gate from stopping the host.

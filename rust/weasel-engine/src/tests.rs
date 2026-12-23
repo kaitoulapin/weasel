@@ -132,8 +132,21 @@ fn real_runtime_sessions_policy_style_response_and_teardown() {
         assert!(config.string_into(c"fixture/text", &mut text).unwrap());
         assert!(config.is_map_cstr(c"fixture/empty_map").unwrap());
     }
-    let first = state.registry.create(engine);
-    let second = state.registry.create(engine);
+    let first = state.registry.create(engine).unwrap().get();
+    let second = state.registry.create(engine).unwrap().get();
+    state.registry.set_active(first);
+    let unpublished = state.registry.create(engine).unwrap();
+    let orphan = state.registry.lookup(unpublished.get());
+    assert!(engine.find(orphan));
+    state.registry.set_active(unpublished.get());
+    state
+        .registry
+        .discard_unpublished(engine, unpublished, first);
+    assert_eq!(state.registry.active(), first);
+    assert_eq!(state.registry.lookup(unpublished.get()), 0);
+    assert!(!engine.find(orphan));
+    state.registry.set_active(0);
+
     let a = state.registry.lookup(first);
     let b = state.registry.lookup(second);
     assert_ne!(a, 0);
@@ -370,7 +383,7 @@ fn real_runtime_sessions_policy_style_response_and_teardown() {
         initialize(&mut state, false, false, false, &mut layers),
         ServiceState::Ready
     );
-    let fresh = state.registry.create(&state.engine);
+    let fresh = state.registry.create(&state.engine).unwrap().get();
     assert!(fresh > second);
     assert!(dispatch_session(&state.engine, &mut state.registry, fresh, Command::Find).handled());
     assert_eq!(

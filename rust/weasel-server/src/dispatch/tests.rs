@@ -39,9 +39,10 @@ fn all_native_routes_and_legacy_acknowledgements() {
                     );
                     assert_eq!(dispatcher.try_run(|| ()), None);
                     *calls += 1;
-                    Ok(13)
+                    Ok(Outcome::<()>::value(13))
                 },
-                |value, calls| {
+                |value, rollback, calls| {
+                    assert!(rollback.is_none());
                     assert_eq!(value, ack);
                     assert_eq!(dispatcher.try_run(|| ()), Some(()));
                     *calls += 1;
@@ -64,7 +65,8 @@ fn shutdown_is_posted_after_reply_attempt_even_on_failure() {
             &mut (),
             || false,
             |_, _| panic!("no native request expected"),
-            |ack, _| {
+            |ack, rollback: Option<()>, _| {
+                assert!(rollback.is_none());
                 assert_eq!(ack, 0);
                 assert_eq!(dispatcher.try_run(|| ()), Some(()));
                 steps.borrow_mut().push("reply");
@@ -95,7 +97,8 @@ fn unknown_and_cancelled_requests_have_no_native_effect() {
             &mut (),
             || false,
             |_, _| panic!("unknown"),
-            |ack, _| {
+            |ack, rollback: Option<()>, _| {
+                assert!(rollback.is_none());
                 assert_eq!(ack, 0);
                 Ok(())
             },
@@ -108,7 +111,7 @@ fn unknown_and_cancelled_requests_have_no_native_effect() {
             &mut (),
             || true,
             |_, _| panic!("cancelled"),
-            |_, _| panic!("cancelled reply"),
+            |_, _: Option<()>, _| panic!("cancelled reply"),
             || panic!("cancelled shutdown"),
         )
         .unwrap();
@@ -134,4 +137,25 @@ fn packed_key_and_position_preserve_native_bits() {
             }
         }
     }
+}
+
+#[test]
+fn resource_rollback_token_reaches_the_sender_outside_the_gate() {
+    let dispatcher = Dispatcher::default();
+    let mut observed = false;
+    let result = dispatcher.handle(
+        RequestHeader::new(Command::StartSession, 0, 0),
+        &mut (),
+        || false,
+        |_, _| Ok(Outcome::with_rollback(17, "unacknowledged session")),
+        |value, rollback, _| {
+            assert_eq!(value, 17);
+            assert_eq!(rollback, Some("unacknowledged session"));
+            assert_eq!(dispatcher.try_run(|| ()), Some(()));
+            observed = true;
+            Err(io::ErrorKind::BrokenPipe.into())
+        },
+        || panic!("not a shutdown"),
+    );
+    assert!(observed && result.is_err());
 }

@@ -19,14 +19,14 @@ pub(crate) struct NotificationMessage {
 
 /// Weasel's owned, restartable Rime runtime. No foreign runtime adapter.
 pub struct SessionEngine {
-    runtime: Box<EngineRuntime>,
+    runtime: EngineRuntime,
     pub(crate) service_state: ServiceState,
 }
 
 impl SessionEngine {
     pub(crate) fn prepare(traits: Traits) -> Result<Self> {
         Ok(Self {
-            runtime: Box::new(EngineRuntime::prepare(traits, true)?),
+            runtime: EngineRuntime::prepare(traits, true)?,
             service_state: ServiceState::Stopped,
         })
     }

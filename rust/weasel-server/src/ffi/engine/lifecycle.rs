@@ -1,20 +1,74 @@
 //! Session creation and maintenance orchestration over the safe engine API.
 
-use std::{ffi::CString, io, ptr};
+use std::{
+    ffi::CString,
+    io,
+    num::NonZeroU32,
+    panic::{AssertUnwindSafe, catch_unwind},
+    ptr,
+};
 
 use weasel_engine::{
-    REFRESH_EFFECT, ServiceState, StartupOptions, client_app_span, initialize_service, stop_service,
+    ERASE_STYLE_EFFECT, REFRESH_EFFECT, ServiceState, StartupOptions, client_app_span,
+    initialize_service, stop_service,
 };
-use weasel_ipc::server::ReplyWriter;
+use weasel_ipc::{ReplyHeader, server::ReplyWriter};
 
 use super::NativeHost;
-use crate::dispatch::Invocation;
+use crate::dispatch::{Dispatcher, Invocation, Outcome};
 use crate::ffi::EnvironmentView;
 
 // The old handler parsed WEASEL_IPC_BUFFER_LENGTH UTF-16 units, with the
 // remainder of the received buffer zero-filled. No complete newline can
 // occur in that padding, so reading the bounded actual units is equivalent.
 const CLIENT_METADATA_UNITS: usize = 2048;
+
+/// Owned rollback metadata; it deliberately holds no raw borrow across the
+/// transport write (which must happen after releasing the dispatch gate).
+pub(in crate::ffi) struct SessionRollback {
+    invocation: Invocation,
+    id: NonZeroU32,
+    previous_active: u32,
+}
+
+/// Two-phase announcement: a newly allocated session remains provisional until
+/// native preparation *and* the protocol acknowledgement have succeeded.
+/// The early guard drops while the dispatch gate is held; the transport
+/// guard reacquires it only on failure, never while waiting for a reply.
+struct Announcement<'a, 'pipe> {
+    host: &'a NativeHost,
+    rollback: Option<SessionRollback>,
+    reply: &'a mut ReplyWriter<'pipe>,
+    dispatcher: Option<&'a Dispatcher>,
+}
+
+impl Announcement<'_, '_> {
+    fn into_outcome(mut self) -> Outcome<SessionRollback> {
+        let rollback = self.rollback.take().expect("provisional session");
+        Outcome::with_rollback(rollback.id.get(), rollback)
+    }
+
+    fn commit(&mut self) {
+        self.rollback = None;
+    }
+}
+
+impl Drop for Announcement<'_, '_> {
+    fn drop(&mut self) {
+        let Some(rollback) = self.rollback.take() else {
+            return;
+        };
+        // Do not unwind a second time from cleanup of a panicking callback.
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            let cleanup = || self.host.rollback_session(rollback, self.reply);
+            if let Some(dispatcher) = self.dispatcher {
+                dispatcher.run_locked(cleanup);
+            } else {
+                cleanup();
+            }
+        }));
+    }
+}
 
 impl NativeHost {
     fn state(&self) -> ServiceState {
@@ -136,45 +190,102 @@ impl NativeHost {
         CString::new(output).map_err(io::Error::other)
     }
 
+    fn rollback_session(&self, rollback: SessionRollback, reply: &mut ReplyWriter<'_>) {
+        // SAFETY: called only with the dispatch gate held, and no native
+        // effects or other borrows are live. Retire precisely this session.
+        let engine = unsafe { &*self.engine() };
+        unsafe { &mut *self.registry() }.discard_unpublished(
+            engine,
+            rollback.id,
+            rollback.previous_active,
+        );
+        // The native style may have been created even if prepare failed.
+        // This callback erases only the provisional session's style.
+        let _ = self.session_effects(
+            rollback.invocation,
+            rollback.id.get(),
+            ERASE_STYLE_EFFECT,
+            false,
+            reply,
+        );
+    }
+
+    pub(in crate::ffi) fn acknowledge_session(
+        &self,
+        dispatcher: &Dispatcher,
+        ack: u32,
+        rollback: Option<SessionRollback>,
+        reply: &mut ReplyWriter<'_>,
+    ) -> io::Result<()> {
+        let mut announcement = Announcement {
+            host: self,
+            rollback,
+            reply,
+            dispatcher: Some(dispatcher),
+        };
+        announcement.reply.send(ReplyHeader(ack))?;
+        announcement.commit();
+        Ok(())
+    }
+
     pub(super) fn start_session(
         &self,
         invocation: Invocation,
         body: &[u8],
         reply: &mut ReplyWriter<'_>,
-    ) -> io::Result<u32> {
+    ) -> io::Result<Outcome<SessionRollback>> {
         if self.state() != ServiceState::Ready {
             self.resume_service(invocation, reply)?;
             if self.state() != ServiceState::Ready {
-                return Ok(0);
+                return Ok(Outcome::value(0));
             }
         }
         // SAFETY: valid binding, exclusive gate. Native style callbacks
         // may query registry entries, so release this mutable borrow first.
-        let id = unsafe { &mut *self.registry() }.create(unsafe { &*self.engine() });
-        if id == 0 {
-            return Ok(0);
-        }
+        let (id, previous_active) = {
+            let engine = unsafe { &*self.engine() };
+            let registry = unsafe { &mut *self.registry() };
+            (registry.create(engine), registry.active())
+        };
+        let Some(id) = id else {
+            return Ok(Outcome::value(0));
+        };
+        let announcement = Announcement {
+            host: self,
+            rollback: Some(SessionRollback {
+                invocation,
+                id,
+                previous_active,
+            }),
+            reply,
+            dispatcher: None,
+        };
+        let id = id.get();
         let mut inline_preedit = 0;
         let prepare = self.callbacks.ui.prepare_session.expect("validated UI");
-        // SAFETY: the callback initializes native style storage and returns
-        // an independent value; no Rust references are live.
+        // SAFETY: callback initializes style storage and returns an independent value.
         Self::require_ok(unsafe { prepare(self.context, id, &mut inline_preedit) })?;
 
         let app = self.app_name(body)?;
-        // SAFETY: all native callbacks have returned; client configuration
-        // operates on the engine and policy under the same gate.
+        // SAFETY: all native callbacks have returned; configuration operates
+        // under the same gate and does not re-enter the native presentation.
         {
             let engine = unsafe { &*self.engine() };
             let session = unsafe { &*self.registry() }.lookup(id);
             unsafe { &*self.policy() }.configure_client(engine, session, &app, inline_preedit != 0);
         }
-
         let finish = self.callbacks.ui.finish_session.expect("validated UI");
-        // SAFETY: response writer is scoped to this request. Native style,
-        // response, and UI refresh may make their existing snapshot calls.
-        Self::require_ok(unsafe { finish(self.context, id, ptr::from_mut(reply).cast()) })?;
-        // SAFETY: activation occurs only after those effects return.
+        // SAFETY: response writer is scoped to this request; no engine borrow
+        // survives the native response and rendering callbacks.
+        Self::require_ok(unsafe {
+            finish(
+                self.context,
+                id,
+                ptr::from_mut(&mut *announcement.reply).cast(),
+            )
+        })?;
+        // Preserve the native ordering: activation follows rendering.
         unsafe { &mut *self.registry() }.set_active(id);
-        Ok(id)
+        Ok(announcement.into_outcome())
     }
 }

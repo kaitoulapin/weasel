@@ -12,7 +12,7 @@ use crate::service::ServiceState;
 pub(crate) const RESPOND: u32 = 1;
 pub const REFRESH: u32 = 2;
 pub(crate) const ACTIVATE: u32 = 4;
-pub(crate) const ERASE_STYLE: u32 = 8;
+pub const ERASE_STYLE: u32 = 8;
 
 pub enum Command<'a> {
     Find,

@@ -10,14 +10,17 @@ mod startup;
 use std::ffi::{c_char, c_int, c_void};
 use std::io;
 
-use weasel_ipc::{
-    ReplyHeader,
-    server::{self, Cancellation, ReplyWriter},
-};
+#[cfg(not(feature = "native-engine"))]
+use weasel_ipc::ReplyHeader;
+use weasel_ipc::server::{self, Cancellation, ReplyWriter};
 
 #[cfg(feature = "native-engine")]
 use crate::dispatch::Operation;
-use crate::dispatch::{Dispatcher, InputPosition, Invocation};
+use crate::dispatch::{Dispatcher, InputPosition, Invocation, Outcome};
+#[cfg(feature = "native-engine")]
+use engine::SessionRollback;
+#[cfg(not(feature = "native-engine"))]
+type SessionRollback = ();
 
 #[repr(C)]
 struct NativeRequest {
@@ -167,7 +170,7 @@ impl NativeHost {
         invocation: Invocation,
         body: &[u8],
         reply: &mut ReplyWriter<'_>,
-    ) -> io::Result<u32> {
+    ) -> io::Result<Outcome<SessionRollback>> {
         #[cfg(feature = "native-engine")]
         if let Some(result) = self.dispatch_engine(invocation, body, reply) {
             return result;
@@ -186,7 +189,7 @@ impl NativeHost {
         if unsafe { call(self.context, &request, &mut value) } == 0 {
             return Err(io::ErrorKind::Other.into());
         }
-        Ok(value)
+        Ok(Outcome::value(value))
     }
 
     fn shutdown(&self) {
@@ -204,7 +207,17 @@ impl NativeHost {
                 reply,
                 || stop.requested(),
                 |invocation, reply| self.invoke(invocation, frame.body.as_bytes(), reply),
-                |ack, reply| reply.send(ReplyHeader(ack)),
+                |ack, rollback, reply| {
+                    #[cfg(feature = "native-engine")]
+                    {
+                        self.acknowledge_session(dispatcher, ack, rollback, reply)
+                    }
+                    #[cfg(not(feature = "native-engine"))]
+                    {
+                        let _ = rollback;
+                        reply.send(ReplyHeader(ack))
+                    }
+                },
                 || self.shutdown(),
             )
         })

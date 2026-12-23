@@ -2,6 +2,7 @@
 //! stable engine state; C++ receives only actual presentation effects.
 
 mod lifecycle;
+pub(super) use lifecycle::SessionRollback;
 
 use std::{ffi::c_int, io};
 
@@ -12,7 +13,7 @@ use weasel_engine::{
 use weasel_ipc::server::ReplyWriter;
 
 use super::{NativeEffect, NativeHost, NativeRequest};
-use crate::dispatch::{Invocation, Operation};
+use crate::dispatch::{Invocation, Operation, Outcome};
 
 impl NativeHost {
     fn engine(&self) -> *mut SessionEngine {
@@ -38,12 +39,22 @@ impl NativeHost {
         invocation: Invocation,
         body: &[u8],
         reply: &mut ReplyWriter<'_>,
-    ) -> Option<io::Result<u32>> {
+    ) -> Option<io::Result<Outcome<SessionRollback>>> {
         use Operation as Op;
         let command = match invocation.operation {
             Op::StartSession => return Some(self.start_session(invocation, body, reply)),
-            Op::StartMaintenance => return Some(self.enter_maintenance(invocation, reply)),
-            Op::EndMaintenance => return Some(self.resume_service(invocation, reply).map(|()| 0)),
+            Op::StartMaintenance => {
+                return Some(
+                    self.enter_maintenance(invocation, reply)
+                        .map(Outcome::value),
+                );
+            }
+            Op::EndMaintenance => {
+                return Some(
+                    self.resume_service(invocation, reply)
+                        .map(|()| Outcome::value(0)),
+                );
+            }
             Op::FindSession => SessionCommand::Find,
             Op::EndSession => SessionCommand::Remove,
             Op::ProcessKey => SessionCommand::Key(KeyEvent {
@@ -74,7 +85,10 @@ impl NativeHost {
             }
         };
 
-        Some(self.run_session_command(invocation, command, reply))
+        Some(
+            self.run_session_command(invocation, command, reply)
+                .map(Outcome::value),
+        )
     }
 
     fn run_session_command(

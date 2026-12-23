@@ -31,6 +31,8 @@ struct observed_effect {
   bool ascii_mode = false;
 };
 
+enum class failure_phase { none, prepare, normalize, finish, acknowledge };
+
 struct effect_context {
   const WeaselEngine* engine;
   WeaselSessionRegistry* registry;
@@ -41,6 +43,10 @@ struct effect_context {
   std::uint32_t active_at_finish = 0;
   std::string normalized_app;
   UIStyle style{};
+  failure_phase failure = failure_phase::none;
+  std::uint32_t last_attempt{};
+  HANDLE finish_ready = nullptr;
+  HANDLE finish_release = nullptr;
 };
 
 bool append_response(effect_context& context,
@@ -102,6 +108,9 @@ int prepare_client(void* raw, std::uint32_t id, int* inline_preedit) noexcept {
     if (!weasel_sessions_lookup(context.registry, id))
       return 0;
     context.lifecycle.emplace_back("prepare");
+    context.last_attempt = id;
+    if (context.failure == failure_phase::prepare)
+      return 0;
     *inline_preedit = 1;
     return 1;
   } catch (...) {
@@ -118,6 +127,8 @@ int normalize_client(void* raw,
   auto& context = *static_cast<effect_context*>(raw);
   try {
     context.lifecycle.emplace_back("normalize");
+    if (context.failure == failure_phase::normalize)
+      return 0;
     if (length > capacity)
       return 0;
     // Test metadata is ASCII, independent of the host CRT locale.
@@ -142,9 +153,15 @@ int finish_client(void* raw, std::uint32_t id, void* reply) noexcept {
     context.lifecycle.emplace_back("finish");
     context.active_at_finish = weasel_sessions_active(context.registry);
     const auto session = weasel_sessions_lookup(context.registry, id);
-    if (!session)
+    if (!session || context.failure == failure_phase::finish)
       return 0;
-    return append_response(context, id, reply);
+    const auto appended = append_response(context, id, reply);
+    if (context.failure == failure_phase::acknowledge) {
+      ::SetEvent(context.finish_ready);
+      if (::WaitForSingleObject(context.finish_release, 3000) != WAIT_OBJECT_0)
+        return 0;
+    }
+    return appended;
   } catch (...) {
     return 0;
   }
@@ -258,7 +275,7 @@ style:
   wil::unique_handle finished(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
   ASSERT_TRUE(finished);
   std::jthread watchdog([&] {
-    if (::WaitForSingleObject(finished.get(), 15000) != WAIT_OBJECT_0)
+    if (::WaitForSingleObject(finished.get(), 30000) != WAIT_OBJECT_0)
       std::abort();
   });
   auto signal = wil::scope_exit([&] { ::SetEvent(finished.get()); });
@@ -388,6 +405,62 @@ style:
   EXPECT_EQ(context.lifecycle[context.lifecycle.size() - 3], "prepare");
   EXPECT_EQ(context.lifecycle[context.lifecycle.size() - 2], "normalize");
   EXPECT_EQ(context.lifecycle.back(), "finish");
+
+  // A client never sees the ID when preparation, normalization, rendering or
+  // the acknowledgement fails. Its logical session and style must be retired,
+  // without clearing the previous client's active session.
+  auto expect_rolled_back = [&] {
+    ASSERT_GT(context.last_attempt, created);
+    EXPECT_EQ(weasel_sessions_lookup(view.registry, context.last_attempt), 0u);
+    EXPECT_EQ(weasel_sessions_active(view.registry), created);
+    ASSERT_FALSE(context.events.empty());
+    const auto& cleanup = context.events.back();
+    EXPECT_EQ(cleanup.target, context.last_attempt);
+    EXPECT_EQ(cleanup.effects, WeaselDispatchEffect::EraseStyle);
+  };
+  for (auto phase : {failure_phase::prepare, failure_phase::normalize,
+                     failure_phase::finish}) {
+    context.failure = phase;
+    context.last_attempt = 0;
+    ASSERT_EQ(begin_pipe(), 0u);
+    ASSERT_TRUE(wait_for_pipe(pipe));
+    {
+      PipeChannel<PipeMessage> channel(pipe);
+      ASSERT_TRUE(channel.Connect());
+      channel << L"session.client_app=EXAMPLE.EXE\n.\n";
+      EXPECT_THROW(send(channel, WEASEL_IPC_START_SESSION), DWORD);
+      EXPECT_EQ(weasel_server_stop(runtime.get()), 0u);
+    }
+    expect_rolled_back();
+  }
+  {
+    wil::unique_handle ready(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+    wil::unique_handle release(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+    ASSERT_TRUE(ready);
+    ASSERT_TRUE(release);
+    context.failure = failure_phase::acknowledge;
+    context.finish_ready = ready.get();
+    context.finish_release = release.get();
+    context.last_attempt = 0;
+    auto unblock = wil::scope_exit([&] { ::SetEvent(release.get()); });
+    ASSERT_EQ(begin_pipe(), 0u);
+    // Ensure the borrowed native events remain alive until the listener joins.
+    auto join = wil::scope_exit([&] {
+      ::SetEvent(release.get());
+      weasel_server_stop(runtime.get());
+    });
+    ASSERT_TRUE(wait_for_pipe(pipe));
+    PipeChannel<PipeMessage> channel(pipe);
+    ASSERT_TRUE(channel.Connect());
+    PipeMessage request{WEASEL_IPC_START_SESSION, 0, 0};
+    channel.Send(request);
+    ASSERT_EQ(::WaitForSingleObject(ready.get(), 3000), WAIT_OBJECT_0);
+    channel.Disconnect();
+    ::SetEvent(release.get());
+    EXPECT_EQ(weasel_server_stop(runtime.get()), 0u);
+    expect_rolled_back();
+  }
+  context.failure = failure_phase::none;
 
   const auto probes = context.probes;
   ASSERT_EQ(begin_pipe(), 0u);

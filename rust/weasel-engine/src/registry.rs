@@ -1,6 +1,7 @@
 //! Server session identity and state, independent of the Windows presentation.
 use std::collections::BTreeMap;
 use std::ffi::CStr;
+use std::num::NonZeroU32;
 
 use rime_api::SessionId;
 
@@ -17,10 +18,10 @@ struct Entry {
 
 /// The protocol uses nonzero 32-bit IDs, rather than native pointers.
 pub struct SessionRegistry {
-    entries: BTreeMap<IpcId, Entry>,
-    first: IpcId,
-    next: IpcId,
-    active: IpcId,
+    entries: BTreeMap<NonZeroU32, Entry>,
+    first: NonZeroU32,
+    next: Option<NonZeroU32>,
+    active: Option<NonZeroU32>,
     global_ascii: bool,
 }
 
@@ -33,35 +34,29 @@ impl SessionRegistry {
         } else {
             pid << pid.leading_zeros()
         };
-        let first = prefix.wrapping_add(1).max(1);
+        let first = NonZeroU32::new(prefix.wrapping_add(1)).unwrap_or(NonZeroU32::MIN);
         Self {
             entries: BTreeMap::new(),
             first,
-            next: first,
-            active: 0,
+            next: Some(first),
+            active: None,
             global_ascii: false,
         }
     }
 
-    fn allocate(&mut self, session_id: SessionId) -> IpcId {
+    fn allocate(&mut self, session_id: SessionId) -> Option<NonZeroU32> {
         if session_id == 0 {
-            return 0;
+            return None;
         }
-        // Foreign parity hosts still supply native addresses. Retire duplicate
-        // identities there too; production API identities never repeat.
+        // Defensively retire a repeated logical identity without reviving a stale IPC ID.
         self.entries
             .retain(|_, entry| entry.session_id != session_id);
-        if !self.entries.contains_key(&self.active) {
-            self.active = 0;
-        }
-        // Never reuse a nonzero ID within the process. Exhaustion of the
-        // entire 32-bit space is handled as a failure.
-        let id = self.next;
-        if id == 0 {
-            return 0;
-        }
-        let next = id.wrapping_add(1).max(1);
-        self.next = if next == self.first { 0 } else { next };
+        self.active = self.active.filter(|id| self.entries.contains_key(id));
+
+        // The next ID is structurally nonzero, or None after exhaustion.
+        let id = self.next?;
+        let next = NonZeroU32::new(id.get().wrapping_add(1)).unwrap_or(NonZeroU32::MIN);
+        self.next = (next != self.first).then_some(next);
         self.entries.insert(
             id,
             Entry {
@@ -69,23 +64,22 @@ impl SessionRegistry {
                 ..Entry::default()
             },
         );
-        id
+        Some(id)
     }
 
-    pub fn create(&mut self, engine: &SessionEngine) -> IpcId {
+    pub fn create(&mut self, engine: &SessionEngine) -> Option<NonZeroU32> {
         let session_id = engine.create();
         // The API retires a logical ID when its native allocation is reused
         // or found expired. Remove the corresponding IPC state without
         // activating surviving sessions.
         self.entries
             .retain(|_, entry| engine.tracks(entry.session_id));
-        let id = self.allocate(session_id);
-        if id == 0 {
+        let Some(id) = self.allocate(session_id) else {
             if session_id != 0 {
                 engine.destroy(session_id);
             }
-            return 0;
-        }
+            return None;
+        };
         if self.global_ascii {
             // Inherit the first existing session's last observed ASCII state,
             // matching the ordered map used by the native implementation.
@@ -93,18 +87,40 @@ impl SessionRegistry {
                 engine.set_option(session_id, c"ascii_mode", entry.ascii_mode);
             }
         }
-        id
+        Some(id)
     }
 
+    /// The ABI uses zero for a nonexistent session; internal registry keys
+    /// and active state never use a sentinel.
     pub fn lookup(&self, id: IpcId) -> SessionId {
-        self.entries.get(&id).map_or(0, |entry| entry.session_id)
+        NonZeroU32::new(id)
+            .and_then(|id| self.entries.get(&id))
+            .map_or(0, |entry| entry.session_id)
     }
 
     pub(crate) fn remove(&mut self, engine: &SessionEngine, id: IpcId) {
+        if let Some(id) = NonZeroU32::new(id)
+            && let Some(entry) = self.entries.remove(&id)
+        {
+            engine.destroy(entry.session_id);
+        }
+        self.active = None;
+    }
+
+    /// Roll back an unacknowledged session without clearing an unrelated active
+    /// session. Only restore the previous session if this one became active.
+    pub fn discard_unpublished(
+        &mut self,
+        engine: &SessionEngine,
+        id: NonZeroU32,
+        previous_active: IpcId,
+    ) {
         if let Some(entry) = self.entries.remove(&id) {
             engine.destroy(entry.session_id);
         }
-        self.active = 0;
+        if self.active == Some(id) {
+            self.set_active(previous_active);
+        }
     }
 
     pub fn close_all(&mut self, engine: &SessionEngine) {
@@ -116,20 +132,16 @@ impl SessionRegistry {
 
     fn clear(&mut self) {
         self.entries.clear();
-        self.active = 0;
+        self.active = None;
         // IDs remain monotonic across runtime shutdown and restart.
     }
 
-    pub(crate) fn active(&self) -> IpcId {
-        self.active
+    pub fn active(&self) -> IpcId {
+        self.active.map_or(0, NonZeroU32::get)
     }
 
     pub fn set_active(&mut self, id: IpcId) {
-        self.active = if self.entries.contains_key(&id) {
-            id
-        } else {
-            0
-        };
+        self.active = NonZeroU32::new(id).filter(|id| self.entries.contains_key(id));
     }
 
     pub(crate) fn set_global_ascii(&mut self, value: bool) {
@@ -137,12 +149,17 @@ impl SessionRegistry {
     }
 
     pub(crate) fn record_ascii(&mut self, id: IpcId, value: bool) {
-        if let Some(entry) = self.entries.get_mut(&id) {
+        if let Some(id) = NonZeroU32::new(id)
+            && let Some(entry) = self.entries.get_mut(&id)
+        {
             entry.ascii_mode = value;
         }
     }
 
     pub(crate) fn observe_ascii(&mut self, engine: &SessionEngine, id: IpcId, value: bool) {
+        let Some(id) = NonZeroU32::new(id) else {
+            return;
+        };
         let Some(entry) = self.entries.get_mut(&id) else {
             return;
         };
@@ -163,7 +180,7 @@ impl SessionRegistry {
                 engine.set_option(entry.session_id, name, value);
             }
         } else {
-            let session_id = self.lookup(if id == 0 { self.active } else { id });
+            let session_id = self.lookup(if id == 0 { self.active() } else { id });
             if session_id != 0 {
                 engine.set_option(session_id, name, value);
             }
@@ -171,13 +188,15 @@ impl SessionRegistry {
     }
 
     pub(crate) fn synced(&self, id: IpcId) -> bool {
-        self.entries
-            .get(&id)
+        NonZeroU32::new(id)
+            .and_then(|id| self.entries.get(&id))
             .is_some_and(|entry| entry.style_synced)
     }
 
     pub(crate) fn set_synced(&mut self, id: IpcId, value: bool) {
-        if let Some(entry) = self.entries.get_mut(&id) {
+        if let Some(id) = NonZeroU32::new(id)
+            && let Some(entry) = self.entries.get_mut(&id)
+        {
             entry.style_synced = value;
         }
     }
@@ -190,7 +209,7 @@ mod tests {
     #[test]
     fn old_process_prefix_is_preserved_and_ids_are_never_reused() {
         let mut registry = SessionRegistry::new(0x1234);
-        let first = registry.allocate(17);
+        let first = registry.allocate(17).unwrap().get();
         assert_eq!(first, (0x1234u32 << 19) + 1);
         assert_eq!(registry.lookup(first), 17);
         assert_eq!(registry.lookup(0), 0);
@@ -202,20 +221,20 @@ mod tests {
         assert_eq!(registry.active(), 0);
         assert_eq!(registry.lookup(first), 0);
         assert!(!registry.synced(first));
-        let second = registry.allocate(17);
+        let second = registry.allocate(17).unwrap().get();
         assert_eq!(second, first + 1);
         registry.set_active(first);
         assert_eq!(registry.active(), 0);
-        assert_eq!(registry.allocate(0), 0);
+        assert_eq!(registry.allocate(0), None);
     }
 
     #[test]
     fn recycled_native_pointer_does_not_revive_a_stale_client() {
         let mut registry = SessionRegistry::new(42);
-        let old = registry.allocate(9);
+        let old = registry.allocate(9).unwrap().get();
         registry.set_active(old);
         registry.set_synced(old, true);
-        let new = registry.allocate(9);
+        let new = registry.allocate(9).unwrap().get();
         assert_ne!(old, new);
         assert_eq!(registry.lookup(old), 0);
         assert_eq!(registry.lookup(new), 9);
@@ -226,12 +245,12 @@ mod tests {
     #[test]
     fn exhaustion_never_reuses_an_id_or_creates_a_zero_id() {
         let mut registry = SessionRegistry::new(0);
-        registry.next = u32::MAX;
-        assert_eq!(registry.allocate(1), u32::MAX);
+        registry.next = Some(NonZeroU32::MAX);
+        assert_eq!(registry.allocate(1), Some(NonZeroU32::MAX));
         registry.clear();
-        assert_eq!(registry.allocate(2), 0);
+        assert_eq!(registry.allocate(2), None);
         let mut high = SessionRegistry::new(u32::MAX - 1);
-        assert_eq!(high.allocate(3), u32::MAX);
-        assert_eq!(high.allocate(4), 1);
+        assert_eq!(high.allocate(3), Some(NonZeroU32::MAX));
+        assert_eq!(high.allocate(4), Some(NonZeroU32::MIN));
     }
 }
