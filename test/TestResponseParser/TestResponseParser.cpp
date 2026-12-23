@@ -4,9 +4,11 @@
 #include "stdafx.h"
 #include <boost/archive/text_woarchive.hpp>
 #include <boost/detail/lightweight_test.hpp>
+#include <PipeChannel.h>
 #include <ResponseParser.h>
 #include <sstream>
 #include <string>
+#include <string_view>
 
 void test_1() {
   WCHAR resp[] = L"action=noop\n.\n";
@@ -97,11 +99,37 @@ void test_4() {
   BOOST_TEST_EQ(1, c.totalPages);
 }
 
+void test_buffer_boundaries() {
+  // Stop at the protocol terminator, even if the fixed buffer contains padding.
+  WCHAR resp[] = L"action=noop\n.\nignored";
+  std::wstring commit;
+  weasel::Context ctx;
+  weasel::Status status;
+  weasel::ResponseParser parser(&commit, &ctx, &status);
+  BOOST_TEST(parser(resp, static_cast<UINT>(wcslen(resp))));
+  // An incomplete terminator must not be accepted.
+  BOOST_TEST(!parser(resp, static_cast<UINT>(wcslen(L"action=noop\n."))));
+
+  // The writer must preserve the payload size and never overwrite the buffer.
+  WCHAR buffer[5] = {0, 0, 0, 0, L'#'};
+  weasel::PipeChannelBase::Stream stream(std::span{buffer, 4});
+  stream << L"ab" << L"cd";
+  BOOST_TEST(stream.good());
+  BOOST_TEST(stream.tellp() == std::streampos(4));
+  BOOST_TEST(std::wstring_view(buffer, 4) == L"abcd");
+  BOOST_TEST(buffer[4] == L'#');
+  stream << L'e';
+  BOOST_TEST(!stream.good());
+  BOOST_TEST(stream.tellp() == std::streampos(-1));
+  BOOST_TEST(buffer[4] == L'#');
+}
+
 int _tmain(int argc, _TCHAR* argv[]) {
   test_1();
   test_2();
   test_3();
   test_4();
+  test_buffer_boundaries();
 
   return boost::report_errors();
 }

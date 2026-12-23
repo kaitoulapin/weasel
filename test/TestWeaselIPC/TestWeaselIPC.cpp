@@ -5,8 +5,7 @@
 #include <WeaselIPC.h>
 #include <RimeWithWeasel.h>
 
-#include <boost/interprocess/streams/bufferstream.hpp>
-using namespace boost::interprocess;
+#include <spanstream>
 
 #include <iostream>
 #include <memory>
@@ -52,7 +51,7 @@ bool launch_server() {
 }
 
 bool read_buffer(LPWSTR buffer, UINT length, LPWSTR dest) {
-  wbufferstream bs(buffer, length);
+  std::wispanstream bs(std::span{buffer, length});
   bs.read(dest, WEASEL_IPC_BUFFER_LENGTH);
   return bs.good();
 }

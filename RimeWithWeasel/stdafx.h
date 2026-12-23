@@ -12,7 +12,6 @@
 
 #pragma warning(disable : 4819)
 
-#include <boost/interprocess/streams/bufferstream.hpp>
 #include <boost/archive/text_woarchive.hpp>
 #include <boost/archive/text_oarchive.hpp>
 #include <boost/thread.hpp>
@@ -23,5 +22,3 @@
 #include <set>
 #include <string>
 #include <sstream>
-
-using boost::interprocess::wbufferstream;

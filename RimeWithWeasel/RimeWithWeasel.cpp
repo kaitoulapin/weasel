@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include <spanstream>
 #include <RimeWithWeasel.h>
 #include <StringAlgorithm.hpp>
 #include <WeaselConstants.h>
@@ -427,7 +428,7 @@ void RimeWithWeaselHandler::_ReadClientInfo(WeaselSessionId ipc_id,
                                             LPWSTR buffer) {
   std::string app_name;
   // parse request text
-  wbufferstream bs(buffer, WEASEL_IPC_BUFFER_LENGTH);
+  std::wispanstream bs(std::span{buffer, WEASEL_IPC_BUFFER_LENGTH});
   std::wstring line;
   while (bs.good()) {
     std::getline(bs, line);

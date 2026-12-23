@@ -2,7 +2,7 @@
 #include <string>
 #include <memory>
 #include <windows.h>
-#include <boost/interprocess/streams/bufferstream.hpp>
+#include <spanstream>
 #include <boost/thread.hpp>
 #include <boost/thread/tss.hpp>
 
@@ -10,7 +10,7 @@ namespace weasel {
 
 class PipeChannelBase {
  public:
-  using Stream = boost::interprocess::wbufferstream;
+  using Stream = std::wospanstream;
 
   struct ChannelContext {
     std::unique_ptr<char[]> buffer;
@@ -184,8 +184,8 @@ class PipeChannel : public PipeChannelBase {
     if (ctx->write_stream == nullptr) {
       char* pbuff = (char*)ctx->buffer.get() + _MsgSize;
       memset(pbuff, 0, buff_size - _MsgSize);
-      ctx->write_stream =
-          std::make_unique<Stream>((wchar_t*)pbuff, _SendBufferSizeW());
+      ctx->write_stream = std::make_unique<Stream>(
+          std::span{reinterpret_cast<wchar_t*>(pbuff), _SendBufferSizeW()});
     }
     return *ctx->write_stream;
   }

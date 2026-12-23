@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include <spanstream>
 #include <StringAlgorithm.hpp>
 #include <WeaselIPC.h>
 #include "Deserializer.h"
@@ -19,7 +20,7 @@ ResponseParser::ResponseParser(std::wstring* commit,
 }
 
 bool ResponseParser::operator()(LPWSTR buffer, UINT length) {
-  wbufferstream bs(buffer, length);
+  std::wispanstream bs(std::span{buffer, length});
   std::wstring line;
   while (bs.good()) {
     std::getline(bs, line);
