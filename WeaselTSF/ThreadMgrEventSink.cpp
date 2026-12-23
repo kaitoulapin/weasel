@@ -16,7 +16,7 @@ STDMETHODIMP WeaselTSF::OnSetFocus(ITfDocumentMgr* pDocMgrFocus,
   com_ptr<ITfDocumentMgr> pCandidateListDocumentMgr;
   com_ptr<ITfContext> pTfContext = _GetUIContextDocument();
   if ((nullptr != pTfContext) &&
-      SUCCEEDED(pTfContext->GetDocumentMgr(&pCandidateListDocumentMgr))) {
+      SUCCEEDED(pTfContext->GetDocumentMgr(pCandidateListDocumentMgr.put()))) {
     if (pCandidateListDocumentMgr != pDocMgrFocus) {
       _HideUI();
     } else {

@@ -76,7 +76,7 @@ BOOL WeaselTSF::_InitTextEditSink(com_ptr<ITfDocumentMgr> pDocMgr) {
 
   /* clear out any previous sink first */
   if (_dwTextEditSinkCookie != TF_INVALID_COOKIE) {
-    _pTextEditSinkContext->QueryInterface(&pSource);
+    _pTextEditSinkContext->QueryInterface(pSource.put());
     if (pSource != nullptr) {
       pSource->UnadviseSink(_dwTextEditSinkCookie);
       pSource->UnadviseSink(_dwTextLayoutSinkCookie);
@@ -84,21 +84,21 @@ BOOL WeaselTSF::_InitTextEditSink(com_ptr<ITfDocumentMgr> pDocMgr) {
     _pTextEditSinkContext = nullptr;
     _dwTextEditSinkCookie = TF_INVALID_COOKIE;
   }
-  if (pDocMgr == NULL)
+  if (pDocMgr == nullptr)
     return TRUE;
 
-  if (pDocMgr->GetTop(&_pTextEditSinkContext) != S_OK)
+  if (pDocMgr->GetTop(_pTextEditSinkContext.put()) != S_OK)
     return FALSE;
 
-  if (_pTextEditSinkContext == NULL)
+  if (_pTextEditSinkContext == nullptr)
     return TRUE;
 
   fRet = FALSE;
 
-  pSource.Release();
+  pSource.reset();
 
-  if (_pTextEditSinkContext->QueryInterface(IID_ITfSource, (void**)&pSource) ==
-      S_OK) {
+  if (_pTextEditSinkContext->QueryInterface(IID_ITfSource,
+                                            pSource.put_void()) == S_OK) {
     if (pSource->AdviseSink(IID_ITfTextEditSink, (ITfTextEditSink*)this,
                             &_dwTextEditSinkCookie) == S_OK)
       fRet = TRUE;

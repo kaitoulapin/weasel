@@ -26,26 +26,27 @@ STDMETHODIMP CStartCompositionEditSession::DoEditSession(TfEditCookie ec) {
   com_ptr<ITfInsertAtSelection> pInsertAtSelection;
   com_ptr<ITfRange> pRangeComposition;
   if (_pContext->QueryInterface(IID_ITfInsertAtSelection,
-                                (LPVOID*)&pInsertAtSelection) != S_OK)
+                                pInsertAtSelection.put_void()) != S_OK)
     return hr;
-  if (pInsertAtSelection->InsertTextAtSelection(ec, TF_IAS_QUERYONLY, NULL, 0,
-                                                &pRangeComposition) != S_OK)
+  if (pInsertAtSelection->InsertTextAtSelection(
+          ec, TF_IAS_QUERYONLY, NULL, 0, pRangeComposition.put()) != S_OK)
     return hr;
 
   com_ptr<ITfContextComposition> pContextComposition;
   com_ptr<ITfComposition> pComposition;
   if (_pContext->QueryInterface(IID_ITfContextComposition,
-                                (LPVOID*)&pContextComposition) != S_OK)
+                                pContextComposition.put_void()) != S_OK)
     return hr;
-  if ((pContextComposition->StartComposition(
-           ec, pRangeComposition, _pTextService, &pComposition) == S_OK) &&
-      (pComposition != NULL)) {
+  if ((pContextComposition->StartComposition(ec, pRangeComposition.get(),
+                                             _pTextService.get(),
+                                             pComposition.put()) == S_OK) &&
+      (pComposition != nullptr)) {
     _pTextService->_SetComposition(pComposition);
 
     /* set selection */
     TF_SELECTION tfSelection;
     pRangeComposition->Collapse(ec, TF_ANCHOR_END);
-    tfSelection.range = pRangeComposition;
+    tfSelection.range = pRangeComposition.get();
     tfSelection.style.ase = TF_AE_NONE;
     tfSelection.style.fInterimChar = FALSE;
     _pContext->SetSelection(ec, 1, &tfSelection);
@@ -62,12 +63,13 @@ STDMETHODIMP CStartCompositionEditSession::DoEditSession(TfEditCookie ec) {
 void WeaselTSF::_StartComposition(com_ptr<ITfContext> pContext,
                                   BOOL fCUASWorkaroundEnabled) {
   com_ptr<CStartCompositionEditSession> pStartCompositionEditSession;
-  pStartCompositionEditSession.Attach(
+  pStartCompositionEditSession.attach(
       new CStartCompositionEditSession(this, pContext, fCUASWorkaroundEnabled));
   _cand->StartUI();
   if (pStartCompositionEditSession != nullptr) {
     HRESULT hr;
-    pContext->RequestEditSession(_tfClientId, pStartCompositionEditSession,
+    pContext->RequestEditSession(_tfClientId,
+                                 pStartCompositionEditSession.get(),
                                  TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &hr);
   }
 }
@@ -99,10 +101,10 @@ STDMETHODIMP CEndCompositionEditSession::DoEditSession(TfEditCookie ec) {
   if (!_pTextService || !_pContext)
     return S_OK;
 
-  _pTextService->_ClearCompositionDisplayAttributes(ec, _pContext);
+  _pTextService->_ClearCompositionDisplayAttributes(ec, _pContext.get());
 
   com_ptr<ITfRange> pCompositionRange;
-  if (_clear && _pComposition->GetRange(&pCompositionRange) == S_OK)
+  if (_clear && _pComposition->GetRange(pCompositionRange.put()) == S_OK)
     pCompositionRange->SetText(ec, 0, L"", 0);
 
   // Drop ownership before EndComposition(). Some applications notify
@@ -110,7 +112,8 @@ STDMETHODIMP CEndCompositionEditSession::DoEditSession(TfEditCookie ec) {
   // Keeping it as the current composition makes that normal notification
   // look like an external abort and can clear a new Rime composition during
   // auto-commit.
-  if (_pTextService && _pTextService->_IsCurrentComposition(_pComposition))
+  if (_pTextService &&
+      _pTextService->_IsCurrentComposition(_pComposition.get()))
     _pTextService->_FinalizeComposition();
   _pComposition->EndComposition(ec);
   return S_OK;
@@ -159,28 +162,31 @@ class CGetTextExtentEditSession : public CEditSession {
 STDMETHODIMP CGetTextExtentEditSession::DoEditSession(TfEditCookie ec) {
   com_ptr<ITfInsertAtSelection> pInsertAtSelection;
   com_ptr<ITfRange> pRangeComposition;
-  ITfRange* pRange;
+  com_ptr<ITfRange> pRange;
   RECT rc;
   BOOL fClipped;
-  TF_SELECTION selection;
+  TF_SELECTION selection{};
   ULONG nSelection;
 
   if (FAILED(_pContext->QueryInterface(IID_ITfInsertAtSelection,
-                                       (LPVOID*)&pInsertAtSelection)))
+                                       pInsertAtSelection.put_void())))
     return E_FAIL;
   if (FAILED(_pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection,
                                      &nSelection)))
     return E_FAIL;
 
-  if (_pComposition != nullptr && _pComposition->GetRange(&pRange) == S_OK) {
+  com_ptr<ITfRange> selectionRange;
+  selectionRange.attach(selection.range);
+  if (_pComposition != nullptr &&
+      _pComposition->GetRange(pRange.put()) == S_OK) {
     pRange->Collapse(ec, TF_ANCHOR_START);
   } else {
     // composition end
     // note: selection.range is always an empty range
-    pRange = selection.range;
+    pRange = std::move(selectionRange);
   }
 
-  if ((_pContextView->GetTextExt(ec, pRange, &rc, &fClipped)) == S_OK &&
+  if ((_pContextView->GetTextExt(ec, pRange.get(), &rc, &fClipped)) == S_OK &&
       (rc.left != 0 || rc.top != 0)) {
     // get the foreground window pos and check if rc from GetTextExt is out of
     // window
@@ -212,17 +218,17 @@ STDMETHODIMP CGetTextExtentEditSession::DoEditSession(TfEditCookie ec) {
 /* Composition Window Handling */
 BOOL WeaselTSF::_UpdateCompositionWindow(com_ptr<ITfContext> pContext) {
   com_ptr<ITfContextView> pContextView;
-  if (pContext->GetActiveView(&pContextView) != S_OK)
+  if (pContext->GetActiveView(pContextView.put()) != S_OK)
     return FALSE;
   com_ptr<CGetTextExtentEditSession> pEditSession;
-  pEditSession.Attach(
+  pEditSession.attach(
       new CGetTextExtentEditSession(this, pContext, pContextView, _pComposition,
                                     _cand->style().enhanced_position));
-  if (pEditSession == NULL) {
+  if (pEditSession == nullptr) {
     return FALSE;
   }
   HRESULT hr;
-  pContext->RequestEditSession(_tfClientId, pEditSession,
+  pContext->RequestEditSession(_tfClientId, pEditSession.get(),
                                TF_ES_ASYNCDONTCARE | TF_ES_READ, &hr);
   return SUCCEEDED(hr);
 }
@@ -279,7 +285,7 @@ STDMETHODIMP CInlinePreeditEditSession::DoEditSession(TfEditCookie ec) {
   com_ptr<ITfRange> pRangeComposition;
   if (_pComposition == nullptr)
     return E_FAIL;
-  if ((_pComposition->GetRange(&pRangeComposition)) != S_OK)
+  if ((_pComposition->GetRange(pRangeComposition.put())) != S_OK)
     return E_FAIL;
 
   if ((pRangeComposition->SetText(ec, 0, preedit.c_str(),
@@ -295,8 +301,8 @@ STDMETHODIMP CInlinePreeditEditSession::DoEditSession(TfEditCookie ec) {
     }
   }
 
-  _pTextService->_SetCompositionDisplayAttributes(ec, _pContext,
-                                                  pRangeComposition);
+  _pTextService->_SetCompositionDisplayAttributes(ec, _pContext.get(),
+                                                  pRangeComposition.get());
 
   /* Set caret */
   LONG cch;
@@ -307,7 +313,7 @@ STDMETHODIMP CInlinePreeditEditSession::DoEditSession(TfEditCookie ec) {
     pRangeComposition->Collapse(ec, TF_ANCHOR_START);
     pRangeComposition->ShiftStart(ec, sel_cursor, &cch, NULL);
   }
-  tfSelection.range = pRangeComposition;
+  tfSelection.range = pRangeComposition.get();
   tfSelection.style.ase = TF_AE_NONE;
   tfSelection.style.fInterimChar = FALSE;
   _pContext->SetSelection(ec, 1, &tfSelection);
@@ -319,11 +325,11 @@ BOOL WeaselTSF::_ShowInlinePreedit(
     com_ptr<ITfContext> pContext,
     const std::shared_ptr<weasel::Context> context) {
   com_ptr<CInlinePreeditEditSession> pEditSession;
-  pEditSession.Attach(
+  pEditSession.attach(
       new CInlinePreeditEditSession(this, pContext, _pComposition, context));
-  if (pEditSession != NULL) {
+  if (pEditSession != nullptr) {
     HRESULT hr;
-    pContext->RequestEditSession(_tfClientId, pEditSession,
+    pContext->RequestEditSession(_tfClientId, pEditSession.get(),
                                  TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &hr);
   }
   return TRUE;
@@ -355,7 +361,7 @@ STDMETHODIMP CInsertTextEditSession::DoEditSession(TfEditCookie ec) {
 
   if (_pComposition == nullptr)
     return E_FAIL;
-  if (FAILED(_pComposition->GetRange(&pRange)))
+  if (FAILED(_pComposition->GetRange(pRange.put())))
     return E_FAIL;
 
   if (FAILED(pRange->SetText(ec, 0, _text.c_str(),
@@ -365,7 +371,7 @@ STDMETHODIMP CInsertTextEditSession::DoEditSession(TfEditCookie ec) {
   /* update the selection to an insertion point just past the inserted text. */
   pRange->Collapse(ec, TF_ANCHOR_END);
 
-  tfSelection.range = pRange;
+  tfSelection.range = pRange.get();
   tfSelection.style.ase = TF_AE_NONE;
   tfSelection.style.fInterimChar = FALSE;
 
@@ -445,9 +451,9 @@ void WeaselTSF::_SetComposition(com_ptr<ITfComposition> pComposition) {
 }
 
 BOOL WeaselTSF::_IsComposing() {
-  return _pComposition != NULL;
+  return _pComposition != nullptr;
 }
 
 BOOL WeaselTSF::_IsCurrentComposition(ITfComposition* pComposition) {
-  return _pComposition != nullptr && _pComposition == pComposition;
+  return _pComposition != nullptr && _pComposition.get() == pComposition;
 }

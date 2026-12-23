@@ -102,7 +102,7 @@ STDMETHODIMP WeaselTSF::Deactivate() {
 
   _UninitThreadMgrEventSink();
 
-  _pThreadMgr = NULL;
+  _pThreadMgr = nullptr;
 
   _tfClientId = TF_CLIENTID_NULL;
 
@@ -123,8 +123,8 @@ STDMETHODIMP WeaselTSF::ActivateEx(ITfThreadMgr* pThreadMgr,
   if (!_InitThreadMgrEventSink())
     goto ExitError;
 
-  if ((_pThreadMgr->GetFocus(&pDocMgrFocus) == S_OK) &&
-      (pDocMgrFocus != NULL)) {
+  if ((_pThreadMgr->GetFocus(pDocMgrFocus.put()) == S_OK) &&
+      (pDocMgrFocus != nullptr)) {
     _InitTextEditSink(pDocMgrFocus);
   }
 
@@ -177,7 +177,7 @@ STDMETHODIMP WeaselTSF::OnKillThreadFocus() {
 }
 BOOL WeaselTSF::_InitThreadFocusSink() {
   com_ptr<ITfSource> pSource;
-  if (FAILED(_pThreadMgr->QueryInterface(&pSource)))
+  if (FAILED(_pThreadMgr->QueryInterface(pSource.put())))
     return FALSE;
   if (FAILED(pSource->AdviseSink(IID_ITfThreadFocusSink,
                                  (ITfThreadFocusSink*)this,
@@ -187,7 +187,7 @@ BOOL WeaselTSF::_InitThreadFocusSink() {
 }
 void WeaselTSF::_UninitThreadFocusSink() {
   com_ptr<ITfSource> pSource;
-  if (FAILED(_pThreadMgr->QueryInterface(&pSource)))
+  if (FAILED(_pThreadMgr->QueryInterface(pSource.put())))
     return;
   if (FAILED(pSource->UnadviseSink(_dwThreadFocusSinkCookie)))
     return;

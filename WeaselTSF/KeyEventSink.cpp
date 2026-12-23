@@ -157,7 +157,7 @@ BOOL WeaselTSF::_InitKeyEventSink() {
   com_ptr<ITfKeystrokeMgr> pKeystrokeMgr;
   HRESULT hr;
 
-  if (_pThreadMgr->QueryInterface(&pKeystrokeMgr) != S_OK)
+  if (_pThreadMgr->QueryInterface(pKeystrokeMgr.put()) != S_OK)
     return FALSE;
 
   hr = pKeystrokeMgr->AdviseKeyEventSink(_tfClientId, (ITfKeyEventSink*)this,
@@ -169,7 +169,7 @@ BOOL WeaselTSF::_InitKeyEventSink() {
 void WeaselTSF::_UninitKeyEventSink() {
   com_ptr<ITfKeystrokeMgr> pKeystrokeMgr;
 
-  if (_pThreadMgr->QueryInterface(&pKeystrokeMgr) != S_OK)
+  if (_pThreadMgr->QueryInterface(pKeystrokeMgr.put()) != S_OK)
     return;
 
   pKeystrokeMgr->UnadviseKeyEventSink(_tfClientId);

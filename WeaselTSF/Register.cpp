@@ -15,9 +15,10 @@ BOOL RegisterProfiles() {
   if (FAILED(hr))    \
   return FALSE
 
-  CComPtr<ITfInputProcessorProfileMgr> pInputProcessorProfileMgr;
-  CHECK_HR(pInputProcessorProfileMgr.CoCreateInstance(
-      CLSID_TF_InputProcessorProfiles, NULL, CLSCTX_ALL));
+  com_ptr<ITfInputProcessorProfileMgr> pInputProcessorProfileMgr;
+  CHECK_HR(CoCreateInstance(CLSID_TF_InputProcessorProfiles, nullptr,
+                            CLSCTX_ALL, IID_ITfInputProcessorProfileMgr,
+                            pInputProcessorProfileMgr.put_void()));
   WCHAR szProfile[100];
   std::wstring profile{};
   DWORD dwSize = GetEnvironmentVariable(L"TEXTSERVICE_PROFILE", szProfile,
@@ -60,9 +61,10 @@ BOOL RegisterProfiles() {
 }
 
 void UnregisterProfiles() {
-  CComPtr<ITfInputProcessorProfileMgr> pInputProcessorProfileMgr;
-  if (FAILED(pInputProcessorProfileMgr.CoCreateInstance(
-          CLSID_TF_InputProcessorProfiles, NULL, CLSCTX_ALL)))
+  com_ptr<ITfInputProcessorProfileMgr> pInputProcessorProfileMgr;
+  if (FAILED(CoCreateInstance(CLSID_TF_InputProcessorProfiles, nullptr,
+                              CLSCTX_ALL, IID_ITfInputProcessorProfileMgr,
+                              pInputProcessorProfileMgr.put_void())))
     return;
   const auto unregister_profile = [&](LANGID id) {
     pInputProcessorProfileMgr->UnregisterProfile(c_clsidTextService, id,
@@ -88,9 +90,9 @@ const GUID SupportCategories0[] = {
     GUID_TFCAT_DISPLAYATTRIBUTEPROVIDER, GUID_TFCAT_DISPLAYATTRIBUTEPROPERTY};
 
 BOOL RegisterCategories() {
-  CComPtr<ITfCategoryMgr> pCategoryMgr = NULL;
+  com_ptr<ITfCategoryMgr> pCategoryMgr;
   if (FAILED(CoCreateInstance(CLSID_TF_CategoryMgr, NULL, CLSCTX_INPROC_SERVER,
-                              IID_ITfCategoryMgr, (LPVOID*)&pCategoryMgr)))
+                              IID_ITfCategoryMgr, pCategoryMgr.put_void())))
     return FALSE;
   for (const auto& guid : SupportCategories0) {
     if (FAILED(pCategoryMgr->RegisterCategory(c_clsidTextService, guid,
@@ -101,9 +103,9 @@ BOOL RegisterCategories() {
 }
 
 void UnregisterCategories() {
-  CComPtr<ITfCategoryMgr> pCategoryMgr = NULL;
+  com_ptr<ITfCategoryMgr> pCategoryMgr;
   if (FAILED(CoCreateInstance(CLSID_TF_CategoryMgr, NULL, CLSCTX_INPROC_SERVER,
-                              IID_ITfCategoryMgr, (LPVOID*)&pCategoryMgr)))
+                              IID_ITfCategoryMgr, pCategoryMgr.put_void())))
     return;
   for (const auto& guid : SupportCategories0)
     pCategoryMgr->UnregisterCategory(c_clsidTextService, guid,

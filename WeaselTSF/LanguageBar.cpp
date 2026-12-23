@@ -73,7 +73,7 @@ CLangBarItemButton::CLangBarItemButton(com_ptr<WeaselTSF> pTextService,
       _current_schema_ascii_icon() {
   DllAddRef();
 
-  _pLangBarItemSink = NULL;
+  _pLangBarItemSink = nullptr;
   _cRef = 1;
   _pTextService = pTextService;
   _guid = guid;
@@ -224,12 +224,12 @@ STDMETHODIMP CLangBarItemButton::AdviseSink(REFIID riid,
                                             DWORD* pdwCookie) {
   if (!IsEqualIID(riid, IID_ITfLangBarItemSink))
     return CONNECT_E_CANNOTCONNECT;
-  if (_pLangBarItemSink != NULL)
+  if (_pLangBarItemSink != nullptr)
     return CONNECT_E_ADVISELIMIT;
 
   if (punk->QueryInterface(IID_ITfLangBarItemSink,
-                           (LPVOID*)&_pLangBarItemSink) != S_OK) {
-    _pLangBarItemSink = NULL;
+                           _pLangBarItemSink.put_void()) != S_OK) {
+    _pLangBarItemSink = nullptr;
     return E_NOINTERFACE;
   }
   *pdwCookie = LANGBARITEMSINK_COOKIE;
@@ -237,9 +237,9 @@ STDMETHODIMP CLangBarItemButton::AdviseSink(REFIID riid,
 }
 
 STDMETHODIMP CLangBarItemButton::UnadviseSink(DWORD dwCookie) {
-  if (dwCookie != LANGBARITEMSINK_COOKIE || _pLangBarItemSink == NULL)
+  if (dwCookie != LANGBARITEMSINK_COOKIE || _pLangBarItemSink == nullptr)
     return CONNECT_E_NOCONNECTION;
-  _pLangBarItemSink = NULL;
+  _pLangBarItemSink = nullptr;
   return S_OK;
 }
 
@@ -366,15 +366,15 @@ BOOL WeaselTSF::_InitLanguageBar() {
   com_ptr<ITfLangBarItemMgr> pLangBarItemMgr;
   BOOL fRet = FALSE;
 
-  if (_pThreadMgr->QueryInterface(&pLangBarItemMgr) != S_OK)
+  if (_pThreadMgr->QueryInterface(pLangBarItemMgr.put()) != S_OK)
     return FALSE;
 
   if ((_pLangBarButton = new CLangBarItemButton(this, GUID_LBI_INPUTMODE,
                                                 _cand->style())) == NULL)
     return FALSE;
 
-  if (pLangBarItemMgr->AddItem(_pLangBarButton) != S_OK) {
-    _pLangBarButton = NULL;
+  if (pLangBarItemMgr->AddItem(_pLangBarButton.get()) != S_OK) {
+    _pLangBarButton = nullptr;
     return FALSE;
   }
 
@@ -387,14 +387,14 @@ BOOL WeaselTSF::_InitLanguageBar() {
 void WeaselTSF::_UninitLanguageBar() {
   com_ptr<ITfLangBarItemMgr> pLangBarItemMgr;
 
-  if (_pLangBarButton == NULL)
+  if (_pLangBarButton == nullptr)
     return;
 
-  if (_pThreadMgr->QueryInterface(&pLangBarItemMgr) == S_OK) {
-    pLangBarItemMgr->RemoveItem(_pLangBarButton);
+  if (_pThreadMgr->QueryInterface(pLangBarItemMgr.put()) == S_OK) {
+    pLangBarItemMgr->RemoveItem(_pLangBarButton.get());
   }
 
-  _pLangBarButton = NULL;
+  _pLangBarButton = nullptr;
 }
 
 void WeaselTSF::_UpdateLanguageBar(weasel::Status stat) {

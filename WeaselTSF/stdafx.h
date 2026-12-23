@@ -7,7 +7,7 @@
 
 #include "targetver.h"
 
-#define WIN32_LEAN_AND_MEAN             // Exclude rarely-used stuff from Windows headers
+#define WIN32_LEAN_AND_MEAN  // Exclude rarely-used stuff from Windows headers
 // Windows Header Files:
 #include <Windows.h>
 #include <Ole2.h>
@@ -15,11 +15,11 @@
 #include <msctf.h>
 #include <assert.h>
 
-#include <atlcomcli.h> 
+#include <wil/com.h>
 
 #include <map>
 #include <memory>
 #include <string>
 
-template<typename I>
-using com_ptr = CComPtr<I>;
+template <typename I>
+using com_ptr = wil::com_ptr_nothrow<I>;

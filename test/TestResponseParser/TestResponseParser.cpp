@@ -127,6 +127,7 @@ void test_buffer_boundaries() {
 void test_pipe_lifecycle();
 void test_pipe_shutdown_reply();
 void test_native_message_loop();
+void test_com_ownership();
 
 int _tmain(int argc, _TCHAR* argv[]) {
   test_1();
@@ -137,6 +138,7 @@ int _tmain(int argc, _TCHAR* argv[]) {
   test_pipe_lifecycle();
   test_pipe_shutdown_reply();
   test_native_message_loop();
+  test_com_ownership();
 
   return boost::report_errors();
 }

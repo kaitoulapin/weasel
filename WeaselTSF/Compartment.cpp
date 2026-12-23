@@ -58,7 +58,7 @@ HRESULT CCompartmentEventSink::_Advise(_In_ com_ptr<IUnknown> punk,
     return hr;
   }
 
-  hr = pCompartmentMgr->GetCompartment(guidCompartment, &_compartment);
+  hr = pCompartmentMgr->GetCompartment(guidCompartment, _compartment.put());
   if (SUCCEEDED(hr)) {
     hr = _compartment->QueryInterface(IID_ITfSource, (void**)&pSource);
     if (SUCCEEDED(hr)) {
@@ -88,7 +88,7 @@ HRESULT CCompartmentEventSink::_Unadvise() {
 }
 
 BOOL WeaselTSF::_IsKeyboardDisabled() {
-  ITfCompartmentMgr* pCompMgr = NULL;
+  com_ptr<ITfCompartmentMgr> pCompMgr;
   ITfDocumentMgr* pDocMgrFocus = NULL;
   ITfContext* pContext = NULL;
   BOOL fDisabled = FALSE;
@@ -104,7 +104,7 @@ BOOL WeaselTSF::_IsKeyboardDisabled() {
     goto Exit;
   }
 
-  if (pContext->QueryInterface(IID_ITfCompartmentMgr, (void**)&pCompMgr) ==
+  if (pContext->QueryInterface(IID_ITfCompartmentMgr, pCompMgr.put_void()) ==
       S_OK) {
     ITfCompartment* pCompartmentDisabled;
     ITfCompartment* pCompartmentEmptyContext;
@@ -130,7 +130,6 @@ BOOL WeaselTSF::_IsKeyboardDisabled() {
       }
       pCompartmentEmptyContext->Release();
     }
-    pCompMgr->Release();
   }
 
 Exit:
@@ -145,10 +144,10 @@ BOOL WeaselTSF::_IsKeyboardOpen() {
   com_ptr<ITfCompartmentMgr> pCompMgr;
   BOOL fOpen = FALSE;
 
-  if (_pThreadMgr->QueryInterface(&pCompMgr) == S_OK) {
+  if (_pThreadMgr->QueryInterface(pCompMgr.put()) == S_OK) {
     com_ptr<ITfCompartment> pCompartment;
     if (pCompMgr->GetCompartment(GUID_COMPARTMENT_KEYBOARD_OPENCLOSE,
-                                 &pCompartment) == S_OK) {
+                                 pCompartment.put()) == S_OK) {
       VARIANT var;
       if (pCompartment->GetValue(&var) == S_OK) {
         if (var.vt == VT_I4)  // Even VT_EMPTY, GetValue() can succeed
@@ -163,10 +162,10 @@ HRESULT WeaselTSF::_SetKeyboardOpen(BOOL fOpen) {
   HRESULT hr = E_FAIL;
   com_ptr<ITfCompartmentMgr> pCompMgr;
 
-  if (_pThreadMgr->QueryInterface(&pCompMgr) == S_OK) {
-    ITfCompartment* pCompartment;
+  if (_pThreadMgr->QueryInterface(pCompMgr.put()) == S_OK) {
+    com_ptr<ITfCompartment> pCompartment;
     if (pCompMgr->GetCompartment(GUID_COMPARTMENT_KEYBOARD_OPENCLOSE,
-                                 &pCompartment) == S_OK) {
+                                 pCompartment.put()) == S_OK) {
       VARIANT var;
       var.vt = VT_I4;
       var.lVal = fOpen;
@@ -180,9 +179,9 @@ HRESULT WeaselTSF::_SetKeyboardOpen(BOOL fOpen) {
 HRESULT WeaselTSF::_GetCompartmentDWORD(DWORD& value, const GUID guid) {
   HRESULT hr = E_FAIL;
   com_ptr<ITfCompartmentMgr> pComMgr;
-  if (_pThreadMgr->QueryInterface(&pComMgr) == S_OK) {
-    ITfCompartment* pCompartment;
-    if (pComMgr->GetCompartment(guid, &pCompartment) == S_OK) {
+  if (_pThreadMgr->QueryInterface(pComMgr.put()) == S_OK) {
+    com_ptr<ITfCompartment> pCompartment;
+    if (pComMgr->GetCompartment(guid, pCompartment.put()) == S_OK) {
       VARIANT var;
       if (pCompartment->GetValue(&var) == S_OK) {
         if (var.vt == VT_I4)
@@ -191,7 +190,6 @@ HRESULT WeaselTSF::_GetCompartmentDWORD(DWORD& value, const GUID guid) {
           hr = S_FALSE;
       }
     }
-    pCompartment->Release();
   }
   return hr;
 }
@@ -199,15 +197,14 @@ HRESULT WeaselTSF::_GetCompartmentDWORD(DWORD& value, const GUID guid) {
 HRESULT WeaselTSF::_SetCompartmentDWORD(const DWORD& value, const GUID guid) {
   HRESULT hr = S_OK;
   com_ptr<ITfCompartmentMgr> pComMgr;
-  if (_pThreadMgr->QueryInterface(&pComMgr) == S_OK) {
-    ITfCompartment* pCompartment;
-    if (pComMgr->GetCompartment(guid, &pCompartment) == S_OK) {
+  if (_pThreadMgr->QueryInterface(pComMgr.put()) == S_OK) {
+    com_ptr<ITfCompartment> pCompartment;
+    if (pComMgr->GetCompartment(guid, pCompartment.put()) == S_OK) {
       VARIANT var;
       var.vt = VT_I4;
       var.lVal = value;
       hr = pCompartment->SetValue(_tfClientId, &var);
     }
-    pCompartment->Release();
   }
   return hr;
 }
@@ -220,24 +217,24 @@ BOOL WeaselTSF::_InitCompartment() {
   if (!_pKeyboardCompartmentSink)
     return FALSE;
   DWORD hr = _pKeyboardCompartmentSink->_Advise(
-      (IUnknown*)_pThreadMgr, GUID_COMPARTMENT_KEYBOARD_OPENCLOSE);
+      _pThreadMgr.get(), GUID_COMPARTMENT_KEYBOARD_OPENCLOSE);
 
   _pConvertionCompartmentSink = new CCompartmentEventSink(callback);
   if (!_pConvertionCompartmentSink)
     return FALSE;
   hr = _pConvertionCompartmentSink->_Advise(
-      (IUnknown*)_pThreadMgr, GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION);
+      _pThreadMgr.get(), GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION);
   return SUCCEEDED(hr);
 }
 
 void WeaselTSF::_UninitCompartment() {
   if (_pKeyboardCompartmentSink) {
     _pKeyboardCompartmentSink->_Unadvise();
-    _pKeyboardCompartmentSink = NULL;
+    _pKeyboardCompartmentSink = nullptr;
   }
   if (_pConvertionCompartmentSink) {
     _pConvertionCompartmentSink->_Unadvise();
-    _pConvertionCompartmentSink = NULL;
+    _pConvertionCompartmentSink = nullptr;
   }
 }
 

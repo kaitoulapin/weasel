@@ -252,9 +252,10 @@ HWND CCandidateList::_GetActiveWnd() {
   // Reset current context
   _pContextDocument = nullptr;
 
-  if (pThreadMgr != nullptr && SUCCEEDED(pThreadMgr->GetFocus(&pDocumentMgr)) &&
-      SUCCEEDED(pDocumentMgr->GetTop(&pContext)) &&
-      SUCCEEDED(pContext->GetActiveView(&pContextView))) {
+  if (pThreadMgr != nullptr &&
+      SUCCEEDED(pThreadMgr->GetFocus(pDocumentMgr.put())) &&
+      SUCCEEDED(pDocumentMgr->GetTop(pContext.put())) &&
+      SUCCEEDED(pContext->GetActiveView(pContextView.put()))) {
     // Set current context
     _pContextDocument = pContext;
     pContextView->GetWnd(&w);
@@ -273,7 +274,8 @@ HRESULT CCandidateList::_UpdateUIElement() {
   if (nullptr == pThreadMgr) {
     return S_OK;
   }
-  hr = pThreadMgr->QueryInterface(IID_ITfUIElementMgr, (void**)&pUIElementMgr);
+  hr =
+      pThreadMgr->QueryInterface(IID_ITfUIElementMgr, pUIElementMgr.put_void());
 
   if (hr == S_OK) {
     pUIElementMgr->UpdateUIElement(uiid);
@@ -292,11 +294,11 @@ void CCandidateList::StartUI() {
   }
 
   com_ptr<ITfUIElementMgr> pUIElementMgr;
-  auto hr = pThreadMgr->QueryInterface(&pUIElementMgr);
+  auto hr = pThreadMgr->QueryInterface(pUIElementMgr.put());
   if (FAILED(hr))
     return;
 
-  if (pUIElementMgr == NULL) {
+  if (pUIElementMgr == nullptr) {
     return;
   }
 
@@ -328,10 +330,10 @@ void CCandidateList::EndUI() {
   com_ptr<ITfThreadMgr> pThreadMgr = _tsf->_GetThreadMgr();
   if (pThreadMgr) {
     com_ptr<ITfUIElementMgr> emgr;
-    auto hr = pThreadMgr->QueryInterface(&emgr);
+    auto hr = pThreadMgr->QueryInterface(emgr.put());
     if (FAILED(hr))
       return;
-    if (emgr != NULL)
+    if (emgr != nullptr)
       emgr->EndUIElement(uiid);
   }
   _uiStarted = false;
