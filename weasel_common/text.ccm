@@ -10,7 +10,7 @@ import std;
 
 namespace weasel {
 export int utf8towcslen(const char* utf8_str, int utf8_len) {
-  return MultiByteToWideChar(CP_UTF8, 0, utf8_str, utf8_len, NULL, 0);
+  return MultiByteToWideChar(CP_UTF8, 0, utf8_str, utf8_len, nullptr, 0);
 }
 
 std::wstring string_to_wstring(const std::string& str, int code_page = CP_ACP) {
@@ -18,8 +18,8 @@ std::wstring string_to_wstring(const std::string& str, int code_page = CP_ACP) {
   if (code_page != 0 && code_page != CP_UTF8)
     return L"";
   // calc len
-  int len =
-      MultiByteToWideChar(code_page, 0, str.c_str(), (int)str.size(), NULL, 0);
+  int len = MultiByteToWideChar(code_page, 0, str.c_str(), (int)str.size(),
+                                nullptr, 0);
   if (len <= 0)
     return L"";
   std::wstring result(len, L'\0');
@@ -36,7 +36,7 @@ std::string wstring_to_string(const std::wstring& wstr,
   if (code_page != 0 && code_page != CP_UTF8)
     return "";
   int len = WideCharToMultiByte(code_page, 0, wstr.c_str(), (int)wstr.size(),
-                                NULL, 0, NULL, NULL);
+                                nullptr, 0, nullptr, nullptr);
   if (len <= 0)
     return "";
   std::string result(len, '\0');
@@ -114,12 +114,13 @@ export std::vector<std::wstring>& split(std::vector<std::wstring>& result,
                                         const wchar_t* delim) {
   result.clear();
   size_t current = 0;
-  size_t next = std::wstring::npos;
-  do {
-    current = next + 1;
-    next = input.find_first_of(delim, next + 1);
+  for (;;) {
+    const auto next = input.find_first_of(delim, current);
     result.push_back(input.substr(current, next - current));
-  } while (next != std::wstring::npos);
+    if (next == std::wstring::npos)
+      break;
+    current = next + 1;
+  }
   return result;
 }
 

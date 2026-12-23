@@ -85,9 +85,10 @@ void localize_native_menu(HMENU menu, LANGID language, bool tsf) {
     const auto* text = native_menu_text(language, GetMenuItemID(menu, i), tsf);
     if (!text)
       continue;
+    std::wstring mutable_text(text);
     MENUITEMINFOW item{sizeof(item)};
     item.fMask = MIIM_STRING;
-    item.dwTypeData = const_cast<wchar_t*>(text);
+    item.dwTypeData = mutable_text.data();
     SetMenuItemInfoW(menu, i, TRUE, &item);
   }
 }

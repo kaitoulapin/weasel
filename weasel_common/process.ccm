@@ -10,7 +10,7 @@ import std;
 export namespace weasel {
 std::wstring get_username() {
   DWORD len = 0;
-  GetUserName(NULL, &len);
+  GetUserNameW(nullptr, &len);
 
   if (len <= 0) {
     return L"";
@@ -24,14 +24,12 @@ std::wstring get_username() {
 }
 
 BOOL is_wow64() {
-  DWORD errorCode;
-  if (GetSystemWow64DirectoryW(NULL, 0) == 0)
-    if ((errorCode = GetLastError()) == ERROR_CALL_NOT_IMPLEMENTED)
-      return FALSE;
-    else
-      ExitProcess((UINT)errorCode);
-  else
+  if (GetSystemWow64DirectoryW(nullptr, 0) != 0)
     return TRUE;
+  const DWORD error_code = GetLastError();
+  if (error_code == ERROR_CALL_NOT_IMPLEMENTED)
+    return FALSE;
+  ExitProcess(static_cast<UINT>(error_code));
 }
 
 // Start a sibling executable with the installation directory as its working

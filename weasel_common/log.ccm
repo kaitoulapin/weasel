@@ -21,6 +21,8 @@ class debug_stream {
   debug_stream(log_level level, std::source_location location);
   debug_stream(const debug_stream&) = delete;
   debug_stream& operator=(const debug_stream&) = delete;
+  debug_stream(debug_stream&&) = delete;
+  debug_stream& operator=(debug_stream&&) = delete;
   ~debug_stream() noexcept;
 
   template <typename T>

@@ -8,6 +8,11 @@ import weasel.system;
 import weasel.log;
 
 namespace {
+static_assert(!std::is_copy_constructible_v<weasel::debug_stream>);
+static_assert(!std::is_copy_assignable_v<weasel::debug_stream>);
+static_assert(!std::is_move_constructible_v<weasel::debug_stream>);
+static_assert(!std::is_move_assignable_v<weasel::debug_stream>);
+
 TEST(System, ReadsRegistryStringsWithoutTruncation) {
   GUID id{};
   ASSERT_EQ(CoCreateGuid(&id), S_OK);

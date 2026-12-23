@@ -11,7 +11,12 @@ import weasel.text;
 
 namespace weasel {
 namespace {
-std::atomic<int> current_level{0};
+std::atomic<int>& current_level() noexcept {
+  static std::atomic<int> level{0};
+  return level;
+}
+constexpr int fractional_digits = 6;
+constexpr std::size_t message_buffer_size = 512;
 
 std::string timestamp() {
   using namespace std::chrono;
@@ -21,17 +26,19 @@ std::string timestamp() {
   std::tm local{};
   localtime_s(&local, &seconds);
   std::ostringstream out;
-  out << std::put_time(&local, "%Y%m%d %H:%M:%S") << '.' << std::setw(6)
-      << std::setfill('0') << micros.count() % 1000000;
+  out << std::put_time(&local, "%Y%m%d %H:%M:%S") << '.'
+      << std::setw(fractional_digits) << std::setfill('0')
+      << micros.count() %
+             duration_cast<microseconds>(std::chrono::seconds{1}).count();
   return out.str();
 }
 }  // namespace
 
 int get_log_level() noexcept {
-  return current_level.load(std::memory_order_relaxed);
+  return current_level().load(std::memory_order_relaxed);
 }
 void set_log_level(int level) noexcept {
-  current_level.store((std::max)(0, level), std::memory_order_relaxed);
+  current_level().store((std::max)(0, level), std::memory_order_relaxed);
 }
 void load_log_level() {
   DWORD value = 0;
@@ -95,7 +102,7 @@ debug_stream log(log_level level, std::source_location location) {
 std::string hresult_to_string(HRESULT result) {
   if (SUCCEEDED(result))
     return "Success";
-  std::array<char, 512> buffer{};
+  std::array<char, message_buffer_size> buffer{};
   const DWORD size = FormatMessageA(
       FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr,
       result, 0, buffer.data(), static_cast<DWORD>(buffer.size()), nullptr);

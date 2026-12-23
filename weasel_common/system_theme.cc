@@ -32,39 +32,54 @@ constexpr std::array<color_entry, color_names.size()> colors{{
 }};
 
 ComPtr<IUISettings3> open_settings() {
-  static constexpr wchar_t name_text[] =
+  constexpr std::wstring_view name_text =
       L"Windows.UI.ViewManagement.UISettings";
   HSTRING_HEADER header{};
   HSTRING name{};
   ComPtr<IInspectable> instance;
   ComPtr<IUISettings3> settings;
   if (SUCCEEDED(::WindowsCreateStringReference(
-          name_text, ARRAYSIZE(name_text) - 1, &header, &name)) &&
+          name_text.data(), static_cast<UINT32>(name_text.size()), &header,
+          &name)) &&
       SUCCEEDED(::RoActivateInstance(name, &instance))) {
     instance.As(&settings);
   }
   return settings;
 }
 
+constexpr int alpha_shift = 24;
+constexpr int blue_shift = 16;
+constexpr int green_shift = 8;
+constexpr unsigned int opaque_alpha = 0xff000000;
+
 palette read_palette(IUISettings3* settings) {
   palette result{};
-  for (size_t i = 0; i < colors.size(); ++i) {
-    ABI::Windows::UI::Color color{};
-    if (settings &&
-        SUCCEEDED(settings->GetColorValue(colors[i].type, &color))) {
-      result[i] = (static_cast<unsigned int>(color.A) << 24) |
-                  (static_cast<unsigned int>(color.B) << 16) |
-                  (static_cast<unsigned int>(color.G) << 8) | color.R;
-    } else {
-      result[i] = 0xff000000 | ::GetSysColor(colors[i].fallback);
-    }
-  }
+  std::ranges::transform(
+      colors, result.begin(), [settings](const color_entry& entry) {
+        ABI::Windows::UI::Color color{};
+        if (settings &&
+            SUCCEEDED(settings->GetColorValue(entry.type, &color))) {
+          return (static_cast<unsigned int>(color.A) << alpha_shift) |
+                 (static_cast<unsigned int>(color.B) << blue_shift) |
+                 (static_cast<unsigned int>(color.G) << green_shift) | color.R;
+        }
+        return static_cast<unsigned int>(opaque_alpha |
+                                         ::GetSysColor(entry.fallback));
+      });
   return result;
 }
 
 // Each process owns its cache; previews query Windows when no server owns it.
-std::mutex cache_mutex;
-std::optional<palette> cached_palette;
+// Keep the data and its synchronization primitive together.
+struct palette_cache {
+  std::mutex mutex;
+  std::optional<palette> colors;
+};
+
+palette_cache& cache() {
+  static palette_cache state;
+  return state;
+}
 }  // namespace
 
 bool is_reference(std::string_view value) noexcept {
@@ -75,20 +90,21 @@ bool resolve(const palette& values,
              unsigned int* result) noexcept {
   if (!result)
     return false;
-  for (size_t i = 0; i < color_names.size(); ++i) {
-    if (color_names[i] == value) {
-      *result = values[i];
-      return true;
-    }
-  }
-  return false;
+  const auto found = std::ranges::find(color_names, value);
+  if (found == color_names.end())
+    return false;
+  const auto index = static_cast<std::size_t>(
+      std::ranges::distance(color_names.begin(), found));
+  *result = values.at(index);
+  return true;
 }
 
 palette snapshot() {
   {
-    const std::lock_guard guard(cache_mutex);
-    if (cached_palette)
-      return *cached_palette;
+    auto& state = cache();
+    const std::lock_guard guard(state.mutex);
+    if (state.colors)
+      return *state.colors;
   }
   const runtime_apartment apartment;
   return read_palette(open_settings().Get());
@@ -136,29 +152,34 @@ observer::~observer() {
   }
   if (subscribed_)
     settings_->remove_ColorValuesChanged(token_);
-  const std::lock_guard guard(cache_mutex);
-  cached_palette.reset();
+  auto& state = cache();
+  const std::lock_guard guard(state.mutex);
+  state.colors.reset();
 }
 
 bool observer::refresh() const {
   const auto values = read_palette(settings_.Get());
-  const std::lock_guard guard(cache_mutex);
-  if (cached_palette == values)
+  auto& state = cache();
+  const std::lock_guard guard(state.mutex);
+  if (state.colors == values)
     return false;
-  cached_palette = values;
+  state.colors = values;
   return true;
 }
 
 scoped_palette_override::scoped_palette_override(palette colors) {
-  const std::lock_guard guard(cache_mutex);
-  previous_ = std::exchange(cached_palette, colors);
+  auto& state = cache();
+  const std::lock_guard guard(state.mutex);
+  previous_ = std::exchange(state.colors, colors);
 }
 scoped_palette_override::~scoped_palette_override() {
-  const std::lock_guard guard(cache_mutex);
-  cached_palette = previous_;
+  auto& state = cache();
+  const std::lock_guard guard(state.mutex);
+  state.colors = previous_;
 }
 void scoped_palette_override::update(palette colors) {
-  const std::lock_guard guard(cache_mutex);
-  cached_palette = colors;
+  auto& state = cache();
+  const std::lock_guard guard(state.mutex);
+  state.colors = colors;
 }
 }  // namespace weasel::system_theme

@@ -126,8 +126,9 @@ export std::string read_executable_resource(const char* name,
   auto size = static_cast<std::size_t>(SizeofResource(nullptr, resource));
   if (!data || !size)
     return {};
-  if (data[size - 1] == '\0')
-    --size;
-  return {data, size};
+  std::string_view contents(data, size);
+  if (contents.back() == '\0')
+    contents.remove_suffix(1);
+  return std::string(contents);
 }
 }  // namespace weasel

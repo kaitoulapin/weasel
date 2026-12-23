@@ -248,6 +248,21 @@ void ShowAndCapture(const fs::path& directory,
 
 std::optional<fs::path> captureDirectory;
 
+TEST(SystemTheme, ResolvesEveryPaletteEntryAndPreservesUnknownResult) {
+  system_theme::palette colors{};
+  for (std::size_t index = 0; index < colors.size(); ++index)
+    colors.at(index) = static_cast<unsigned int>(index + 1);
+  for (std::size_t index = 0; index < colors.size(); ++index) {
+    unsigned int result = 0;
+    EXPECT_TRUE(system_theme::resolve(
+        colors, system_theme::color_names.at(index), &result));
+    EXPECT_EQ(result, colors.at(index));
+  }
+  unsigned int unchanged = 42;
+  EXPECT_FALSE(system_theme::resolve(colors, "system.unknown", &unchanged));
+  EXPECT_EQ(unchanged, 42u);
+}
+
 TEST(SystemTheme, ScopedPaletteOverridesRestorePreviousValue) {
   system_theme::palette outer{};
   outer.fill(0xff123456);

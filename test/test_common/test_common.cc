@@ -44,6 +44,12 @@ TEST(Text, SplitPreservesEmptyFields) {
   EXPECT_EQ(pieces, (std::vector<std::wstring>{L"", L"x", L"", L""}));
   split(pieces, L"", L",");
   EXPECT_EQ(pieces, std::vector<std::wstring>{L""});
+  split(pieces, L"a:b,c", L":,");
+  EXPECT_EQ(pieces, (std::vector<std::wstring>{L"a", L"b", L"c"}));
+  split(pieces, L"x,y", L"");
+  EXPECT_EQ(pieces, std::vector<std::wstring>{L"x,y"});
+  split(pieces, L",", L",");
+  EXPECT_EQ(pieces, (std::vector<std::wstring>{L"", L""}));
 }
 
 TEST(Text, LowercaseClientName) {
