@@ -10,7 +10,8 @@ submodules or manually staged Boost/librime SDK are required.
   architecture. Xmake locates the toolchain; no Developer Command Prompt is required.
 - Stable Rust with Cargo. For cross-architecture developer builds, add the
   matching Rust target (`i686-pc-windows-msvc` or `aarch64-pc-windows-msvc`) and
-  MSVC components. ATL and MFC are not required.
+  MSVC components. ATL and MFC are not required. The native SDK target is Windows 10 1903
+  (WINVER/_WIN32_WINNT 0x0A00, NTDDI_WIN10_19H1).
 - Inno Setup 7 (automatically downloaded for packaging if unavailable) and clang-format 18/rustfmt (only for formatting).
 
 Xmake downloads Boost, WIL, the librime SDK and WinSparkle; Cargo downloads the published

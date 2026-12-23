@@ -29,7 +29,7 @@ a contrasting color for a custom pairing.
 Deploy once when adding or editing the YAML. Afterward Weasel resolves these
 references at runtime and refreshes active themes when Windows reports
 a color change. Literal colors and the usual per-field fallback rules are
-unchanged. When the WinRT palette is unavailable (e.g. Windows 8.1), accents
+unchanged. When the WinRT palette is unavailable, accents
 fall back to the Win32 highlight color and foreground/background fall back
 to the Win32 window text/background colors.
 

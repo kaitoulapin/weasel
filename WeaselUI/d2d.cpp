@@ -1,7 +1,6 @@
 #include "d2d.h"
 #include <Dwmapi.h>
 #include <ShellScalingApi.h>
-#include <VersionHelpers.hpp>
 #include <wincodec.h>
 #include <winternl.h>
 #include <algorithm>
@@ -14,15 +13,6 @@ namespace weasel {
 namespace {
 // A raw TLS head has no destructor: thread/DLL detach must not release DXGI.
 thread_local D2D* deferredD2D = nullptr;
-
-UINT GetDpiForWindowCompat(HWND hwnd) {
-  if (!hwnd)
-    return 0;
-  using GetDpiForWindowFunc = UINT(WINAPI*)(HWND);
-  static auto const pGetDpiForWindow = reinterpret_cast<GetDpiForWindowFunc>(
-      GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForWindow"));
-  return pGetDpiForWindow ? pGetDpiForWindow(hwnd) : 0;
-}
 
 // A candidate line box belongs to the text style. It must not depend on the
 // first installed font, the candidate's glyphs, or DirectWrite's fallback.
@@ -606,11 +596,11 @@ void D2D::InitDpiInfo() {
   const auto oldDpiScaleFontPoint = m_dpiScaleFontPoint;
   const auto oldDpiScaleLayout = m_dpiScaleLayout;
   if (m_hWnd) {
-    const UINT dpi = GetDpiForWindowCompat(m_hWnd);
+    const UINT dpi = GetDpiForWindow(m_hWnd);
     if (dpi > 0) {
       m_dpiX = static_cast<float>(dpi);
       m_dpiY = static_cast<float>(dpi);
-    } else if (IsWindows8Point1OrGreater()) {
+    } else {
       HMONITOR const mon = MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST);
       UINT x = 0, y = 0;
       HR(GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &x, &y));
@@ -618,8 +608,6 @@ void D2D::InitDpiInfo() {
       m_dpiY = static_cast<float>(y);
       if (m_dpiY == 0)
         m_dpiX = m_dpiY = 96.0f;
-    } else {
-      m_dpiY = m_dpiX = 96.0f;
     }
   } else {
     m_dpiY = m_dpiX = 96.0f;

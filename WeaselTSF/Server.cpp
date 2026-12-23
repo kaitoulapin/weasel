@@ -3,7 +3,6 @@
 #include "Globals.h"
 #include "Register.h"
 #include "WeaselTSF.h"
-#include <VersionHelpers.hpp>
 
 void DllAddRef() {
   InterlockedIncrement(&g_cRefDll);

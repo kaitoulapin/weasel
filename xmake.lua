@@ -14,6 +14,8 @@ else
   set_optimize("fastest")
 end
 
+-- The installer and portable package both require Windows 10 1903.
+add_defines("WINVER=0x0A00", "_WIN32_WINNT=0x0A00", "NTDDI_VERSION=0x0A000007")
 add_defines("UNICODE", "_UNICODE")
 add_defines("WINDOWS")
 add_defines("MSVC")

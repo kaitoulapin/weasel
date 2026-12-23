@@ -83,7 +83,7 @@ inline ComPtr<IUISettings3> OpenSettings() {
   if (SUCCEEDED(::WindowsCreateStringReference(kClass, ARRAYSIZE(kClass) - 1,
                                                &header, &name)) &&
       SUCCEEDED(::RoActivateInstance(name, &instance))) {
-    // UISettings exists on Windows 8.1, but IUISettings3 does not.
+    // Keep the fallback palette if acquiring this WinRT interface fails.
     instance.As(&settings);
   }
   return settings;

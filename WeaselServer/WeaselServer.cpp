@@ -27,13 +27,6 @@ int WINAPI _tWinMain(HINSTANCE /*hInstance*/,
   SetThreadUILanguage(langId);
   SetThreadLocale(langId);
 
-  if (!IsWindowsBlueOrLaterEx()) {
-    MessageBoxExW(
-        NULL, weasel::NativeText(langId, weasel::NativeMessage::WarningBody),
-        weasel::NativeText(langId, weasel::NativeMessage::WarningCaption),
-        MB_ICONERROR, langId);
-    return 0;
-  }
   SetProcessDpiAwareness(PROCESS_PER_MONITOR_DPI_AWARE);
 
   // 防止服务进程开启输入法
