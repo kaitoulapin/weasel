@@ -8,10 +8,10 @@ task("tidy")
     local target = option.get("target") or "weasel-common"
     -- These targets build native archives, not deployable executables.
     local supported = {
-      ["weasel-common"] = "weasel-common", ["weasel-engine-native"] = "native/engine",
+      ["weasel-common"] = "weasel-common", ["weasel-engine-native"] = "weasel-rs-native/engine",
       WeaselIPC = "WeaselIPC", WeaselIPCServer = "WeaselIPCServer", WeaselUI = "WeaselUI",
-      ["weasel-server-native"] = "native/server",
-      ["weasel-config-native"] = "native/config", ["weasel-config-ui-native"] = "native/config-ui"
+      ["weasel-server-native"] = "weasel-rs-native/server",
+      ["weasel-config-native"] = "weasel-rs-native/config", ["weasel-config-ui-native"] = "weasel-rs-native/config-ui"
     }
     assert(supported[target], "choose a native target (see xmake tidy --help)")
     local llvm = import("llvm", {rootdir = path.join(root, "xmake", "lint")})

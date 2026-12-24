@@ -3,9 +3,9 @@ target("weasel-config-native")
   set_kind("static")
   set_default(false)
   add_rules("weasel.cxx", {bridge = "setup"})
-  add_includedirs("$(projectdir)/native/config")
-  add_files("$(projectdir)/native/config/setup.cc",
-            "$(projectdir)/native/config/portable.cc")
+  add_includedirs("$(projectdir)/weasel-rs-native/config")
+  add_files("$(projectdir)/weasel-rs-native/config/setup.cc",
+            "$(projectdir)/weasel-rs-native/config/portable.cc")
   -- Rust's linker consumes ordinary COFF objects, not MSVC LTCG objects.
   set_policy("build.optimization.lto", false)
   -- This static archive imports std without declaring a module interface.

@@ -111,9 +111,9 @@ Supporting scripts are grouped by responsibility under `xmake/`:
 The top-level `installer/` contains the Inno Setup source files, separate from
 generated binaries and archives under `output/`.
 
-The top-level `native/` contains private C++ bridges linked into Rust targets:
-`native/config/` handles system registration and portable setup;
-`native/config-ui/` handles the candidate preview and desktop color picker.
+The top-level `weasel-rs-native/` contains private C++ bridges linked into Rust targets:
+`weasel-rs-native/config/` handles system registration and portable setup;
+`weasel-rs-native/config-ui/` handles the candidate preview and desktop color picker.
 New component and test directories use kebab-case (e.g. `weasel-common/`).
 Rust module directories follow their Rust identifiers (snake_case).
 

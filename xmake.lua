@@ -57,7 +57,7 @@ if is_arch("x64", "x86", "arm64") then
   if has_config("tests") then
     includes("test/TestRustStyle", "test/TestSystemTheme", "test/TestConfigMenu", "test/test-engine", "test/test-native-setup")
   end
-  includes("native/engine", "WeaselIPCServer", "native/server")
+  includes("weasel-rs-native/engine", "WeaselIPCServer", "weasel-rs-native/server")
 end
 
 if is_arch("x64", "arm64") then
