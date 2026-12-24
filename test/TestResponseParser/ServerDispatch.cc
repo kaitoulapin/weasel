@@ -3,7 +3,6 @@
 #include <gtest/gtest.h>
 #include <PipeChannel.h>
 #include <weasel_server_startup.h>
-#include "../test-common/ipc/mock_server.h"
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -11,6 +10,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include "../test-common/ipc/mock_server.h"
 
 namespace {
 class RecordingHandler final : public weasel::test::mock_handler {
