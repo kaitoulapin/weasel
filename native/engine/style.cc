@@ -20,8 +20,7 @@ void native_engine_handler::UpdateColorTheme(BOOL dark_mode) {
   if (is_disabled() || !ui_)
     return;
   {
-    const auto config =
-        open_config(*state_.engine, engine::config_key("weasel"));
+    const auto config = open_frontend_config(*state_.engine);
     if (config->exists())
       load_base_style(&*config, dark_mode);
   }

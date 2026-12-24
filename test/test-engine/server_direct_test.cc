@@ -19,6 +19,7 @@
 
 import weasel.engine.adapter;
 import weasel.style.snapshot;
+import weasel.system_theme;
 
 namespace {
 using namespace weasel;
@@ -239,6 +240,11 @@ style:
   const auto view = weasel_server_prepare_engine(&*runtime, &traits, 42);
   ASSERT_TRUE(view.engine && view.registry && view.policy && view.presentation);
   ASSERT_FALSE(weasel_server_prepare_engine(&*runtime, &traits, 42).engine);
+  {
+    const auto missing = open_frontend_config(*view.engine);
+    EXPECT_FALSE(missing->exists());
+    EXPECT_FALSE(missing->integer(engine::config_key("any")).found);
+  }
 
   auto state = WeaselServiceState::Stopped;
   auto start = [&] {
@@ -255,7 +261,7 @@ style:
   ASSERT_EQ(start(), WeaselServiceState::Ready);
   // The Rust-owned configuration is borrowed only until this scope ends.
   {
-    const auto config = open_config(*view.engine, engine::config_key("weasel"));
+    const auto config = open_frontend_config(*view.engine);
     ASSERT_TRUE(config->exists());
     const auto font = config->integer(engine::config_key("style/font_point"));
     EXPECT_TRUE(font.found);
@@ -284,17 +290,54 @@ style:
     EXPECT_EQ(config->integer(engine::config_key("style/font_point")).value,
               19);
   }
+  // Actual frontend reload path: the legacy file has no Rabbit settings.
+  // Resolve the same dark preset twice as the system palette changes.
+  std::ofstream(root / "user/build/rabbit.yaml") << R"yaml(config_version: '1.0'
+rabbit_config_version: '1'
+app_options:
+  example.exe:
+    ascii_mode: true
+style:
+  font_point: 19
+  color_scheme: rabbit_light
+  color_scheme_dark: rabbit_dark
+  layout:
+    reserve_mark_space: true
+preset_color_schemes:
+  rabbit_light:
+    hilited_mark_color: system.accent
+  rabbit_dark:
+    hilited_mark_color: system.accent_light2
+)yaml";
   {
-    const auto missing = open_config(*view.engine, {});
-    EXPECT_FALSE(missing->exists());
-    EXPECT_FALSE(missing->integer(engine::config_key("any")).found);
-    // librime may open an empty handle for an unknown configuration.
-    const auto unknown =
-        open_config(*view.engine, engine::config_key("no-such-config"));
-    EXPECT_FALSE(unknown->integer(engine::config_key("any")).found);
-    const auto reopened =
-        open_config(*view.engine, engine::config_key("weasel"));
-    ASSERT_TRUE(reopened->exists());
+    constexpr unsigned int first_accent = 0xffd0b010;
+    constexpr unsigned int second_accent = 0xff8040f0;
+    system_theme::palette colors{};
+    colors[2] = first_accent;
+    system_theme::scoped_palette_override override_palette(colors);
+    UIStyle style{};
+    const auto reload = [&] {
+      const auto config = open_frontend_config(*view.engine);
+      ASSERT_TRUE(config->exists());
+      engine::base_style(
+          view.presentation, &*config, true,
+          [&](const WeaselConfig* layer, WeaselStyleLayer kind,
+              const char* name) {
+            const bool base = kind == WeaselStyleLayer::Base;
+            ASSERT_TRUE(style_data::resolve_ui_style(
+                engine::style_reader(layer), style, base, name, !base));
+          });
+    };
+    reload();
+    EXPECT_TRUE(style.reserve_mark_space);
+    EXPECT_EQ(static_cast<unsigned int>(style.hilited_mark_color),
+              first_accent);
+    colors[2] = second_accent;
+    override_palette.update(colors);
+    reload();
+    EXPECT_TRUE(style.reserve_mark_space);
+    EXPECT_EQ(static_cast<unsigned int>(style.hilited_mark_color),
+              second_accent);
   }
 
   effect_context context{view.engine, view.registry, {}};

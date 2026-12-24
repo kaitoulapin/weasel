@@ -1,6 +1,6 @@
 //! Generated, typed C++ interface. Callback-based presentation remains in its
 //! explicit synchronous ABI; this bridge has no manually dereferenced pointers.
-use super::config::{WeaselConfig, open_config};
+use super::config::{WeaselConfig, open_frontend_config};
 use super::operations::{
     active_session, engine_option, engine_service_state, engine_service_stop, policy_apply_inline,
     policy_load_notifications, policy_set_inline, schema_timeout, session_lookup, set_ascii_mode,
@@ -35,7 +35,7 @@ pub(super) mod generated {
         type WeaselConfig<'a>;
 
         /// The native owner must outlive the handle and serialize access.
-        unsafe fn open_config<'a>(engine: &'a WeaselEngine, id: &[u8]) -> Box<WeaselConfig<'a>>;
+        unsafe fn open_frontend_config<'a>(engine: &'a WeaselEngine) -> Box<WeaselConfig<'a>>;
         // Native host retains the referenced state under the dispatch gate.
         unsafe fn session_lookup(registry: &WeaselSessionRegistry, id: u32) -> usize;
         unsafe fn active_session(registry: &WeaselSessionRegistry) -> u32;

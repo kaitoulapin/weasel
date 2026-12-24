@@ -70,9 +70,11 @@ fn number(value: Option<i32>) -> generated::ConfigNumber {
 /// # Safety
 /// C++ must drop the box before stopping its engine and serialize access to
 /// the engine and configuration for the whole borrow.
-pub(super) unsafe fn open_config<'a>(engine: &'a WeaselEngine, id: &[u8]) -> Box<WeaselConfig<'a>> {
-    let config = CStr::from_bytes_with_nul(id)
-        .ok()
-        .and_then(|id| engine.runtime()?.open_config_cstr(id).ok().flatten());
+pub(super) unsafe fn open_frontend_config<'a>(engine: &'a WeaselEngine) -> Box<WeaselConfig<'a>> {
+    let config = engine.runtime().and_then(|runtime| {
+        crate::presentation::theme::open_frontend(runtime)
+            .ok()
+            .flatten()
+    });
     Box::new(config.map_or(WeaselConfig::Missing, WeaselConfig::Owned))
 }
