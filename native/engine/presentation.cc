@@ -1,12 +1,13 @@
 module;
+#include <weasel_engine_abi.h>
 #include <windows.h>
 #include <WeaselIPC.h>
 #include <WeaselUI.h>
-#include <weasel_engine_presentation.h>
 #include <weasel_style_bridge.h>
 
 module weasel.engine.native;
 import std;
+import weasel.engine.adapter;
 import weasel.style.snapshot;
 import weasel.text;
 
@@ -28,7 +29,7 @@ void native_engine_handler::_UpdateUI(WeaselSessionId ipc_id, bool adding) {
   _GetStatus(weasel_status, ipc_id, session_id, weasel_context);
 
   auto& session_style = get_session_style(ipc_id);
-  if (weasel_engine_option(m_state.engine, session_id, "inline_preedit"))
+  if (engine::get_option(m_state.engine, session_id, "inline_preedit"))
     session_style.client_caps |= INLINE_PREEDIT_CAPABLE;
   else
     session_style.client_caps &= ~INLINE_PREEDIT_CAPABLE;
@@ -47,39 +48,39 @@ bool native_engine_handler::_ShowMessage(Context& ctx,
   bool show = false;
   int timeout = 0;
   const auto counter = m_ui->IsCountingDown();
-  engine::WithNotice(m_state.presentation, m_state.policy, m_state.engine,
-                     adding, counter,
-                     [&](const WeaselNoticeView& notification) {
-                       show = notification.show != 0;
-                       timeout = notification.timeout;
-                       switch (notification.notice) {
-                         case WeaselNotice::DeployStart:
-                           ctx.aux.str = m_deploy_start;
-                           break;
-                         case WeaselNotice::DeploySuccess:
-                           ctx.aux.str = m_deploy_success;
-                           break;
-                         case WeaselNotice::DeployFailure:
-                           ctx.aux.str = m_deploy_failure;
-                           break;
-                         case WeaselNotice::Schema:
-                           ctx.aux.str = status.schema_name;
-                           break;
-                         case WeaselNotice::Option:
-                           status.type = SCHEMA;
-                           ctx.aux.str = u8tow(notification.label);
-                           break;
-                         case WeaselNotice::Ascii:
-                           status.type = SCHEMA;
-                           break;
-                         case WeaselNotice::FullShape:
-                           status.type = FULL_SHAPE;
-                           ctx.aux.str = u8tow(notification.label);
-                           break;
-                         case WeaselNotice::None:
-                           break;
-                       }
-                     });
+  engine::with_notice(m_state.presentation, m_state.policy, m_state.engine,
+                      adding, counter,
+                      [&](const WeaselNoticeView& notification) {
+                        show = notification.show != 0;
+                        timeout = notification.timeout;
+                        switch (notification.notice) {
+                          case WeaselNotice::DeployStart:
+                            ctx.aux.str = m_deploy_start;
+                            break;
+                          case WeaselNotice::DeploySuccess:
+                            ctx.aux.str = m_deploy_success;
+                            break;
+                          case WeaselNotice::DeployFailure:
+                            ctx.aux.str = m_deploy_failure;
+                            break;
+                          case WeaselNotice::Schema:
+                            ctx.aux.str = status.schema_name;
+                            break;
+                          case WeaselNotice::Option:
+                            status.type = SCHEMA;
+                            ctx.aux.str = u8tow(notification.label);
+                            break;
+                          case WeaselNotice::Ascii:
+                            status.type = SCHEMA;
+                            break;
+                          case WeaselNotice::FullShape:
+                            status.type = FULL_SHAPE;
+                            ctx.aux.str = u8tow(notification.label);
+                            break;
+                          case WeaselNotice::None:
+                            break;
+                        }
+                      });
   if (show) {
     m_ui->Update(ctx, status);
     // For icon-only notifications, status/context may be unchanged and Update()
@@ -97,7 +98,7 @@ void native_engine_handler::_GetStatus(Status& stat,
                                        RimeSessionId session_id,
                                        Context& ctx) {
   auto& session_style = get_session_style(ipc_id);
-  engine::WithPresentationStatus(
+  engine::with_status(
       m_state.presentation, m_state.registry, m_state.engine, ipc_id,
       session_id,
       [&](const WeaselStatusView& status, WeaselSchemaChange change) {
@@ -117,8 +118,8 @@ void native_engine_handler::_GetStatus(Status& stat,
           // refresh icon after schema changed
           _RefreshTrayIcon(session_id);
           m_ui->style() = style_data::render_style(session_style);
-          const int timeout = weasel_presentation_schema_timeout(
-              m_state.presentation, m_state.policy);
+          const int timeout =
+              engine::get_schema_timeout(m_state.presentation, m_state.policy);
           if (timeout) {
             ctx.aux.str = stat.schema_name;
             m_ui->Update(ctx, stat);

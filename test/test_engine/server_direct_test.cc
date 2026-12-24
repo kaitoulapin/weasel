@@ -3,11 +3,7 @@
 #include <WeaselIPC.h>
 #include <PipeChannel.h>
 #include <ResponseParser.h>
-#include <weasel_engine_response.h>
-#include <weasel_engine_dispatch.h>
-#include <weasel_engine_config.h>
-#include <weasel_engine_runtime.h>
-#include <weasel_engine_service.h>
+#include <weasel_engine_abi.h>
 #include <weasel_ipc_server.h>
 #include <weasel_server_runtime.h>
 #include <wil/resource.h>
@@ -15,11 +11,13 @@
 #include <chrono>
 #include <cstdlib>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
 #include "fixture.h"
 
+import weasel.engine.adapter;
 import weasel.style.snapshot;
 
 namespace {
@@ -56,9 +54,9 @@ bool append_response(effect_context& context,
                      std::uint32_t target,
                      void* reply) {
   std::wstring header, body;
-  return engine::BuildResponse(context.engine, context.registry, target,
-                               style_data::capture_style(context.style), header,
-                               body) &&
+  return engine::build_response(context.engine, context.registry, target,
+                                style_data::capture_style(context.style),
+                                header, body) &&
          weasel_pipe_append_reply(reply, header.data(), header.size()) == 0 &&
          weasel_pipe_append_reply(reply, body.data(), body.size()) == 0;
 }
@@ -72,11 +70,11 @@ int record_effect(void* raw,
     auto& context = *static_cast<effect_context*>(raw);
     context.events.push_back(
         {request->command_id, target, effects,
-         weasel_sessions_active(context.registry),
-         weasel_engine_option(context.engine,
-                              weasel_sessions_lookup(context.registry, target),
-                              "ascii_mode") != 0});
-    return !(effects & WeaselDispatchEffect::Respond) ||
+         engine::get_active_session(context.registry),
+         engine::get_option(context.engine,
+                            engine::lookup_session(context.registry, target),
+                            "ascii_mode") != 0});
+    return !engine::has_effect(effects, engine::dispatch_effect::respond) ||
            append_response(context, target, request->reply);
   } catch (...) {
     return 0;
@@ -109,7 +107,7 @@ int record_move(void* raw,
 int prepare_client(void* raw, std::uint32_t id, int* inline_preedit) noexcept {
   try {
     auto& context = *static_cast<effect_context*>(raw);
-    if (!weasel_sessions_lookup(context.registry, id))
+    if (!engine::lookup_session(context.registry, id))
       return 0;
     context.lifecycle.emplace_back("prepare");
     context.last_attempt = id;
@@ -155,8 +153,8 @@ int finish_client(void* raw, std::uint32_t id, void* reply) noexcept {
   try {
     auto& context = *static_cast<effect_context*>(raw);
     context.lifecycle.emplace_back("finish");
-    context.active_at_finish = weasel_sessions_active(context.registry);
-    const auto session = weasel_sessions_lookup(context.registry, id);
+    context.active_at_finish = engine::get_active_session(context.registry);
+    const auto session = engine::lookup_session(context.registry, id);
     if (!session || context.failure == failure_phase::finish)
       return 0;
     const auto appended = append_response(context, id, reply);
@@ -186,7 +184,7 @@ int apply_base(void* raw,
   if (!config || !config->exists())
     return 0;
   // Borrowed renderer views use the same typed bridge as owned configs.
-  const auto point = config->integer(engine_key("style/font_point"));
+  const auto point = config->integer(engine::config_key("style/font_point"));
   if (!point.found || point.value != 19)
     return 0;
   return record_native<base_name>(raw);
@@ -244,9 +242,9 @@ style:
 
   auto state = WeaselServiceState::Stopped;
   auto start = [&] {
-    return engine::StartService(view.engine, view.registry, view.policy,
-                                view.presentation, {false, false, false, false},
-                                state, [](auto, auto, auto) {})
+    return engine::start_service(
+               view.engine, view.registry, view.policy, view.presentation,
+               {false, false, false, false}, state, [](auto, auto, auto) {})
         .state;
   };
   ASSERT_EQ(start(), WeaselServiceState::MaintenanceFinished);
@@ -257,34 +255,45 @@ style:
   ASSERT_EQ(start(), WeaselServiceState::Ready);
   // The Rust-owned configuration is borrowed only until this scope ends.
   {
-    const auto config = open_config(*view.engine, engine_key("weasel"));
+    const auto config = open_config(*view.engine, engine::config_key("weasel"));
     ASSERT_TRUE(config->exists());
-    const auto font = config->integer(engine_key("style/font_point"));
+    const auto font = config->integer(engine::config_key("style/font_point"));
     EXPECT_TRUE(font.found);
     EXPECT_EQ(font.value, 19);
-    const auto ascii =
-        config->boolean(engine_key("app_options/example.exe/ascii_mode"));
+    const auto ascii = config->boolean(
+        engine::config_key("app_options/example.exe/ascii_mode"));
     EXPECT_TRUE(ascii.found);
     EXPECT_EQ(ascii.value, 1);
-    EXPECT_FALSE(config->integer(engine_key("absent")).found);
+    EXPECT_FALSE(config->integer(engine::config_key("absent")).found);
     EXPECT_FALSE(config->integer({}).found);
     std::array<std::uint8_t, 16> text{};
-    EXPECT_TRUE(config->string(engine_key("config_version"),
+    EXPECT_TRUE(config->string(engine::config_key("config_version"),
                                {text.data(), text.size()}));
     EXPECT_STREQ(reinterpret_cast<const char*>(text.data()), "1.0");
-    EXPECT_FALSE(
-        config->string(engine_key("absent"), {text.data(), text.size()}));
-    EXPECT_FALSE(config->string(engine_key("config_version"), {}));
+    EXPECT_FALSE(config->string(engine::config_key("absent"),
+                                {text.data(), text.size()}));
+    EXPECT_FALSE(config->string(engine::config_key("config_version"), {}));
+    // A native callback exception must return through the Rust boundary
+    // before rethrowing, and the live config remains usable afterwards.
+    EXPECT_THROW(
+        engine::base_style(view.presentation, &*config, false,
+                           [](auto, auto, auto) {
+                             throw std::runtime_error("native style visitor");
+                           }),
+        std::runtime_error);
+    EXPECT_EQ(config->integer(engine::config_key("style/font_point")).value,
+              19);
   }
   {
     const auto missing = open_config(*view.engine, {});
     EXPECT_FALSE(missing->exists());
-    EXPECT_FALSE(missing->integer(engine_key("any")).found);
+    EXPECT_FALSE(missing->integer(engine::config_key("any")).found);
     // librime may open an empty handle for an unknown configuration.
     const auto unknown =
-        open_config(*view.engine, engine_key("no-such-config"));
-    EXPECT_FALSE(unknown->integer(engine_key("any")).found);
-    const auto reopened = open_config(*view.engine, engine_key("weasel"));
+        open_config(*view.engine, engine::config_key("no-such-config"));
+    EXPECT_FALSE(unknown->integer(engine::config_key("any")).found);
+    const auto reopened =
+        open_config(*view.engine, engine::config_key("weasel"));
     ASSERT_TRUE(reopened->exists());
   }
 
@@ -394,7 +403,9 @@ style:
   EXPECT_EQ(context.events.front().active, 0u);
   EXPECT_EQ(context.events[1].active, id);
   for (const auto& event : context.events)
-    EXPECT_EQ(event.effects & WeaselDispatchEffect::Activate, 0u);
+    EXPECT_EQ(
+        event.effects & engine::effect_bits(engine::dispatch_effect::activate),
+        0u);
   std::vector<bool> ascii;
   for (const auto& event : context.events)
     if (event.command == WEASEL_IPC_TRAY_COMMAND)
@@ -419,9 +430,9 @@ style:
     EXPECT_TRUE(read_response(channel, disabled));
     EXPECT_EQ(stop_server_runtime(*runtime), 0u);
   }
-  EXPECT_EQ(weasel_service_state(view.engine),
+  EXPECT_EQ(engine::service_state(view.engine),
             WeaselServiceState::DeployerRunning);
-  EXPECT_EQ(weasel_sessions_lookup(view.registry, id), 0u);
+  EXPECT_EQ(engine::lookup_session(view.registry, id), 0u);
   EXPECT_EQ(context.probes, 2u);
 
   context.blocked = false;
@@ -443,12 +454,12 @@ style:
   }
   EXPECT_EQ(context.normalized_app, "example.exe");
   EXPECT_EQ(context.active_at_finish, 0u);
-  EXPECT_EQ(weasel_sessions_active(view.registry), created);
-  EXPECT_EQ(weasel_service_state(view.engine), WeaselServiceState::Ready);
-  const auto new_session = weasel_sessions_lookup(view.registry, created);
+  EXPECT_EQ(engine::get_active_session(view.registry), created);
+  EXPECT_EQ(engine::service_state(view.engine), WeaselServiceState::Ready);
+  const auto new_session = engine::lookup_session(view.registry, created);
   ASSERT_NE(new_session, 0u);
-  EXPECT_TRUE(weasel_engine_option(view.engine, new_session, "inline_preedit"));
-  EXPECT_FALSE(weasel_engine_option(view.engine, new_session, "soft_cursor"));
+  EXPECT_TRUE(engine::get_option(view.engine, new_session, "inline_preedit"));
+  EXPECT_FALSE(engine::get_option(view.engine, new_session, "soft_cursor"));
   ASSERT_GE(context.lifecycle.size(), 3u);
   EXPECT_EQ(context.lifecycle[context.lifecycle.size() - 3], "prepare");
   EXPECT_EQ(context.lifecycle[context.lifecycle.size() - 2], "normalize");
@@ -459,12 +470,13 @@ style:
   // without clearing the previous client's active session.
   auto expect_rolled_back = [&] {
     ASSERT_GT(context.last_attempt, created);
-    EXPECT_EQ(weasel_sessions_lookup(view.registry, context.last_attempt), 0u);
-    EXPECT_EQ(weasel_sessions_active(view.registry), created);
+    EXPECT_EQ(engine::lookup_session(view.registry, context.last_attempt), 0u);
+    EXPECT_EQ(engine::get_active_session(view.registry), created);
     ASSERT_FALSE(context.events.empty());
     const auto& cleanup = context.events.back();
     EXPECT_EQ(cleanup.target, context.last_attempt);
-    EXPECT_EQ(cleanup.effects, WeaselDispatchEffect::EraseStyle);
+    EXPECT_EQ(cleanup.effects,
+              engine::effect_bits(engine::dispatch_effect::erase_style));
   };
   for (auto phase : {failure_phase::prepare, failure_phase::normalize,
                      failure_phase::finish}) {
@@ -525,7 +537,7 @@ style:
     EXPECT_EQ(stop_server_runtime(*runtime), 0u);
   }
   EXPECT_EQ(context.probes, probes);
-  EXPECT_EQ(weasel_sessions_lookup(view.registry, created), 0u);
+  EXPECT_EQ(engine::lookup_session(view.registry, created), 0u);
 
   // Runtime owns a live session. Dropping it must free the process-global
   // engine.
@@ -533,7 +545,7 @@ style:
   runtime = create_server_runtime();
   const auto next = weasel_server_prepare_engine(&*runtime, &traits, 42);
   ASSERT_TRUE(next.engine);
-  EXPECT_EQ(weasel_sessions_active(next.registry), 0u);
-  EXPECT_EQ(weasel_service_state(next.engine), WeaselServiceState::Stopped);
+  EXPECT_EQ(engine::get_active_session(next.registry), 0u);
+  EXPECT_EQ(engine::service_state(next.engine), WeaselServiceState::Stopped);
 }
 }  // namespace

@@ -1,0 +1,290 @@
+module;
+#include <weasel_engine_abi.h>
+#include <WeaselStyleRust.h>
+
+export module weasel.engine.adapter;
+import std;
+
+namespace weasel::engine::detail {
+// The callback lives on the stack for a synchronous borrowed call. A C++
+// exception is saved and rethrown only after Rust has relinquished its borrow.
+template <typename Fn, typename... Args>
+  requires std::invocable<Fn&, Args...>
+bool invoke_guarded(std::exception_ptr& error,
+                    Fn& callback,
+                    Args&&... args) noexcept {
+  try {
+    std::invoke(callback, std::forward<Args>(args)...);
+    return true;
+  } catch (...) {
+    error = std::current_exception();
+    return false;
+  }
+}
+
+template <typename Fn>
+struct callback_state {
+  Fn& callback;
+  std::exception_ptr error{};
+  void rethrow() const {
+    if (error)
+      std::rethrow_exception(error);
+  }
+};
+
+template <typename Style, typename Icon>
+struct style_visitor {
+  Style& style;
+  Icon& icon;
+  std::exception_ptr error{};
+  static int apply(void* user,
+                   const WeaselConfig* config,
+                   WeaselStyleLayer layer,
+                   const char* name) noexcept {
+    auto& state = *static_cast<style_visitor*>(user);
+    return invoke_guarded(state.error, state.style, config, layer, name);
+  }
+  static int apply_icon(void* user,
+                        WeaselSchemaIcon kind,
+                        const char* name) noexcept {
+    auto& state = *static_cast<style_visitor*>(user);
+    return invoke_guarded(state.error, state.icon, kind, name);
+  }
+  void rethrow() const {
+    if (error)
+      std::rethrow_exception(error);
+  }
+};
+}  // namespace weasel::engine::detail
+
+export namespace weasel::engine {
+enum class dispatch_effect : std::uint32_t {
+  respond = 1,
+  refresh = 2,
+  activate = 4,
+  erase_style = 8
+};
+constexpr std::uint32_t effect_bits(dispatch_effect effect) noexcept {
+  return std::to_underlying(effect);
+}
+constexpr bool has_effect(std::uint32_t effects,
+                          dispatch_effect effect) noexcept {
+  return (effects & effect_bits(effect)) != 0;
+}
+
+// Config lookups use the CXX API's nul-terminated UTF-8 slice.
+inline rust::Slice<const std::uint8_t> config_key(const char* key) noexcept {
+  if (!key)
+    return {};
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  return {reinterpret_cast<const std::uint8_t*>(key), std::strlen(key) + 1};
+}
+
+inline bool get_option(const WeaselEngine* engine,
+                       RimeSessionId id,
+                       const char* name) noexcept {
+  return engine && engine_option(*engine, id, config_key(name));
+}
+inline RimeSessionId lookup_session(const WeaselSessionRegistry* registry,
+                                    std::uint32_t id) noexcept {
+  return registry ? session_lookup(*registry, id) : 0;
+}
+inline std::uint32_t get_active_session(
+    const WeaselSessionRegistry* registry) noexcept {
+  return registry ? active_session(*registry) : 0;
+}
+inline std::optional<std::uint32_t> request_ascii_mode(
+    const WeaselEngine* engine,
+    WeaselSessionRegistry* registry,
+    std::uint32_t id,
+    bool enabled) noexcept {
+  if (!engine || !registry)
+    return std::nullopt;
+  return set_ascii_mode(*engine, *registry, id, enabled);
+}
+inline bool refresh_tray_delayed(const WeaselEngine* engine,
+                                 RimeSessionId id) noexcept {
+  return !engine || tray_refresh_delayed(*engine, id);
+}
+inline void set_inline(const WeaselEngine* engine,
+                       RimeSessionId id,
+                       bool value) noexcept {
+  if (engine)
+    policy_set_inline(*engine, id, value);
+}
+inline bool apply_inline(WeaselEnginePolicy* policy,
+                         const WeaselEngine* engine,
+                         RimeSessionId id,
+                         bool force,
+                         bool base,
+                         bool current,
+                         bool has_ui) noexcept {
+  return policy && engine ? policy_apply_inline(*policy, *engine, id, force,
+                                                base, current, has_ui)
+                          : current;
+}
+inline void load_notifications(WeaselEnginePolicy* policy,
+                               const WeaselConfig* config,
+                               bool initialize) noexcept {
+  if (policy && config)
+    policy_load_notifications(*policy, *config, initialize);
+}
+inline int get_schema_timeout(const WeaselPresentation* state,
+                              const WeaselEnginePolicy* policy) noexcept {
+  return state && policy ? schema_timeout(*state, *policy) : 0;
+}
+inline WeaselServiceState service_stop(
+    WeaselEngine* engine,
+    WeaselSessionRegistry* registry) noexcept {
+  return engine && registry ? engine_service_stop(*engine, *registry)
+                            : WeaselServiceState::Failed;
+}
+inline WeaselServiceState service_state(const WeaselEngine* engine) noexcept {
+  return engine ? engine_service_state(*engine) : WeaselServiceState::Failed;
+}
+
+// Adapt the borrowed typed config to the common native style resolver.
+inline StyleConfigReader style_reader(const WeaselConfig* config) noexcept {
+  return {
+      config,
+      [](const void* context, const char* key, char* buffer, std::size_t size) {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        return static_cast<const WeaselConfig*>(context)->string(
+            config_key(key), {reinterpret_cast<std::uint8_t*>(buffer), size});
+      },
+      [](const void* context, const char* key, int* output) {
+        const auto value =
+            static_cast<const WeaselConfig*>(context)->integer(config_key(key));
+        if (value.found)
+          *output = value.value;
+        return value.found;
+      },
+      [](const void* context, const char* key, int* output) {
+        const auto value =
+            static_cast<const WeaselConfig*>(context)->boolean(config_key(key));
+        if (value.found)
+          *output = value.value;
+        return value.found;
+      }};
+}
+
+template <typename Fn>
+  requires std::invocable<Fn&, const WeaselStatusView&, WeaselSchemaChange>
+bool with_status(WeaselPresentation* state,
+                 WeaselSessionRegistry* registry,
+                 const WeaselEngine* engine,
+                 std::uint32_t id,
+                 RimeSessionId session,
+                 Fn&& fn) {
+  detail::callback_state<std::remove_reference_t<Fn>> visitor{fn};
+  const bool found = weasel_presentation_visit_status(
+      state, registry, engine, id, session, &visitor,
+      [](void* context, const WeaselStatusView* view,
+         WeaselSchemaChange change) noexcept {
+        auto& state = *static_cast<decltype(visitor)*>(context);
+        detail::invoke_guarded(state.error, state.callback, *view, change);
+      });
+  visitor.rethrow();
+  return found;
+}
+template <typename Fn>
+  requires std::invocable<Fn&, RimeSessionId, const char*>
+bool session_style(WeaselPresentation* state,
+                   WeaselSessionRegistry* registry,
+                   const WeaselEngine* engine,
+                   std::uint32_t id,
+                   bool created,
+                   Fn&& fn) {
+  detail::callback_state<std::remove_reference_t<Fn>> visitor{fn};
+  const bool found = weasel_presentation_session_style(
+      state, registry, engine, id, created, &visitor,
+      [](void* context, RimeSessionId session,
+         const char* schema) noexcept -> int {
+        auto& state = *static_cast<decltype(visitor)*>(context);
+        return detail::invoke_guarded(state.error, state.callback, session,
+                                      schema);
+      });
+  visitor.rethrow();
+  return found;
+}
+template <typename Fn>
+  requires std::invocable<Fn&, const WeaselNoticeView&>
+bool with_notice(const WeaselPresentation* state,
+                 const WeaselEnginePolicy* policy,
+                 const WeaselEngine* engine,
+                 bool adding,
+                 bool counting,
+                 Fn&& fn) {
+  detail::callback_state<std::remove_reference_t<Fn>> visitor{fn};
+  const bool found = weasel_presentation_visit_notice(
+      state, policy, engine, adding, counting, &visitor,
+      [](void* context, const WeaselNoticeView* view) noexcept {
+        auto& state = *static_cast<decltype(visitor)*>(context);
+        detail::invoke_guarded(state.error, state.callback, *view);
+      });
+  visitor.rethrow();
+  return found;
+}
+
+template <typename Style>
+  requires std::
+      invocable<Style&, const WeaselConfig*, WeaselStyleLayer, const char*>
+    void base_style(WeaselPresentation* state,
+                    const WeaselConfig* config,
+                    bool dark,
+                    Style&& style) {
+  auto unused = [](WeaselSchemaIcon, const char*) {};
+  detail::style_visitor<std::remove_reference_t<Style>, decltype(unused)>
+      visitor{style, unused};
+  weasel_presentation_base(state, config, dark, &visitor,
+                           decltype(visitor)::apply);
+  visitor.rethrow();
+}
+template <typename Style, typename Icon>
+  requires std::invocable<Style&,
+                          const WeaselConfig*,
+                          WeaselStyleLayer,
+                          const char*> &&
+           std::invocable<Icon&, WeaselSchemaIcon, const char*>
+void schema_style(const WeaselPresentation* state,
+                  const WeaselEngine* engine,
+                  const char* schema,
+                  Style&& style,
+                  Icon&& icon) {
+  detail::style_visitor<std::remove_reference_t<Style>,
+                        std::remove_reference_t<Icon>>
+      visitor{style, icon};
+  weasel_presentation_schema(state, engine, schema, &visitor,
+                             decltype(visitor)::apply,
+                             decltype(visitor)::apply_icon);
+  visitor.rethrow();
+}
+template <typename Style>
+  requires std::
+      invocable<Style&, const WeaselConfig*, WeaselStyleLayer, const char*>
+    WeaselServiceStart start_service(WeaselEngine* engine,
+                                     WeaselSessionRegistry* sessions,
+                                     WeaselEnginePolicy* policy,
+                                     WeaselPresentation* presentation,
+                                     const WeaselServiceOptions& options,
+                                     WeaselServiceState& state,
+                                     Style&& style) {
+  auto unused = [](WeaselSchemaIcon, const char*) {};
+  detail::style_visitor<std::remove_reference_t<Style>, decltype(unused)>
+      visitor{style, unused};
+  WeaselServiceStart result{WeaselServiceState::Failed, 1, 0};
+  weasel_service_initialize(engine, sessions, policy, presentation, &options,
+                            &result, &visitor, decltype(visitor)::apply);
+  state = result.state;
+  visitor.rethrow();
+  return result;
+}
+
+// Collect API snapshots, assemble the existing wire payload, synchronize style.
+bool build_response(const WeaselEngine*,
+                    WeaselSessionRegistry*,
+                    std::uint32_t,
+                    const style_data::Style&,
+                    std::wstring&,
+                    std::wstring&);
+}  // namespace weasel::engine

@@ -1,9 +1,8 @@
 module;
+#include <weasel_engine_abi.h>
 #include <windows.h>
 #include <WeaselIPC.h>
 #include <WeaselUI.h>
-#include <weasel_engine_dispatch.h>
-#include <weasel_engine_service.h>
 #include <weasel_style_bridge.h>
 
 #include <rime_api.h>
@@ -12,6 +11,7 @@ module;
 // Only the native handler and preview entry points form the C++ interface.
 export module weasel.engine.native;
 import std;
+import weasel.engine.adapter;
 import weasel.style.snapshot;
 
 using WeaselSessionId = DWORD;
@@ -53,7 +53,8 @@ export class native_engine_handler : public weasel::RequestHandler {
   void _Setup(weasel::Server& server);
   bool _IsDeployerRunning();
   bool _IsDisabled() const {
-    return weasel_service_state(m_state.engine) != WeaselServiceState::Ready;
+    return weasel::engine::service_state(m_state.engine) !=
+           WeaselServiceState::Ready;
   }
   void _UpdateUI(WeaselSessionId ipc_id, bool adding = false);
   void _LoadSchemaSpecificSettings(WeaselSessionId ipc_id,
@@ -71,7 +72,7 @@ export class native_engine_handler : public weasel::RequestHandler {
   void _UpdateInlinePreeditStatus(WeaselSessionId ipc_id);
 
   RimeSessionId to_session_id(WeaselSessionId id) const {
-    return weasel_sessions_lookup(m_state.registry, id);
+    return weasel::engine::lookup_session(m_state.registry, id);
   }
   weasel::style_data::Style& get_session_style(WeaselSessionId id) {
     const auto it = m_session_styles.find(id);
@@ -81,7 +82,7 @@ export class native_engine_handler : public weasel::RequestHandler {
         .first->second;
   }
   WeaselSessionId active_session() const {
-    return weasel_sessions_active(m_state.registry);
+    return weasel::engine::get_active_session(m_state.registry);
   }
 
   void _RefreshTrayIcon(RimeSessionId session_id);

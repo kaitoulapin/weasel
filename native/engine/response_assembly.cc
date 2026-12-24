@@ -1,17 +1,18 @@
+module;
 #include <windows.h>
-#include <weasel_archive.h>
-#include <weasel_engine_response.h>
+#include <weasel_engine_abi.h>
 
+module weasel.engine.adapter;
 import std;
 import weasel.style.snapshot;
 
 namespace weasel::engine {
-bool BuildResponse(const WeaselEngine* engine,
-                   WeaselSessionRegistry* registry,
-                   uint32_t ipc_id,
-                   const style_data::Style& style,
-                   std::wstring& header,
-                   std::wstring& body) {
+bool build_response(const WeaselEngine* engine,
+                    WeaselSessionRegistry* registry,
+                    uint32_t ipc_id,
+                    const style_data::Style& style,
+                    std::wstring& header,
+                    std::wstring& body) {
   struct State {
     const style_data::Style& style;
     std::wstring& header;

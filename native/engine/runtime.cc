@@ -1,16 +1,15 @@
 module;
+#include <weasel_engine_abi.h>
 #include <windows.h>
 #include <WeaselIPC.h>
 #include <WeaselUI.h>
-#include <weasel_engine_dispatch.h>
-#include <weasel_engine_runtime.h>
-#include <weasel_engine_service.h>
 #include <WeaselConstants.h>
 #include <weasel_style_bridge.h>
 #include <wil/resource.h>
 
 module weasel.engine.native;
 import std;
+import weasel.engine.adapter;
 import weasel.style.snapshot;
 import weasel.text;
 import weasel.log;
@@ -39,7 +38,7 @@ void native_engine_handler::_RefreshTrayIcon(RimeSessionId session_id) {
   if (!_UpdateUICallback)
     return;
   // Rust decides whether the native tray refresh needs the Explorer delay.
-  _UpdateUICallback(weasel_tray_refresh_delayed(m_state.engine, session_id));
+  _UpdateUICallback(engine::refresh_tray_delayed(m_state.engine, session_id));
 }
 
 void native_engine_handler::_Setup(Server& server) {
@@ -70,7 +69,7 @@ void native_engine_handler::Initialize() {
   const WeaselServiceOptions options{environment.deployer_running, false,
                                      environment.render, environment.dark};
   auto state = WeaselServiceState::Stopped;
-  const auto result = engine::StartService(
+  const auto result = engine::start_service(
       m_state.engine, m_state.registry, m_state.policy, m_state.presentation,
       options, state,
       [&](const WeaselConfig* config, WeaselStyleLayer layer,
@@ -91,7 +90,7 @@ void native_engine_handler::warmup_base_style() {
 
 void native_engine_handler::Finalize() {
   weasel::log(weasel::log_level::info) << "Finalizing la rime.";
-  weasel_service_stop(m_state.engine, m_state.registry);
+  engine::service_stop(m_state.engine, m_state.registry);
   clear_session_styles();
 }
 

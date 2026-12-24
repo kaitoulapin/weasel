@@ -1,13 +1,13 @@
 module;
+#include <weasel_engine_abi.h>
 #include <windows.h>
 #include <WeaselIPC.h>
 #include <WeaselUI.h>
-#include <weasel_engine_dispatch.h>
-#include <weasel_session_registry.h>
 #include <weasel_style_bridge.h>
 
 module weasel.engine.native;
 import std;
+import weasel.engine.adapter;
 import weasel.style.snapshot;
 
 using namespace weasel;
@@ -15,11 +15,11 @@ using namespace weasel;
 void native_engine_handler::apply_engine_effects(DWORD ipc_id,
                                                  std::uint32_t effects,
                                                  EatLine eat) {
-  if (effects & WeaselDispatchEffect::Respond)
+  if (engine::has_effect(effects, engine::dispatch_effect::respond))
     _Respond(ipc_id, eat);
-  if (effects & WeaselDispatchEffect::Refresh)
+  if (engine::has_effect(effects, engine::dispatch_effect::refresh))
     _UpdateUI(ipc_id);
-  if (effects & WeaselDispatchEffect::EraseStyle)
+  if (engine::has_effect(effects, engine::dispatch_effect::erase_style))
     m_session_styles.erase(ipc_id);
 }
 
@@ -57,8 +57,7 @@ void native_engine_handler::clear_session_styles() {
 void native_engine_handler::set_ascii_mode(WeaselSessionId ipc_id,
                                            bool enabled) {
   // The local window command uses the same Rust plan as IPC ASCII mode.
-  std::uint32_t target{};
-  if (weasel_engine_set_ascii_mode(m_state.engine, m_state.registry, ipc_id,
-                                   enabled, &target))
-    _UpdateUI(target);
+  if (const auto target = engine::request_ascii_mode(
+          m_state.engine, m_state.registry, ipc_id, enabled))
+    _UpdateUI(*target);
 }

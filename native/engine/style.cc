@@ -1,15 +1,14 @@
 module;
+#include <weasel_engine_abi.h>
 #include <windows.h>
 #include <WeaselIPC.h>
 #include <WeaselUI.h>
-#include <weasel_engine_config.h>
-#include <weasel_engine_policy.h>
-#include <weasel_engine_presentation.h>
 #include <WeaselStyleRust.h>
 #include <weasel_style_bridge.h>
 
 module weasel.engine.native;
 import std;
+import weasel.engine.adapter;
 import weasel.style.snapshot;
 import weasel.text;
 import weasel.system;
@@ -21,7 +20,8 @@ void native_engine_handler::UpdateColorTheme(BOOL darkMode) {
   if (_IsDisabled() || !m_ui)
     return;
   {
-    const auto config = open_config(*m_state.engine, engine_key("weasel"));
+    const auto config =
+        open_config(*m_state.engine, engine::config_key("weasel"));
     if (config->exists())
       _LoadBaseStyle(&*config, darkMode);
   }
@@ -37,7 +37,7 @@ void native_engine_handler::UpdateColorTheme(BOOL darkMode) {
 
 void native_engine_handler::_RefreshSessionStyle(WeaselSessionId ipc_id,
                                                  bool created) {
-  engine::SessionStyle(
+  engine::session_style(
       m_state.presentation, m_state.registry, m_state.engine, ipc_id, created,
       [&](RimeSessionId session, const char* schema) {
         if (!created)
@@ -57,14 +57,14 @@ void native_engine_handler::apply_base_layer(const WeaselConfig* config,
   const bool base = layer == WeaselStyleLayer::Base;
   if (base)
     m_base_style = capture_style(m_ui->style());
-  resolve_snapshot(engine::StyleReader(config), m_base_style, base, name,
+  resolve_snapshot(engine::style_reader(config), m_base_style, base, name,
                    !base);
   m_ui->style() = render_style(m_base_style);
 }
 
 void native_engine_handler::_LoadBaseStyle(const WeaselConfig* config,
                                            bool dark) {
-  engine::BaseStyle(
+  engine::base_style(
       m_state.presentation, config, dark,
       [&](const WeaselConfig* layer, WeaselStyleLayer kind, const char* name) {
         apply_base_layer(layer, kind, name);
@@ -75,19 +75,19 @@ void native_engine_handler::_LoadSchemaSpecificSettings(WeaselSessionId ipc_id,
                                                         const char* schema_id) {
   if (!m_ui)
     return;
-  engine::SchemaStyle(
+  engine::schema_style(
       m_state.presentation, m_state.engine, schema_id,
       [&](const WeaselConfig* config, WeaselStyleLayer layer,
           const char* name) {
         if (layer == WeaselStyleLayer::Schema) {
-          weasel_policy_load_notifications(m_state.policy, config, false);
+          engine::load_notifications(m_state.policy, config, false);
           auto resolved = clone_style(m_base_style);
-          resolve_snapshot(engine::StyleReader(config), resolved, false, {},
+          resolve_snapshot(engine::style_reader(config), resolved, false, {},
                            false);
           m_ui->style() = render_style(resolved);
           get_session_style(ipc_id) = std::move(resolved);
         } else {
-          resolve_snapshot(engine::StyleReader(config),
+          resolve_snapshot(engine::style_reader(config),
                            get_session_style(ipc_id), false, name, true);
         }
       },
@@ -125,10 +125,10 @@ void native_engine_handler::_LoadAppInlinePreeditSet(WeaselSessionId ipc_id,
                                                      bool ignore_app_name) {
   auto& style = get_session_style(ipc_id);
   style.values.inline_preedit =
-      weasel_policy_apply_inline(
-          m_state.policy, m_state.engine, to_session_id(ipc_id),
-          ignore_app_name, m_base_style.values.inline_preedit,
-          style.values.inline_preedit, m_ui != nullptr) != 0;
+      engine::apply_inline(m_state.policy, m_state.engine,
+                           to_session_id(ipc_id), ignore_app_name,
+                           m_base_style.values.inline_preedit,
+                           style.values.inline_preedit, m_ui != nullptr) != 0;
 }
 
 void native_engine_handler::_UpdateInlinePreeditStatus(WeaselSessionId ipc_id) {
@@ -136,6 +136,6 @@ void native_engine_handler::_UpdateInlinePreeditStatus(WeaselSessionId ipc_id) {
     return;
   auto& session_style = get_session_style(ipc_id);
   RimeSessionId session_id = to_session_id(ipc_id);
-  weasel_policy_set_inline(m_state.engine, session_id,
-                           session_style.values.inline_preedit);
+  engine::set_inline(m_state.engine, session_id,
+                     session_style.values.inline_preedit);
 }
