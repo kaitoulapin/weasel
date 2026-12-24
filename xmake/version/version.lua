@@ -42,3 +42,13 @@ function defines(projectdir)
             "VERSION_BUILD=" .. count, "FILE_VERSION=" .. file, "PRODUCT_VERSION=" .. product}
   return cached
 end
+
+-- CI artifacts always identify the checked-out commit, including tagged builds.
+function artifact_version(projectdir)
+  local file
+  for _, define in ipairs(defines(projectdir)) do
+    file = file or define:match("^FILE_VERSION=(.+)$")
+  end
+  local commit = os.iorunv("git", {"-C", projectdir, "rev-parse", "--short", "HEAD"}):trim()
+  return assert(file) .. "." .. commit
+end
