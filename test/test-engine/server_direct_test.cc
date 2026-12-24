@@ -292,8 +292,7 @@ style:
   }
   // Actual frontend reload path: the legacy file has no Rabbit settings.
   // Resolve the same dark preset twice as the system palette changes.
-  std::ofstream(root / "user/build/rabbit.yaml")
-      << R"yaml(config_version: '1.0'
+  constexpr auto rabbit_yaml = R"yaml(config_version: '1.0'
 rabbit_config_version: '1'
 app_options:
   example.exe:
@@ -310,6 +309,7 @@ preset_color_schemes:
   rabbit_dark:
     hilited_mark_color: system.accent_light2
 )yaml";
+  std::ofstream(root / "user/build/rabbit.yaml") << rabbit_yaml;
   {
     constexpr unsigned int first_accent = 0xffd0b010;
     constexpr unsigned int second_accent = 0xff8040f0;
