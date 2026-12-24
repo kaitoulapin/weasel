@@ -9,7 +9,7 @@ use std::{
 use super::profile::Profile;
 use crate::config::{Error, Result};
 
-/// The two generated configurations that Weasel edits through Levers.
+/// The deployment scopes for settings edited through Levers.
 #[derive(Clone, Copy)]
 pub(crate) enum SavedPatch {
     Schemes,
@@ -20,7 +20,7 @@ impl SavedPatch {
     fn file(self) -> &'static str {
         match self {
             Self::Schemes => "default.custom.yaml",
-            Self::Appearance => "weasel.custom.yaml",
+            Self::Appearance => "weasel.custom.yaml or rabbit.custom.yaml",
         }
     }
 }
@@ -38,9 +38,7 @@ pub(crate) fn deploy_saved_patch(
     for attempt in 0..2 {
         let success = match patch {
             SavedPatch::Schemes => runtime.deploy_workspace()?,
-            SavedPatch::Appearance => {
-                runtime.deploy_config_file("weasel.yaml", "config_version")?
-            }
+            SavedPatch::Appearance => super::frontend::deploy(runtime, profile)?,
         };
         if !success {
             return Err(Error::DeploymentFailed {
@@ -51,8 +49,19 @@ pub(crate) fn deploy_saved_patch(
             return Ok(());
         }
         if attempt == 0 {
-            let path = Path::new(profile.settings()?.user_data_dir).join(patch.file());
-            refresh_patch_timestamp(&path)?;
+            let paths = profile.settings()?;
+            let user = Path::new(paths.user_data_dir);
+            match patch {
+                SavedPatch::Schemes => refresh_patch_timestamp(&user.join(patch.file()))?,
+                SavedPatch::Appearance => {
+                    for name in ["weasel.custom.yaml", "rabbit.custom.yaml"] {
+                        let path = user.join(name);
+                        if path.try_exists()? {
+                            refresh_patch_timestamp(&path)?;
+                        }
+                    }
+                }
+            }
         }
     }
     Err(Error::DeploymentNotApplied {
@@ -120,7 +129,7 @@ pub struct Themes {
 
 /// Reads deployed themes from the same merged configuration as the panel.
 pub fn themes(runtime: &mut Deployer) -> Result<Themes> {
-    let settings = runtime.user_settings("weasel", GENERATOR)?;
+    let settings = runtime.user_settings("rabbit", GENERATOR)?;
     let mut available = Vec::new();
     for id in settings.map_keys("preset_color_schemes")? {
         // Include unnamed presets too; the ID remains a usable label.
@@ -153,8 +162,8 @@ pub fn set_themes(
             .into_iter()
             .filter_map(|(slot, id)| Some((slot.key(), id?)))
     };
-    {
-        let mut settings = runtime.user_settings("weasel", GENERATOR)?;
+    let changes = {
+        let settings = runtime.user_settings("rabbit", GENERATOR)?;
         let available = settings.map_keys("preset_color_schemes")?;
         // Validate every choice before staging a change to either slot.
         for (_, id) in requested() {
@@ -162,20 +171,20 @@ pub fn set_themes(
                 return Err(Error::UnknownTheme(id.to_owned()));
             }
         }
-        let mut changed = false;
+        let mut changes = Vec::new();
         for (key, id) in requested() {
             if settings.string(key)?.as_deref() != Some(id) {
-                settings.set_string(key, id)?;
-                changed = true;
+                changes.push((key.to_owned(), id.to_owned()));
             }
         }
-        if !changed {
-            return Ok(());
-        }
-        settings.save()?;
+        changes
+    };
+    if changes.is_empty() {
+        return Ok(());
     }
+    super::frontend::write_changes(runtime, &changes)?;
     deploy_saved_patch(runtime, profile, SavedPatch::Appearance, |runtime| {
-        let settings = runtime.user_settings("weasel", GENERATOR)?;
+        let settings = runtime.user_settings("rabbit", GENERATOR)?;
         for (key, id) in requested() {
             if settings.string(key)?.as_deref() != Some(id) {
                 return Ok(false);

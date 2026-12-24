@@ -59,7 +59,7 @@ if errorlevel 1 goto unsupported
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "if (($env:current+'\userdata').Length -ge 260) { exit 1 }"
 if errorlevel 1 goto unsupported
 rem Validate the local payload and documented language option before unregistering.
-for %%F in (weasel-config.exe weasel.dll weaselx64.dll WeaselServer.exe rime.dll data\default.yaml data\weasel.yaml) do (
+for %%F in (weasel-config.exe weasel.dll weaselx64.dll WeaselServer.exe rime.dll data\default.yaml data\weasel.yaml data\rabbit.yaml) do (
   if not exist "%~dp0%%F" (
     if "%language%"=="zh" (echo 当前便携版文件不完整：%%F) else echo Missing portable package file: %%F
     set "result=1"

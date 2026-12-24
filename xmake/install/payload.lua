@@ -27,7 +27,7 @@ function stage(root, dest)
   import("plum_release", {rootdir = path.join(root, "xmake", "packages")})
   local output = path.join(root, "output")
   for _, file in ipairs({"COPYING-WinSparkle.txt", "COPYING-WinSparkle-expat.txt",
-    "COPYING-WIL.txt", "data/weasel.yaml", "weasel.dll", "weaselx64.dll",
+    "COPYING-WIL.txt", "data/weasel.yaml", "data/rabbit.yaml", "weasel.dll", "weaselx64.dll",
     "WeaselServer.exe", "weasel-config.exe", "weasel-config-ui.exe",
     "rime.dll", "WinSparkle.dll"}) do
     copy(output, dest, file)

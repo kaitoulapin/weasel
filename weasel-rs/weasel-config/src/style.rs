@@ -54,6 +54,15 @@ pub fn style_fields() -> impl Iterator<Item = StyleField> {
 }
 
 impl StyleField {
+    /// Fields without an equivalent in upstream Weasel.
+    pub fn rabbit_extension(self) -> bool {
+        self.key == "style/layout/reserve_mark_space"
+    }
+
+    fn effective(self, value: Option<String>) -> Option<String> {
+        value.or_else(|| self.rabbit_extension().then(|| "false".to_owned()))
+    }
+
     pub fn valid(self, value: &str) -> bool {
         if value.len() > 2000 || value.chars().any(char::is_control) {
             return false;
@@ -137,9 +146,14 @@ fn invalid(message: &str) -> Error {
 
 pub(crate) fn read(profile: &Profile) -> Result<GlobalStyleEdit> {
     let mut runtime = deployer::open(profile.settings()?)?;
-    let settings = runtime.user_settings("weasel", "Weasel::Config")?;
+    let settings = runtime.user_settings("rabbit", "Weasel::Config")?;
     let values = style_fields()
-        .map(|field| Ok((field.key.into(), settings.string(field.key)?)))
+        .map(|field| {
+            Ok((
+                field.key.into(),
+                field.effective(settings.string(field.key)?),
+            ))
+        })
         .collect::<Result<_>>()?;
     let legacy_layout = LEGACY_LAYOUT
         .iter()
@@ -162,10 +176,13 @@ pub(crate) fn apply(
     }
     let mut runtime = deployer::open(profile.settings()?)?;
     {
-        let mut settings = runtime.user_settings("weasel", "Weasel::Config")?;
+        let settings = runtime.user_settings("rabbit", "Weasel::Config")?;
         // Protect both edited fields and any legacy layout switches we clear.
         for (key, _) in &changes {
-            if settings.string(key)? != edit.values[key] {
+            let field = style_fields()
+                .find(|field| field.key == key)
+                .expect("validated field");
+            if field.effective(settings.string(key)?) != edit.values[key] {
                 return Err(invalid("global style changed; reopen the editor"));
             }
         }
@@ -179,17 +196,14 @@ pub(crate) fn apply(
         }
         // librime configuration scalars use their textual representation; the
         // renderer reads booleans and integers through the typed config API.
-        for (key, value) in &changes {
-            settings.set_string(key, value)?;
-        }
-        settings.save()?;
     }
+    deployer::frontend::write_changes(&mut runtime, &changes)?;
     deployer::configuration::deploy_saved_patch(
         &mut runtime,
         profile,
         deployer::configuration::SavedPatch::Appearance,
         |runtime| {
-            let settings = runtime.user_settings("weasel", "Weasel::Config")?;
+            let settings = runtime.user_settings("rabbit", "Weasel::Config")?;
             for (key, value) in &changes {
                 if settings.string(key)?.as_deref() != Some(value) {
                     return Ok(false);

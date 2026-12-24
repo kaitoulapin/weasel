@@ -109,10 +109,16 @@ fn prefix(id: &str) -> Result<String> {
 }
 
 fn read_snapshot(shared: &Path, user: &Path) -> std::io::Result<String> {
-    match fs::read_to_string(user.join("build/weasel.yaml")) {
+    match fs::read_to_string(user.join("build/rabbit.yaml")) {
         Ok(value) => Ok(value),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            fs::read_to_string(shared.join("weasel.yaml"))
+            match fs::read_to_string(user.join("build/weasel.yaml")) {
+                Ok(value) => Ok(value),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    fs::read_to_string(shared.join("weasel.yaml"))
+                }
+                Err(error) => Err(error),
+            }
         }
         Err(error) => Err(error),
     }
@@ -126,7 +132,7 @@ pub(crate) fn read(profile: &Profile, id: &str) -> Result<ThemeEdit> {
     )?;
     let mut runtime = deployer::open(paths)?;
     let prefix = prefix(id)?;
-    let settings = runtime.user_settings("weasel", "Weasel::Config")?;
+    let settings = runtime.user_settings("rabbit", "Weasel::Config")?;
     if !settings
         .map_keys("preset_color_schemes")?
         .iter()
@@ -183,7 +189,7 @@ fn apply_changes(
 ) -> Result<()> {
     let prefix = prefix(&edit.id)?;
     {
-        let mut settings = runtime.user_settings("weasel", "Weasel::Config")?;
+        let settings = runtime.user_settings("rabbit", "Weasel::Config")?;
         if !settings
             .map_keys("preset_color_schemes")?
             .iter()
@@ -214,17 +220,18 @@ fn apply_changes(
                 return Err(invalid("theme changed; reopen the editor"));
             }
         }
-        for (key, value) in changes {
-            settings.set_string(&format!("{prefix}/{key}"), value)?;
-        }
-        settings.save()?;
     }
+    let paths = changes
+        .iter()
+        .map(|(key, value)| (format!("{prefix}/{key}"), value.clone()))
+        .collect::<Vec<_>>();
+    deployer::frontend::write_changes(runtime, &paths)?;
     deployer::configuration::deploy_saved_patch(
         runtime,
         profile,
         deployer::configuration::SavedPatch::Appearance,
         |runtime| {
-            let settings = runtime.user_settings("weasel", "Weasel::Config")?;
+            let settings = runtime.user_settings("rabbit", "Weasel::Config")?;
             for (key, value) in changes {
                 if settings.string(&format!("{prefix}/{key}"))?.as_deref() != Some(value) {
                     return Ok(false);

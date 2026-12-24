@@ -1,4 +1,5 @@
 pub(crate) mod configuration;
+pub(crate) mod frontend;
 pub(crate) mod maintenance;
 pub(crate) mod process;
 pub(crate) mod profile;
@@ -38,13 +39,20 @@ pub(super) fn open_for_dictionary(settings: Settings<'_>) -> Result<Deployer> {
     Ok(deployer)
 }
 
-pub fn deploy_workspace(runtime: &mut Deployer) -> Result<()> {
+pub fn deploy_workspace(
+    runtime: &mut Deployer,
+    profile: &profile::Profile,
+) -> crate::config::Result<()> {
     // The existing command always attempts the frontend configuration after
     // deploying the workspace, even when the first native task returns false.
     let workspace = runtime.deploy_workspace();
-    let frontend = runtime.deploy_config_file("weasel.yaml", "config_version");
+    let frontend = frontend::deploy(runtime, profile);
     workspace?;
-    frontend?;
+    if !frontend? {
+        return Err(crate::config::Error::DeploymentFailed {
+            patch: "rabbit.yaml",
+        });
+    }
     Ok(())
 }
 

@@ -76,6 +76,7 @@ deps/
 /output/data/essay.txt
 /output/data/opencc/
 /output/data/*.yaml
+!/output/data/rabbit.yaml
 
 # Packaged releases and generated release notes
 /output/archives

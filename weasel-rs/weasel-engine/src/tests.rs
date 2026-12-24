@@ -117,6 +117,34 @@ fn real_runtime_sessions_policy_style_response_and_teardown() {
     let engine = &state.engine;
     {
         let runtime = engine.runtime().unwrap();
+        // Compatibility fallback works for an older installation without a
+        // deployed Rabbit file. The distinct default confirms the source.
+        let frontend = crate::presentation::theme::open_frontend(runtime)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            frontend
+                .string("style/color_scheme_dark")
+                .unwrap()
+                .as_deref(),
+            Some("global_dark")
+        );
+        fs::copy(
+            root.path().join("shared/weasel.yaml"),
+            root.path().join("user/build/rabbit.yaml"),
+        )
+        .unwrap();
+        fs::write(
+            root.path().join("user/build/rabbit.yaml"),
+            fs::read_to_string(root.path().join("shared/weasel.yaml"))
+                .unwrap()
+                .replace("font_point: 17", "font_point: 25"),
+        )
+        .unwrap();
+        let rabbit = crate::presentation::theme::open_frontend(runtime)
+            .unwrap()
+            .unwrap();
+        assert_eq!(rabbit.integer("style/font_point").unwrap(), Some(25));
         let config = runtime.open_config_cstr(c"default").unwrap().unwrap();
         assert_eq!(config.boolean_cstr(c"fixture/enabled").unwrap(), Some(true));
         assert_eq!(config.integer_cstr(c"fixture/number").unwrap(), Some(-42));

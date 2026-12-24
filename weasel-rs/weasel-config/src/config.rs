@@ -272,7 +272,7 @@ fn utf8_path(path: &Path) -> Result<&str> {
 }
 
 fn deploy(profile: &Profile) -> Result<()> {
-    deployer::deploy_workspace(&mut deployer::open(profile.settings()?)?)?;
+    deployer::deploy_workspace(&mut deployer::open(profile.settings()?)?, profile)?;
     Ok(())
 }
 

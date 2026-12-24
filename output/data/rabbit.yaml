@@ -1,0 +1,7 @@
+# Rabbit defaults inherit the unpatched upstream defaults.
+# The deployer generates this internal resource from weasel.yaml.
+__include: build/.rabbit/weasel-base.custom:/
+rabbit_config_version: "1"
+__patch:
+  - weasel.custom:/patch?
+  - rabbit.custom:/patch?

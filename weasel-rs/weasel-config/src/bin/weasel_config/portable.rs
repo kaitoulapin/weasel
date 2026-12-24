@@ -189,6 +189,7 @@ pub(super) fn install(language: Option<ProfileLanguage>, elevated: bool) -> Resu
         "rime.dll",
         "data/default.yaml",
         "data/weasel.yaml",
+        "data/rabbit.yaml",
     ] {
         if !root.join(relative).is_file() {
             return Err(format!("portable package is incomplete: missing {relative}").into());

@@ -132,6 +132,11 @@ fn operates_on_typed_configuration_in_an_isolated_profile() {
     }
     std::fs::write(shared.join("weasel.yaml"),
             "config_version: '1.0'\nstyle:\n  color_scheme: paper\npreset_color_schemes:\n  paper:\n    name: Paper\n  dusk:\n    name: Dusk\n  snow:\n    name: Snow\n").unwrap();
+    fs::write(
+        shared.join("rabbit.yaml"),
+        include_str!("../../../../output/data/rabbit.yaml"),
+    )
+    .unwrap();
     let scheme_file = user.join("default.custom.yaml");
     let theme_file = user.join("weasel.custom.yaml");
     let profile = Profile::new(&shared, &user, &log, "Weasel test").unwrap();
@@ -281,8 +286,12 @@ fn operates_on_typed_configuration_in_an_isolated_profile() {
     assert_eq!(fs::read(shared.join("weasel.yaml")).unwrap(), original_yaml);
     let patch = fs::read_to_string(&theme_file).unwrap();
     assert!(patch.contains("preset_color_schemes/paper/back_color"));
-    assert!(patch.contains("preset_color_schemes/paper/hilited_mark_color"));
-    assert!(patch.contains("system.accent"));
+    assert!(!patch.contains("preset_color_schemes/paper/hilited_mark_color"));
+    assert!(!patch.contains("system.accent"));
+    let rabbit_file = user.join("rabbit.custom.yaml");
+    let rabbit_patch = fs::read_to_string(&rabbit_file).unwrap();
+    assert!(rabbit_patch.contains("preset_color_schemes/paper/hilited_mark_color"));
+    assert!(rabbit_patch.contains("system.accent"));
     assert!(patch.contains("style/font_point"));
     let snapshot = crate::theme::read(&profile, "paper").unwrap();
     assert_eq!(
@@ -329,7 +338,8 @@ fn operates_on_typed_configuration_in_an_isolated_profile() {
     }
     let updated = fs::read_to_string(&theme_file).unwrap();
     assert!(updated.contains("preset_color_schemes/paper/back_color"));
-    assert!(updated.contains("preset_color_schemes/paper/hilited_mark_color"));
+    assert!(!updated.contains("preset_color_schemes/paper/hilited_mark_color"));
+    assert_eq!(fs::read_to_string(&rabbit_file).unwrap(), rabbit_patch);
     assert_eq!(fs::read(shared.join("weasel.yaml")).unwrap(), original_yaml);
     let invalid = std::collections::BTreeMap::from([("style/color_scheme".into(), "dusk".into())]);
     assert!(crate::style::apply(&profile, &new_style, &invalid).is_err());
@@ -342,6 +352,61 @@ fn operates_on_typed_configuration_in_an_isolated_profile() {
         Ok(())
     })
     .unwrap();
+    // Reverting an extension color to a literal removes the Rabbit override.
+    let edit = crate::theme::read(&profile, "paper").unwrap();
+    let literal =
+        std::collections::BTreeMap::from([("hilited_mark_color".into(), "0xff112233".into())]);
+    run(&mut || crate::theme::apply(&profile, &edit, &literal)).unwrap();
+    assert!(
+        fs::read_to_string(&theme_file)
+            .unwrap()
+            .contains("preset_color_schemes/paper/hilited_mark_color")
+    );
+    assert!(
+        !fs::read_to_string(&rabbit_file)
+            .unwrap()
+            .contains("preset_color_schemes/paper/hilited_mark_color")
+    );
+    let edit = crate::theme::read(&profile, "paper").unwrap();
+    assert_eq!(
+        edit.colors
+            .iter()
+            .find(|field| field.key == "hilited_mark_color")
+            .unwrap()
+            .value
+            .as_deref(),
+        Some("0xff112233")
+    );
+    let style = crate::style::read(&profile).unwrap();
+    assert_eq!(
+        style.values["style/layout/reserve_mark_space"].as_deref(),
+        Some("false")
+    );
+    run(&mut || {
+        crate::style::apply(
+            &profile,
+            &style,
+            &std::collections::BTreeMap::from([(
+                "style/layout/reserve_mark_space".into(),
+                "true".into(),
+            )]),
+        )
+    })
+    .unwrap();
+    assert!(
+        !fs::read_to_string(&theme_file)
+            .unwrap()
+            .contains("reserve_mark_space")
+    );
+    assert!(
+        fs::read_to_string(&rabbit_file)
+            .unwrap()
+            .contains("reserve_mark_space")
+    );
+    assert_eq!(
+        crate::style::read(&profile).unwrap().values["style/layout/reserve_mark_space"].as_deref(),
+        Some("true")
+    );
     std::fs::write(&theme_file, "patch: [malformed\n").unwrap();
     assert!(run(&mut || write_themes(&profile, None, Some("snow"))).is_err());
     assert_eq!(
@@ -453,4 +518,151 @@ fn plum_selector_uses_the_bundled_executable_and_explicit_profile() {
             std::ffi::OsStr::new(":all"),
         ]
     );
+}
+
+#[test]
+fn rabbit_frontend_preserves_four_layer_priority_and_applies_patches_once() {
+    let _runtime = RUNTIME_TEST.lock().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let shared = root.path().join("data");
+    let user = root.path().join("user");
+    fs::create_dir_all(&shared).unwrap();
+    fs::create_dir_all(&user).unwrap();
+    let source = "config_version: '1.0'\nstyle:\n  font_point: 12\n  margin: 4\n  another: 7\n  list: [base]\n";
+    fs::write(shared.join("weasel.yaml"), source).unwrap();
+    fs::write(
+        shared.join("rabbit.yaml"),
+        format!(
+            "{}\nstyle:\n  font_point: 18\n  margin: 8\n",
+            include_str!("../../../../output/data/rabbit.yaml")
+        ),
+    )
+    .unwrap();
+    let standard = "patch:\n  'style/font_point': 12\n  'style/list/@next': user\n";
+    let rabbit = "patch:\n  'style/margin': 9\n  'style/list/@next': rabbit\n";
+    fs::write(user.join("weasel.custom.yaml"), standard).unwrap();
+    fs::write(user.join("rabbit.custom.yaml"), rabbit).unwrap();
+    let profile = Profile::new(&shared, &user, &root.path().join("log"), "Weasel test").unwrap();
+    let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
+    assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+    {
+        let effective = runtime.user_settings("rabbit", "test").unwrap();
+        assert_eq!(
+            effective.string("style/font_point").unwrap().as_deref(),
+            Some("12")
+        );
+        assert_eq!(
+            effective.string("style/margin").unwrap().as_deref(),
+            Some("9")
+        );
+        assert_eq!(
+            effective.string("style/another").unwrap().as_deref(),
+            Some("7")
+        );
+        for (index, value) in ["base", "user", "rabbit"].into_iter().enumerate() {
+            assert_eq!(
+                effective
+                    .string(&format!("style/list/@{index}"))
+                    .unwrap()
+                    .as_deref(),
+                Some(value)
+            );
+        }
+        assert!(effective.string("style/list/@3").unwrap().is_none());
+    }
+    assert_eq!(
+        fs::read_to_string(shared.join("weasel.yaml")).unwrap(),
+        source
+    );
+    assert_eq!(
+        fs::read_to_string(user.join("weasel.custom.yaml")).unwrap(),
+        standard
+    );
+    assert_eq!(
+        fs::read_to_string(user.join("rabbit.custom.yaml")).unwrap(),
+        rabbit
+    );
+    let base = user.join("build/.rabbit/weasel-base.custom.yaml");
+    let modified = fs::metadata(&base).unwrap().modified().unwrap();
+    assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+    assert_eq!(fs::metadata(&base).unwrap().modified().unwrap(), modified);
+    fs::write(
+        shared.join("weasel.yaml"),
+        source.replace("another: 7", "another: 21"),
+    )
+    .unwrap();
+    assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+    let effective = runtime.user_settings("rabbit", "test").unwrap();
+    assert_eq!(
+        effective.string("style/another").unwrap().as_deref(),
+        Some("21")
+    );
+}
+
+#[test]
+fn migrates_legacy_flat_extensions_without_overwriting_newer_rabbit_settings() {
+    let _runtime = RUNTIME_TEST.lock().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let shared = root.path().join("data");
+    let user = root.path().join("user");
+    fs::create_dir_all(&shared).unwrap();
+    fs::create_dir_all(&user).unwrap();
+    fs::write(shared.join("weasel.yaml"), "config_version: '1.0'\nstyle:\n  layout: {}\npreset_color_schemes:\n  paper:\n    back_color: 0xffffff\n").unwrap();
+    fs::write(
+        shared.join("rabbit.yaml"),
+        include_str!("../../../../output/data/rabbit.yaml"),
+    )
+    .unwrap();
+    fs::write(user.join("weasel.custom.yaml"), "patch:\n  'style/font_point': 20\n  'style/layout/reserve_mark_space': true\n  'preset_color_schemes/paper/back_color': system.accent\n").unwrap();
+    fs::write(
+        user.join("rabbit.custom.yaml"),
+        "patch:\n  'style/layout/reserve_mark_space': false\n",
+    )
+    .unwrap();
+    let profile = Profile::new(&shared, &user, &root.path().join("log"), "Weasel test").unwrap();
+    let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
+    assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+    {
+        let stock = runtime.user_settings("weasel", "test").unwrap();
+        assert_eq!(stock.customization_keys().unwrap(), ["style/font_point"]);
+        assert_eq!(
+            stock
+                .string("preset_color_schemes/paper/back_color")
+                .unwrap()
+                .as_deref(),
+            Some("0xffffff")
+        );
+        assert!(
+            stock
+                .string("style/layout/reserve_mark_space")
+                .unwrap()
+                .is_none()
+        );
+    }
+    {
+        let effective = runtime.user_settings("rabbit", "test").unwrap();
+        assert_eq!(
+            effective
+                .string("style/layout/reserve_mark_space")
+                .unwrap()
+                .as_deref(),
+            Some("false")
+        );
+        assert_eq!(
+            effective
+                .string("preset_color_schemes/paper/back_color")
+                .unwrap()
+                .as_deref(),
+            Some("system.accent")
+        );
+        assert_eq!(
+            effective.string("style/font_point").unwrap().as_deref(),
+            Some("20")
+        );
+    }
+    let standard = fs::read(user.join("weasel.custom.yaml")).unwrap();
+    let rabbit = fs::read(user.join("rabbit.custom.yaml")).unwrap();
+    assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+    assert_eq!(fs::read(user.join("weasel.custom.yaml")).unwrap(), standard);
+    assert_eq!(fs::read(user.join("rabbit.custom.yaml")).unwrap(), rabbit);
 }

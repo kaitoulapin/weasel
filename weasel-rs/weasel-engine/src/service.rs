@@ -80,7 +80,7 @@ pub fn initialize(
     }
 
     if let Some(runtime) = engine.runtime()
-        && let Ok(Some(config)) = runtime.open_config_cstr(c"weasel")
+        && let Ok(Some(config)) = theme::open_frontend(runtime)
     {
         if options.render {
             presentation.dark = options.dark;

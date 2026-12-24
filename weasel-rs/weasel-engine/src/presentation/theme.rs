@@ -2,7 +2,7 @@
 //! Native code only applies layers to its renderer and resolves Win32 paths.
 use std::ffi::{CStr, CString};
 
-use rime_api::Config;
+use rime_api::{Config, RuntimeRef};
 
 use crate::SessionEngine;
 
@@ -30,6 +30,19 @@ fn read<'a>(config: &Config<'_>, key: &CStr, buffer: &'a mut [u8; 256]) -> Optio
         return None;
     }
     CStr::from_bytes_until_nul(buffer).ok()
+}
+
+pub(crate) fn open_frontend(
+    runtime: RuntimeRef<'_>,
+) -> rime_api::errors::Result<Option<Config<'_>>> {
+    // librime may return an empty configuration handle for a missing file.
+    // A compiled Rabbit config inherits the upstream version field.
+    if let Some(config) = runtime.open_config_cstr(c"rabbit")?
+        && config.string("config_version")?.is_some()
+    {
+        return Ok(Some(config));
+    }
+    runtime.open_config_cstr(c"weasel")
 }
 
 fn color_key(dark: bool) -> &'static CStr {
@@ -80,7 +93,7 @@ pub(crate) fn schema(
             if !apply(&config, Layer::Colors, name) {
                 return;
             }
-        } else if let Ok(Some(global)) = runtime.open_config_cstr(c"weasel")
+        } else if let Ok(Some(global)) = open_frontend(runtime)
             && !apply(&global, Layer::Colors, name)
         {
             return;
