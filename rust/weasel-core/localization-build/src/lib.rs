@@ -17,7 +17,28 @@ pub fn generate(out: &Path) {
                 .unwrap()
         })
         .collect();
-    let mut result = format!("static NATIVE_TEXTS: [[&[u16]; {}]; 5] = [\n", ids.len());
+    let mut result = String::from(
+        "#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n#[repr(usize)]\npub enum NativeMessage {\n",
+    );
+    for id in &ids {
+        let name: String = id
+            .strip_prefix("native-")
+            .unwrap()
+            .split('-')
+            .map(|part| {
+                let mut chars = part.chars();
+                chars.next().unwrap().to_ascii_uppercase().to_string() + chars.as_str()
+            })
+            .collect();
+        writeln!(result, "{name},").unwrap();
+    }
+    result.push_str("}\n");
+    writeln!(
+        result,
+        "static NATIVE_TEXTS: [[&[u16]; {}]; 5] = [",
+        ids.len()
+    )
+    .unwrap();
     for tag in ["en-US", "zh-Hans", "zh-Hant", "ja-JP", "ko-KR"] {
         let filename = format!("locales/{tag}.ftl");
         println!("cargo:rerun-if-changed={filename}");

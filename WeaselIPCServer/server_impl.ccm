@@ -7,10 +7,6 @@ export module weasel.ipc.server;
 import std;
 
 export namespace weasel {
-// Run the calling thread's message queue until WM_QUIT and preserve its exit
-// code. The message thread owns the server window and Rust listener lifetime.
-int run_message_loop();
-
 class server_impl {
  public:
   server_impl();
@@ -25,8 +21,10 @@ class server_impl {
   HWND create_message_window(const wchar_t* class_name);
   HWND window() const noexcept { return window_; }
   int stop() noexcept;
-  int run();
-  int run_with_callbacks(const weasel_server_callbacks&, void* context);
+  int run(const std::function<int()>& message_loop);
+  int run_with_callbacks(const weasel_server_callbacks&,
+                         void* context,
+                         const std::function<int()>& message_loop);
   weasel_engine_view prepare_engine(const WeaselRuntimeTraits& traits) {
     return weasel_server_prepare_engine(&*runtime_, &traits,
                                         GetCurrentProcessId());
@@ -38,6 +36,7 @@ class server_impl {
   void add_menu_handler(UINT id, CommandHandler handler) {
     menu_handlers_[id] = std::move(handler);
   }
+  void clear_menu_handlers() { menu_handlers_.clear(); }
   void set_tray_refresh_callback(std::function<void()> callback) {
     tray_refresh_callback_ = std::move(callback);
   }

@@ -16,8 +16,8 @@ HWND Server::Start() {
 int Server::Stop() {
   return impl_->value.stop();
 }
-int Server::Run() {
-  return impl_->value.run();
+int Server::Run(const std::function<int()>& message_loop) {
+  return impl_->value.run(message_loop);
 }
 weasel_engine_view Server::prepare_engine(const WeaselRuntimeTraits& traits) {
   return impl_->value.prepare_engine(traits);
@@ -27,6 +27,9 @@ void Server::SetRequestHandler(RequestHandler* handler) {
 }
 void Server::AddMenuHandler(UINT id, CommandHandler handler) {
   impl_->value.add_menu_handler(id, std::move(handler));
+}
+void Server::ClearMenuHandlers() {
+  impl_->value.clear_menu_handlers();
 }
 void Server::SetTrayRefreshCallback(std::function<void()> callback) {
   impl_->value.set_tray_refresh_callback(std::move(callback));

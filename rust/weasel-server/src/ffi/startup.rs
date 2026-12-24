@@ -33,6 +33,7 @@ mod bridge {
             ascii_disable: u32,
         ) -> StartupNext;
         fn acquire_server_instance() -> Box<ServerInstance>;
+        fn current_server_pipe_name() -> Result<Vec<u16>>;
         fn error(self: &ServerInstance) -> u32;
     }
 }
@@ -91,4 +92,8 @@ fn acquire_server_instance() -> Box<ServerInstance> {
         _guard: guard,
         error,
     })
+}
+
+fn current_server_pipe_name() -> std::io::Result<Vec<u16>> {
+    weasel_ipc::client::current_user_pipe_name()
 }

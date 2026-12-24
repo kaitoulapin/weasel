@@ -12,6 +12,12 @@ mod ffi;
 mod runtime;
 pub mod startup;
 
+#[cfg(all(
+    windows,
+    any(feature = "desktop-host", all(test, feature = "native-host"))
+))]
+mod desktop;
+
 // Keep the native engine exports in the production server's single static
 // archive. The isolated transport/dispatch tests do not require librime.
 #[cfg(all(windows, feature = "native-engine"))]

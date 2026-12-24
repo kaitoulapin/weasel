@@ -10,5 +10,7 @@ mod language;
 pub mod localization;
 mod style;
 
+#[cfg(feature = "native-localization")]
+pub use ffi::localization::{NativeMessage, native_text};
 pub use language::{UiLanguage, resolve_ui_language};
 pub use style::{ColorFormat, Style, parse_color};

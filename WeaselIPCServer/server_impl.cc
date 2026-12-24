@@ -22,7 +22,11 @@ struct server_impl::theme_observer {
   system_theme::observer value;
 };
 
-server_impl::server_impl() : server_impl(GetPipeName()) {}
+server_impl::server_impl()
+    : server_impl([] {
+        const auto name = current_server_pipe_name();
+        return std::wstring(name.begin(), name.end());
+      }()) {}
 
 server_impl::server_impl(std::wstring pipe_name)
     : pipe_name_(std::move(pipe_name)),
@@ -148,6 +152,11 @@ LRESULT server_impl::on_command(UINT message,
                                 LPARAM lparam,
                                 BOOL& handled) {
   UINT id = LOWORD(wparam);
+  // The Rust tray popup is an internal UI-thread message, not an IPC action.
+  if (id == ID_WEASELTRAY_SHOW_MENU && message == WEASEL_IPC_TRAY_COMMAND) {
+    handled = FALSE;
+    return 0;
+  }
   if (id == ID_WEASELTRAY_ENABLE_ASCII || id == ID_WEASELTRAY_DISABLE_ASCII) {
     // IPC commands already run under the Rust dispatch gate. A direct
     // WM_COMMAND on the window thread must not borrow engine state while

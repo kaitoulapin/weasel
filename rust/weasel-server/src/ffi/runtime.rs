@@ -167,3 +167,10 @@ pub(crate) unsafe extern "C" fn weasel_server_start(
         })
     })
 }
+
+// The native fixture tests the same message pump used by the Rust desktop.
+#[cfg(feature = "test-transport")]
+#[unsafe(no_mangle)]
+pub extern "C" fn weasel_test_run_message_loop() -> i32 {
+    weasel_platform::window::run_message_loop(|| {}).unwrap_or(-1)
+}

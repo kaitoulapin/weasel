@@ -96,6 +96,7 @@
   * [marisa-trie](https://github.com/s-yata/marisa-trie) (BSD 2-Clause License, LGPL 2.1)
   * [OpenCC / 開放中文轉換](https://github.com/BYVoid/OpenCC) (Apache License 2.0)
   * [plum-rs](https://github.com/rime-rs/plum-rs) (GNU Lesser General Public License v3.0)
+  * [tray-icon](https://github.com/tauri-apps/tray-icon) and [muda](https://github.com/tauri-apps/muda) (MIT / Apache License 2.0)
   * [WinSparkle](https://github.com/vslavik/winsparkle) (MIT License)
   * [yaml-cpp](https://github.com/jbeder/yaml-cpp) (MIT License)
 

@@ -28,6 +28,7 @@
 #define ID_WEASELTRAY_LOGDIR 40016
 #define ID_WEASELTRAY_INPUT_SCHEMES 40017
 #define ID_WEASELTRAY_APPEARANCE 40018
+#define ID_WEASELTRAY_SHOW_MENU 40019
 // NOLINTEND(cppcoreguidelines-macro-to-enum,cppcoreguidelines-macro-usage)
 
 // Next default values for new objects

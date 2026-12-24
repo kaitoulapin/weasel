@@ -35,8 +35,8 @@ enum WEASEL_IPC_COMMAND {
   WEASEL_IPC_LAST_COMMAND
 };
 
-// Posted by WeaselTrayIcon to the server window so that Shell_NotifyIcon runs
-// on the server message thread instead of a pipe worker thread.
+// Posted by the Rust tray mailbox to the server window so that Shell_NotifyIcon
+// runs on the server message thread instead of a pipe worker thread.
 #define WM_WEASEL_SERVICE_NOTIFY (WEASEL_IPC_LAST_COMMAND + 200)
 
 namespace weasel {
@@ -148,11 +148,12 @@ class Server {
   // 结束服务
   int Stop();
   // 消息循环
-  int Run();
+  int Run(const std::function<int()>& message_loop);
 
   weasel_engine_view prepare_engine(const WeaselRuntimeTraits& traits);
   void SetRequestHandler(RequestHandler* pHandler);
   void AddMenuHandler(UINT uID, CommandHandler handler);
+  void ClearMenuHandlers();
   HWND GetHWnd();
 
   // Callback invoked on the server message thread when a tray icon refresh is

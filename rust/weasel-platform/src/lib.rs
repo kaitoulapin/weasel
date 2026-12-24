@@ -3,6 +3,9 @@
 
 #[allow(unsafe_code, reason = "Win32 console events and control handler")]
 pub mod console;
+#[cfg(feature = "desktop")]
+#[allow(unsafe_code, reason = "Win32 initialization and executable resources")]
+pub mod desktop;
 #[cfg(feature = "preview")]
 pub mod preview;
 #[allow(unsafe_code, reason = "Win32 COM and synchronization ownership")]
@@ -15,5 +18,14 @@ pub mod setup;
 pub mod shell;
 #[allow(unsafe_code, reason = "Win32 system queries")]
 pub mod system;
+#[cfg(feature = "desktop")]
+#[allow(
+    unsafe_code,
+    reason = "Win32 tray notification and menu ownership boundary"
+)]
+pub mod tray;
+#[cfg(feature = "updates")]
+#[allow(unsafe_code, reason = "WinSparkle SDK lifetime boundary")]
+pub mod updates;
 #[allow(unsafe_code, reason = "Win32 wait with synchronous message dispatch")]
 pub mod window;

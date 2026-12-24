@@ -6,7 +6,7 @@
 #include <cstdlib>
 #include <type_traits>
 
-import weasel.ipc.server;
+#include "../test_common/ipc/mock_server.h"
 
 static_assert(!std::is_copy_constructible_v<weasel::Server>);
 static_assert(!std::is_move_constructible_v<weasel::server_impl>);
@@ -45,7 +45,7 @@ TEST(NativeMessageLoop, CommandsAndTrayRefresh) {
       std::abort();
   });
   auto signal = wil::scope_exit([&] { ::SetEvent(done.get()); });
-  EXPECT_EQ(0, weasel::run_message_loop());
+  EXPECT_EQ(0, weasel_test_run_message_loop());
   EXPECT_TRUE(dispatched);
   EXPECT_EQ(refreshed, 2);
   EXPECT_TRUE(::DestroyWindow(hwnd));

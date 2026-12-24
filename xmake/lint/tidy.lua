@@ -10,9 +10,10 @@ task("tidy")
     local supported = {
       weasel_common = "weasel_common", ["weasel-engine-native"] = "native/engine",
       WeaselIPC = "WeaselIPC", WeaselIPCServer = "WeaselIPCServer", WeaselUI = "WeaselUI",
+      ["weasel-server-native"] = "native/server",
       ["weasel-config-native"] = "native/config", ["weasel-config-ui-native"] = "native/config_ui"
     }
-    assert(supported[target], "choose a native static target (see xmake tidy --help)")
+    assert(supported[target], "choose a native target (see xmake tidy --help)")
     local llvm = import("llvm", {rootdir = path.join(root, "xmake", "lint")})
     local bindir = llvm.bindir()
     print("Using Xmake-managed LLVM " .. llvm.version())
@@ -83,7 +84,7 @@ task("tidy")
     description = "Analyze native C++ with Core Guidelines using an isolated LLVM build.",
     options = {
       {nil, "target", "v", "weasel_common", "Native static target to analyze.",
-        values = {"weasel_common", "weasel-engine-native", "WeaselIPC", "WeaselIPCServer", "WeaselUI", "weasel-config-native", "weasel-config-ui-native"}},
+        values = {"weasel_common", "weasel-engine-native", "WeaselIPC", "WeaselIPCServer", "WeaselUI", "weasel-config-native", "weasel-config-ui-native", "weasel-server-native"}},
       {"f", "files", "kv", nil, "Restrict analysis to source file patterns in the target."},
       {"j", "jobs", "kv", nil, "Number of parallel Clang-Tidy jobs."},
       {nil, "statistics", "k", nil, "Show suppressed-warning statistics."}

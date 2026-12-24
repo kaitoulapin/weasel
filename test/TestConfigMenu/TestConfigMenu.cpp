@@ -234,7 +234,7 @@ void CheckLaunchRoutes(const std::filesystem::path& root) {
       << "available GPUI links were removed";
 }
 
-std::filesystem::path serverBinary, tsfBinary, selfBinary;
+std::filesystem::path tsfBinary, selfBinary;
 
 TEST(ConfigMenu, RegistryLanguages) {
   CheckRegistryLanguages();
@@ -244,7 +244,6 @@ TEST(ConfigMenu, LocalizedResources) {
   TemporaryRoot root;
   for (const auto language : {0x0804, 0x0404, 0x0409, 0x0411, 0x0412}) {
     SCOPED_TRACE(language);
-    CheckResource(serverBinary, IDR_MENU_POPUP, language, false, root.path);
     CheckResource(tsfBinary, IDR_MENU_POPUP, language, true, root.path);
   }
 }
@@ -319,11 +318,10 @@ int wmain(int argc, wchar_t** argv) {
   }
   selfBinary = std::filesystem::absolute(argv[0]);
   testing::InitGoogleTest(&argc, argv);
-  if (argc != 3) {
-    std::cerr << "Pass WeaselServer.exe and the TSF DLL\n";
+  if (argc != 2) {
+    std::cerr << "Pass the TSF DLL\n";
     return 1;
   }
-  serverBinary = std::filesystem::absolute(argv[1]);
-  tsfBinary = std::filesystem::absolute(argv[2]);
+  tsfBinary = std::filesystem::absolute(argv[1]);
   return RUN_ALL_TESTS();
 }

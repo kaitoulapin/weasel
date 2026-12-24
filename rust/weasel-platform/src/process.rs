@@ -89,6 +89,25 @@ impl NamedMutex {
     }
 }
 
+/// Launch a bundled executable without inheriting handles or opening a console.
+pub fn launch_sibling(root: &std::path::Path, filename: &str, args: &[&str]) -> io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+    let mut parts = std::path::Path::new(filename).components();
+    if !root.is_absolute()
+        || !matches!(parts.next(), Some(std::path::Component::Normal(_)))
+        || parts.next().is_some()
+    {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    std::process::Command::new(root.join(filename))
+        .args(args)
+        .current_dir(root)
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

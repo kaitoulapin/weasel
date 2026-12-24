@@ -58,6 +58,7 @@ constexpr weasel_server_callbacks callbacks{
 int run_mock_server(server_impl& server, mock_handler& handler) {
   native_context context{server, handler};
   server.set_request_handler(&handler);
-  return server.run_with_callbacks(callbacks, &context);
+  return server.run_with_callbacks(callbacks, &context,
+                                   weasel_test_run_message_loop);
 }
 }  // namespace weasel::test

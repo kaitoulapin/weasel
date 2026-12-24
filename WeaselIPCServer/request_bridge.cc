@@ -215,13 +215,14 @@ constexpr weasel_server_callbacks callbacks{
 };
 }  // namespace
 
-int server_impl::run() {
+int server_impl::run(const std::function<int()>& message_loop) {
   native_context context{*this, request_handler_};
-  return run_with_callbacks(callbacks, &context);
+  return run_with_callbacks(callbacks, &context, message_loop);
 }
 
 int server_impl::run_with_callbacks(const weasel_server_callbacks& callbacks,
-                                    void* context) {
+                                    void* context,
+                                    const std::function<int()>& message_loop) {
   const weasel_server_options options{weasel::get_log_level() > 0 ? 1u : 0u,
                                       ID_WEASELTRAY_ENABLE_ASCII,
                                       ID_WEASELTRAY_DISABLE_ASCII};
@@ -232,6 +233,6 @@ int server_impl::run_with_callbacks(const weasel_server_callbacks& callbacks,
   // Native context is borrowed by Rust until the worker and every request
   // callback have joined, including on errors and session shutdown.
   auto cleanup = wil::scope_exit([this] { stop_listener(); });
-  return run_message_loop();
+  return message_loop();
 }
 }  // namespace weasel

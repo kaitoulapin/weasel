@@ -5,6 +5,8 @@
 
 import weasel.ipc.server;
 
+extern "C" int weasel_test_run_message_loop();
+
 namespace weasel {
 namespace test {
 // Mock only the current native request boundary; no legacy engine API.

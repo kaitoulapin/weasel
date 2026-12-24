@@ -30,17 +30,27 @@ pub unsafe extern "C" fn weasel_native_language(preference: *const u16, windows:
     }
 }
 
-/// Immutable NUL-terminated UTF-16 storage for the module lifetime.
-/// No parsing, allocation, synchronization or OS calls.
-#[unsafe(no_mangle)]
-pub extern "C" fn weasel_native_text(language: u16, key: u32) -> *const u16 {
-    let index = match resolve_ui_language(None, language) {
+/// Static catalog shared with the C++ resource consumers.
+pub fn native_text(language: UiLanguage, message: NativeMessage) -> &'static [u16] {
+    let text = NATIVE_TEXTS[language_index(language)][message as usize];
+    text.strip_suffix(&[0]).expect("generated NUL terminator")
+}
+
+fn language_index(language: UiLanguage) -> usize {
+    match language {
         UiLanguage::English => 0,
         UiLanguage::SimplifiedChinese => 1,
         UiLanguage::TraditionalChinese => 2,
         UiLanguage::Japanese => 3,
         UiLanguage::Korean => 4,
-    };
+    }
+}
+
+/// Immutable NUL-terminated UTF-16 storage for the module lifetime.
+/// No parsing, allocation, synchronization or OS calls.
+#[unsafe(no_mangle)]
+pub extern "C" fn weasel_native_text(language: u16, key: u32) -> *const u16 {
+    let index = language_index(resolve_ui_language(None, language));
     NATIVE_TEXTS[index]
         .get(key as usize)
         .copied()
