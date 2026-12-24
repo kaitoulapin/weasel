@@ -1,5 +1,13 @@
 use super::*;
 
+// A minimal frontend fixture for tests that supply their own theme defaults.
+const RABBIT_FRONTEND_FIXTURE: &str = r#"__include: build/.rabbit/weasel-base.custom:/
+rabbit_config_version: "1"
+__patch:
+  - weasel.custom:/patch?
+  - rabbit.custom:/patch?
+"#;
+
 // librime deliberately permits only one headless runtime per process.
 static RUNTIME_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -132,11 +140,7 @@ fn operates_on_typed_configuration_in_an_isolated_profile() {
     }
     std::fs::write(shared.join("weasel.yaml"),
             "config_version: '1.0'\nstyle:\n  color_scheme: paper\npreset_color_schemes:\n  paper:\n    name: Paper\n  dusk:\n    name: Dusk\n  snow:\n    name: Snow\n").unwrap();
-    fs::write(
-        shared.join("rabbit.yaml"),
-        include_str!("../../../../output/data/rabbit.yaml"),
-    )
-    .unwrap();
+    fs::write(shared.join("rabbit.yaml"), RABBIT_FRONTEND_FIXTURE).unwrap();
     let scheme_file = user.join("default.custom.yaml");
     let theme_file = user.join("weasel.custom.yaml");
     let profile = Profile::new(&shared, &user, &log, "Weasel test").unwrap();
@@ -534,7 +538,7 @@ fn rabbit_frontend_preserves_four_layer_priority_and_applies_patches_once() {
         shared.join("rabbit.yaml"),
         format!(
             "{}\nstyle:\n  font_point: 18\n  margin: 8\n",
-            include_str!("../../../../output/data/rabbit.yaml")
+            RABBIT_FRONTEND_FIXTURE
         ),
     )
     .unwrap();
@@ -608,11 +612,7 @@ fn migrates_legacy_flat_extensions_without_overwriting_newer_rabbit_settings() {
     fs::create_dir_all(&shared).unwrap();
     fs::create_dir_all(&user).unwrap();
     fs::write(shared.join("weasel.yaml"), "config_version: '1.0'\nstyle:\n  layout: {}\npreset_color_schemes:\n  paper:\n    back_color: 0xffffff\n").unwrap();
-    fs::write(
-        shared.join("rabbit.yaml"),
-        include_str!("../../../../output/data/rabbit.yaml"),
-    )
-    .unwrap();
+    fs::write(shared.join("rabbit.yaml"), RABBIT_FRONTEND_FIXTURE).unwrap();
     fs::write(user.join("weasel.custom.yaml"), "patch:\n  'style/font_point': 20\n  'style/layout/reserve_mark_space': true\n  'preset_color_schemes/paper/back_color': system.accent\n").unwrap();
     fs::write(
         user.join("rabbit.custom.yaml"),
@@ -665,4 +665,90 @@ fn migrates_legacy_flat_extensions_without_overwriting_newer_rabbit_settings() {
     assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
     assert_eq!(fs::read(user.join("weasel.custom.yaml")).unwrap(), standard);
     assert_eq!(fs::read(user.join("rabbit.custom.yaml")).unwrap(), rabbit);
+}
+
+#[test]
+fn bundled_rabbit_theme_is_default_without_overriding_user_preferences() {
+    let _runtime = RUNTIME_TEST.lock().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let shared = root.path().join("data");
+    let user = root.path().join("user");
+    fs::create_dir_all(&shared).unwrap();
+    fs::create_dir_all(&user).unwrap();
+    let stock = include_str!("../../../../output/data/weasel.yaml");
+    fs::write(shared.join("weasel.yaml"), stock).unwrap();
+    fs::write(
+        shared.join("rabbit.yaml"),
+        include_str!("../../../../output/data/rabbit.yaml"),
+    )
+    .unwrap();
+    let profile = Profile::new(&shared, &user, &root.path().join("log"), "Weasel test").unwrap();
+    let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
+    assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+    {
+        let settings = runtime.user_settings("rabbit", "test").unwrap();
+        for (key, expected) in [
+            ("style/color_scheme", "win11_light"),
+            ("style/color_scheme_dark", "win11_dark"),
+            ("style/horizontal", "true"),
+            ("style/inline_preedit", "true"),
+            ("style/layout/margin_x", "8"),
+            ("style/layout/reserve_mark_space", "true"),
+            (
+                "preset_color_schemes/win11_light/hilited_mark_color",
+                "system.accent_dark1",
+            ),
+            (
+                "preset_color_schemes/win11_dark/hilited_mark_color",
+                "system.accent_light2",
+            ),
+            ("preset_color_schemes/win11_light/author", "amzxyz"),
+        ] {
+            assert_eq!(
+                settings.string(key).unwrap().as_deref(),
+                Some(expected),
+                "{key}"
+            );
+        }
+        assert!(
+            settings
+                .map_keys("preset_color_schemes")
+                .unwrap()
+                .iter()
+                .any(|id| id == "aqua")
+        );
+    }
+    let standard = "patch:\n  'style/color_scheme': aqua\n  'style/font_point': 20\n";
+    let rabbit = "patch:\n  'style/font_point': 21\n  'style/layout/reserve_mark_space': false\n";
+    fs::write(user.join("weasel.custom.yaml"), standard).unwrap();
+    fs::write(user.join("rabbit.custom.yaml"), rabbit).unwrap();
+    assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+    let settings = runtime.user_settings("rabbit", "test").unwrap();
+    assert_eq!(
+        settings.string("style/color_scheme").unwrap().as_deref(),
+        Some("aqua")
+    );
+    assert_eq!(
+        settings.string("style/font_point").unwrap().as_deref(),
+        Some("21")
+    );
+    assert_eq!(
+        settings
+            .string("style/layout/reserve_mark_space")
+            .unwrap()
+            .as_deref(),
+        Some("false")
+    );
+    assert_eq!(
+        fs::read_to_string(shared.join("weasel.yaml")).unwrap(),
+        stock
+    );
+    assert_eq!(
+        fs::read_to_string(user.join("weasel.custom.yaml")).unwrap(),
+        standard
+    );
+    assert_eq!(
+        fs::read_to_string(user.join("rabbit.custom.yaml")).unwrap(),
+        rabbit
+    );
 }

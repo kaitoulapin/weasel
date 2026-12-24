@@ -38,4 +38,13 @@ function stage(cache, dest)
       end
     end
   end
+  -- Candidate count is a Rime default, not a frontend style. Customize only
+  -- the staged copy; scheme-specific and user patches can still override it.
+  local config = path.join(data, "default.yaml")
+  local yaml = assert(io.readfile(config), "missing bundled default.yaml")
+  local patched, count = yaml:gsub("(\nmenu:\r?\n  page_size: )5(\r?\n)", function(prefix, newline)
+    return prefix .. "6" .. newline
+  end)
+  assert(count == 1, "unexpected bundled default.yaml menu/page_size")
+  io.writefile(config, patched)
 end
