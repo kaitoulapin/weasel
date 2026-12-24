@@ -1,7 +1,7 @@
 use std::{io, path::PathBuf};
 use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 use windows_sys::Win32::System::SystemInformation::{
-    GetSystemDirectoryW, IMAGE_FILE_MACHINE_AMD64, OSVERSIONINFOW,
+    GetSystemDirectoryW, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, OSVERSIONINFOW,
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, IsWow64Process2};
 
@@ -24,7 +24,7 @@ pub fn system_directory() -> io::Result<PathBuf> {
     Ok(PathBuf::from(std::ffi::OsString::from_wide(&path[..count])))
 }
 
-pub fn native_x64() -> io::Result<bool> {
+pub fn native_package_arch_matches() -> io::Result<bool> {
     let mut process_machine = 0;
     let mut native_machine = 0;
     // SAFETY: the pseudo-handle is valid and both outputs are writable.
@@ -38,7 +38,11 @@ pub fn native_x64() -> io::Result<bool> {
     {
         return Err(io::Error::last_os_error());
     }
-    Ok(cfg!(target_arch = "x86_64") && native_machine == IMAGE_FILE_MACHINE_AMD64)
+    Ok(match native_machine {
+        IMAGE_FILE_MACHINE_AMD64 => cfg!(target_arch = "x86_64"),
+        IMAGE_FILE_MACHINE_ARM64 => cfg!(target_arch = "aarch64"),
+        _ => false,
+    })
 }
 
 #[link(name = "ntdll")]

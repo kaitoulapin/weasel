@@ -1,0 +1,100 @@
+
+param(
+  [Parameter(Mandatory = $true)]
+  [ValidateSet('x64', 'arm64')]
+  [string]$Arch,
+  [Parameter(Mandatory = $true)]
+  [ValidatePattern('^\d+\.\d+\.\d+\.\d+\.[0-9a-f]+$')]
+  [string]$Version
+)
+
+$ErrorActionPreference = 'Stop'
+$stem = "weasel-$Arch-$Version"
+$archives = Join-Path $PSScriptRoot '..\output\archives'
+$sevenZip = (Get-Command 7z.exe -ErrorAction SilentlyContinue).Source
+if (!$sevenZip) {
+  $sevenZip = @($env:ProgramFiles, [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) |
+    Where-Object { $_ } | ForEach-Object { Join-Path $_ '7-Zip\7z.exe' } |
+    Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+}
+if (!$sevenZip -or !(Test-Path -LiteralPath $sevenZip -PathType Leaf)) { throw '7-Zip not found' }
+
+function Assert-File([string]$Path) {
+  if (!(Test-Path -LiteralPath $Path -PathType Leaf) -or (Get-Item -LiteralPath $Path).Length -eq 0) {
+    throw "Missing or empty package file: $Path"
+  }
+}
+
+function Assert-Machine([string]$Path, [int]$Machine) {
+  Assert-File $Path
+  $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($Path))
+  try {
+    $reader.BaseStream.Position = 0x3c
+    $reader.BaseStream.Position = $reader.ReadInt32()
+    if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne $Machine) {
+      throw "Wrong PE architecture: $Path"
+    }
+  } finally { $reader.Dispose() }
+}
+
+$machine = @{ x64 = 0x8664; arm64 = 0xaa64 }[$Arch]
+$runtime = @('WeaselServer.exe', 'weasel-config.exe', 'rime-install.exe', 'rime.dll', 'WinSparkle.dll')
+$runtime += 'weasel-config-ui.exe'
+$tsf = @{ 'weasel.dll' = 0x14c }
+$tsf['weaselx64.dll'] = 0x8664
+if ($Arch -eq 'arm64') { $tsf['weaselARM64.dll'] = 0xaa64 }
+$temp = Join-Path ([IO.Path]::GetTempPath()) ("weasel-packages-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $temp | Out-Null
+try {
+  Assert-File (Join-Path $archives "$stem-symbols.7z")
+  $hashes = @{}
+  foreach ($flavor in 'origin', 'ice') {
+    $name = "$stem-$flavor-portable"
+    $installer = Join-Path $archives "$stem-$flavor-installer.exe"
+    $archive = Join-Path $archives "$name.7z"
+    Assert-Machine ([IO.Path]::GetFullPath($installer)) 0x8664
+    Assert-File $archive
+    & $sevenZip x -y "-o$temp" $archive | Out-Null
+    if ($LASTEXITCODE) { throw "Archive extraction failed: $archive" }
+    $root = Join-Path $temp $name
+    foreach ($file in $runtime) { Assert-Machine (Join-Path $root $file) $machine }
+    foreach ($file in $tsf.Keys) { Assert-Machine (Join-Path $root $file) $tsf[$file] }
+    if ($Arch -eq 'arm64') { Assert-File (Join-Path $root 'weaselARM64X.dll') }
+    foreach ($file in 'data\default.yaml', 'data\weasel.yaml', 'data\rabbit.yaml', 'data\opencc\s2t.json', 'install.bat', 'uninstall.bat') {
+      Assert-File (Join-Path $root $file)
+    }
+    if (!(Select-String -LiteralPath (Join-Path $root 'data\default.yaml') -Pattern '^  page_size: 6(?:\s|$)' -Quiet)) {
+      throw 'Rabbit six-candidate default is missing'
+    }
+    $quote = Join-Path $root 'data\lua\rabbit\smart_corner_quotes.lua'
+    $ice = Join-Path $root 'data\rime_ice.schema.yaml'
+    if ($flavor -eq 'ice') {
+      Assert-File $quote
+      Assert-File $ice
+      Assert-File (Join-Path $root 'docs\COPYING-rime-ice.txt')
+      if (!(Select-String -LiteralPath $ice -SimpleMatch 'lua_processor@*rabbit.smart_corner_quotes' -Quiet)) {
+        throw 'Ice scheme missing Rabbit smart quotes'
+      }
+    } else {
+      Assert-File (Join-Path $root 'data\luna_pinyin.schema.yaml')
+      if ((Test-Path -LiteralPath $quote) -or (Test-Path -LiteralPath $ice)) {
+        throw 'Ice data leaked into Origin'
+      }
+    }
+    $shared = $runtime + @($tsf.Keys) + @('data\rabbit.yaml')
+    if ($Arch -eq 'arm64') { $shared += 'weaselARM64X.dll' }
+    foreach ($file in $shared) {
+      $hash = (Get-FileHash -LiteralPath (Join-Path $root $file)).Hash
+      if ($flavor -eq 'origin') { $hashes[$file] = $hash }
+      elseif ($hashes[$file] -ne $hash) { throw "Flavors differ in common file: $file" }
+    }
+    Write-Output "$Arch $flavor package validated"
+  }
+} finally {
+  $resolved = (Resolve-Path -LiteralPath $temp).Path
+  $parent = (Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).Path.TrimEnd('\')
+  if ([IO.Path]::GetDirectoryName($resolved).TrimEnd('\') -eq $parent -and
+      [IO.Path]::GetFileName($resolved) -match '^weasel-packages-[0-9a-f]{32}$') {
+    Remove-Item -LiteralPath $resolved -Recurse -Force
+  }
+}

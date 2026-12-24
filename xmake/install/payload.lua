@@ -1,21 +1,28 @@
--- Shared Release binaries and pinned input data for both distribution formats.
-function build(root)
+-- Build the native runtime and every TSF view required by the target OS.
+function tsf_files(arch)
+  if arch == "x64" then return {"weasel.dll", "weaselx64.dll"} end
+  assert(arch == "arm64", "unsupported package architecture: " .. tostring(arch))
+  return {"weasel.dll", "weaselx64.dll", "weaselARM64.dll", "weaselARM64X.dll"}
+end
+
+function build(root, arch)
+  tsf_files(arch)
   import("librime_head", {rootdir = path.join(root, "xmake", "packages")})
   local revision = librime_head.resolve()
   print("Building with Rabbit librime " .. revision)
   local function xmake(args)
     os.execv(os.programfile(), args, {curdir = root, envs = {WEASEL_LIBRIME_REVISION = revision}})
   end
-  local function configure_and_build(arch, target)
-    print("Configuring Weasel for " .. arch)
-    xmake({"f", "-p", "windows", "-a", arch, "-m", "release", "--toolchain=msvc", "--tests=n", "-y"})
-    print("Building Weasel for " .. arch)
+  local function configure_and_build(target_arch, target)
+    print("Configuring Weasel for " .. target_arch)
+    xmake({"f", "-p", "windows", "-a", target_arch, "-m", "release", "--toolchain=msvc", "--tests=n", "-y"})
+    print("Building Weasel for " .. target_arch)
     xmake(target and {"build", target} or {"build"})
   end
-
-  -- 32-bit applications also need their matching TSF DLL.
   configure_and_build("x86", "WeaselTSF")
-  configure_and_build("x64")
+  if arch == "arm64" then configure_and_build("x64", "WeaselTSF") end
+  configure_and_build(arch)
+  if arch == "arm64" then xmake({"build", "WeaselARM64X"}) end
 end
 
 function copy(source, dest, relative)
@@ -25,22 +32,42 @@ function copy(source, dest, relative)
   os.cp(src, dst)
 end
 
-function stage(root, dest, sevenzip)
+function symbols(root, dest, arch)
+  import("windows_arch", {rootdir = path.join(root, "xmake", "windows")})
+  local files = {"WeaselServer.pdb", "weasel-config.pdb", "weasel-config-ui.pdb"}
+  for _, name in ipairs(files) do copy(windows_arch.output_dir(root, arch), dest, name) end
+  for _, name in ipairs(tsf_files(arch)) do
+    if name ~= "weaselARM64X.dll" then
+      local pdb = name:gsub("%.dll$", ".pdb")
+      copy(path.join(root, "output"), dest, pdb)
+      table.insert(files, pdb)
+    end
+  end
+  return files
+end
+
+function stage(root, dest, sevenzip, arch, flavor)
   import("install_data", {rootdir = path.join(root, "xmake", "install")})
   import("plum_release", {rootdir = path.join(root, "xmake", "packages")})
+  import("windows_arch", {rootdir = path.join(root, "xmake", "windows")})
   local output = path.join(root, "output")
+  local runtime = windows_arch.output_dir(root, arch)
   for _, file in ipairs({"COPYING-WinSparkle.txt", "COPYING-WinSparkle-expat.txt",
-    "COPYING-WIL.txt", "data/rabbit.yaml", "weasel.dll", "weaselx64.dll",
-    "WeaselServer.exe", "weasel-config.exe", "weasel-config-ui.exe",
+    "COPYING-WIL.txt", "WeaselServer.exe", "weasel-config.exe",
     "rime.dll", "WinSparkle.dll"}) do
-    copy(output, dest, file)
+    copy(runtime, dest, file)
   end
-  os.cp(path.join(output, "data", "opencc"), path.join(dest, "data"))
+  copy(runtime, dest, "weasel-config-ui.exe")
+  for _, file in ipairs(tsf_files(arch)) do copy(output, dest, file) end
+  os.mkdir(path.join(dest, "data"))
+  os.cp(path.join(runtime, "data", "opencc"), path.join(dest, "data"))
   assert(os.isfile(path.join(dest, "data", "opencc", "s2t.json")), "missing OpenCC data")
-  print("Staging bundled input schemes")
-  install_data.stage(path.join(root, "build", "installer-sources"), dest, sevenzip)
+  print("Staging bundled input schemes: " .. flavor)
+  if flavor == "origin" then copy(output, dest, "data/weasel.yaml") end
+  install_data.stage(path.join(root, "build", "installer-sources"), dest, sevenzip, flavor)
+  copy(output, dest, "data/rabbit.yaml")
   print("Staging plum-rs")
-  plum_release.stage_one(path.join(root, "build", "installer-sources"), dest, "x64")
+  plum_release.stage_one(path.join(root, "build", "installer-sources"), dest, arch)
   os.cp(path.join(root, "LICENSE.txt"), dest)
   os.cp(path.join(root, "README.md"), path.join(dest, "README.txt"))
 end

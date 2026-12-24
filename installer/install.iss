@@ -10,6 +10,13 @@
 #define WEASEL_PRODUCT_VERSION WEASEL_VERSION + "." + WEASEL_BUILD
 #endif
 
+#ifndef WEASEL_ARCH
+#define WEASEL_ARCH "x64"
+#endif
+#ifndef WEASEL_FLAVOR
+#define WEASEL_FLAVOR "ice"
+#endif
+
 [Setup]
 AppId=Rime.Weasel
 AppName=Weasel
@@ -25,10 +32,19 @@ UsePreviousTasks=yes
 ChangesEnvironment=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
+#if WEASEL_ARCH == "arm64"
+; Native ARM64 applications, with the Inno x64 bootstrap running under emulation.
+; Windows 11 24H2 dropped ARM32, which is not part of this distribution.
+SetupArchitecture=x64
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+MinVersion=10.0.26100
+#else
 SetupArchitecture=x64
 ArchitecturesAllowed=x64os
 ArchitecturesInstallIn64BitMode=x64os
 MinVersion=10.0.18362
+#endif
 WizardStyle=modern dynamic
 DisableWelcomePage=yes
 LicenseFile=LICENSE.txt
@@ -232,12 +248,18 @@ Source: "weasel-config-ui.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "rime-install.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "weasel.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "weaselx64.dll"; DestDir: "{app}"; Flags: ignoreversion
+#if WEASEL_ARCH == "arm64"
+Source: "weaselARM64.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "weaselARM64X.dll"; DestDir: "{app}"; Flags: ignoreversion
+#endif
 Source: "rime.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "WinSparkle.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "LICENSE.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "README.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "COPYING-plum-rs.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
+#if WEASEL_FLAVOR == "ice"
 Source: "COPYING-rime-ice.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
+#endif
 Source: "COPYING-WinSparkle.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "COPYING-WinSparkle-expat.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "COPYING-WIL.txt"; DestDir: "{app}\docs"; Flags: ignoreversion

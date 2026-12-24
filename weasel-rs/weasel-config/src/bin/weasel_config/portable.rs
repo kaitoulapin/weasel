@@ -56,10 +56,16 @@ fn check_registration(root: &Path, uninstall: bool) -> Result<bool> {
 }
 
 fn check_platform() -> Result<()> {
-    if !system::native_x64()? {
-        return Err("the portable distribution requires native x64 Windows".into());
+    if !system::native_package_arch_matches()? {
+        return Err("the portable distribution must match the native Windows architecture".into());
     }
-    if system::version()? < (10, 0, 18362) {
+    let version = system::version()?;
+    if cfg!(target_arch = "aarch64") && version < (10, 0, 26100) {
+        return Err(
+            "the ARM64 portable distribution requires Windows 11 version 24H2 or later".into(),
+        );
+    }
+    if version < (10, 0, 18362) {
         return Err("the portable distribution requires Windows 10 version 1903 or later".into());
     }
     Ok(())
@@ -182,7 +188,7 @@ pub(super) fn install(language: Option<ProfileLanguage>, elevated: bool) -> Resu
         None => detect_profile()?,
     };
     language_profile::validate_setup_profile(language.into())?;
-    for relative in [
+    let mut files = vec![
         "weasel.dll",
         "weaselx64.dll",
         "WeaselServer.exe",
@@ -190,7 +196,11 @@ pub(super) fn install(language: Option<ProfileLanguage>, elevated: bool) -> Resu
         "data/default.yaml",
         "data/weasel.yaml",
         "data/rabbit.yaml",
-    ] {
+    ];
+    if cfg!(target_arch = "aarch64") {
+        files.extend(["weaselARM64.dll", "weaselARM64X.dll"]);
+    }
+    for relative in files {
         if !root.join(relative).is_file() {
             return Err(format!("portable package is incomplete: missing {relative}").into());
         }
@@ -286,7 +296,15 @@ mod tests {
     #[test]
     fn portable_platform_check_matches_native_ci_architecture() {
         // CI runs native x64, native ARM64, and x86 under WOW64.
-        assert_eq!(check_platform().is_ok(), cfg!(target_arch = "x86_64"));
+        let version = system::version().unwrap();
+        let supported = system::native_package_arch_matches().unwrap()
+            && version
+                >= if cfg!(target_arch = "aarch64") {
+                    (10, 0, 26100)
+                } else {
+                    (10, 0, 18362)
+                };
+        assert_eq!(check_platform().is_ok(), supported);
     }
 
     #[test]

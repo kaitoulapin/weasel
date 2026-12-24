@@ -120,40 +120,39 @@ Rust module directories follow their Rust identifiers (snake_case).
 Rust sources remain under `weasel-rs/`. Xmake owns native compilation and Cargo links
 the resulting static archives.
 
-## Portable archive
+## Installer and portable archives
 
 ```powershell
-xmake portable
-```
-
-Produces `output/archives/weasel-*-portable-x64.7z`. Uses the same x86/x64
-Release binaries, schemes and data as the installer, but needs only 7-Zip,
-not Inno Setup. See [portable installation and removal](README-PORTABLE.md).
-
-## Installer
-
-```powershell
-xmake installer
-# For a separately installed Inno Setup 7 (directory or executable):
+xmake installer --arch=x64 --flavor=origin
+xmake portable --arch=x64 --flavor=ice
+# Build both distributions for the chosen architecture:
+xmake installer --arch=x64 --flavor=all
+xmake portable --arch=x64 --flavor=all
+# Use a separately installed Inno Setup 7:
 xmake installer --iscc=C:/tools/InnoSetup7
 ```
 
-This builds Release for x64 (including Config UI) and the x86 TSF/Setup targets, stages the pinned input
-schemes and OpenCC data, and writes the installer and PDB archive under
-`output/archives/`. It does not stop or modify the installed input method.
-Packaging configures with tests disabled, so test-only dependencies are not downloaded.
-Both distribution formats bundle [Rime Ice 2026.06.30](https://github.com/iDvel/rime-ice/releases/tag/2026.06.30)
-from its SHA-256-verified `full.zip`. They keep the complete schema set and
-Weasel configuration, omit the Squirrel configuration, set `menu/page_size`
-to 6 and provide the Rabbit frontend overlay plus the original GPL license.
-The standalone Rabbit smart-corner-quotes Lua processor is also staged before
-the punctuator in the Chinese schemes, with no Wanxiang dependency.
-The former bundled schemas can still be installed separately with plum-rs.
-User customization files and dictionaries are never deleted by the packager.
-Inno Setup handles packaging, installation and uninstallation. It selects the input region and calls the configuration CLI for TSF registration and deployment; the native x86 registration helper remains behind the CLI. Existing installations are upgraded in place to preserve their data and input profiles. This branch currently packages native x64
-Windows 10 1903 (Build 18362) or later. This is the installer version gate;
-Windows 10 runtime compatibility awaits real-machine validation. Other
-architectures are deferred for packaging.
+The default is x64 Ice. Specify x64 or arm64 with `--arch`; all packages
+include the Rabbit frontend configuration and architecture-appropriate TSF
+components. Origin restores the seven pinned original Rime schema packages,
+without Rabbit's smart-quotes Lua script. Both bundles retain the Rabbit default of six candidates.
+Ice bundles SHA-256-verified [Rime Ice 2026.06.30](https://github.com/iDvel/rime-ice/releases/tag/2026.06.30)
+`full.zip`, omits Squirrel configuration, sets `menu/page_size` to 6,
+and adds Rabbit's smart-corner-quotes processor before the punctuator.
+Neither package modifies the user's existing data during packaging. To switch bundles, uninstall the old installer-managed copy first (user data is retained); for portable copies use a clean extraction and retain userdata separately, rather than mixing two bundled schema sets.
+
+Archives are written to `output/archives/` as
+`weasel-<arch>-<version.commit>-<origin|ice>-installer.exe` or
+`weasel-<arch>-<version.commit>-<origin|ice>-portable.7z`.
+Debug symbols are shared between flavors of the same architecture.
+Packaging uses Release binaries and disables test-only dependencies.
+
+x64 requires native Windows 10 1903 (Build 18362) or later.
+x86 remains a CI-only build target, since GPUI does not support that architecture.
+ARM64 includes the x86 and x64 TSF implementations and ARM64X forwarder,
+and requires Windows 11 24H2 or later (no ARM32 components).
+Actual legacy Windows compatibility still requires real-machine validation.
+See [portable installation and removal](README-PORTABLE.md).
 
 The installer supports English, Simplified Chinese, Traditional Chinese,
 Japanese and Korean. To select its own language explicitly use
@@ -195,7 +194,7 @@ CI additionally builds the existing x86 targets on a Windows x64 runner and
 runs their tests under WOW64. The native Windows ARM64 runner builds and tests
 Server, CLI, Settings UI, native theme preview and TSF, and builds the ARM64X
 forwarder. The ARM64 executables and matching SDK runtime DLLs are staged in
-`output/ARM64/`. These jobs produce build artifacts, not alternative installers.
+`output/ARM64/`. Both x64 and ARM64 jobs create four user packages each; x86 produces only its raw CI artifact.
 
 Change the base version in `VERSION`, then run `xmake sync-version` to update
 the Cargo workspace. Git history supplies the executable/installer build number.
