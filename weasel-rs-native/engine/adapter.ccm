@@ -278,7 +278,7 @@ WeaselServiceStart start_service(WeaselEngine* engine,
   auto unused = [](WeaselSchemaIcon, const char*) {};
   detail::style_visitor<Style, decltype(unused)> visitor{std::cref(style),
                                                          std::cref(unused)};
-  WeaselServiceStart result{WeaselServiceState::Failed, 1, 0};
+  WeaselServiceStart result{WeaselServiceState::Failed, 1, 0, 0};
   weasel_service_initialize(engine, sessions, policy, presentation, &options,
                             &result, &visitor, decltype(visitor)::apply);
   state = result.state;

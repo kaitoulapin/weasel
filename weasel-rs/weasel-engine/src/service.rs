@@ -20,14 +20,7 @@ pub enum ServiceState {
     Stopped,
     Ready,
     DeployerRunning,
-    MaintenanceFinished,
-    Failed,
-}
-
-impl ServiceState {
-    fn allows_config(self) -> bool {
-        matches!(self, Self::Ready | Self::MaintenanceFinished)
-    }
+    Failed = 4,
 }
 
 pub struct StartupOptions {
@@ -41,12 +34,12 @@ pub struct StartupResult {
     pub state: ServiceState,
     pub attempted: bool,
     pub style_loaded: bool,
+    pub maintenance_completed: bool,
     pub frontend_error: Option<io::Error>,
 }
 
-/// Keep service policy separate from the lifetime of the raw runtime. After
-/// a completed maintenance check the old frontend remains disabled until a
-/// later resume request, even though the native runtime is already running.
+/// Keep service policy separate from the lifetime of the raw runtime.
+/// Maintenance is synchronous: completion is an event, not a disabled state.
 pub fn initialize(
     engine: &mut SessionEngine,
     sessions: &mut SessionRegistry,
@@ -60,15 +53,19 @@ pub fn initialize(
             state: engine.service_state,
             attempted: false,
             style_loaded: false,
+            maintenance_completed: false,
             frontend_error: None,
         };
     }
+    let mut maintenance_completed = false;
     engine.service_state = if options.deployer_running {
         ServiceState::DeployerRunning
     } else {
         match engine.start() {
-            Ok(MaintenanceOutcome::NotStarted) => ServiceState::Ready,
-            Ok(MaintenanceOutcome::Completed(_)) => ServiceState::MaintenanceFinished,
+            Ok(outcome) => {
+                maintenance_completed = matches!(outcome, MaintenanceOutcome::Completed(_));
+                ServiceState::Ready
+            }
             Err(_) => ServiceState::Failed,
         }
     };
@@ -76,9 +73,10 @@ pub fn initialize(
         state: engine.service_state,
         attempted: true,
         style_loaded: false,
+        maintenance_completed,
         frontend_error: None,
     };
-    if !result.state.allows_config() {
+    if result.state != ServiceState::Ready {
         return result;
     }
 

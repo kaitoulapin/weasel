@@ -22,6 +22,7 @@ pub struct StartResultView {
     state: ServiceState,
     attempted: c_int,
     style_loaded: c_int,
+    maintenance_completed: c_int,
 }
 
 /// # Safety
@@ -78,6 +79,7 @@ pub unsafe extern "C" fn weasel_service_initialize(
             state: result.state,
             attempted: result.attempted.into(),
             style_loaded: result.style_loaded.into(),
+            maintenance_completed: result.maintenance_completed.into(),
         })
     };
     1

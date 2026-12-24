@@ -75,8 +75,10 @@ void native_engine_handler::Initialize() {
           const char* name) { apply_base_layer(config, layer, name); });
   if (result.state == WeaselServiceState::Failed)
     weasel::log(weasel::log_level::error) << "Cannot start the Rime runtime";
-  else if (result.state == WeaselServiceState::MaintenanceFinished)
+  else if (result.maintenance_completed)
     weasel::log(weasel::log_level::info) << "Rime maintenance finished";
+  if (ui_)
+    ui_->status().disabled = is_disabled();
   if (result.style_loaded)
     warmup_base_style();
 }

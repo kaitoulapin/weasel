@@ -47,8 +47,8 @@ struct native_host::implementation {
   void refresh(const tray_mailbox& mailbox, bool delayed) {
     const auto& style = ui.style();
     const auto& status = ui.status();
-    mailbox.submit(style.display_tray_icon, status.disabled, status.ascii_mode,
-                   wide_units(style.current_zhung_icon),
+    mailbox.submit(style.display_tray_icon, handler->is_disabled(),
+                   status.ascii_mode, wide_units(style.current_zhung_icon),
                    wide_units(style.current_ascii_icon), delayed);
   }
 };

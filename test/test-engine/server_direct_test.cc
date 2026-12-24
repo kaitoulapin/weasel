@@ -31,6 +31,7 @@ struct observed_effect {
   std::uint32_t effects;
   std::uint32_t active;
   bool ascii_mode = false;
+  bool disabled = false;
 };
 
 enum class failure_phase { none, prepare, normalize, finish, acknowledge };
@@ -74,7 +75,8 @@ int record_effect(void* raw,
          engine::get_active_session(context.registry),
          engine::get_option(context.engine,
                             engine::lookup_session(context.registry, target),
-                            "ascii_mode") != 0});
+                            "ascii_mode") != 0,
+         engine::service_state(context.engine) != WeaselServiceState::Ready});
     return !engine::has_effect(effects, engine::dispatch_effect::respond) ||
            append_response(context, target, request->reply);
   } catch (...) {
@@ -249,16 +251,17 @@ style:
   auto state = WeaselServiceState::Stopped;
   auto start = [&] {
     return engine::start_service(
-               view.engine, view.registry, view.policy, view.presentation,
-               {false, false, false, false}, state, [](auto, auto, auto) {})
-        .state;
+        view.engine, view.registry, view.policy, view.presentation,
+        {false, false, false, false}, state, [](auto, auto, auto) {});
   };
-  ASSERT_EQ(start(), WeaselServiceState::MaintenanceFinished);
+  const auto first_start = start();
+  ASSERT_TRUE(first_start.maintenance_completed);
+  ASSERT_EQ(first_start.state, WeaselServiceState::Ready);
   std::filesystem::create_directories(root / "user/build");
   std::filesystem::copy_file(root / "shared/weasel.yaml",
                              root / "user/build/weasel.yaml",
                              std::filesystem::copy_options::overwrite_existing);
-  ASSERT_EQ(start(), WeaselServiceState::Ready);
+  ASSERT_EQ(start().state, WeaselServiceState::Ready);
   // The Rust-owned configuration is borrowed only until this scope ends.
   {
     const auto config = open_frontend_config(*view.engine);
@@ -480,13 +483,18 @@ preset_color_schemes:
   EXPECT_EQ(context.probes, 2u);
 
   context.blocked = false;
+  // Force actual incremental maintenance on the next resume, even if
+  // this fixture runs within the same filesystem timestamp second.
+  std::ofstream(root / "user/user.yaml") << "var:\n  last_build_time: 0\n";
   context.lifecycle.clear();
+  const auto events_before_resume = context.events.size();
   std::uint32_t created{};
   ASSERT_EQ(begin_pipe(), 0u);
   ASSERT_TRUE(wait_for_pipe(pipe));
   {
     PipeChannel<PipeMessage> channel(pipe);
     ASSERT_TRUE(channel.Connect());
+    EXPECT_EQ(send(channel, WEASEL_IPC_END_MAINTENANCE), 0u);
     channel
         << L"session.client_app=FIRST.EXE\nsession.client_app=EXAMPLE.EXE\n.\n";
     created = send(channel, WEASEL_IPC_START_SESSION);
@@ -496,6 +504,12 @@ preset_color_schemes:
     EXPECT_EQ(send(channel, WEASEL_IPC_ECHO, 0, created), created);
     EXPECT_EQ(stop_server_runtime(*runtime), 0u);
   }
+  ASSERT_LT(events_before_resume, context.events.size());
+  const auto& resumed = context.events[events_before_resume];
+  EXPECT_EQ(resumed.command, WEASEL_IPC_END_MAINTENANCE);
+  EXPECT_TRUE(
+      engine::has_effect(resumed.effects, engine::dispatch_effect::refresh));
+  EXPECT_FALSE(resumed.disabled);
   EXPECT_EQ(context.normalized_app, "example.exe");
   EXPECT_EQ(context.active_at_finish, 0u);
   EXPECT_EQ(engine::get_active_session(view.registry), created);

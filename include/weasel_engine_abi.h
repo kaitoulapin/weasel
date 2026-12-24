@@ -106,6 +106,7 @@ struct WeaselServiceStart {
   WeaselServiceState state;
   int attempted;
   int style_loaded;
+  int maintenance_completed;
 };
 
 extern "C" {

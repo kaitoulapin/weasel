@@ -100,10 +100,29 @@ fn real_runtime_sessions_policy_style_response_and_teardown() {
         initialize(&mut state, true, false, true, &mut layers),
         ServiceState::DeployerRunning
     );
-    assert_eq!(
-        initialize(&mut state, false, true, true, &mut layers),
-        ServiceState::MaintenanceFinished
+    let first_resume = initialize_service(
+        &mut state.engine,
+        &mut state.registry,
+        &mut state.policy,
+        &mut state.presentation,
+        StartupOptions {
+            deployer_running: false,
+            resume_only: true,
+            render: true,
+            dark: true,
+        },
+        |_, layer, name| {
+            layers.push((layer, name.to_string_lossy().into_owned()));
+            true
+        },
     );
+    assert!(first_resume.maintenance_completed);
+    assert_eq!(first_resume.state, ServiceState::Ready);
+    let immediate = state.registry.create(&state.engine).unwrap().get();
+    let native = state.registry.lookup(immediate);
+    assert!(state.engine.select_schema(native, c"fixture"));
+    press(&mut state, immediate, u16::from(b'a'));
+    state.registry.remove(&state.engine, immediate);
     // Weasel normally deploys its frontend YAML through config-cli. Seed the
     // isolated deployed config here without calling a foreign API table.
     fs::create_dir_all(root.path().join("user/build")).unwrap();
@@ -527,10 +546,7 @@ fn frontend_compile_failure_does_not_disable_input() {
         },
         |_, _, _| true,
     );
-    assert!(matches!(
-        result.state,
-        ServiceState::Ready | ServiceState::MaintenanceFinished
-    ));
+    assert!(matches!(result.state, ServiceState::Ready));
     assert!(result.frontend_error.is_some());
     assert!(result.style_loaded);
     let session = state.engine.create();

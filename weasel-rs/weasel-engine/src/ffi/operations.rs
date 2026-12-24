@@ -95,7 +95,6 @@ fn state(value: ServiceState) -> WeaselServiceState {
         ServiceState::Stopped => WeaselServiceState::Stopped,
         ServiceState::Ready => WeaselServiceState::Ready,
         ServiceState::DeployerRunning => WeaselServiceState::DeployerRunning,
-        ServiceState::MaintenanceFinished => WeaselServiceState::MaintenanceFinished,
         ServiceState::Failed => WeaselServiceState::Failed,
     }
 }

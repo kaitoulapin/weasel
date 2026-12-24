@@ -23,8 +23,7 @@ pub(super) mod generated {
         Stopped,
         Ready,
         DeployerRunning,
-        MaintenanceFinished,
-        Failed,
+        Failed = 4,
     }
 
     extern "Rust" {
