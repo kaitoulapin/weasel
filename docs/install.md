@@ -79,7 +79,7 @@ installed on demand, reused across commands, and not required for normal builds.
 ```powershell
 xmake format
 xmake tidy
-xmake tidy RimeWithWeasel
+xmake tidy weasel-engine-native
 xmake tidy -f weasel_common/geometry.ccm weasel_common
 ```
 

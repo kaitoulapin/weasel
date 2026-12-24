@@ -15,7 +15,7 @@ import weasel.config_menu;
 import weasel.localization;
 
 WeaselServerApp::WeaselServerApp()
-    : m_handler(std::make_unique<RimeWithWeaselHandler>(m_server, &m_ui)),
+    : m_handler(std::make_unique<native_engine_handler>(m_server, &m_ui)),
       tray_icon(m_ui) {
   weasel::log(weasel::log_level::info) << "WeaselServerApp constructed";
   m_server.SetRequestHandler(m_handler.get());

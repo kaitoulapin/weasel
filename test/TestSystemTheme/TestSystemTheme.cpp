@@ -13,7 +13,7 @@
 #include <WeaselUI.h>
 #include <rime_api.h>
 
-import weasel.engine;
+import weasel.engine.native;
 import weasel.style.color;
 import weasel.system_theme;
 

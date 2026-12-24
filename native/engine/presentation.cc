@@ -4,13 +4,13 @@ module;
 #include <WeaselUI.h>
 #include <weasel_engine_presentation.h>
 
-module weasel.engine;
+module weasel.engine.native;
 import std;
 import weasel.text;
 
 using namespace weasel;
 
-void RimeWithWeaselHandler::_UpdateUI(WeaselSessionId ipc_id, bool adding) {
+void native_engine_handler::_UpdateUI(WeaselSessionId ipc_id, bool adding) {
   // if m_ui nullptr, _UpdateUI meaningless
   if (!m_ui)
     return;
@@ -39,7 +39,7 @@ void RimeWithWeaselHandler::_UpdateUI(WeaselSessionId ipc_id, bool adding) {
   _RefreshTrayIcon(session_id);
 }
 
-bool RimeWithWeaselHandler::_ShowMessage(Context& ctx,
+bool native_engine_handler::_ShowMessage(Context& ctx,
                                          Status& status,
                                          bool adding) {
   bool show = false;
@@ -90,7 +90,7 @@ bool RimeWithWeaselHandler::_ShowMessage(Context& ctx,
     return m_ui->IsCountingDown();
   }
 }
-void RimeWithWeaselHandler::_GetStatus(Status& stat,
+void native_engine_handler::_GetStatus(Status& stat,
                                        WeaselSessionId ipc_id,
                                        RimeSessionId session_id,
                                        Context& ctx) {

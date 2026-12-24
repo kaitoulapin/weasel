@@ -8,7 +8,7 @@ task("tidy")
     local target = option.get("target") or "weasel_common"
     -- These targets build native archives, not deployable executables.
     local supported = {
-      weasel_common = true, RimeWithWeasel = true, WeaselIPC = true,
+      weasel_common = true, ["weasel-engine-native"] = true, WeaselIPC = true,
       WeaselIPCServer = true, WeaselUI = true,
       ["weasel-config-native"] = true, ["weasel-config-ui-native"] = true
     }
@@ -49,7 +49,7 @@ task("tidy")
     description = "Analyze native C++ with Core Guidelines using an isolated LLVM build.",
     options = {
       {nil, "target", "v", "weasel_common", "Native static target to analyze.",
-        values = {"weasel_common", "RimeWithWeasel", "WeaselIPC", "WeaselIPCServer", "WeaselUI", "weasel-config-native", "weasel-config-ui-native"}},
+        values = {"weasel_common", "weasel-engine-native", "WeaselIPC", "WeaselIPCServer", "WeaselUI", "weasel-config-native", "weasel-config-ui-native"}},
       {"f", "files", "kv", nil, "Restrict analysis to source file patterns in the target."},
       {"j", "jobs", "kv", nil, "Number of parallel Clang-Tidy jobs."},
       {nil, "statistics", "k", nil, "Show suppressed-warning statistics."}

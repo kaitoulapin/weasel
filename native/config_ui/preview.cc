@@ -7,7 +7,7 @@
 #include <wil/resource.h>
 
 import std;
-import weasel.engine;
+import weasel.engine.native;
 import weasel.style.color;
 import weasel.system_theme;
 

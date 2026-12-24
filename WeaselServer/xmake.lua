@@ -11,7 +11,7 @@ target("WeaselServer")
   add_rules("weasel.link-rust-server")
   add_rules("add_rcfiles", "subwin")
   add_links("imm32", "kernel32", "comctl32")
-  add_deps("WeaselUI", "WeaselIPC", "RimeWithWeasel", "WeaselIPCServer")
+  add_deps("WeaselUI", "WeaselIPC", "weasel-engine-native", "WeaselIPCServer")
 
   add_files("WeaselServer.manifest")
   if is_arch("x86") then

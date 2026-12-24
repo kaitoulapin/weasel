@@ -7,14 +7,14 @@ module;
 #include <weasel_engine_presentation.h>
 #include <WeaselStyleRust.h>
 
-module weasel.engine;
+module weasel.engine.native;
 import std;
 import weasel.text;
 import weasel.system;
 
 using namespace weasel;
 
-void RimeWithWeaselHandler::UpdateColorTheme(BOOL darkMode) {
+void native_engine_handler::UpdateColorTheme(BOOL darkMode) {
   if (_IsDisabled() || !m_ui)
     return;
   {
@@ -32,7 +32,7 @@ void RimeWithWeaselHandler::UpdateColorTheme(BOOL darkMode) {
     m_ui->Refresh();
 }
 
-void RimeWithWeaselHandler::_RefreshSessionStyle(WeaselSessionId ipc_id,
+void native_engine_handler::_RefreshSessionStyle(WeaselSessionId ipc_id,
                                                  bool created) {
   engine::SessionStyle(m_state.presentation, m_state.registry, m_state.engine,
                        ipc_id, created,
@@ -48,14 +48,14 @@ void RimeWithWeaselHandler::_RefreshSessionStyle(WeaselSessionId ipc_id,
                        });
 }
 
-void RimeWithWeaselHandler::apply_base_layer(const WeaselConfig* config,
+void native_engine_handler::apply_base_layer(const WeaselConfig* config,
                                              WeaselStyleLayer layer,
                                              const char* name) {
   const bool base = layer == WeaselStyleLayer::Base;
   ResolveUIStyle(engine::StyleReader(config), m_ui->style(), base, name, !base);
 }
 
-void RimeWithWeaselHandler::_LoadBaseStyle(const WeaselConfig* config,
+void native_engine_handler::_LoadBaseStyle(const WeaselConfig* config,
                                            bool dark) {
   engine::BaseStyle(
       m_state.presentation, config, dark,
@@ -65,7 +65,7 @@ void RimeWithWeaselHandler::_LoadBaseStyle(const WeaselConfig* config,
   m_base_style = m_ui->style();
 }
 
-void RimeWithWeaselHandler::_LoadSchemaSpecificSettings(WeaselSessionId ipc_id,
+void native_engine_handler::_LoadSchemaSpecificSettings(WeaselSessionId ipc_id,
                                                         const char* schema_id) {
   if (!m_ui)
     return;
@@ -114,7 +114,7 @@ void RimeWithWeaselHandler::_LoadSchemaSpecificSettings(WeaselSessionId ipc_id,
       });
 }
 
-void RimeWithWeaselHandler::_LoadAppInlinePreeditSet(WeaselSessionId ipc_id,
+void native_engine_handler::_LoadAppInlinePreeditSet(WeaselSessionId ipc_id,
                                                      bool ignore_app_name) {
   auto& style = get_session_style(ipc_id);
   style.inline_preedit =
@@ -124,7 +124,7 @@ void RimeWithWeaselHandler::_LoadAppInlinePreeditSet(WeaselSessionId ipc_id,
                                  style.inline_preedit, m_ui != nullptr) != 0;
 }
 
-void RimeWithWeaselHandler::_UpdateInlinePreeditStatus(WeaselSessionId ipc_id) {
+void native_engine_handler::_UpdateInlinePreeditStatus(WeaselSessionId ipc_id) {
   if (!m_ui)
     return;
   auto& session_style = get_session_style(ipc_id);

@@ -9,7 +9,7 @@ module;
 
 // The Rust ABI is included in the global module fragment, not exported.
 // Only the native handler and preview entry points form the C++ interface.
-export module weasel.engine;
+export module weasel.engine.native;
 import std;
 
 using WeaselSessionId = DWORD;
@@ -23,10 +23,10 @@ export bool LoadWeaselUIStyleColors(RimeConfig* config,
                                     weasel::UIStyle& style,
                                     const std::string& theme);
 
-export class RimeWithWeaselHandler : public weasel::RequestHandler {
+export class native_engine_handler : public weasel::RequestHandler {
  public:
-  RimeWithWeaselHandler(weasel::Server& server, weasel::UI* ui);
-  virtual ~RimeWithWeaselHandler();
+  native_engine_handler(weasel::Server& server, weasel::UI* ui);
+  virtual ~native_engine_handler();
   virtual void Initialize();
   virtual void Finalize();
   void apply_engine_effects(DWORD ipc_id,

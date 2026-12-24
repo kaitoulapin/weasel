@@ -8,7 +8,7 @@
 #include <utility>
 
 import weasel.text;
-import weasel.engine;
+import weasel.engine.native;
 import weasel.style.color;
 
 namespace legacy {

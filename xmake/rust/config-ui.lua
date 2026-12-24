@@ -9,7 +9,7 @@ target("weasel-config-ui-native")
   add_files("$(projectdir)/native/config_ui/*.cc")
   add_rules("weasel.cxx", {bridge = "preview"})
   add_includedirs("$(projectdir)/native/config_ui", {public = true})
-  add_deps("WeaselUI", "RimeWithWeasel", "weasel_common")
+  add_deps("WeaselUI", "weasel-engine-native", "weasel_common")
   add_packages("weasel-librime-sdk")
   add_rules("weasel.rime-sdk")
   add_links("gdi32", "comctl32", "d2d1", "dwrite", "dxgi", "d3d11", "dcomp", "windowscodecs", "Shlwapi", "dwmapi", "shcore")
@@ -35,7 +35,7 @@ rule("weasel.config-ui")
     -- Do not add the separate C++ consumer's Rust staticlib a second time.
     local preview = assert(buildtarget:dep("weasel-config-ui-native"))
     local inputs = {}
-    for _, dep in ipairs({preview, assert(preview:dep("WeaselUI")), assert(preview:dep("RimeWithWeasel")), assert(preview:dep("weasel_common"))}) do
+    for _, dep in ipairs({preview, assert(preview:dep("WeaselUI")), assert(preview:dep("weasel-engine-native")), assert(preview:dep("weasel_common"))}) do
       table.insert(inputs, "file=" .. path.absolute(dep:targetfile()))
     end
     for _, lib in ipairs({"shell32", "advapi32", "gdi32", "user32", "uuid", "ole32",

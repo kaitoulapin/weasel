@@ -4,7 +4,7 @@ module;
 #include <WeaselIPCData.h>
 #include <WeaselStyleRust.h>
 
-module weasel.engine;
+module weasel.engine.native;
 import std;
 
 namespace {

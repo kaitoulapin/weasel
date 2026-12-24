@@ -12,7 +12,7 @@ module;
 
 export module weasel.server.app;
 import std;
-import weasel.engine;
+import weasel.engine.native;
 
 namespace fs = std::filesystem;
 
@@ -54,5 +54,5 @@ export class WeaselServerApp {
   weasel::Server m_server;
   weasel::UI m_ui;
   WeaselTrayIcon tray_icon;
-  std::unique_ptr<RimeWithWeaselHandler> m_handler;
+  std::unique_ptr<native_engine_handler> m_handler;
 };
