@@ -83,7 +83,6 @@ typedef std::function<bool()> CommandHandler;
 // IPC實現類聲明
 
 class ClientImpl;
-class ServerImpl;
 
 // IPC接口類
 
@@ -138,6 +137,10 @@ class Client {
 class Server {
  public:
   Server();
+  Server(const Server&) = delete;
+  Server& operator=(const Server&) = delete;
+  Server(Server&&) = delete;
+  Server& operator=(Server&&) = delete;
   virtual ~Server();
 
   // 初始化服务
@@ -157,7 +160,8 @@ class Server {
   void SetTrayRefreshCallback(std::function<void()> callback);
 
  private:
-  ServerImpl* m_pImpl;
+  struct implementation;
+  std::unique_ptr<implementation> impl_;
 };
 
 std::wstring GetPipeName();

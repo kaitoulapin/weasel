@@ -35,7 +35,7 @@ target("weasel_server_test_native")
   set_default(false)
   on_build(function(target)
     import("rust-native", {alias = "rust_native", rootdir = path.join(os.projectdir(), "xmake", "rust")})
-    rust_native.build(target, "weasel-server", "native-host")
+    rust_native.build(target, "weasel-server", "test-transport")
   end)
 target_end()
 

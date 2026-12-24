@@ -6,7 +6,6 @@
 #include <shellapi.h>
 #include <cstdio>
 #include <WeaselIPC.h>
-#include "../../WeaselIPCServer/WeaselServerImpl.h"
 #include "../test_common/ipc/mock_server.h"
 #include <wil/resource.h>
 
@@ -156,10 +155,10 @@ int server_main() {
     return -5;
   wil::unique_couninitialize_call com;
 
-  weasel::ServerImpl server;
+  weasel::server_impl server;
   TestRequestHandler handler;
-  server.SetRequestHandler(&handler);
-  if (!server.Start())
+  server.set_request_handler(&handler);
+  if (!server.start())
     return -4;
   std::cerr << "server running." << std::endl;
   int ret = weasel::test::run_mock_server(server, handler);

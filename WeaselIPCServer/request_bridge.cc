@@ -1,10 +1,12 @@
+module;
 #include <windows.h>
-#include "WeaselServerImpl.h"
-#include <WeaselPipeServer.h>
-#include <WeaselMessageLoop.h>
+#include <WeaselIPC.h>
+#include <weasel_server_runtime.h>
+#include <weasel_ipc_server.h>
 #include <wil/resource.h>
 #include <resource.h>
 
+module weasel.ipc.server;
 import std;
 import weasel.log;
 import weasel.text;
@@ -12,28 +14,29 @@ import weasel.text;
 namespace weasel {
 namespace {
 struct native_context {
-  std::reference_wrapper<ServerImpl> server;
+  std::reference_wrapper<server_impl> server;
   RequestHandler* handler = nullptr;
 };
 
 template <typename Function>
-std::uint32_t result_word(Function&& function) {
-  if constexpr (std::is_void_v<std::invoke_result_t<Function>>) {
-    std::forward<Function>(function)();
+  requires std::invocable<const Function&>
+std::uint32_t result_word(const Function& function) {
+  if constexpr (std::is_void_v<std::invoke_result_t<const Function&>>) {
+    std::invoke(function);
     return 0;
   } else {
-    return static_cast<std::uint32_t>(std::forward<Function>(function)());
+    return static_cast<std::uint32_t>(std::invoke(function));
   }
 }
 
 template <typename Function>
+  requires std::invocable<const Function&, native_context&>
 int invoke_native(void* context,
                   std::uint32_t* output,
-                  Function&& function) noexcept {
+                  const Function& function) noexcept {
   try {
     auto& native = *static_cast<native_context*>(context);
-    *output =
-        result_word([&] { return std::forward<Function>(function)(native); });
+    *output = result_word([&] { return std::invoke(function, native); });
     return 1;
   } catch (...) {
     // Never unwind a C++ exception through Rust.
@@ -41,9 +44,12 @@ int invoke_native(void* context,
   }
 }
 
-RequestHandler::EatLine eat_line(PipeConnection& connection) {
-  return [&connection](std::wstring& message) {
-    connection << message;
+// The Rust reply writer remains borrowed for this synchronous native callback.
+RequestHandler::EatLine eat_line(void* reply) {
+  return [reply](std::wstring& message) {
+    if (const auto error =
+            weasel_pipe_append_reply(reply, message.data(), message.size()))
+      throw static_cast<DWORD>(error);
     return true;
   };
 }
@@ -53,8 +59,8 @@ int tray_command(void* context,
                  std::uint32_t* output) noexcept {
   return invoke_native(context, output, [&](native_context& native) {
     BOOL handled = TRUE;
-    native.server.get().OnCommand(WEASEL_IPC_TRAY_COMMAND, request->parameter,
-                                  request->session_id, handled);
+    native.server.get().on_command(WEASEL_IPC_TRAY_COMMAND, request->parameter,
+                                   request->session_id, handled);
     return handled;
   });
 }
@@ -62,7 +68,7 @@ int tray_command(void* context,
 int shutdown(void* context) noexcept {
   // Only post a message. Rust already attempted the reply and released the
   // gate.
-  static_cast<native_context*>(context)->server.get().Stop();
+  static_cast<native_context*>(context)->server.get().stop();
   return 1;
 }
 
@@ -71,7 +77,7 @@ void listener_failed(void* context, std::uint32_t error) noexcept {
     weasel::log(weasel::log_level::error) << "IPC listener failed: " << error;
   } catch (...) {
   }
-  static_cast<native_context*>(context)->server.get().Stop();
+  static_cast<native_context*>(context)->server.get().stop();
 }
 
 int session_effects(void* context,
@@ -88,9 +94,8 @@ int session_effects(void* context,
         << ", parameter = " << request->parameter
         << ", ipc_id = " << request->session_id << ", handled = " << handled;
     if (effects) {
-      PipeConnection connection(request->reply, {});
       native.handler->apply_engine_effects(target, effects,
-                                           eat_line(connection));
+                                           eat_line(request->reply));
     }
     return 1;
   } catch (...) {
@@ -99,6 +104,7 @@ int session_effects(void* context,
 }
 
 template <auto Method>
+  requires std::invocable<decltype(Method), RequestHandler&>
 int ui_effect(void* context) noexcept {
   std::uint32_t unused{};
   return invoke_native(context, &unused, [](native_context& native) {
@@ -160,8 +166,7 @@ int finish_session(void* context, std::uint32_t id, void* reply) noexcept {
   std::uint32_t unused{};
   return invoke_native(context, &unused, [&](native_context& native) {
     if (native.handler) {
-      PipeConnection connection(reply, {});
-      native.handler->finish_session_style(id, eat_line(connection));
+      native.handler->finish_session_style(id, eat_line(reply));
     }
   });
 }
@@ -210,13 +215,13 @@ constexpr weasel_server_callbacks callbacks{
 };
 }  // namespace
 
-int ServerImpl::Run() {
-  native_context context{*this, m_pRequestHandler};
+int server_impl::run() {
+  native_context context{*this, request_handler_};
   return run_with_callbacks(callbacks, &context);
 }
 
-int ServerImpl::run_with_callbacks(const weasel_server_callbacks& callbacks,
-                                   void* context) {
+int server_impl::run_with_callbacks(const weasel_server_callbacks& callbacks,
+                                    void* context) {
   const weasel_server_options options{weasel::get_log_level() > 0 ? 1u : 0u,
                                       ID_WEASELTRAY_ENABLE_ASCII,
                                       ID_WEASELTRAY_DISABLE_ASCII};
@@ -227,6 +232,6 @@ int ServerImpl::run_with_callbacks(const weasel_server_callbacks& callbacks,
   // Native context is borrowed by Rust until the worker and every request
   // callback have joined, including on errors and session shutdown.
   auto cleanup = wil::scope_exit([this] { stop_listener(); });
-  return RunMessageLoop();
+  return run_message_loop();
 }
 }  // namespace weasel

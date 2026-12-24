@@ -1,7 +1,7 @@
 #include <windows.h>
 #include <wil/resource.h>
 #include <gtest/gtest.h>
-#include <WeaselPipeServer.h>
+#include "pipe_fixture.h"
 #include <PipeChannel.h>
 #include <array>
 #include <atomic>
@@ -13,18 +13,19 @@
 TEST(PipeLifecycle, IndependentClientsAndCancellation) {
   const auto name =
       L"\\\\.\\pipe\\WeaselIpcTest-" + std::to_wstring(::GetCurrentProcessId());
-  weasel::PipeServer server(name, weasel::pipe_security::system_default);
+  weasel::test::pipe_test_server server(
+      name, weasel::test::pipe_security::system_default);
   std::jthread listener([&](std::stop_token stop) {
-    server.Listen(
-        stop, [](weasel::PipeMessage msg, weasel::PipeConnection& connection) {
-          DWORD result = msg.wParam;
-          if (msg.Msg == WEASEL_IPC_START_SESSION) {
-            const auto* body = connection.ReceiveBuffer();
-            const std::wstring echoed(body);
-            connection << echoed;
-          }
-          connection.Send(result);
-        });
+    server.listen(stop, [](weasel::PipeMessage msg,
+                           weasel::test::pipe_test_connection& connection) {
+      DWORD result = msg.wParam;
+      if (msg.Msg == WEASEL_IPC_START_SESSION) {
+        const auto* body = connection.receive_buffer();
+        const std::wstring echoed(body);
+        connection << echoed;
+      }
+      connection.send(result);
+    });
   });
 
   auto stop_and_join = [&] {
@@ -98,16 +99,18 @@ TEST(PipeLifecycle, IndependentClientsAndCancellation) {
 TEST(PipeLifecycle, ShutdownReplyRemainsReadable) {
   const auto name = L"\\\\.\\pipe\\WeaselIpcShutdown-" +
                     std::to_wstring(::GetCurrentProcessId());
-  weasel::PipeServer server(name, weasel::pipe_security::system_default);
+  weasel::test::pipe_test_server server(
+      name, weasel::test::pipe_security::system_default);
   std::stop_source stop;
   std::jthread listener([&](std::stop_token token) {
     std::stop_callback cancel(token, [&] { stop.request_stop(); });
-    server.Listen(stop.get_token(), [&](weasel::PipeMessage msg,
-                                        weasel::PipeConnection& connection) {
-      DWORD reply = msg.wParam;
-      connection.Send(reply);
-      stop.request_stop();
-    });
+    server.listen(stop.get_token(),
+                  [&](weasel::PipeMessage msg,
+                      weasel::test::pipe_test_connection& connection) {
+                    DWORD reply = msg.wParam;
+                    connection.send(reply);
+                    stop.request_stop();
+                  });
   });
   auto join_listener = [&] {
     if (!listener.joinable())
@@ -151,14 +154,14 @@ TEST(PipeLifecycle, ShutdownReplyRemainsReadable) {
 namespace {
 class TestListener {
  public:
-  TestListener(
-      std::wstring name,
-      weasel::PipeServer::ServerHandler handler,
-      weasel::pipe_security security = weasel::pipe_security::system_default)
+  TestListener(std::wstring name,
+               weasel::test::pipe_test_server::server_handler handler,
+               weasel::test::pipe_security security =
+                   weasel::test::pipe_security::system_default)
       : name_(std::move(name)),
         server_(name_, security),
         listener_([this, handler = std::move(handler)](std::stop_token stop) {
-          server_.Listen(stop, handler);
+          server_.listen(stop, handler);
         }) {}
 
   ~TestListener() { Stop(); }
@@ -185,7 +188,7 @@ class TestListener {
 
  private:
   std::wstring name_;
-  weasel::PipeServer server_;
+  weasel::test::pipe_test_server server_;
   std::jthread listener_;
 };
 
@@ -206,7 +209,7 @@ TEST(PipeLifecycle, MalformedPeerIsolationAndClientReconnect) {
   const auto name = L"\\\\.\\pipe\\WeaselIpcReconnect-" +
                     std::to_wstring(::GetCurrentProcessId());
   const auto handler = [](weasel::PipeMessage msg,
-                          weasel::PipeConnection& connection) {
+                          weasel::test::pipe_test_connection& connection) {
     if (msg.wParam == 909) {
       // An oversized response must keep the acknowledgement but not send
       // a partial archive, and must not contaminate the next response.
@@ -214,7 +217,7 @@ TEST(PipeLifecycle, MalformedPeerIsolationAndClientReconnect) {
     } else {
       connection << L"候選😀";
     }
-    connection.Send(msg.wParam);
+    connection.send(msg.wParam);
   };
   weasel::PipeChannel<weasel::PipeMessage> client(name);
   weasel::PipeMessage echo{WEASEL_IPC_ECHO, 303, 0};
@@ -222,7 +225,7 @@ TEST(PipeLifecycle, MalformedPeerIsolationAndClientReconnect) {
     return std::wstring_view(text) == L"候選😀";
   };
   {
-    TestListener listener(name, handler, weasel::pipe_security::weasel);
+    TestListener listener(name, handler, weasel::test::pipe_security::weasel);
     ASSERT_TRUE(listener.Ready());
     ASSERT_TRUE(client.Connect());
     ASSERT_EQ(303u, client.Transact(echo));
@@ -270,7 +273,7 @@ TEST(PipeLifecycle, MalformedPeerIsolationAndClientReconnect) {
     listener.Stop();
   }
   {
-    TestListener restarted(name, handler, weasel::pipe_security::weasel);
+    TestListener restarted(name, handler, weasel::test::pipe_security::weasel);
     ASSERT_TRUE(restarted.Ready());
     // No explicit reconnect: exercise the unchanged TSF transport's retry.
     EXPECT_EQ(303u, client.Transact(echo));
@@ -286,13 +289,14 @@ TEST(PipeLifecycle, CancellationWithUnreadLargeReplies) {
   ASSERT_TRUE(second_started);
   const std::wstring payload(30 * 1024, L'X');
   std::atomic_uint requests{0};
-  TestListener listener(
-      name, [&](weasel::PipeMessage msg, weasel::PipeConnection& connection) {
-        connection << payload;
-        if (++requests == 2)
-          ::SetEvent(second_started.get());
-        connection.Send(msg.wParam);
-      });
+  TestListener listener(name,
+                        [&](weasel::PipeMessage msg,
+                            weasel::test::pipe_test_connection& connection) {
+                          connection << payload;
+                          if (++requests == 2)
+                            ::SetEvent(second_started.get());
+                          connection.send(msg.wParam);
+                        });
   ASSERT_TRUE(listener.Ready());
   auto raw = connect_raw(name);
   ASSERT_TRUE(raw);

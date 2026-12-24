@@ -1,9 +1,11 @@
+module;
 #include <windows.h>
-#include <WeaselMessageLoop.h>
+
+module weasel.ipc.server;
 
 namespace weasel {
 
-int RunMessageLoop() {
+int run_message_loop() {
   MSG msg{};
   for (;;) {
     const BOOL result = ::GetMessageW(&msg, nullptr, 0, 0);

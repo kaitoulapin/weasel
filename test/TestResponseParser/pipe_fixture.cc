@@ -1,10 +1,35 @@
 #include <windows.h>
-#include <WeaselPipeServer.h>
+#include "pipe_fixture.h"
 #include <weasel_ipc_server.h>
 
 import std;
 
-namespace weasel {
+extern "C" {
+struct WeaselPipeStop;
+std::uint32_t weasel_pipe_stop_create(WeaselPipeStop** output);
+void weasel_pipe_stop_request(const WeaselPipeStop* stop);
+void weasel_pipe_stop_free(WeaselPipeStop* stop);
+
+// The callback owns neither the incoming bytes nor the reply writer.
+// Both stay valid only during this synchronous invocation.
+using WeaselPipeHandler = int (*)(const void* context,
+                                  std::uint32_t command,
+                                  std::uint32_t parameter,
+                                  std::uint32_t session_id,
+                                  const std::uint8_t* body,
+                                  std::size_t body_len,
+                                  void* reply);
+
+std::uint32_t weasel_pipe_listen(const wchar_t* name,
+                                 std::size_t name_len,
+                                 int weasel_security,
+                                 const WeaselPipeStop* stop,
+                                 WeaselPipeHandler handler,
+                                 const void* context);
+std::uint32_t weasel_pipe_send_reply(void* reply, std::uint32_t result);
+}
+
+namespace weasel::test {
 namespace {
 constexpr std::size_t legacy_body_bytes = 64 * 1024;
 
@@ -22,8 +47,8 @@ int dispatch_request(const void* context,
                      void* reply) noexcept {
   try {
     const auto& handler =
-        *static_cast<const PipeServer::ServerHandler*>(context);
-    PipeConnection connection(reply, std::span{body, body_len});
+        *static_cast<const pipe_test_server::server_handler*>(context);
+    pipe_test_connection connection(reply, std::span{body, body_len});
     handler(PipeMessage{static_cast<WEASEL_IPC_COMMAND>(command), parameter,
                         session_id},
             connection);
@@ -35,16 +60,18 @@ int dispatch_request(const void* context,
 }
 }  // namespace
 
-PipeConnection::PipeConnection(void* reply, std::span<const std::uint8_t> body)
+pipe_test_connection::pipe_test_connection(void* reply,
+                                           std::span<const std::uint8_t> body)
     : reply_(reply), body_(body) {}
 
-PipeConnection& PipeConnection::operator<<(std::wstring_view value) {
+pipe_test_connection& pipe_test_connection::operator<<(
+    std::wstring_view value) {
   static_assert(sizeof(wchar_t) == sizeof(std::uint16_t));
   throw_on_error(weasel_pipe_append_reply(reply_, value.data(), value.size()));
   return *this;
 }
 
-wchar_t* PipeConnection::ReceiveBuffer() {
+wchar_t* pipe_test_connection::receive_buffer() {
   if (input_.empty()) {
     if (body_.size() > legacy_body_bytes)
       throw static_cast<DWORD>(ERROR_INVALID_DATA);
@@ -55,14 +82,15 @@ wchar_t* PipeConnection::ReceiveBuffer() {
   return input_.data();
 }
 
-void PipeConnection::Send(DWORD result) {
+void pipe_test_connection::send(DWORD result) {
   throw_on_error(weasel_pipe_send_reply(reply_, result));
 }
 
-PipeServer::PipeServer(std::wstring name, pipe_security security)
+pipe_test_server::pipe_test_server(std::wstring name, pipe_security security)
     : name_(std::move(name)), security_(security) {}
 
-void PipeServer::Listen(std::stop_token stop, const ServerHandler& handler) {
+void pipe_test_server::listen(std::stop_token stop,
+                              const server_handler& handler) {
   WeaselPipeStop* raw_stop = nullptr;
   throw_on_error(weasel_pipe_stop_create(&raw_stop));
   const std::unique_ptr<WeaselPipeStop, decltype(&weasel_pipe_stop_free)>
@@ -76,4 +104,4 @@ void PipeServer::Listen(std::stop_token stop, const ServerHandler& handler) {
       stopped.get(), dispatch_request, std::addressof(handler)));
 }
 
-}  // namespace weasel
+}  // namespace weasel::test

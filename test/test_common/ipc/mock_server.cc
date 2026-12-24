@@ -1,5 +1,4 @@
 #include "mock_server.h"
-#include "../../../WeaselIPCServer/WeaselServerImpl.h"
 #include <weasel_ipc_server.h>
 
 import weasel.log;
@@ -12,7 +11,7 @@ bool append_reply(const weasel_native_request& request,
 
 namespace {
 struct native_context {
-  ServerImpl& server;
+  server_impl& server;
   mock_handler& handler;
 };
 
@@ -23,8 +22,8 @@ int request(void* context,
     auto& native = *static_cast<native_context*>(context);
     if (input->command_id == WEASEL_IPC_TRAY_COMMAND) {
       BOOL handled = TRUE;
-      native.server.OnCommand(WEASEL_IPC_TRAY_COMMAND, input->parameter,
-                              input->session_id, handled);
+      native.server.on_command(WEASEL_IPC_TRAY_COMMAND, input->parameter,
+                               input->session_id, handled);
       *output = static_cast<std::uint32_t>(handled);
     } else {
       *output = native.handler.handle(*input);
@@ -36,7 +35,7 @@ int request(void* context,
 }
 
 int shutdown(void* context) noexcept {
-  static_cast<native_context*>(context)->server.Stop();
+  static_cast<native_context*>(context)->server.stop();
   return 1;
 }
 
@@ -46,7 +45,7 @@ void listener_failed(void* context, std::uint32_t error) noexcept {
         << "IPC test listener failed: " << error;
   } catch (...) {
   }
-  static_cast<native_context*>(context)->server.Stop();
+  static_cast<native_context*>(context)->server.stop();
 }
 
 constexpr weasel_server_callbacks callbacks{
@@ -56,9 +55,9 @@ constexpr weasel_server_callbacks callbacks{
 };
 }  // namespace
 
-int run_mock_server(ServerImpl& server, mock_handler& handler) {
+int run_mock_server(server_impl& server, mock_handler& handler) {
   native_context context{server, handler};
-  server.SetRequestHandler(&handler);
+  server.set_request_handler(&handler);
   return server.run_with_callbacks(callbacks, &context);
 }
 }  // namespace weasel::test

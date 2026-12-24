@@ -1,19 +1,25 @@
 #include <windows.h>
 #include <wil/resource.h>
 #include <gtest/gtest.h>
-#include <WeaselMessageLoop.h>
-#include "../../WeaselIPCServer/WeaselServerImpl.h"
+#include <WeaselIPC.h>
 #include <thread>
 #include <cstdlib>
+#include <type_traits>
+
+import weasel.ipc.server;
+
+static_assert(!std::is_copy_constructible_v<weasel::Server>);
+static_assert(!std::is_move_constructible_v<weasel::server_impl>);
 
 TEST(NativeMessageLoop, CommandsAndTrayRefresh) {
   auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
-  weasel::ServerImpl server;
+  weasel::server_impl server;
   // Exercise the actual production WndProc without the live IME's mutex or
   // pipe.
-  const HWND hwnd = server.CreateMessageWindow(L"WeaselNativeMessageLoopTest");
+  const HWND hwnd =
+      server.create_message_window(L"WeaselNativeMessageLoopTest");
   ASSERT_NE(hwnd, nullptr);
-  EXPECT_EQ(server.GetHWnd(), hwnd);
+  EXPECT_EQ(server.window(), hwnd);
   EXPECT_TRUE((::GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_DISABLED) != 0);
   EXPECT_TRUE((::GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TRANSPARENT) !=
               0);
@@ -24,8 +30,8 @@ TEST(NativeMessageLoop, CommandsAndTrayRefresh) {
     dispatched = true;
     return true;
   };
-  server.AddMenuHandler(1234, command);
-  server.SetTrayRefreshCallback([&] {
+  server.add_menu_handler(1234, command);
+  server.set_tray_refresh_callback([&] {
     if (++refreshed == 2)
       ::PostMessageW(hwnd, WM_CLOSE, 0, 0);
   });
@@ -39,9 +45,9 @@ TEST(NativeMessageLoop, CommandsAndTrayRefresh) {
       std::abort();
   });
   auto signal = wil::scope_exit([&] { ::SetEvent(done.get()); });
-  EXPECT_EQ(0, weasel::RunMessageLoop());
+  EXPECT_EQ(0, weasel::run_message_loop());
   EXPECT_TRUE(dispatched);
   EXPECT_EQ(refreshed, 2);
   EXPECT_TRUE(::DestroyWindow(hwnd));
-  EXPECT_TRUE(server.GetHWnd() == nullptr);
+  EXPECT_TRUE(server.window() == nullptr);
 }

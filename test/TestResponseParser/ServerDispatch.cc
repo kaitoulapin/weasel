@@ -2,7 +2,7 @@
 #include <wil/resource.h>
 #include <gtest/gtest.h>
 #include <PipeChannel.h>
-#include "../../WeaselIPCServer/WeaselServerImpl.h"
+#include <weasel_server_startup.h>
 #include "../test_common/ipc/mock_server.h"
 #include <atomic>
 #include <chrono>
@@ -106,17 +106,17 @@ TEST(ServerDispatch, NativeClientAllCommandsAndShutdown) {
   const auto pipe = L"\\\\.\\pipe\\WeaselServerDispatchTest-" +
                     std::to_wstring(::GetCurrentProcessId());
   RecordingHandler handler;
-  weasel::ServerImpl server(pipe);
-  server.SetRequestHandler(&handler);
+  weasel::server_impl server(pipe);
+  server.set_request_handler(&handler);
   const HWND hwnd =
-      server.CreateMessageWindow(L"WeaselServerDispatchTestWindow");
+      server.create_message_window(L"WeaselServerDispatchTestWindow");
   ASSERT_NE(hwnd, nullptr);
 
   weasel::CommandHandler tray = [&] {
     handler.calls.push_back("tray");
     return true;
   };
-  server.AddMenuHandler(4242, tray);
+  server.add_menu_handler(4242, tray);
 
   wil::unique_handle finished(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
   ASSERT_TRUE(finished);
@@ -225,9 +225,9 @@ TEST(ServerDispatch, WindowThreadPumpsSentMessagesWhileStopping) {
   const auto pipe = L"\\\\.\\pipe\\WeaselServerStopTest-" +
                     std::to_wstring(::GetCurrentProcessId());
   StopCallbackHandler handler;
-  weasel::ServerImpl server(pipe);
-  server.SetRequestHandler(&handler);
-  const HWND hwnd = server.CreateMessageWindow(L"WeaselServerStopTestWindow");
+  weasel::server_impl server(pipe);
+  server.set_request_handler(&handler);
+  const HWND hwnd = server.create_message_window(L"WeaselServerStopTestWindow");
   ASSERT_NE(hwnd, nullptr);
   wil::unique_handle entered(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
   wil::unique_handle release(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
@@ -242,13 +242,13 @@ TEST(ServerDispatch, WindowThreadPumpsSentMessagesWhileStopping) {
     menu_called.store(true);
     return true;
   };
-  server.AddMenuHandler(4243, menu);
+  server.add_menu_handler(4243, menu);
   std::atomic_bool posted_called{false};
   weasel::CommandHandler posted = [&] {
     posted_called.store(true);
     return true;
   };
-  server.AddMenuHandler(4244, posted);
+  server.add_menu_handler(4244, posted);
   std::jthread watchdog([&] {
     if (::WaitForSingleObject(finished.get(), 10000) != WAIT_OBJECT_0)
       std::abort();
@@ -342,9 +342,9 @@ TEST(ServerDispatch, ListenerFailureStopsNativeLoop) {
   // Invalid UTF-16 pipe name is deliberately rejected by the Rust listener.
   const std::wstring invalid{L'a', wchar_t{}, L'b'};
   weasel::test::mock_handler handler;
-  weasel::ServerImpl server(invalid);
+  weasel::server_impl server(invalid);
   const HWND hwnd =
-      server.CreateMessageWindow(L"WeaselServerListenerFailureTestWindow");
+      server.create_message_window(L"WeaselServerListenerFailureTestWindow");
   ASSERT_NE(hwnd, nullptr);
   wil::unique_handle finished(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
   ASSERT_TRUE(finished);
@@ -362,9 +362,9 @@ TEST(ServerDispatch, CloseBeforeAcceptAndRunAgain) {
   const auto pipe = L"\\\\.\\pipe\\WeaselServerEarlyCloseTest-" +
                     std::to_wstring(::GetCurrentProcessId());
   weasel::test::mock_handler handler;
-  weasel::ServerImpl server(pipe);
+  weasel::server_impl server(pipe);
   const HWND hwnd =
-      server.CreateMessageWindow(L"WeaselServerEarlyCloseTestWindow");
+      server.create_message_window(L"WeaselServerEarlyCloseTestWindow");
   ASSERT_NE(hwnd, nullptr);
   wil::unique_handle finished(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
   ASSERT_TRUE(finished);
@@ -412,10 +412,10 @@ TEST(ServerDispatch, NativeAsciiCommandDefersWhileDispatchGateIsBusy) {
   handler.applied = applied.get();
   const auto pipe = L"\\\\.\\pipe\\WeaselNativeAsciiGateTest-" +
                     std::to_wstring(::GetCurrentProcessId());
-  weasel::ServerImpl server(pipe);
-  server.SetRequestHandler(&handler);
+  weasel::server_impl server(pipe);
+  server.set_request_handler(&handler);
   const HWND hwnd =
-      server.CreateMessageWindow(L"WeaselNativeAsciiGateTestWindow");
+      server.create_message_window(L"WeaselNativeAsciiGateTestWindow");
   ASSERT_NE(hwnd, nullptr);
   std::jthread watchdog([&] {
     if (::WaitForSingleObject(finished.get(), 10000) != WAIT_OBJECT_0)

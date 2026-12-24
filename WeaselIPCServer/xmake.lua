@@ -4,5 +4,6 @@ target("WeaselIPCServer")
   set_kind("static")
   add_rules("weasel.cxx", {bridge = "server"})
   set_policy("build.optimization.lto", is_mode("release"))
-  add_files("./*.cpp", "./*.cc")
+  add_files("./*.ccm", {public = true})
+  add_files("./*.cc")
 
