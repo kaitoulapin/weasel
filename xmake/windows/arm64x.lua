@@ -5,7 +5,7 @@ target("WeaselARM64X")
   add_deps("WeaselTSF")
   on_build(function(target)
     local root = os.projectdir()
-    local src = path.join(root, "arm64x_wrapper")
+    local src = path.join(root, "WeaselTSF", "arm64x_wrapper")
     local dir = path.absolute(path.join(target:objectdir(), "wrapper"))
     os.mkdir(dir)
     -- A phony target does not resolve compiler/linker programs itself. Reuse
