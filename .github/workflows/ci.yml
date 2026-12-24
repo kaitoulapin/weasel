@@ -239,3 +239,74 @@ jobs:
               gh release create latest nightly/* --target "$GITHUB_SHA" --prerelease --title "Nightly Build"
             fi
           fi
+
+  rabbit-release:
+    name: Publish Rabbit IME release
+    needs: [lint, build, build-x86, build-arm64]
+    if: >-
+      github.event_name == 'push' && !github.event.deleted &&
+      github.repository == 'kaitoulapin/weasel' && github.ref_type == 'tag' &&
+      contains(github.ref_name, '-rabbit.')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: rabbit-release-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify Rabbit release tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^([0-9]+\.[0-9]+\.[0-9]+)-rabbit\.[1-9][0-9]*$ ]]
+          [[ "${BASH_REMATCH[1]}" == "$(tr -d '\r\n' < VERSION)" ]]
+          git fetch --no-tags origin refs/heads/rabbit-ime:refs/remotes/origin/rabbit-ime
+          git merge-base --is-ancestor HEAD refs/remotes/origin/rabbit-ime
+      - uses: actions/download-artifact@v8
+        with:
+          name: weasel-x64-${{ needs.lint.outputs.artifact_version }}
+          path: artifacts/x64
+      - uses: actions/download-artifact@v8
+        with:
+          name: weasel-x86-${{ needs.lint.outputs.artifact_version }}
+          path: artifacts/x86
+      - uses: actions/download-artifact@v8
+        with:
+          name: weasel-arm64-${{ needs.lint.outputs.artifact_version }}
+          path: artifacts/arm64
+      - name: Package and publish Rabbit release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          ARTIFACT_VERSION: ${{ needs.lint.outputs.artifact_version }}
+          LIBRIME_REVISION: ${{ needs.lint.outputs.librime_revision }}
+        run: |
+          shopt -s nullglob
+          assets=()
+          for pattern in 'weasel-*-installer.exe' 'weasel-*-symbols.7z' 'weasel-*-portable-x64.7z'; do
+            matches=(artifacts/x64/$pattern)
+            [[ ${#matches[@]} -eq 1 ]]
+            assets+=("${matches[0]}")
+          done
+          # The other architectures currently provide raw build outputs, not installers.
+          for arch in x86 arm64; do
+            archive="weasel-$arch-$ARTIFACT_VERSION-build.zip"
+            (cd "artifacts/$arch" && zip -q -r "../../$archive" .)
+            test -s "$archive"
+            assets+=("$archive")
+          done
+
+          notes_start=()
+          if previous=$(git describe --tags --abbrev=0 --match '*-rabbit.*' --exclude "$TAG" HEAD); then
+            notes_start=(--notes-start-tag "$previous")
+          elif previous=$(git describe --tags --abbrev=0 --match '[0-9]*.[0-9]*.[0-9]*' --exclude '*[^0-9.]*' HEAD); then
+            notes_start=(--notes-start-tag "$previous")
+          fi
+          notes=$(printf 'Rabbit librime revision: `%s`\n\nThe x86 and ARM64 build ZIPs contain raw binaries, not standalone installers.' "$LIBRIME_REVISION")
+          gh release create "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes "${notes_start[@]}" --notes "$notes" \
+            --title "Rabbit IME ${TAG%-rabbit.*} · Release ${TAG##*-rabbit.}"
