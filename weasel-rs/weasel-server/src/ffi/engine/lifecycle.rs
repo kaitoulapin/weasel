@@ -134,6 +134,10 @@ impl NativeHost {
                     ok
                 },
             );
+            #[cfg(feature = "desktop-host")]
+            if let Some(error) = &result.frontend_error {
+                weasel_platform::desktop::log(&format!("frontend deployment: {error}"));
+            }
             if render_failed {
                 return Err(io::Error::other("native base style rendering failed"));
             }

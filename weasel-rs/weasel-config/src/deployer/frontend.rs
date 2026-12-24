@@ -1,11 +1,5 @@
 //! Deploy independent frontend configurations through librime's own compiler.
-use std::{
-    collections::HashSet,
-    fs, io,
-    io::Write,
-    path::Path,
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::{collections::HashSet, fs, io, io::Write, path::Path};
 
 use rime_api::Deployer;
 
@@ -13,49 +7,6 @@ use super::profile::Profile;
 use crate::config::{Error, Result};
 
 const GENERATOR: &str = "Weasel::Config";
-const BASE: &str = "build/.rabbit/weasel-base.custom.yaml";
-
-/// Keep the source resource separate from any automatically applied user patch.
-/// Its .custom suffix deliberately disables librime's automatic patch plugin.
-fn prepare_base(profile: &Profile) -> Result<()> {
-    let settings = profile.settings()?;
-    let user = Path::new(settings.user_data_dir);
-    let shared = Path::new(settings.shared_data_dir);
-    let bytes = match fs::read(user.join("weasel.yaml")) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            fs::read(shared.join("weasel.yaml"))?
-        }
-        Err(error) => return Err(error.into()),
-    };
-    let target = user.join(BASE);
-    match fs::read(&target) {
-        Ok(previous) if previous == bytes => return Ok(()),
-        Ok(_) => {
-            // Rime stores dependency timestamps in whole seconds.
-            let previous = fs::metadata(&target)?
-                .modified()?
-                .duration_since(UNIX_EPOCH)?;
-            let now = SystemTime::now().duration_since(UNIX_EPOCH)?;
-            if previous.as_secs() == now.as_secs() {
-                std::thread::sleep(
-                    Duration::from_secs(1) - Duration::from_nanos(u64::from(now.subsec_nanos()))
-                        + Duration::from_millis(20),
-                );
-            }
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
-    }
-    let directory = target.parent().expect("base resource has a parent");
-    fs::create_dir_all(directory)?;
-    let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
-    temporary.write_all(&bytes)?;
-    temporary.as_file().sync_all()?;
-    temporary.persist(&target).map_err(|error| error.error)?;
-    Ok(())
-}
-
 pub(crate) fn deploy(runtime: &mut Deployer, profile: &Profile) -> Result<bool> {
     // Run the standard task first so legacy, obsolete user copies are handled
     // exactly as upstream would handle them before we snapshot the raw source.
@@ -67,8 +18,12 @@ pub(crate) fn deploy(runtime: &mut Deployer, profile: &Profile) -> Result<bool> 
     {
         return Ok(false);
     }
-    prepare_base(profile)?;
-    if !runtime.deploy_config_file("rabbit.yaml", "config_version")? {
+    let paths = profile.settings()?;
+    if !crate::frontend_deploy::compile_rabbit(
+        Path::new(paths.shared_data_dir),
+        Path::new(paths.user_data_dir),
+        |file, key| runtime.deploy_config_file(file, key),
+    )? {
         return Ok(false);
     }
     let generated = Path::new(profile.settings()?.user_data_dir).join("build/rabbit.yaml");

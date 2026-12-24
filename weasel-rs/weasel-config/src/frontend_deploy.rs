@@ -1,0 +1,64 @@
+//! Shared frontend overlay compilation for manual and automatic deployment.
+use std::{
+    fs, io,
+    io::Write,
+    path::Path,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+const BASE: &str = "build/.rabbit/weasel-base.custom.yaml";
+
+/// Keep the source resource separate from any automatically applied user patch.
+/// Its .custom suffix deliberately disables librime's automatic patch plugin.
+fn prepare_base(shared: &Path, user: &Path) -> io::Result<()> {
+    let bytes = match fs::read(user.join("weasel.yaml")) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            fs::read(shared.join("weasel.yaml"))?
+        }
+        Err(error) => return Err(error),
+    };
+    let target = user.join(BASE);
+    match fs::read(&target) {
+        Ok(previous) if previous == bytes => return Ok(()),
+        Ok(_) => {
+            // Rime stores dependency timestamps in whole seconds.
+            let previous = fs::metadata(&target)?
+                .modified()?
+                .duration_since(UNIX_EPOCH)
+                .map_err(io::Error::other)?;
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_err(io::Error::other)?;
+            if previous.as_secs() == now.as_secs() {
+                std::thread::sleep(
+                    Duration::from_secs(1) - Duration::from_nanos(u64::from(now.subsec_nanos()))
+                        + Duration::from_millis(20),
+                );
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    let directory = target.parent().expect("base resource has a parent");
+    fs::create_dir_all(directory)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
+    temporary.write_all(&bytes)?;
+    temporary.as_file().sync_all()?;
+    temporary.persist(&target).map_err(|error| error.error)?;
+    Ok(())
+}
+
+/// Compile Rabbit using the same raw Weasel baseline and native Rime compiler
+/// in both deployment paths. The caller must deploy weasel.yaml first.
+/// Returns false when the native task reports failure or no output was created.
+pub fn compile_rabbit(
+    shared: &Path,
+    user: &Path,
+    deploy: impl FnOnce(&str, &str) -> rime_api::errors::Result<bool>,
+) -> io::Result<bool> {
+    prepare_base(shared, user)?;
+    Ok(
+        deploy("rabbit.yaml", "config_version").map_err(io::Error::other)?
+            && user.join("build/rabbit.yaml").is_file(),
+    )
+}

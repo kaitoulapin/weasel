@@ -4386,9 +4386,9 @@ dependencies = [
 
 [[package]]
 name = "rime-api-xbuild"
-version = "0.16.2"
+version = "0.16.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "95f0ea2c261990944374caeef27a8ee5fb6809b35f443696e5d009aed34302f9"
+checksum = "3bd4dba3556ae51d862cd5210f782b194ce1c46ecf5675a777c68962352ca215"
 dependencies = [
  "librime-sys-xbuild",
  "thiserror",
@@ -5784,6 +5784,7 @@ dependencies = [
  "cxx",
  "rime-api-xbuild",
  "tempfile",
+ "weasel-config",
  "weasel-core",
 ]
 

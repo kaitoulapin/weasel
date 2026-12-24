@@ -1,5 +1,8 @@
 #![cfg_attr(not(test), forbid(unsafe_code))]
 
+#[cfg(feature = "frontend-deploy")]
+pub mod frontend_deploy;
+
 #[cfg(all(windows, feature = "config-api"))]
 mod deployer;
 

@@ -1,4 +1,7 @@
-use std::ffi::{CStr, CString};
+use std::{
+    ffi::{CStr, CString},
+    io,
+};
 
 use crate::key::KeyEvent;
 use crate::service::ServiceState;
@@ -43,6 +46,45 @@ impl SessionEngine {
     pub(crate) fn start(&mut self) -> Result<MaintenanceOutcome> {
         self.runtime.start();
         self.runtime.maintenance_and_wait(false)
+    }
+
+    pub(crate) fn deploy_frontend(&mut self) -> io::Result<()> {
+        let Some((shared, user)) = self.runtime.configured_data_dirs() else {
+            return Ok(());
+        };
+        // Older installations without Rabbit retain the original Weasel fallback.
+        if !shared.join("rabbit.yaml").try_exists()? && !user.join("rabbit.yaml").try_exists()? {
+            return Ok(());
+        }
+        let (shared, user) = (shared.to_owned(), user.to_owned());
+        if !self
+            .runtime
+            .deploy_config_file("weasel.yaml", "config_version")
+            .map_err(io::Error::other)?
+            || !weasel_config::frontend_deploy::compile_rabbit(&shared, &user, |file, key| {
+                self.runtime.deploy_config_file(file, key)
+            })?
+        {
+            return Err(io::Error::other("Rabbit frontend deployment failed"));
+        }
+        let runtime = self.runtime.runtime_ref().map_err(io::Error::other)?;
+        let config = runtime
+            .open_config_cstr(c"rabbit")
+            .map_err(io::Error::other)?
+            .ok_or_else(|| io::Error::other("Rabbit frontend configuration missing"))?;
+        if config
+            .string("rabbit_config_version")
+            .map_err(io::Error::other)?
+            .as_deref()
+            != Some("1")
+            || config
+                .string("config_version")
+                .map_err(io::Error::other)?
+                .is_none()
+        {
+            return Err(io::Error::other("Rabbit frontend deployment did not apply"));
+        }
+        Ok(())
     }
 
     pub(crate) fn stop(&mut self) {

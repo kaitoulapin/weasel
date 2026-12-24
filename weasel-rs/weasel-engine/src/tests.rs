@@ -1,4 +1,6 @@
-use std::fs;
+use std::{fs, sync::Mutex};
+
+static REAL_RUNTIME: Mutex<()> = Mutex::new(());
 
 use crate::{
     EngineState, KeyEvent, ServiceState, SessionCommand as Command, StartupOptions,
@@ -88,7 +90,9 @@ fn press(state: &mut EngineState, id: u32, code: u16) {
 
 #[test]
 fn real_runtime_sessions_policy_style_response_and_teardown() {
-    // Only one real runtime in this test executable, with a disposable profile.
+    let _exclusive = REAL_RUNTIME
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
     let (root, traits) = fixture();
     let mut state = EngineState::prepare(traits, 42).unwrap();
     let mut layers = Vec::new();
@@ -417,5 +421,194 @@ fn real_runtime_sessions_policy_style_response_and_teardown() {
     assert_eq!(
         stop_service(&mut state.engine, &mut state.registry),
         ServiceState::Stopped
+    );
+}
+
+#[test]
+fn automatic_deployment_restores_rabbit_and_preserves_patch_order() {
+    let _exclusive = REAL_RUNTIME
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let (root, traits) = fixture();
+    let shared = root.path().join("shared");
+    let user = root.path().join("user");
+    fs::write(
+        shared.join("rabbit.yaml"),
+        r#"
+__include: build/.rabbit/weasel-base.custom:/
+rabbit_config_version: '1'
+__patch:
+  - weasel.custom:/patch?
+  - rabbit.custom:/patch?
+style:
+  font_point: 13
+  label_font_point: 11
+"#,
+    )
+    .unwrap();
+    let mut state = EngineState::prepare(traits, 42).unwrap();
+    let mut layers = Vec::new();
+    initialize(&mut state, false, false, true, &mut layers);
+    assert!(user.join("build/default.yaml").is_file());
+    assert!(user.join("build/rabbit.yaml").is_file());
+    let read_font = |state: &EngineState| {
+        let runtime = state.engine.runtime().unwrap();
+        let config = crate::presentation::theme::open_frontend(runtime)
+            .unwrap()
+            .unwrap();
+        config.integer("style/font_point").unwrap()
+    };
+    assert_eq!(read_font(&state), Some(13));
+    stop_service(&mut state.engine, &mut state.registry);
+    fs::write(
+        user.join("weasel.custom.yaml"),
+        "patch:\n  style/font_point: 19\n  style/label_font_point: 12\n",
+    )
+    .unwrap();
+    fs::write(
+        user.join("rabbit.custom.yaml"),
+        "patch:\n  style/font_point: 23\n",
+    )
+    .unwrap();
+    fs::remove_file(user.join("build/rabbit.yaml")).unwrap();
+    fs::remove_file(user.join("build/.rabbit/weasel-base.custom.yaml")).unwrap();
+    initialize(&mut state, false, false, true, &mut layers);
+    assert!(user.join("build/rabbit.yaml").is_file());
+    assert_eq!(read_font(&state), Some(23));
+    {
+        let runtime = state.engine.runtime().unwrap();
+        let config = crate::presentation::theme::open_frontend(runtime)
+            .unwrap()
+            .unwrap();
+        assert_eq!(config.integer("style/label_font_point").unwrap(), Some(12));
+    }
+    // The native workspace is now current. Missing frontend outputs must
+    // also recover when the incremental maintenance check has nothing to do.
+    assert_eq!(
+        initialize(&mut state, false, false, true, &mut layers),
+        ServiceState::Ready
+    );
+    stop_service(&mut state.engine, &mut state.registry);
+    fs::remove_file(user.join("build/rabbit.yaml")).unwrap();
+    assert_eq!(
+        initialize(&mut state, false, false, true, &mut layers),
+        ServiceState::Ready
+    );
+    assert!(user.join("build/rabbit.yaml").is_file());
+    assert_eq!(read_font(&state), Some(23));
+}
+
+#[test]
+fn frontend_compile_failure_does_not_disable_input() {
+    let _exclusive = REAL_RUNTIME
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let (root, traits) = fixture();
+    fs::write(
+        root.path().join("shared/rabbit.yaml"),
+        "rabbit_config_version: '1'\n",
+    )
+    .unwrap();
+    let build = root.path().join("user/build");
+    fs::create_dir(&build).unwrap();
+    // Force a filesystem error when creating the private baseline directory.
+    fs::write(build.join(".rabbit"), "not a directory").unwrap();
+    let mut state = EngineState::prepare(traits, 42).unwrap();
+    let result = initialize_service(
+        &mut state.engine,
+        &mut state.registry,
+        &mut state.policy,
+        &mut state.presentation,
+        StartupOptions {
+            deployer_running: false,
+            resume_only: false,
+            render: true,
+            dark: false,
+        },
+        |_, _, _| true,
+    );
+    assert!(matches!(
+        result.state,
+        ServiceState::Ready | ServiceState::MaintenanceFinished
+    ));
+    assert!(result.frontend_error.is_some());
+    assert!(result.style_loaded);
+    let session = state.engine.create();
+    assert_ne!(session, 0);
+    assert!(state.engine.select_schema(session, c"fixture"));
+    assert!(state.engine.process_key(
+        session,
+        KeyEvent {
+            code: u16::from(b'a'),
+            modifiers: 0
+        }
+    ));
+}
+
+#[test]
+#[ignore = "requires the staged distribution in WEASEL_BUNDLED_DATA_DIR"]
+fn staged_bundle_cold_start_automatically_compiles_rabbit() {
+    let _exclusive = REAL_RUNTIME
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let (_root, mut traits) = fixture();
+    let shared = std::path::PathBuf::from(std::env::var_os("WEASEL_BUNDLED_DATA_DIR").unwrap());
+    traits
+        .set_shared_data_dir(shared.to_str().unwrap())
+        .unwrap();
+    traits
+        .set_prebuilt_data_dir(shared.to_str().unwrap())
+        .unwrap();
+    let start = std::time::Instant::now();
+    let mut state = EngineState::prepare(traits, 42).unwrap();
+    let result = initialize_service(
+        &mut state.engine,
+        &mut state.registry,
+        &mut state.policy,
+        &mut state.presentation,
+        StartupOptions {
+            deployer_running: false,
+            resume_only: false,
+            render: true,
+            dark: false,
+        },
+        |_, _, _| true,
+    );
+    assert!(
+        result.frontend_error.is_none(),
+        "{:?}",
+        result.frontend_error
+    );
+    assert!(result.style_loaded);
+    eprintln!("Automatic cold bundle deployment: {:?}", start.elapsed());
+    let runtime = state.engine.runtime().unwrap();
+    let rabbit = runtime.open_config("rabbit").unwrap().unwrap();
+    assert_eq!(
+        rabbit.string("style/color_scheme").unwrap().as_deref(),
+        Some("win11_light")
+    );
+    assert_eq!(
+        rabbit.boolean("style/layout/reserve_mark_space").unwrap(),
+        Some(true)
+    );
+    let session = runtime.create_session_id().unwrap();
+    runtime.select_schema_cstr(session, c"rime_ice").unwrap();
+    for code in b"nihao" {
+        assert!(state.engine.process_key(
+            session,
+            KeyEvent {
+                code: u16::from(*code),
+                modifiers: 0
+            }
+        ));
+    }
+    assert_eq!(
+        state
+            .engine
+            .context(session)
+            .unwrap()
+            .menu_info()
+            .num_candidates,
+        6
     );
 }

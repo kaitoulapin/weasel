@@ -1,7 +1,7 @@
 //! Weasel's service lifecycle over the restartable safe librime runtime.
 //! Native Windows code probes the deployer mutex and renders style layers;
 //! this module owns startup decisions and ordered session cleanup.
-use std::ffi::CStr;
+use std::{ffi::CStr, io};
 
 use rime_api::{Config, MaintenanceOutcome};
 
@@ -41,6 +41,7 @@ pub struct StartupResult {
     pub state: ServiceState,
     pub attempted: bool,
     pub style_loaded: bool,
+    pub frontend_error: Option<io::Error>,
 }
 
 /// Keep service policy separate from the lifetime of the raw runtime. After
@@ -59,6 +60,7 @@ pub fn initialize(
             state: engine.service_state,
             attempted: false,
             style_loaded: false,
+            frontend_error: None,
         };
     }
     engine.service_state = if options.deployer_running {
@@ -74,10 +76,15 @@ pub fn initialize(
         state: engine.service_state,
         attempted: true,
         style_loaded: false,
+        frontend_error: None,
     };
     if !result.state.allows_config() {
         return result;
     }
+
+    // A broken appearance configuration must not disable text input. Keep
+    // the existing compiled style or Weasel fallback, and report the error.
+    result.frontend_error = engine.deploy_frontend().err();
 
     if let Some(runtime) = engine.runtime()
         && let Ok(Some(config)) = theme::open_frontend(runtime)
