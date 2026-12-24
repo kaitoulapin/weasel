@@ -22,10 +22,10 @@ task("portable")
     try {
       function()
         print("Staging portable files")
-        payload.stage(root, dest)
+        payload.stage(root, dest, sevenzip)
         local docs = path.join(dest, "docs")
         os.mkdir(docs)
-        for _, name in ipairs({"LICENSE.txt", "README.txt", "COPYING-plum-rs.txt",
+        for _, name in ipairs({"LICENSE.txt", "README.txt", "COPYING-plum-rs.txt", "COPYING-rime-ice.txt",
           "COPYING-WinSparkle.txt", "COPYING-WinSparkle-expat.txt", "COPYING-WIL.txt"}) do
           os.mv(path.join(dest, name), docs)
         end

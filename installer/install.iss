@@ -237,6 +237,7 @@ Source: "WinSparkle.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "LICENSE.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "README.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "COPYING-plum-rs.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "COPYING-rime-ice.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "COPYING-WinSparkle.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "COPYING-WinSparkle-expat.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "COPYING-WIL.txt"; DestDir: "{app}\docs"; Flags: ignoreversion

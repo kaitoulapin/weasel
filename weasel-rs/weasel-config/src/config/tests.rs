@@ -752,3 +752,116 @@ fn bundled_rabbit_theme_is_default_without_overriding_user_preferences() {
         rabbit
     );
 }
+
+#[test]
+#[ignore = "requires the real staged distribution in WEASEL_BUNDLED_DATA_DIR"]
+fn staged_rime_ice_deploys_and_types() {
+    let _runtime = RUNTIME_TEST.lock().unwrap();
+    let shared = PathBuf::from(std::env::var_os("WEASEL_BUNDLED_DATA_DIR").unwrap());
+    let root = tempfile::tempdir().unwrap();
+    let user = root.path().join("user");
+    let log = root.path().join("log");
+    let profile = Profile::new(&shared, &user, &log, "Weasel bundle test").unwrap();
+    let start = std::time::Instant::now();
+    let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
+    assert!(runtime.deploy_workspace().unwrap());
+    assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+    eprintln!("Cold bundle deployment: {:?}", start.elapsed());
+    {
+        let frontend = runtime.user_settings("rabbit", "test").unwrap();
+        for (key, expected) in [
+            ("style/color_scheme", "win11_light"),
+            ("style/color_scheme_dark", "win11_dark"),
+            ("style/layout/reserve_mark_space", "true"),
+            ("app_options/firefox.exe/inline_preedit", "true"),
+        ] {
+            assert_eq!(
+                frontend.string(key).unwrap().as_deref(),
+                Some(expected),
+                "{key}"
+            );
+        }
+    }
+    {
+        let config = runtime.user_settings("default", "test").unwrap();
+        assert_eq!(
+            config.string("menu/page_size").unwrap().as_deref(),
+            Some("6")
+        );
+        assert_eq!(
+            config.string("schema_list/@0/schema").unwrap().as_deref(),
+            Some("rime_ice")
+        );
+    }
+    drop(runtime);
+    let mut traits = rime_api::Traits::new();
+    traits
+        .set_shared_data_dir(shared.to_str().unwrap())
+        .unwrap();
+    traits
+        .set_prebuilt_data_dir(shared.to_str().unwrap())
+        .unwrap();
+    traits.set_user_data_dir(user.to_str().unwrap()).unwrap();
+    traits.set_log_dir(log.to_str().unwrap()).unwrap();
+    traits.set_app_name("rime.weasel.bundle-test").unwrap();
+    let engine = rime_api::Engine::new(traits).unwrap();
+    let session = engine.create_session().unwrap();
+    session.select_schema("rime_ice").unwrap();
+    session.set_option("emoji", true).unwrap();
+    session.simulate_key_sequence("nihao").unwrap();
+    let context = session
+        .context()
+        .expect("input should create a candidate menu");
+    assert_eq!(context.menu_info().num_candidates, 6);
+    assert!(
+        context
+            .menu()
+            .candidates
+            .iter()
+            .any(|candidate| candidate.text == "你好")
+    );
+    assert!(
+        context
+            .menu()
+            .candidates
+            .iter()
+            .any(|candidate| candidate.text.contains("👋"))
+    );
+
+    // The bundle must use the standalone module in both full and double pinyin.
+    for schema in ["rime_ice", "double_pinyin_flypy"] {
+        let quotes = engine.create_session().unwrap();
+        quotes.select_schema(schema).unwrap();
+        for option in ["ascii_mode", "ascii_punct", "full_shape"] {
+            quotes.set_option(option, false).unwrap();
+        }
+        let press = |key_code| {
+            quotes.process_key(rime_api::KeyEvent {
+                key_code,
+                modifiers: 0,
+            })
+        };
+        let quote = |key, expected: &str| {
+            assert_eq!(press(key), rime_api::KeyStatus::Accept);
+            assert_eq!(quotes.take_commit().unwrap().text(), expected, "{schema}");
+        };
+        let open = i32::from(b'{');
+        let close = i32::from(b'}');
+        for (key, expected) in [(open, "「"), (open, "『"), (close, "』"), (close, "」")] {
+            quote(key, expected);
+        }
+        quote(open, "「");
+        // Backspace is handed back to the host, but undoes the tracked mark.
+        assert_eq!(press(0xff08), rime_api::KeyStatus::Pass);
+        quote(open, "「");
+        quote(open, "『");
+        // Moving the host caret invalidates the quote stack.
+        assert_eq!(press(0xff51), rime_api::KeyStatus::Pass);
+        quote(close, "」");
+        quotes.set_option("ascii_mode", true).unwrap();
+        let _ = press(open);
+        if let Some(commit) = quotes.take_commit() {
+            assert!(!commit.text().contains(['「', '『']));
+        }
+    }
+}

@@ -142,6 +142,14 @@ This builds Release for x64 (including Config UI) and the x86 TSF/Setup targets,
 schemes and OpenCC data, and writes the installer and PDB archive under
 `output/archives/`. It does not stop or modify the installed input method.
 Packaging configures with tests disabled, so test-only dependencies are not downloaded.
+Both distribution formats bundle [Rime Ice 2026.06.30](https://github.com/iDvel/rime-ice/releases/tag/2026.06.30)
+from its SHA-256-verified `full.zip`. They keep the complete schema set and
+Weasel configuration, omit the Squirrel configuration, set `menu/page_size`
+to 6 and provide the Rabbit frontend overlay plus the original GPL license.
+The standalone Rabbit smart-corner-quotes Lua processor is also staged before
+the punctuator in the Chinese schemes, with no Wanxiang dependency.
+The former bundled schemas can still be installed separately with plum-rs.
+User customization files and dictionaries are never deleted by the packager.
 Inno Setup handles packaging, installation and uninstallation. It selects the input region and calls the configuration CLI for TSF registration and deployment; the native x86 registration helper remains behind the CLI. Existing installations are upgraded in place to preserve their data and input profiles. This branch currently packages native x64
 Windows 10 1903 (Build 18362) or later. This is the installer version gate;
 Windows 10 runtime compatibility awaits real-machine validation. Other

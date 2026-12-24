@@ -108,7 +108,7 @@ function Test-SameInstalledPath([string]$Actual, [string]$Expected) {
 
 function Assert-InstalledDocs([string]$Directory) {
   $docs = Join-Path $Directory 'docs'
-  foreach ($name in @('LICENSE.txt', 'README.txt', 'COPYING-plum-rs.txt',
+  foreach ($name in @('LICENSE.txt', 'README.txt', 'COPYING-plum-rs.txt', 'COPYING-rime-ice.txt',
                       'COPYING-WinSparkle.txt', 'COPYING-WinSparkle-expat.txt',
                       'COPYING-FluentSystemIcons.txt')) {
     if (!(Test-Path -LiteralPath (Join-Path $docs $name) -PathType Leaf) -or
@@ -139,6 +139,14 @@ function Assert-InstalledDocs([string]$Directory) {
 }
 
 function Assert-InstalledCli([string]$Directory) {
+  foreach ($file in @('data\rime_ice.schema.yaml', 'data\rime_ice.dict.yaml', 'data\lua\lunar.db', 'data\lua\rabbit\smart_corner_quotes.lua', 'data\weasel.yaml', 'data\rabbit.yaml')) {
+    if (!(Test-Path -LiteralPath (Join-Path $Directory $file) -PathType Leaf)) {
+      throw ('Missing bundled Rime Ice or Rabbit resource: ' + $file)
+    }
+  }
+  if ((Get-Content -LiteralPath (Join-Path $Directory 'data\default.yaml') -Raw) -notmatch '(?m)^  page_size: 6(?:\s|$)') {
+    throw 'The bundled candidate count is not six.'
+  }
   $cli = Join-Path $Directory 'weasel-config.exe'
   if (!(Test-Path -LiteralPath $cli -PathType Leaf)) {
     throw 'The independent configuration CLI was not installed.'

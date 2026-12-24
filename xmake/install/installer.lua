@@ -35,7 +35,7 @@ task("installer")
         local function copy(relative)
           payload.copy(output, dest, relative)
         end
-        payload.stage(root, dest)
+        payload.stage(root, dest, sevenzip)
         local installer_source = path.join(root, "installer")
         payload.copy(installer_source, dest, "install.iss")
         payload.copy(installer_source, dest, "install-path.iss")

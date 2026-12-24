@@ -25,12 +25,12 @@ function copy(source, dest, relative)
   os.cp(src, dst)
 end
 
-function stage(root, dest)
+function stage(root, dest, sevenzip)
   import("install_data", {rootdir = path.join(root, "xmake", "install")})
   import("plum_release", {rootdir = path.join(root, "xmake", "packages")})
   local output = path.join(root, "output")
   for _, file in ipairs({"COPYING-WinSparkle.txt", "COPYING-WinSparkle-expat.txt",
-    "COPYING-WIL.txt", "data/weasel.yaml", "data/rabbit.yaml", "weasel.dll", "weaselx64.dll",
+    "COPYING-WIL.txt", "data/rabbit.yaml", "weasel.dll", "weaselx64.dll",
     "WeaselServer.exe", "weasel-config.exe", "weasel-config-ui.exe",
     "rime.dll", "WinSparkle.dll"}) do
     copy(output, dest, file)
@@ -38,7 +38,7 @@ function stage(root, dest)
   os.cp(path.join(output, "data", "opencc"), path.join(dest, "data"))
   assert(os.isfile(path.join(dest, "data", "opencc", "s2t.json")), "missing OpenCC data")
   print("Staging bundled input schemes")
-  install_data.stage(path.join(root, "build", "installer-sources"), dest)
+  install_data.stage(path.join(root, "build", "installer-sources"), dest, sevenzip)
   print("Staging plum-rs")
   plum_release.stage_one(path.join(root, "build", "installer-sources"), dest, "x64")
   os.cp(path.join(root, "LICENSE.txt"), dest)
