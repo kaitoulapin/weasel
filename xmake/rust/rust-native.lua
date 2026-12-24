@@ -8,7 +8,7 @@ function build(target, crate, features)
   local profile = is_mode("debug") and "dev" or "release"
   local profile_dir = profile == "dev" and "debug" or profile
   local cargo_dir = path.join(target:objectdir(), "cargo")
-  local manifest = path.join(os.projectdir(), "rust", crate, "Cargo.toml")
+  local manifest = path.join(os.projectdir(), "weasel-rs", crate, "Cargo.toml")
   local envs = table.join(target:toolchain("msvc"):runenvs(), {
     CARGO_ENCODED_RUSTFLAGS = "-Ctarget-feature=+crt-static"
   })

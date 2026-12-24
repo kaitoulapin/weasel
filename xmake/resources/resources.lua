@@ -4,10 +4,10 @@ function generate()
   import("lib.detect.find_tool")
   local root = os.projectdir()
   local manifest = path.join(root, "resource", "icons.toml")
-  local metadata = path.join(root, "rust", "weasel-server", "resources.toml")
-  local package = path.join(root, "rust", "weasel-resource-build")
+  local metadata = path.join(root, "weasel-rs", "weasel-server", "resources.toml")
+  local package = path.join(root, "weasel-rs", "weasel-resource-build")
   local output = path.join(root, "build", "resources-generated")
-  local inputs = {manifest, metadata, path.join(root, "rust", "Cargo.lock"),
+  local inputs = {manifest, metadata, path.join(root, "weasel-rs", "Cargo.lock"),
                   path.join(package, "Cargo.toml")}
   table.join2(inputs, os.files(path.join(package, "src", "**.rs")))
   -- Re-emit the RC includes when icon pixels change, not only when IDs change.

@@ -176,7 +176,7 @@ Style capture_style(const UIStyle& style) {
 #define STYLE_ENUM(name) result.values.name = static_cast<int32_t>(style.name);
 #define STYLE_COLOR(name) \
   result.values.name = std::bit_cast<uint32_t>(style.name);
-#include "../rust/weasel-core/fields.inc"
+#include "../weasel-rs/weasel-core/fields.inc"
 #undef STYLE_COLOR
 #undef STYLE_ENUM
 #undef STYLE_FLAG
@@ -207,7 +207,7 @@ UIStyle render_style(const Style& style) {
           style.values.name));
 #define STYLE_COLOR(name) \
   result.name = std::bit_cast<int32_t>(style.values.name);
-#include "../rust/weasel-core/fields.inc"
+#include "../weasel-rs/weasel-core/fields.inc"
 #undef STYLE_COLOR
 #undef STYLE_ENUM
 #undef STYLE_FLAG

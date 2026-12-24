@@ -32,7 +32,7 @@ rule("weasel.config-cli")
     end
     local args = {
       testing and "test" or "build", "--locked", "--manifest-path",
-      path.join(os.projectdir(), "rust", "weasel-config", "Cargo.toml"),
+      path.join(os.projectdir(), "weasel-rs", "weasel-config", "Cargo.toml"),
       "--target", triple, "--target-dir", cargo_dir, "--profile", profile,
       "--features", "deploy-cli", "--bin", "weasel-config"
     }

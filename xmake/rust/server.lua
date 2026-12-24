@@ -62,7 +62,7 @@ target("weasel-server-test")
     local cargo = assert(find_tool("cargo"), "install Rust with rustup (Cargo is required)")
     os.execv(cargo.program, {
       "test", "--locked", "--manifest-path",
-      path.join(os.projectdir(), "rust", "weasel-server", "Cargo.toml"),
+      path.join(os.projectdir(), "weasel-rs", "weasel-server", "Cargo.toml"),
       "--target", windows_arch.rust_triple(target:arch()),
       "--target-dir", path.absolute(path.join(target:objectdir(), "server-cargo")),
       "--profile", is_mode("debug") and "dev" or "release", "--features", "native-host"
@@ -77,7 +77,7 @@ target("WeaselServer")
   add_packages("weasel-winsparkle-sdk")
   add_packages("weasel-librime-sdk", {includedirs = {}, sysincludedirs = {}, linkpath = true})
   add_rules("weasel.rime-sdk")
-  add_deps("weasel_common")
+  add_deps("weasel-common")
   set_kind("binary")
   set_policy("build.optimization.lto", is_mode("release"))
   add_ldflags("/ENTRY:wWinMainCRTStartup", {force = true})
@@ -89,7 +89,7 @@ target("WeaselServer")
   add_links("imm32", "kernel32", "comctl32")
   add_deps("weasel-server-native")
 
-  add_files("$(projectdir)/rust/weasel-server/weasel-server.manifest")
+  add_files("$(projectdir)/weasel-rs/weasel-server/weasel-server.manifest")
   if is_arch("x86") then
     add_ldflags("/LARGEADDRESSAWARE")
   end

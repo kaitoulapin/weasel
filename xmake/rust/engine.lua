@@ -10,7 +10,7 @@ target("weasel-engine-test")
     local sdk = assert(target:pkg("weasel-librime-sdk"))
     os.execv(cargo.program, {
       "test", "--locked", "--lib", "--manifest-path",
-      path.join(os.projectdir(), "rust", "weasel-engine", "Cargo.toml"),
+      path.join(os.projectdir(), "weasel-rs", "weasel-engine", "Cargo.toml"),
       "--target", windows_arch.rust_triple(target:arch()),
       "--target-dir", path.absolute(path.join(target:objectdir(), "engine-cargo")),
       "--profile", is_mode("debug") and "dev" or "release"

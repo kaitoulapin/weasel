@@ -44,9 +44,9 @@ add_packages("weasel-wil")
 
 add_links("shell32", "advapi32", "gdi32", "user32", "uuid", "ole32")
 
-includes("weasel_common", "WeaselIPC", "WeaselUI", "WeaselTSF")
+includes("weasel-common", "WeaselIPC", "WeaselUI", "WeaselTSF")
 if has_config("tests") then
-  includes("test/test_common", "test/TestTsfLifecycle")
+  includes("test/test-common", "test/TestTsfLifecycle")
 end
 if is_arch("arm64") then
   includes("xmake/windows/arm64x.lua")
@@ -55,7 +55,7 @@ end
 if is_arch("x64", "x86", "arm64") then
   includes("xmake/rust/rust-style.lua", "xmake/rust/engine.lua", "xmake/rust/config-cli.lua", "xmake/rust/ipc.lua", "xmake/rust/server.lua", "xmake/rust/clippy.lua", "xmake/rust/cxx.lua")
   if has_config("tests") then
-    includes("test/TestRustStyle", "test/TestSystemTheme", "test/TestConfigMenu", "test/test_engine", "test/test_native_setup")
+    includes("test/TestRustStyle", "test/TestSystemTheme", "test/TestConfigMenu", "test/test-engine", "test/test-native-setup")
   end
   includes("native/engine", "WeaselIPCServer", "native/server")
 end

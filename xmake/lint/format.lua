@@ -33,7 +33,7 @@ task("lint")
     print("clang-format " .. (option.get("fix") and "formatted " or "checked ") .. count .. " files")
 
     local cargo = assert(find_tool("cargo"), "install Rust with rustup (Cargo is required)")
-    os.vrunv(cargo.program, table.join({"fmt", "--manifest-path", path.join(root, "rust", "Cargo.toml"), "--all"},
+    os.vrunv(cargo.program, table.join({"fmt", "--manifest-path", path.join(root, "weasel-rs", "Cargo.toml"), "--all"},
       option.get("fix") and {} or {"--check"}))
   end)
   set_menu {

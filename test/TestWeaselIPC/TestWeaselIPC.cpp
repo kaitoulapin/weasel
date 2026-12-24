@@ -6,7 +6,7 @@
 #include <shellapi.h>
 #include <cstdio>
 #include <WeaselIPC.h>
-#include "../test_common/ipc/mock_server.h"
+#include "../test-common/ipc/mock_server.h"
 #include <wil/resource.h>
 
 import std;

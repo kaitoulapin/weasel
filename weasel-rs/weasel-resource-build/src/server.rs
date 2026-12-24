@@ -60,7 +60,7 @@ impl ServerResources {
 
     pub fn render_rc(&self) -> String {
         let mut output = String::from(concat!(
-            "// Generated from rust/weasel-server/resources.toml. Do not edit.\n",
+            "// Generated from weasel-rs/weasel-server/resources.toml. Do not edit.\n",
             "#pragma code_page(65001)\n",
             "#define WEASEL_STRINGIZE_INNER(x) #x\n",
             "#define WEASEL_STRINGIZE(x) WEASEL_STRINGIZE_INNER(x)\n",

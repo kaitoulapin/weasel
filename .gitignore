@@ -50,8 +50,8 @@ Makefile
 install_manifest.txt
 
 # Cargo workspace build output
-rust/**/debug
-rust/**/target
+weasel-rs/**/debug
+weasel-rs/**/target
 
 # Test output, tool caches, and compiler crash reports
 Testing/

@@ -45,8 +45,8 @@ xmake build weasel-config-ui-test
 GoogleTest (the same release as librime) handles the native regression suite.
 Run `xmake test -g native` for the native test targets and add `-v` to see
 individual test cases and timing output.
-Use `xmake run test_common --gtest_filter=Text.*` to filter within a suite.
-Run `xmake test test_engine/native` to compare the Rust session adapter against
+Use `xmake run test-common --gtest_filter=Text.*` to filter within a suite.
+Run `xmake test test-engine/native` to compare the Rust session adapter against
 the original native librime calls using a disposable dictionary and all modifier masks.
 It also compares status, composition, commits, candidate labels and snapshot ownership,
 including resource release when a native visitor throws.
@@ -80,13 +80,13 @@ installed on demand, reused across commands, and not required for normal builds.
 xmake format
 xmake tidy
 xmake tidy weasel-engine-native
-xmake tidy -f weasel_common/geometry.ccm weasel_common
+xmake tidy -f weasel-common/geometry.ccm weasel-common
 ```
 
 The task uses Xmake's built-in `clang.tidy` checker with a separate Clang
 configuration, compilation database and PCM files under `build/clang-tidy/`.
 The normal MSVC configuration and artifacts remain independent. MSVC IFC files
-cannot be consumed by Clang-Tidy. Defaults to the modernized `weasel_common`
+cannot be consumed by Clang-Tidy. Defaults to the modernized `weasel-common`
 archive; additional native static targets can be named explicitly. CXX-generated bridge
 sources and headers are excluded from analysis; they are still compiled normally.
 
@@ -108,8 +108,11 @@ generated binaries and archives under `output/`.
 
 The top-level `native/` contains private C++ bridges linked into Rust targets:
 `native/config/` handles system registration and portable setup;
-`native/config_ui/` handles the candidate preview and desktop color picker.
-Rust sources remain under `rust/`. Xmake owns native compilation and Cargo links
+`native/config-ui/` handles the candidate preview and desktop color picker.
+New component and test directories use kebab-case (e.g. `weasel-common/`).
+Rust module directories follow their Rust identifiers (snake_case).
+
+Rust sources remain under `weasel-rs/`. Xmake owns native compilation and Cargo links
 the resulting static archives.
 
 ## Portable archive

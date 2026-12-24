@@ -3,7 +3,7 @@
 #include <gtest/gtest.h>
 #include <PipeChannel.h>
 #include <weasel_server_startup.h>
-#include "../test_common/ipc/mock_server.h"
+#include "../test-common/ipc/mock_server.h"
 #include <atomic>
 #include <chrono>
 #include <cstdlib>

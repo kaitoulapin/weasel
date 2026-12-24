@@ -1,4 +1,4 @@
-target("test_engine")
+target("test-engine")
   set_kind("binary")
   set_default(false)
   add_packages("gtest", "boost", "weasel-librime-sdk")

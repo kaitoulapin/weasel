@@ -1,4 +1,4 @@
-target("weasel_common")
+target("weasel-common")
   set_kind("static")
   set_policy("build.optimization.lto", is_mode("release"))
   add_files("*.ccm", {public = true})
@@ -8,9 +8,9 @@ target("weasel_common")
     -- Xmake 3.1.3 tracks module sources and compiler flags, but not
     -- textual includes when deciding whether to rebuild a BMI.
     -- Make the manifest content part of this module's compilation key.
-    local manifest = path.join(os.projectdir(), "rust", "weasel-core", "native-messages.inc")
+    local manifest = path.join(os.projectdir(), "weasel-rs", "weasel-core", "native-messages.inc")
     local fingerprint = hash.sha256(manifest)
-    target:fileconfig_add(path.join("weasel_common", "localization.ccm"), {
+    target:fileconfig_add(path.join("weasel-common", "localization.ccm"), {
       defines = "WEASEL_NATIVE_MESSAGES_FINGERPRINT=sha256_" .. fingerprint
     })
   end)

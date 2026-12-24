@@ -90,7 +90,7 @@ void Compare(const char* stage,
 #define STYLE_FLAG(field) CHECK(field)
 #define STYLE_ENUM(field) CHECK(field)
 #define STYLE_COLOR(field) CHECK(field)
-#include "../../rust/weasel-core/fields.inc"
+#include "../../weasel-rs/weasel-core/fields.inc"
 #undef STYLE_COLOR
 #undef STYLE_ENUM
 #undef STYLE_FLAG

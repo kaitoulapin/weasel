@@ -1,4 +1,4 @@
-target("test_native_setup")
+target("test-native-setup")
   set_kind("binary")
   -- Avoid Windows installer-detection heuristics for 32-bit test executables.
   set_basename("test_native_bridge")

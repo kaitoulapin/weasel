@@ -21,7 +21,7 @@ target("weasel-rust-clippy")
     })
     local args = {
       "clippy", "--locked", "--workspace", "--all-features", "--all-targets",
-      "--manifest-path", path.join(os.projectdir(), "rust", "Cargo.toml"),
+      "--manifest-path", path.join(os.projectdir(), "weasel-rs", "Cargo.toml"),
       "--target", windows_arch.rust_triple(target:arch()),
       "--profile", is_mode("debug") and "dev" or "release"
     }

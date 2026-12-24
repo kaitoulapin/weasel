@@ -6,7 +6,7 @@
 #include <cstdlib>
 #include <type_traits>
 
-#include "../test_common/ipc/mock_server.h"
+#include "../test-common/ipc/mock_server.h"
 
 static_assert(!std::is_copy_constructible_v<weasel::Server>);
 static_assert(!std::is_move_constructible_v<weasel::server_impl>);

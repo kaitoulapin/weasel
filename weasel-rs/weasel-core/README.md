@@ -9,7 +9,7 @@ Install Cargo and the Rust MSVC target for the selected architecture:
 - `src/ffi/style.rs` exposes the style resolver through a private C ABI. C++ owns the Rime config, UIStyle, and all buffers
   at the call boundary. The existing Boost IPC layout remains unchanged.
 
-Run the Rust unit tests with `cargo test --manifest-path rust/weasel-core/Cargo.toml --locked`.
+Run the Rust unit tests with `cargo test --manifest-path weasel-rs/weasel-core/Cargo.toml --locked`.
 Run the legacy comparison with `xmake build TestRustStyle` and
 `xmake run TestRustStyle`.
 

@@ -203,14 +203,14 @@ and its legacy slash commands have been retired.
 
 
 For a release, edit VERSION at the repository root and run xmake sync-version
-to update the internal Cargo packages and rust/Cargo.lock. Normal builds
+to update the internal Cargo packages and weasel-rs/Cargo.lock. Normal builds
 reject version drift and do not rewrite the manifest. Xmake adds the Git
 build count and revision to the EXE version, not to the Cargo package version.
 
-The Rust configuration library and CLI entry point live in rust/weasel-config.
-The Settings UI uses the same library directly. rust/weasel-core contains the
+The Rust configuration library and CLI entry point live in weasel-rs/weasel-config.
+The Settings UI uses the same library directly. weasel-rs/weasel-core contains the
 shared style logic; building that crate alone does not link librime.
 
 Run the workspace tests (with a matching librime SDK available to Cargo):
 
-    cargo test --manifest-path rust/Cargo.toml --locked --workspace --features weasel-config/deploy-cli
+    cargo test --manifest-path weasel-rs/Cargo.toml --locked --workspace --features weasel-config/deploy-cli

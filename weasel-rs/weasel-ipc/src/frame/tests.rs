@@ -39,7 +39,7 @@ fn all_command_ids_match_the_native_contract() {
 
 #[test]
 fn exact_native_request_and_reply_bytes() {
-    // Same golden values as the C++ oracle in test_engine/pipe_protocol_test.cc.
+    // Same golden values as the C++ oracle in test-engine/pipe_protocol_test.cc.
     let header = RequestHeader::new(Command::StartSession, 0x12345678, 0x90abcdef);
     let golden = [
         0x02, 0x80, 0, 0, 0x78, 0x56, 0x34, 0x12, 0xef, 0xcd, 0xab, 0x90, 0x19, 0x50, 0x3d, 0xd8,
