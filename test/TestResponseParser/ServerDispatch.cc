@@ -330,11 +330,11 @@ TEST(ServerDispatch, StartupDirectoryRoutesMatchNativeAbi) {
   constexpr std::wstring_view user = L"/userdir";
   constexpr std::wstring_view install = L"/weaseldir";
   EXPECT_EQ(weasel_server_startup(user.data(), user.size(), 40013, 40014),
-            weasel_startup_next::open_user_directory);
+            weasel_startup_next::OpenUserDirectory);
   EXPECT_EQ(weasel_server_startup(install.data(), install.size(), 40013, 40014),
-            weasel_startup_next::open_install_directory);
+            weasel_startup_next::OpenInstallDirectory);
   EXPECT_EQ(weasel_server_startup(nullptr, 0, 40013, 40014),
-            weasel_startup_next::failed);
+            weasel_startup_next::Failed);
 }
 
 TEST(ServerDispatch, ListenerFailureStopsNativeLoop) {

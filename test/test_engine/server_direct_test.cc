@@ -234,12 +234,10 @@ style:
                                    "1.0",
                                    "rime.weasel.direct.test",
                                    log.c_str()};
-  std::unique_ptr<weasel_server_runtime, decltype(&weasel_server_runtime_free)>
-      runtime(weasel_server_runtime_create(), weasel_server_runtime_free);
-  ASSERT_TRUE(runtime);
-  const auto view = weasel_server_prepare_engine(runtime.get(), &traits, 42);
+  auto runtime = create_server_runtime();
+  const auto view = weasel_server_prepare_engine(&*runtime, &traits, 42);
   ASSERT_TRUE(view.engine && view.registry && view.policy && view.presentation);
-  ASSERT_FALSE(weasel_server_prepare_engine(runtime.get(), &traits, 42).engine);
+  ASSERT_FALSE(weasel_server_prepare_engine(&*runtime, &traits, 42).engine);
 
   auto state = WeaselServiceState::Stopped;
   auto start = [&] {
@@ -317,10 +315,10 @@ style:
       std::abort();
   });
   auto signal = wil::scope_exit([&] { ::SetEvent(finished.get()); });
-  auto stop = wil::scope_exit([&] { weasel_server_stop(runtime.get()); });
+  auto stop = wil::scope_exit([&] { stop_server_runtime(*runtime); });
   auto begin_pipe = [&] {
-    return weasel_server_start(runtime.get(), pipe.data(), pipe.size(),
-                               &callbacks, options, &context);
+    return weasel_server_start(&*runtime, pipe.data(), pipe.size(), &callbacks,
+                               options, &context);
   };
   auto send = [](PipeChannel<PipeMessage>& channel, WEASEL_IPC_COMMAND command,
                  DWORD parameter = 0, DWORD id = 0) {
@@ -329,13 +327,13 @@ style:
   };
   auto incomplete = callbacks;
   incomplete.ui.normalize_app = nullptr;
-  EXPECT_EQ(weasel_server_start(runtime.get(), pipe.data(), pipe.size(),
+  EXPECT_EQ(weasel_server_start(&*runtime, pipe.data(), pipe.size(),
                                 &incomplete, options, &context),
             ERROR_INVALID_PARAMETER);
   auto invalid_options = options;
   invalid_options.ascii_disable = invalid_options.ascii_enable;
-  EXPECT_EQ(weasel_server_start(runtime.get(), pipe.data(), pipe.size(),
-                                &callbacks, invalid_options, &context),
+  EXPECT_EQ(weasel_server_start(&*runtime, pipe.data(), pipe.size(), &callbacks,
+                                invalid_options, &context),
             ERROR_INVALID_PARAMETER);
   std::uint32_t id{};
   ASSERT_EQ(begin_pipe(), 0u);
@@ -387,7 +385,7 @@ style:
     EXPECT_EQ(send(channel, WEASEL_IPC_TRAY_COMMAND, 40013u), 1u);
     EXPECT_EQ(send(channel, WEASEL_IPC_TRAY_COMMAND, 0xabcd0000u | 40014u), 1u);
     EXPECT_EQ(send(channel, WEASEL_IPC_UPDATE_INPUT_POS, 0x00002001, id), 0u);
-    EXPECT_EQ(weasel_server_stop(runtime.get()), 0u);
+    EXPECT_EQ(stop_server_runtime(*runtime), 0u);
   }
   ASSERT_GE(context.events.size(), 2u);
   EXPECT_EQ(context.events.front().command, WEASEL_IPC_FOCUS_IN);
@@ -417,7 +415,7 @@ style:
         0u);
     client_response disabled;
     EXPECT_TRUE(read_response(channel, disabled));
-    EXPECT_EQ(weasel_server_stop(runtime.get()), 0u);
+    EXPECT_EQ(stop_server_runtime(*runtime), 0u);
   }
   EXPECT_EQ(weasel_service_state(view.engine),
             WeaselServiceState::DeployerRunning);
@@ -439,7 +437,7 @@ style:
     client_response parsed;
     ASSERT_TRUE(read_response(channel, parsed));
     EXPECT_EQ(send(channel, WEASEL_IPC_ECHO, 0, created), created);
-    EXPECT_EQ(weasel_server_stop(runtime.get()), 0u);
+    EXPECT_EQ(stop_server_runtime(*runtime), 0u);
   }
   EXPECT_EQ(context.normalized_app, "example.exe");
   EXPECT_EQ(context.active_at_finish, 0u);
@@ -477,7 +475,7 @@ style:
       ASSERT_TRUE(channel.Connect());
       channel << L"session.client_app=EXAMPLE.EXE\n.\n";
       EXPECT_THROW(send(channel, WEASEL_IPC_START_SESSION), DWORD);
-      EXPECT_EQ(weasel_server_stop(runtime.get()), 0u);
+      EXPECT_EQ(stop_server_runtime(*runtime), 0u);
     }
     expect_rolled_back();
   }
@@ -495,7 +493,7 @@ style:
     // Ensure the borrowed native events remain alive until the listener joins.
     auto join = wil::scope_exit([&] {
       ::SetEvent(release.get());
-      weasel_server_stop(runtime.get());
+      stop_server_runtime(*runtime);
     });
     ASSERT_TRUE(wait_for_pipe(pipe));
     PipeChannel<PipeMessage> channel(pipe);
@@ -505,7 +503,7 @@ style:
     ASSERT_EQ(::WaitForSingleObject(ready.get(), 3000), WAIT_OBJECT_0);
     channel.Disconnect();
     ::SetEvent(release.get());
-    EXPECT_EQ(weasel_server_stop(runtime.get()), 0u);
+    EXPECT_EQ(stop_server_runtime(*runtime), 0u);
     expect_rolled_back();
   }
   context.failure = failure_phase::none;
@@ -522,7 +520,7 @@ style:
     EXPECT_NE(send(channel, WEASEL_IPC_START_SESSION), 0u);
     client_response parsed;
     ASSERT_TRUE(read_response(channel, parsed));
-    EXPECT_EQ(weasel_server_stop(runtime.get()), 0u);
+    EXPECT_EQ(stop_server_runtime(*runtime), 0u);
   }
   EXPECT_EQ(context.probes, probes);
   EXPECT_EQ(weasel_sessions_lookup(view.registry, created), 0u);
@@ -530,10 +528,8 @@ style:
   // Runtime owns a live session. Dropping it must free the process-global
   // engine.
   stop.release();
-  runtime.reset();
-  runtime.reset(weasel_server_runtime_create());
-  ASSERT_TRUE(runtime);
-  const auto next = weasel_server_prepare_engine(runtime.get(), &traits, 42);
+  runtime = create_server_runtime();
+  const auto next = weasel_server_prepare_engine(&*runtime, &traits, 42);
   ASSERT_TRUE(next.engine);
   EXPECT_EQ(weasel_sessions_active(next.registry), 0u);
   EXPECT_EQ(weasel_service_state(next.engine), WeaselServiceState::Stopped);

@@ -1,63 +1,94 @@
-//! Narrow native entry point and ownership boundary for startup.
-
-use crate::startup::{
-    Next,
-    windows::{self, InstanceGuard},
+//! Typed native startup and singleton ownership bridge.
+use crate::{
+    runtime::Runtime as ServerRuntime,
+    startup::{
+        Next,
+        windows::{self, InstanceGuard},
+    },
 };
-use std::{panic::catch_unwind, ptr, slice};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use windows_sys::Win32::Foundation::{ERROR_GEN_FAILURE, ERROR_INVALID_PARAMETER};
 
+#[cxx::bridge]
+mod bridge {
+    #[repr(u32)]
+    enum StartupNext {
+        Exit,
+        Run,
+        RunWithUpdate,
+        OpenUserDirectory,
+        OpenInstallDirectory,
+        Failed,
+    }
+
+    extern "Rust" {
+        type ServerRuntime;
+        type ServerInstance;
+        fn create_server_runtime() -> Box<ServerRuntime>;
+        /// Must run on the native window thread while all callbacks are alive.
+        unsafe fn stop_server_runtime(runtime: &ServerRuntime) -> u32;
+        fn server_startup(
+            command_line: &[u16],
+            ascii_enable: u32,
+            ascii_disable: u32,
+        ) -> StartupNext;
+        fn acquire_server_instance() -> Box<ServerInstance>;
+        fn error(self: &ServerInstance) -> u32;
+    }
+}
+
+struct ServerInstance {
+    _guard: Option<InstanceGuard>,
+    error: u32,
+}
+
+impl ServerInstance {
+    fn error(&self) -> u32 {
+        self.error
+    }
+}
+
+fn create_server_runtime() -> Box<ServerRuntime> {
+    Box::new(ServerRuntime::default())
+}
+
 /// # Safety
-/// A non-null command line must remain readable for len UTF-16 code units.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn weasel_server_startup(
-    command_line: *const u16,
-    len: usize,
+/// Call on the window thread while the native context and callbacks remain
+/// live; the call may pump sent messages and re-enter shared runtime access.
+unsafe fn stop_server_runtime(runtime: &ServerRuntime) -> u32 {
+    super::runtime::status(|| runtime.stop())
+}
+
+fn server_startup(
+    command_line: &[u16],
     ascii_enable: u32,
     ascii_disable: u32,
-) -> Next {
-    if command_line.is_null() || len > isize::MAX as usize / 2 {
-        return Next::Failed;
+) -> bridge::StartupNext {
+    match catch_unwind(|| windows::run(command_line, ascii_enable, ascii_disable))
+        .unwrap_or(Next::Failed)
+    {
+        Next::Exit => bridge::StartupNext::Exit,
+        Next::Run => bridge::StartupNext::Run,
+        Next::RunWithUpdate => bridge::StartupNext::RunWithUpdate,
+        Next::OpenUserDirectory => bridge::StartupNext::OpenUserDirectory,
+        Next::OpenInstallDirectory => bridge::StartupNext::OpenInstallDirectory,
+        Next::Failed => bridge::StartupNext::Failed,
     }
-    catch_unwind(|| {
-        // SAFETY: caller retains the buffer for the duration of startup.
-        let command_line = unsafe { slice::from_raw_parts(command_line, len) };
-        windows::run(command_line, ascii_enable, ascii_disable)
-    })
-    .unwrap_or(Next::Failed)
 }
 
-/// # Safety
-/// error points to writable u32 storage.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn weasel_server_instance_acquire(
-    error: *mut u32,
-) -> *mut InstanceGuard {
-    if error.is_null() {
-        return ptr::null_mut();
-    }
-    let result = catch_unwind(InstanceGuard::current_user);
-    let (instance, status) = match result {
-        Ok(Ok(guard)) => (Box::into_raw(Box::new(guard)), 0),
+fn acquire_server_instance() -> Box<ServerInstance> {
+    let (guard, error) = match catch_unwind(AssertUnwindSafe(InstanceGuard::current_user)) {
+        Ok(Ok(guard)) => (Some(guard), 0),
         Ok(Err(error)) => (
-            ptr::null_mut(),
+            None,
             error
                 .raw_os_error()
-                .map_or(ERROR_INVALID_PARAMETER, |e| e as u32),
+                .map_or(ERROR_INVALID_PARAMETER, |code| code as u32),
         ),
-        Err(_) => (ptr::null_mut(), ERROR_GEN_FAILURE),
+        Err(_) => (None, ERROR_GEN_FAILURE),
     };
-    // SAFETY: caller supplies writable status storage.
-    unsafe { *error = status };
-    instance
-}
-
-/// # Safety
-/// Return the owned guard exactly once after the native server has finalized.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn weasel_server_instance_free(instance: *mut InstanceGuard) {
-    if !instance.is_null() {
-        // SAFETY: the native RAII owner transfers the original allocation.
-        drop(unsafe { Box::from_raw(instance) });
-    }
+    Box::new(ServerInstance {
+        _guard: guard,
+        error,
+    })
 }

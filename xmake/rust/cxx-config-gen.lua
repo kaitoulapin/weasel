@@ -1,6 +1,6 @@
 -- Generate C++ only with the exact CXX release pinned by Cargo.
 -- The actual C++ bridge is compiled by Xmake, not by a second project.
-function generate()
+function generate(crate, source_file, bridge)
   import("lib.detect.find_tool")
   local root = os.projectdir()
   local lock = io.readfile(path.join(root, "rust", "Cargo.lock"))
@@ -11,10 +11,10 @@ function generate()
     local cargo = assert(find_tool("cargo"), "install Rust with rustup")
     os.vrunv(cargo.program, {"install", "cxxbridge-cmd", "--locked", "--version", "=" .. version, "--root", toolroot})
   end
-  local source = path.join(root, "rust", "weasel-engine", "src", "ffi", "config.rs")
-  local output = path.join(root, "build", "cxx-config-generated")
-  local header = path.join(output, "weasel_config_bridge.h")
-  local cpp = path.join(output, "weasel_config_bridge.cc")
+  local source = path.join(root, "rust", crate, "src", source_file)
+  local output = path.join(root, "build", "cxx-" .. bridge .. "-generated")
+  local header = path.join(output, "weasel_" .. bridge .. "_bridge.h")
+  local cpp = path.join(output, "weasel_" .. bridge .. "_bridge.cc")
   local stamp = path.join(output, ".fingerprint")
   local fingerprint = version .. ":" .. hash.sha256(source)
   if not os.isfile(header) or not os.isfile(cpp) or not os.isfile(stamp) or io.readfile(stamp) ~= fingerprint then

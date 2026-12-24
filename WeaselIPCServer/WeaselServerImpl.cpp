@@ -22,19 +22,16 @@ ServerImpl::ServerImpl() : ServerImpl(GetPipeName()) {}
 
 ServerImpl::ServerImpl(std::wstring pipe_name)
     : pipe_name_(std::move(pipe_name)),
-      runtime_(weasel_server_runtime_create(), weasel_server_runtime_free),
+      runtime_(create_server_runtime()),
       m_pRequestHandler(nullptr),
-      m_darkMode(weasel::is_user_dark_mode()) {
-  if (!runtime_)
-    throw std::bad_alloc();
-}
+      m_darkMode(weasel::is_user_dark_mode()) {}
 
 ServerImpl::~ServerImpl() {
   finalize();
 }
 
 void ServerImpl::stop_listener() noexcept {
-  if (const auto error = weasel_server_stop(runtime_.get())) {
+  if (const auto error = stop_server_runtime(*runtime_)) {
     try {
       weasel::log(weasel::log_level::error)
           << "IPC listener join failed: " << error;
@@ -67,7 +64,7 @@ LRESULT ServerImpl::OnColorChange(UINT uMsg,
   // A pipe worker may be waiting for a window operation on this thread.
   // The Rust gate must be tried, never waited on by the message loop.
   const int result = weasel_server_try_effect(
-      runtime_.get(),
+      &*runtime_,
       [](void* context) noexcept -> int {
         try {
           auto& self = *static_cast<ServerImpl*>(context);
@@ -163,7 +160,7 @@ LRESULT ServerImpl::OnCommand(UINT uMsg,
         bool value;
       } effect{m_pRequestHandler, static_cast<DWORD>(lParam), ascii};
       const int result = weasel_server_try_effect(
-          runtime_.get(),
+          &*runtime_,
           [](void* context) noexcept -> int {
             try {
               const auto& option = *static_cast<const option_effect*>(context);
@@ -209,14 +206,16 @@ LRESULT ServerImpl::OnServiceNotifyMessage(UINT uMsg,
 }
 
 HWND ServerImpl::Start() {
-  std::uint32_t error{};
-  instance_guard_.reset(weasel_server_instance_acquire(&error));
-  if (!instance_guard_) {
+  auto instance = acquire_server_instance();
+  const auto error = instance->error();
+  if (error) {
+    instance_guard_.reset();
     weasel::log(weasel::log_level::error)
         << "unable to acquire WeaselServer instance mutex: " << error;
     return nullptr;
   }
 
+  instance_guard_.emplace(std::move(instance));
   HWND hwnd = CreateMessageWindow(WEASEL_IPC_WINDOW);
   if (!hwnd)
     weasel::log(weasel::log_level::error)

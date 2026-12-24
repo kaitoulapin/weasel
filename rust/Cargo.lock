@@ -5746,6 +5746,7 @@ dependencies = [
 name = "weasel-server"
 version = "0.18.0"
 dependencies = [
+ "cxx",
  "weasel-engine",
  "weasel-ipc",
  "weasel-platform",

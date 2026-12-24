@@ -1,17 +1,19 @@
 //! Narrow native host boundary. Runtime owns all listener state and joins.
 
+#[cfg(feature = "native-engine")]
+use std::ptr;
 use std::{
     ffi::{c_int, c_void},
     io,
     panic::{AssertUnwindSafe, catch_unwind},
-    ptr, slice,
+    slice,
 };
 use windows_sys::Win32::Foundation::{ERROR_GEN_FAILURE, ERROR_INVALID_PARAMETER};
 
 use super::{Callbacks, EngineView, NativeEffect, NativeHost, ServerOptions};
 use crate::runtime::Runtime;
 
-fn status(run: impl FnOnce() -> io::Result<()>) -> u32 {
+pub(super) fn status(run: impl FnOnce() -> io::Result<()>) -> u32 {
     match catch_unwind(AssertUnwindSafe(run)) {
         Ok(Ok(())) => 0,
         Ok(Err(error)) => error
@@ -19,11 +21,6 @@ fn status(run: impl FnOnce() -> io::Result<()>) -> u32 {
             .map_or(ERROR_GEN_FAILURE, |code| code as u32),
         Err(_) => ERROR_GEN_FAILURE,
     }
-}
-
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn weasel_server_runtime_create() -> *mut Runtime {
-    catch_unwind(|| Box::into_raw(Box::new(Runtime::default()))).unwrap_or(ptr::null_mut())
 }
 
 // The stable allocation is owned exclusively by Runtime, and is only
@@ -84,17 +81,6 @@ pub(crate) unsafe extern "C" fn weasel_server_prepare_engine(
     {
         let _ = (runtime, traits, pid);
         EngineView::EMPTY
-    }
-}
-
-/// # Safety
-/// Release exactly once, after the native host stops all callbacks and
-/// returns from any re-entrant runtime access.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn weasel_server_runtime_free(runtime: *mut Runtime) {
-    if !runtime.is_null() {
-        // SAFETY: ownership is returned from the native RAII holder.
-        drop(unsafe { Box::from_raw(runtime) });
     }
 }
 
@@ -180,17 +166,4 @@ pub(crate) unsafe extern "C" fn weasel_server_start(
             }
         })
     })
-}
-
-/// # Safety
-/// The runtime remains live during the entire call, including re-entrant
-/// native sent-message callbacks. Call on the native window thread, before
-/// releasing the context. Repeated calls after a stop are harmless.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn weasel_server_stop(runtime: *const Runtime) -> u32 {
-    // SAFETY: the native owner remains live until all callbacks have joined.
-    let Some(runtime) = (unsafe { runtime.as_ref() }) else {
-        return ERROR_INVALID_PARAMETER;
-    };
-    status(|| runtime.stop())
 }

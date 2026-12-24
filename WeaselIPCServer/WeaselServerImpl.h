@@ -1,6 +1,7 @@
 #pragma once
 #include <WeaselIPC.h>
 #include <map>
+#include <optional>
 #include <weasel_server_runtime.h>
 #include <weasel_server_startup.h>
 #include <wil/resource.h>
@@ -43,7 +44,7 @@ class ServerImpl {
   int Run();
   int run_with_callbacks(const weasel_server_callbacks&, void* context);
   weasel_engine_view prepare_engine(const WeaselRuntimeTraits& traits) {
-    return weasel_server_prepare_engine(runtime_.get(), &traits,
+    return weasel_server_prepare_engine(&*runtime_, &traits,
                                         GetCurrentProcessId());
   }
 
@@ -70,12 +71,9 @@ class ServerImpl {
   void stop_listener() noexcept;
 
   HWND m_hWnd = nullptr;
-  std::unique_ptr<weasel_server_instance,
-                  decltype(&weasel_server_instance_free)>
-      instance_guard_{nullptr, weasel_server_instance_free};
+  std::optional<rust::Box<ServerInstance>> instance_guard_;
   std::wstring pipe_name_;
-  std::unique_ptr<weasel_server_runtime, decltype(&weasel_server_runtime_free)>
-      runtime_;
+  rust::Box<ServerRuntime> runtime_;
   RequestHandler* m_pRequestHandler;  // reference
   std::map<UINT, CommandHandler> m_MenuHandlers;
   std::function<void()> m_trayRefreshCallback;

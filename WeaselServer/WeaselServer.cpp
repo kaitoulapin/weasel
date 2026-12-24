@@ -56,23 +56,23 @@ int WINAPI _tWinMain(HINSTANCE /*hInstance*/,
       lpstrCmdLine, std::wstring_view(lpstrCmdLine).size(),
       ID_WEASELTRAY_ENABLE_ASCII, ID_WEASELTRAY_DISABLE_ASCII);
   switch (next) {
-    case weasel_startup_next::exit:
+    case weasel_startup_next::Exit:
       return 0;
-    case weasel_startup_next::open_user_directory:
+    case weasel_startup_next::OpenUserDirectory:
       CreateDirectory(weasel::user_data_path().c_str(), nullptr);
       WeaselServerApp::explore(weasel::user_data_path());
       return 0;
-    case weasel_startup_next::open_install_directory:
+    case weasel_startup_next::OpenInstallDirectory:
       WeaselServerApp::explore(WeaselServerApp::install_dir());
       return 0;
-    case weasel_startup_next::failed:
+    case weasel_startup_next::Failed:
       weasel::log(weasel::log_level::error) << "Server startup failed";
       return -1;
-    case weasel_startup_next::run:
-    case weasel_startup_next::run_with_update:
+    case weasel_startup_next::Run:
+    case weasel_startup_next::RunWithUpdate:
       break;
   }
-  const bool check_updates = next == weasel_startup_next::run_with_update;
+  const bool check_updates = next == weasel_startup_next::RunWithUpdate;
 
   CreateDirectory(weasel::user_data_path().c_str(), NULL);
 

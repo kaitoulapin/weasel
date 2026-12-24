@@ -3,10 +3,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <weasel_engine_binding.h>
+#include <weasel_server_bridge.h>
+
+using weasel_server_runtime = ServerRuntime;
 
 extern "C" {
-
-struct weasel_server_runtime;
 struct weasel_native_position {
   std::int32_t left, top, right, bottom;
 };
@@ -59,8 +60,6 @@ struct weasel_server_callbacks {
   weasel_native_ui ui;
 };
 
-weasel_server_runtime* weasel_server_runtime_create();
-void weasel_server_runtime_free(weasel_server_runtime*);
 // Only before starting the listener; prepares and owns all engine state.
 weasel_engine_view weasel_server_prepare_engine(weasel_server_runtime*,
                                                 const WeaselRuntimeTraits*,
@@ -75,6 +74,4 @@ std::uint32_t weasel_server_start(const weasel_server_runtime*,
                                   const weasel_server_callbacks*,
                                   weasel_server_options options,
                                   void* context);
-// Cancels and joins the listener, pumping sent window messages on the caller.
-std::uint32_t weasel_server_stop(const weasel_server_runtime*);
 }

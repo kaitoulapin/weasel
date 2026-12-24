@@ -221,8 +221,8 @@ int ServerImpl::run_with_callbacks(const weasel_server_callbacks& callbacks,
                                       ID_WEASELTRAY_ENABLE_ASCII,
                                       ID_WEASELTRAY_DISABLE_ASCII};
   if (const auto error =
-          weasel_server_start(runtime_.get(), pipe_name_.data(),
-                              pipe_name_.size(), &callbacks, options, context))
+          weasel_server_start(&*runtime_, pipe_name_.data(), pipe_name_.size(),
+                              &callbacks, options, context))
     throw static_cast<DWORD>(error);
   // Native context is borrowed by Rust until the worker and every request
   // callback have joined, including on errors and session shutdown.
