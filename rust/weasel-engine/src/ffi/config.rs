@@ -1,7 +1,7 @@
 //! Typed configuration handles for the C++ style resolver.
 use std::ffi::CStr;
 
-use super::bridge::bridge;
+use super::bridge::generated;
 use crate::SessionEngine as WeaselEngine;
 use rime_api::Config;
 
@@ -30,7 +30,7 @@ impl<'a> WeaselConfig<'a> {
         self.get().is_some()
     }
 
-    pub(super) fn integer(&self, key: &[u8]) -> bridge::ConfigNumber {
+    pub(super) fn integer(&self, key: &[u8]) -> generated::ConfigNumber {
         number(self.get().and_then(|config| {
             config
                 .integer_cstr(CStr::from_bytes_with_nul(key).ok()?)
@@ -39,7 +39,7 @@ impl<'a> WeaselConfig<'a> {
         }))
     }
 
-    pub(super) fn boolean(&self, key: &[u8]) -> bridge::ConfigNumber {
+    pub(super) fn boolean(&self, key: &[u8]) -> generated::ConfigNumber {
         number(self.get().and_then(|config| {
             config
                 .boolean_cstr(CStr::from_bytes_with_nul(key).ok()?)
@@ -60,8 +60,8 @@ impl<'a> WeaselConfig<'a> {
     }
 }
 
-fn number(value: Option<i32>) -> bridge::ConfigNumber {
-    bridge::ConfigNumber {
+fn number(value: Option<i32>) -> generated::ConfigNumber {
+    generated::ConfigNumber {
         found: value.is_some(),
         value: value.unwrap_or_default(),
     }

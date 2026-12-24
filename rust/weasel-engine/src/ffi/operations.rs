@@ -1,5 +1,5 @@
 //! Typed operations on the independent Rust state owners.
-use super::{bridge::bridge::WeaselServiceState, config::WeaselConfig};
+use super::{bridge::generated::WeaselServiceState, config::WeaselConfig};
 use crate::{EnginePolicy, Presentation, ServiceState, SessionEngine, SessionRegistry};
 use crate::{
     dispatch::{self, Command},

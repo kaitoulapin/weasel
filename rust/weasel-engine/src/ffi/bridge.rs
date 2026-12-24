@@ -1,14 +1,18 @@
 //! Generated, typed C++ interface. Callback-based presentation remains in its
 //! explicit synchronous ABI; this bridge has no manually dereferenced pointers.
 use super::config::{WeaselConfig, open_config};
-use super::operations::*;
+use super::operations::{
+    active_session, engine_option, engine_service_state, engine_service_stop, policy_apply_inline,
+    policy_load_notifications, policy_set_inline, schema_timeout, session_lookup, set_ascii_mode,
+    tray_refresh_delayed,
+};
 use crate::{
     EnginePolicy as WeaselEnginePolicy, Presentation as WeaselPresentation,
     SessionEngine as WeaselEngine, SessionRegistry as WeaselSessionRegistry,
 };
 
 #[cxx::bridge]
-pub(super) mod bridge {
+pub(super) mod generated {
     struct ConfigNumber {
         found: bool,
         value: i32,
