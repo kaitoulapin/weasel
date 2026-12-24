@@ -9,7 +9,6 @@ fn main() {
     #[cfg(feature = "deploy-cli")]
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         embed_cli_icon();
-        link_native_setup();
     }
 }
 
@@ -44,16 +43,4 @@ fn embed_cli_icon() {
         .set_version_info(VersionInfo::PRODUCTVERSION, fixed)
         .compile_for("weasel-config")
         .expect("could not compile the weasel-config icon");
-}
-
-#[cfg(feature = "deploy-cli")]
-fn link_native_setup() {
-    println!("cargo:rerun-if-env-changed=WEASEL_SETUP_LIB");
-    let archive = env::var("WEASEL_SETUP_LIB")
-        .expect("build weasel-config through Xmake to provide the native setup archive");
-    println!("cargo:rerun-if-changed={archive}");
-    println!("cargo:rustc-link-arg-bin=weasel-config={archive}");
-    for lib in ["shell32", "advapi32", "ole32", "oleaut32", "uuid", "user32"] {
-        println!("cargo:rustc-link-arg-bin=weasel-config={lib}.lib");
-    }
 }

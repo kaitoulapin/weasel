@@ -1,0 +1,13 @@
+-- One generation rule covers each Rust/C++ boundary.
+rule("weasel.cxx")
+  on_load(function(target)
+    import("cxx-gen", {alias = "generator", rootdir = path.join(os.projectdir(), "xmake", "rust")})
+    local output, cpp = generator.generate_for(target)
+    target:add("includedirs", output, {public = true})
+    target:add("files", cpp)
+  end)
+  before_build(function(target)
+    import("cxx-gen", {alias = "generator", rootdir = path.join(os.projectdir(), "xmake", "rust")})
+    generator.generate_for(target)
+  end)
+rule_end()

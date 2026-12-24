@@ -13,12 +13,15 @@ function generate(crate, source_file, bridge)
   end
   local source = path.join(root, "rust", crate, "src", source_file)
   local output = path.join(root, "build", "cxx-" .. bridge .. "-generated")
+  local runtime_header = path.join(output, "rust", "cxx.h")
   local header = path.join(output, "weasel_" .. bridge .. "_bridge.h")
   local cpp = path.join(output, "weasel_" .. bridge .. "_bridge.cc")
   local stamp = path.join(output, ".fingerprint")
   local fingerprint = version .. ":" .. hash.sha256(source)
-  if not os.isfile(header) or not os.isfile(cpp) or not os.isfile(stamp) or io.readfile(stamp) ~= fingerprint then
-    os.mkdir(output)
+  if not os.isfile(runtime_header) or not os.isfile(header) or not os.isfile(cpp) or not os.isfile(stamp) or io.readfile(stamp) ~= fingerprint then
+    os.mkdir(path.directory(runtime_header))
+    local runtime_text = os.iorunv(program, {"--header"})
+    io.writefile(runtime_header, runtime_text)
     local header_text = os.iorunv(program, {source, "--header"})
     io.writefile(header, header_text)
     local cpp_text = os.iorunv(program, {source})
@@ -26,4 +29,17 @@ function generate(crate, source_file, bridge)
     io.writefile(stamp, fingerprint)
   end
   return output, cpp
+end
+
+
+function generate_for(target)
+  local bridge = assert(target:extraconf("rules", "weasel.cxx", "bridge"), "missing CXX bridge")
+  local sources = {
+    engine = {"weasel-engine", "ffi/bridge.rs"},
+    server = {"weasel-server", "ffi/startup.rs"},
+    preview = {"weasel-platform", "preview.rs"},
+    setup = {"weasel-platform", "setup.rs"}
+  }
+  local source = assert(sources[bridge], "unknown CXX bridge " .. bridge)
+  return generate(source[1], source[2], bridge)
 end

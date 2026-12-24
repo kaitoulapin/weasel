@@ -1,4 +1,5 @@
 #include <preview.h>
+#include <weasel_preview_bridge.h>
 #include <WeaselUI.h>
 #include <WeaselStyleKeys.h>
 #include <commctrl.h>
@@ -111,11 +112,15 @@ bool apply_global_style_value(RimeApi* api,
   return api->config_set_string(config, key, value);
 }
 
+}  // namespace
+
+namespace weasel::native_preview {
+
 // A preview belongs to the GPUI event thread. Its native RimeConfig is an
 // isolated YAML document, never an engine session or a deployer handle.
-class theme_preview {
+class preview_owner::implementation {
  public:
-  explicit theme_preview(HWND editor) : editor_(editor) {
+  explicit implementation(HWND editor) : editor_(editor) {
     context_.preedit = weasel::Text(L"小狼毫pei se\u2038");
     weasel::TextAttribute attribute(3, preview_highlight_end,
                                     weasel::HIGHLIGHTED);
@@ -139,12 +144,12 @@ class theme_preview {
     status_.schema_id = L"luna_pinyin";
   }
 
-  theme_preview(const theme_preview&) = delete;
-  theme_preview& operator=(const theme_preview&) = delete;
-  theme_preview(theme_preview&&) = delete;
-  theme_preview& operator=(theme_preview&&) = delete;
+  implementation(const implementation&) = delete;
+  implementation& operator=(const implementation&) = delete;
+  implementation(implementation&&) = delete;
+  implementation& operator=(implementation&&) = delete;
 
-  ~theme_preview() {
+  ~implementation() {
     if (subclassed_ && editor_ && IsWindow(editor_))
       RemoveWindowSubclass(editor_, subclass, subclass_id());
     ui_.Destroy(true);
@@ -166,8 +171,7 @@ class theme_preview {
 
   bool update(const char* yaml,
               const char* preset,
-              std::span<const char* const> keys,
-              std::span<const char* const> values,
+              rust::Slice<const change> changes,
               std::span<std::uint32_t> resolved,
               preview_scope scope) {
     if (!editor_)
@@ -194,9 +198,13 @@ class theme_preview {
                         : format_name == "argb" ? weasel::color_format::argb
                                                 : weasel::color_format::abgr;
     std::optional<weasel::system_theme::palette> palette;
-    for (const auto [key, value] : std::views::zip(keys, values)) {
-      if (!key || !value)
+    for (const auto& change : changes) {
+      const auto key_storage = std::string(change.key);
+      const auto value_storage = std::string(change.value);
+      if (key_storage.contains('\0') || value_storage.contains('\0'))
         return false;
+      const auto* key = key_storage.c_str();
+      const auto* value = value_storage.c_str();
       if (scope == preview_scope::global_style) {
         if (!apply_global_style_value(api, &config, key, value))
           return false;
@@ -276,7 +284,7 @@ class theme_preview {
                                    DWORD_PTR ref) noexcept {
     // The reference data is the same pointer passed to SetWindowSubclass.
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-    auto* self = reinterpret_cast<theme_preview*>(ref);
+    auto* self = reinterpret_cast<implementation*>(ref);
     if (message == WM_NCDESTROY) {
       self->editor_ = nullptr;
       self->subclassed_ = false;
@@ -303,69 +311,54 @@ class theme_preview {
   weasel::Status status_;
 };
 
-// Validate the C ABI's raw pointers and lengths before forming C++ views.
-int update_preview(void* handle,
-                   const char* yaml,
-                   const char* preset,
-                   const char* const* keys,
-                   const char* const* values,
-                   size_t count,
-                   std::uint32_t* resolved,
-                   size_t capacity,
-                   preview_scope scope) noexcept {
-  if (!handle || !yaml || !preset || (!keys && count) || (!values && count) ||
-      count > (scope == preview_scope::global_style
-                   ? global_style_fields.size()
-                   : weasel::get_color_keys().size()) ||
-      !resolved || capacity != weasel::get_color_keys().size())
-    return 0;
+preview_owner::preview_owner(HWND editor)
+    : impl_(std::make_unique<implementation>(editor)) {}
+preview_owner::~preview_owner() = default;
+
+bool on_ui_thread(std::intptr_t window) noexcept {
+  // HWND is an opaque pointer-sized Windows handle.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  const auto hwnd = reinterpret_cast<HWND>(window);
+  return hwnd &&
+         GetWindowThreadProcessId(hwnd, nullptr) == GetCurrentThreadId();
+}
+
+std::unique_ptr<preview_owner> create_preview(std::intptr_t editor,
+                                              std::intptr_t owner) noexcept {
   try {
-    return static_cast<theme_preview*>(handle)->update(
-        yaml, preset, {keys, count}, {values, count}, {resolved, capacity},
-        scope);
+    if (!on_ui_thread(editor))
+      return {};
+    // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast)
+    auto preview =
+        std::make_unique<preview_owner>(reinterpret_cast<HWND>(editor));
+    if (!preview->impl_->attach(reinterpret_cast<HWND>(owner)))
+      return {};
+    // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
+    return preview;
   } catch (...) {
-    return 0;
+    return {};
   }
 }
 
-}  // namespace
-
-extern "C" void* weasel_preview_create(HWND editor, HWND owner) noexcept {
+bool preview_owner::update(rust::Str yaml,
+                           rust::Str preset,
+                           rust::Slice<const change> changes,
+                           bool global_style,
+                           rust::Slice<std::uint32_t> colors) noexcept {
+  const auto scope =
+      global_style ? preview_scope::global_style : preview_scope::preset;
+  if (changes.size() > (global_style ? global_style_fields.size()
+                                     : weasel::get_color_keys().size()) ||
+      colors.size() != weasel::get_color_keys().size())
+    return false;
   try {
-    if (!editor || !IsWindow(editor))
-      return nullptr;
-    auto preview = std::make_unique<theme_preview>(editor);
-    return preview->attach(owner) ? preview.release() : nullptr;
+    const std::string yaml_text(yaml), preset_text(preset);
+    if (yaml_text.contains('\0') || preset_text.contains('\0'))
+      return false;
+    return impl_->update(yaml_text.c_str(), preset_text.c_str(), changes,
+                         {colors.data(), colors.size()}, scope);
   } catch (...) {
-    return nullptr;
+    return false;
   }
 }
-
-extern "C" int weasel_preview_update(void* handle,
-                                     const char* yaml,
-                                     const char* preset,
-                                     const char* const* keys,
-                                     const char* const* values,
-                                     size_t count,
-                                     std::uint32_t* resolved,
-                                     size_t capacity) noexcept {
-  return update_preview(handle, yaml, preset, keys, values, count, resolved,
-                        capacity, preview_scope::preset);
-}
-
-extern "C" int weasel_preview_update_style(void* handle,
-                                           const char* yaml,
-                                           const char* preset,
-                                           const char* const* keys,
-                                           const char* const* values,
-                                           size_t count,
-                                           std::uint32_t* resolved,
-                                           size_t capacity) noexcept {
-  return update_preview(handle, yaml, preset, keys, values, count, resolved,
-                        capacity, preview_scope::global_style);
-}
-
-extern "C" void weasel_preview_destroy(void* handle) noexcept {
-  const std::unique_ptr<theme_preview> preview{
-      static_cast<theme_preview*>(handle)};
-}
+}  // namespace weasel::native_preview

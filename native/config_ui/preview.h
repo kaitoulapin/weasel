@@ -1,29 +1,38 @@
 #pragma once
 
 #include <windows.h>
-#include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <rust/cxx.h>
 
-// The settings UI and native tests use the same static C ABI. Exceptions must
-// never cross this boundary. The handle owns a preview on the creating UI
-// thread; destroy it on that thread. Other pointers borrow input/output buffers
-// for the call only, and the caller supplies the indicated element counts.
-extern "C" void* weasel_preview_create(HWND editor, HWND owner) noexcept;
-extern "C" int weasel_preview_update(void* handle,
-                                     const char* yaml,
-                                     const char* preset,
-                                     const char* const* keys,
-                                     const char* const* values,
-                                     size_t count,
-                                     uint32_t* resolved,
-                                     size_t capacity) noexcept;
-extern "C" int weasel_preview_update_style(void* handle,
-                                           const char* yaml,
-                                           const char* preset,
-                                           const char* const* keys,
-                                           const char* const* values,
-                                           size_t count,
-                                           uint32_t* resolved,
-                                           size_t capacity) noexcept;
-extern "C" void weasel_preview_destroy(void* handle) noexcept;
-extern "C" int weasel_preview_pick_color(uint32_t* result) noexcept;
+namespace weasel::native_preview {
+struct change;
+struct pick_result;
+
+// Owns the editor subclass, COM apartment and real candidate renderer.
+// All calls and destruction stay on the creating UI thread.
+class preview_owner {
+ public:
+  explicit preview_owner(HWND editor);
+  ~preview_owner();
+  preview_owner(const preview_owner&) = delete;
+  preview_owner& operator=(const preview_owner&) = delete;
+  bool update(rust::Str yaml,
+              rust::Str preset,
+              rust::Slice<const change> changes,
+              bool global_style,
+              rust::Slice<std::uint32_t> colors) noexcept;
+
+ private:
+  class implementation;
+  std::unique_ptr<implementation> impl_;
+  friend std::unique_ptr<preview_owner> create_preview(
+      std::intptr_t editor,
+      std::intptr_t owner) noexcept;
+};
+
+bool on_ui_thread(std::intptr_t window) noexcept;
+std::unique_ptr<preview_owner> create_preview(std::intptr_t editor,
+                                              std::intptr_t owner) noexcept;
+pick_result pick_color() noexcept;
+}  // namespace weasel::native_preview

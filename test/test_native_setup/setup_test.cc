@@ -29,13 +29,16 @@ INSTANTIATE_TEST_SUITE_P(AllSupportedLanguages,
 TEST(NativeSetup, RejectsUnsupportedLanguageBeforeTouchingSystem) {
   constexpr LANGID unknown{0x0409};
   EXPECT_EQ(weasel::setup::profile_name(unknown), nullptr);
-  EXPECT_EQ(weasel_setup_register(unknown, 1, 0), 1);
-  EXPECT_EQ(weasel_setup_register(unknown, 0, 1), 1);
+  EXPECT_EQ(weasel::native_setup::register_profile(unknown, true, false), 1);
+  EXPECT_EQ(weasel::native_setup::register_profile(unknown, false, true), 1);
 }
 
 TEST(NativeSetup, RejectsMissingPortableRootBeforeContactingShell) {
-  EXPECT_EQ(weasel_portable_start_server(nullptr), E_INVALIDARG);
-  EXPECT_EQ(weasel_portable_start_server(L""), E_INVALIDARG);
+  EXPECT_EQ(weasel::native_setup::start_desktop_server({}), E_INVALIDARG);
+  constexpr std::array<std::uint16_t, 4> nul_path{'C', ':', 0, 'x'};
+  EXPECT_EQ(weasel::native_setup::start_desktop_server(
+                {nul_path.data(), nul_path.size()}),
+            E_INVALIDARG);
 }
 
 }  // namespace

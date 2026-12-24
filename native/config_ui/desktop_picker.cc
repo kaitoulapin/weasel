@@ -1,4 +1,5 @@
 #include <preview.h>
+#include <weasel_preview_bridge.h>
 #include <wil/resource.h>
 
 import std;
@@ -180,13 +181,14 @@ class desktop_picker {
 
 }  // namespace
 
-extern "C" int weasel_preview_pick_color(std::uint32_t* result) noexcept {
-  if (!result)
-    return -1;
+weasel::native_preview::pick_result
+weasel::native_preview::pick_color() noexcept {
   try {
     desktop_picker picker;
-    return picker.run(*result);
+    std::uint32_t color{};
+    const auto status = picker.run(color);
+    return {status, color};
   } catch (...) {
-    return -1;
+    return {-1, 0};
   }
 }

@@ -323,7 +323,7 @@ int uninstall(LANGID language, bool clean_legacy) {
 }
 }  // namespace
 
-extern "C" int weasel_setup_is_admin() noexcept {
+std::int32_t weasel::native_setup::is_admin() noexcept {
   SID_IDENTIFIER_AUTHORITY authority = SECURITY_NT_AUTHORITY;
   wil::unique_sid administrators;
   if (!AllocateAndInitializeSid(&authority, 2, SECURITY_BUILTIN_DOMAIN_RID,
@@ -336,15 +336,19 @@ extern "C" int weasel_setup_is_admin() noexcept {
   return success ? (member ? 1 : 0) : -1;
 }
 
-extern "C" int weasel_setup_elevate(const wchar_t* arguments) noexcept {
+std::int32_t weasel::native_setup::elevate(
+    rust::Slice<const std::uint16_t> arguments) noexcept {
   try {
+    const std::wstring parameters(arguments.begin(), arguments.end());
+    if (parameters.contains(L'\0'))
+      return 1;
     const auto executable = module_path();
     SHELLEXECUTEINFOW info{};
     info.cbSize = sizeof(info);
     info.fMask = SEE_MASK_NOASYNC | SEE_MASK_NOCLOSEPROCESS;
     info.lpVerb = L"runas";
     info.lpFile = executable.c_str();
-    info.lpParameters = arguments;
+    info.lpParameters = parameters.c_str();
     info.nShow = SW_SHOWNORMAL;
     if (!ShellExecuteExW(&info) || !info.hProcess)
       return error(L"Request administrator permission", GetLastError());
@@ -359,18 +363,18 @@ extern "C" int weasel_setup_elevate(const wchar_t* arguments) noexcept {
   }
 }
 
-extern "C" int weasel_setup_register(unsigned short language,
-                                     int installing,
-                                     int clean_legacy) noexcept {
+std::int32_t weasel::native_setup::register_profile(
+    std::uint16_t language,
+    bool installing,
+    bool clean_legacy) noexcept {
   try {
-    if (!profile_name(language) || weasel_setup_is_admin() != 1)
+    if (!profile_name(language) || is_admin() != 1)
       return 1;
     const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     const wil::unique_couninitialize_call apartment{SUCCEEDED(initialized)};
     if (FAILED(initialized))
       return error(L"Initialize COM", static_cast<DWORD>(initialized));
-    return installing ? install(language)
-                      : uninstall(language, clean_legacy != 0);
+    return installing ? install(language) : uninstall(language, clean_legacy);
   } catch (const std::exception& exception) {
     std::fputs("Native TSF setup: ", stderr);
     std::fputs(exception.what(), stderr);
@@ -381,7 +385,7 @@ extern "C" int weasel_setup_register(unsigned short language,
   }
 }
 
-extern "C" unsigned short weasel_setup_saved_language() noexcept {
+std::uint16_t weasel::native_setup::saved_language() noexcept {
   std::array<wchar_t, profile_buffer_size> profile{};
   DWORD size = sizeof(profile);
   if (RegGetValueW(HKEY_CURRENT_USER, weasel_registry_key, L"Profile",

@@ -56,7 +56,7 @@ desktop_status desktop_state(HANDLE shell) {
 }
 }  // namespace
 
-extern "C" int weasel_portable_desktop_state() noexcept {
+std::int32_t weasel::native_setup::desktop_status_code() noexcept {
   try {
     if (!GetShellWindow())
       return static_cast<int>(
@@ -72,10 +72,14 @@ extern "C" int weasel_portable_desktop_state() noexcept {
 // Ask the actual desktop Explorer to launch the fixed sibling executable.
 // Unlike copying a process token, this uses the supported shell broker and
 // needs no access to the shell's token beyond the read-only identity check.
-extern "C" HRESULT weasel_portable_start_server(const wchar_t* root) noexcept {
-  if (!root || !*root)
+std::int32_t weasel::native_setup::start_desktop_server(
+    rust::Slice<const std::uint16_t> path) noexcept {
+  if (path.empty())
     return E_INVALIDARG;
   try {
+    const std::wstring root(path.begin(), path.end());
+    if (root.contains(L'\0'))
+      return E_INVALIDARG;
     const auto shell = desktop_token(TOKEN_QUERY);
     if (!shell || desktop_state(shell.get()) != desktop_status::ordinary)
       return E_ACCESSDENIED;
@@ -117,7 +121,7 @@ extern "C" HRESULT weasel_portable_start_server(const wchar_t* root) noexcept {
 
     const auto executable = std::filesystem::path(root) / L"WeaselServer.exe";
     wil::unique_bstr file{SysAllocString(executable.c_str())};
-    wil::unique_bstr directory{SysAllocString(root)};
+    wil::unique_bstr directory{SysAllocString(root.c_str())};
     if (!file || !directory)
       return E_OUTOFMEMORY;
     VARIANT workdir{};

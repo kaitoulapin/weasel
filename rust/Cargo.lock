@@ -5739,6 +5739,7 @@ dependencies = [
 name = "weasel-platform"
 version = "0.18.0"
 dependencies = [
+ "cxx",
  "windows-sys 0.101.0",
 ]
 

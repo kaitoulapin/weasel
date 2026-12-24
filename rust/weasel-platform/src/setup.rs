@@ -1,13 +1,21 @@
 //! Safe adapters for the C++ registration and elevation library.
 // Inline wrappers keep native references at the consumer that links the archive.
 
-unsafe extern "C" {
-    fn weasel_setup_is_admin() -> i32;
-    fn weasel_setup_elevate(arguments: *const u16) -> i32;
-    fn weasel_setup_register(language: u16, installing: i32, clean_legacy: i32) -> i32;
-    fn weasel_setup_saved_language() -> u16;
-    fn weasel_portable_desktop_state() -> i32;
-    fn weasel_portable_start_server(root: *const u16) -> i32;
+#[allow(
+    unsafe_code,
+    reason = "CXX trusted native declarations; generated glue only"
+)]
+#[cxx::bridge(namespace = "weasel::native_setup")]
+mod bridge {
+    unsafe extern "C++" {
+        include!("setup.h");
+        fn is_admin() -> i32;
+        fn elevate(arguments: &[u16]) -> i32;
+        fn register_profile(language: u16, installing: bool, clean_legacy: bool) -> i32;
+        fn saved_language() -> u16;
+        fn desktop_status_code() -> i32;
+        fn start_desktop_server(root: &[u16]) -> i32;
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,10 +64,10 @@ pub enum Registration {
 }
 
 impl Registration {
-    fn native_flags(self) -> (i32, i32) {
+    fn native_flags(self) -> (bool, bool) {
         match self {
-            Self::Install => (1, 0),
-            Self::Uninstall { clean_legacy } => (0, clean_legacy.into()),
+            Self::Install => (true, false),
+            Self::Uninstall { clean_legacy } => (false, clean_legacy),
         }
     }
 }
@@ -101,37 +109,32 @@ impl std::error::Error for HResultError {}
 
 #[inline]
 pub fn privilege() -> Privilege {
-    // SAFETY: membership query takes no pointers and retains no handles.
-    Privilege::from_native(unsafe { weasel_setup_is_admin() })
+    Privilege::from_native(bridge::is_admin())
 }
 
 #[inline]
 pub fn elevate(arguments: &str) -> Result<(), NativeExit> {
-    let arguments: Vec<u16> = arguments.encode_utf16().chain([0]).collect();
-    if arguments[..arguments.len() - 1].contains(&0) {
+    let arguments: Vec<u16> = arguments.encode_utf16().collect();
+    if arguments.contains(&0) {
         return NativeExit::check(1);
     }
-    // SAFETY: terminated string remains live for this synchronous call.
-    NativeExit::check(unsafe { weasel_setup_elevate(arguments.as_ptr()) })
+    NativeExit::check(bridge::elevate(&arguments))
 }
 
 #[inline]
 pub fn register(language: u16, action: Registration) -> Result<(), NativeExit> {
     let (installing, clean_legacy) = action.native_flags();
-    // SAFETY: scalar inputs; native code balances COM and catches exceptions.
-    NativeExit::check(unsafe { weasel_setup_register(language, installing, clean_legacy) })
+    NativeExit::check(bridge::register_profile(language, installing, clean_legacy))
 }
 
 #[inline]
 pub fn saved_language() -> u16 {
-    // SAFETY: read-only native registry query, no caller pointers.
-    unsafe { weasel_setup_saved_language() }
+    bridge::saved_language()
 }
 
 #[inline]
 pub fn desktop_state() -> DesktopState {
-    // SAFETY: native query has no arguments and retains no handles.
-    DesktopState::from_native(unsafe { weasel_portable_desktop_state() })
+    DesktopState::from_native(bridge::desktop_status_code())
 }
 
 #[inline]
@@ -141,12 +144,11 @@ pub fn start_desktop_server(root: &std::path::Path) -> Result<(), HResultError> 
     if !root.is_absolute() {
         return Err(HResultError(E_INVALIDARG));
     }
-    let root: Vec<u16> = root.as_os_str().encode_wide().chain([0]).collect();
-    if root[..root.len() - 1].contains(&0) {
+    let root: Vec<u16> = root.as_os_str().encode_wide().collect();
+    if root.contains(&0) {
         return Err(HResultError(E_INVALIDARG));
     }
-    // SAFETY: live terminated path; native broker rechecks the desktop SID.
-    HResultError::check(unsafe { weasel_portable_start_server(root.as_ptr()) })
+    HResultError::check(bridge::start_desktop_server(&root))
 }
 
 #[cfg(test)]
@@ -168,17 +170,17 @@ mod tests {
         ] {
             assert_eq!(DesktopState::from_native(raw), expected);
         }
-        assert_eq!(Registration::Install.native_flags(), (1, 0));
+        assert_eq!(Registration::Install.native_flags(), (true, false));
         assert_eq!(
             Registration::Uninstall { clean_legacy: true }.native_flags(),
-            (0, 1)
+            (false, true)
         );
         assert_eq!(
             Registration::Uninstall {
                 clean_legacy: false
             }
             .native_flags(),
-            (0, 0)
+            (false, false)
         );
         assert!(NativeExit::check(0).is_ok());
         assert_eq!(NativeExit::check(-7).unwrap_err().to_string(), "-7");
