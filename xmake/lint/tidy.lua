@@ -28,8 +28,11 @@ task("tidy")
       os.execv(os.programfile(), args, {curdir = root, envs = envs})
     end
     -- Configure and compile Clang PCMs, needed even by syntax-only analysis.
+    -- Do not reuse module artifacts from unbuilt targets: Xmake's compilation
+    -- database generator prepares the entire project, even with -t.
     run({"f", "-p", "windows", "-a", "x64", "-m", "release",
-         "--toolchain=clang-cl", "--tests=n", "-o", artifacts, "-y"})
+         "--toolchain=clang-cl", "--tests=n",
+         "--policies=build.c++.modules.reuse:n", "-o", artifacts, "-y"})
     run({"build", target})
     run({"project", "-k", "compile_commands", "-t", target, "--lsp=clangd", database})
     local args = {"check", "clang.tidy", "--compdb=" .. database}
