@@ -55,7 +55,8 @@ bool append_response(effect_context& context,
                      void* reply) {
   std::wstring header, body;
   return engine::BuildResponse(context.engine, context.registry, target,
-                               context.style, header, body) &&
+                               style_data::capture_style(context.style), header,
+                               body) &&
          weasel_pipe_append_reply(reply, header.data(), header.size()) == 0 &&
          weasel_pipe_append_reply(reply, body.data(), body.size()) == 0;
 }

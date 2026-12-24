@@ -10,6 +10,8 @@ Checks: >-
   readability-identifier-naming
 WarningsAsErrors: ''
 FormatStyle: file
+# CXX headers and runtime templates are generated dependencies, not project source.
+ExcludeHeaderFilterRegex: '(^|[/\\\\])build[/\\\\]cxx-[^/\\\\]+-generated[/\\\\]'
 HeaderFileExtensions: ['h', 'hpp', 'hh', 'hxx', 'inc']
 ImplementationFileExtensions: ['cpp', 'cc', 'ccm', 'cxx']
 CheckOptions:

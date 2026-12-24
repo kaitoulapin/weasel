@@ -1,5 +1,5 @@
 //! Native archive adapter. All borrowed storage is scoped to a single call.
-use crate::archive::{self, Attribute, Candidates, StyleField, Text};
+use crate::archive::{self, Attribute, Candidates, Text};
 use std::{ffi::c_void, slice};
 
 #[repr(C)]
@@ -31,14 +31,6 @@ pub struct CandidatesView {
     candies: Group,
     comments: Group,
     labels: Group,
-}
-
-#[repr(C)]
-pub struct StyleFieldView {
-    // The only permitted field kinds are integer and UTF-16 text.
-    kind: i32,
-    number: i32,
-    text: Wide,
 }
 
 type Output = unsafe extern "C" fn(*mut c_void, *const u16, usize) -> i32;
@@ -106,38 +98,5 @@ pub unsafe extern "C" fn weasel_archive_encode_candidates(
         labels: &labels,
     });
     // SAFETY: payload remains valid until the synchronous callback returns.
-    unsafe { output(user, payload.as_ptr(), payload.len()) }
-}
-
-/// # Safety
-/// Fields and nonempty text slices must remain valid for the call. Callback
-/// must not retain the buffer or unwind across the ABI.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn weasel_archive_encode_style(
-    fields: *const StyleFieldView,
-    count: usize,
-    user: *mut c_void,
-    output: Option<Output>,
-) -> i32 {
-    // SAFETY: caller retains the field array and its children.
-    let (Some(fields), Some(output)) = (unsafe { borrow(fields, count) }, output) else {
-        return 0;
-    };
-    let Some(fields) = fields
-        .iter()
-        .map(|field| match field.kind {
-            0 => Some(StyleField::Number(field.number)),
-            // SAFETY: the caller retains the text for every text-kind field.
-            1 => Some(StyleField::Text(unsafe {
-                borrow(field.text.data, field.text.len)?
-            })),
-            _ => None,
-        })
-        .collect::<Option<Vec<_>>>()
-    else {
-        return 0;
-    };
-    let payload = archive::encode_style(&fields);
-    // SAFETY: payload remains borrowed only during the call.
     unsafe { output(user, payload.as_ptr(), payload.len()) }
 }

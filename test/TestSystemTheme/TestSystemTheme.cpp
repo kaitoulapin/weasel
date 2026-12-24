@@ -196,6 +196,8 @@ void Capture(HWND hwnd, const fs::path& path, unsigned int expected) {
 
 void ShowAndCapture(const fs::path& directory,
                     const system_theme::palette& palette) {
+  ASSERT_TRUE(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)));
+  const auto apartment = wil::scope_exit([] { CoUninitialize(); });
   // Synthetic candidates rendered by the real WeaselUI library. No live
   // Weasel server, user profile, theme settings or clipboard are modified.
   system_theme::scoped_palette_override cache(palette);

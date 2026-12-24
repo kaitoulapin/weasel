@@ -1,13 +1,10 @@
 use std::ffi::{CString, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use crate::style::{ColorFormat, Config, Style, StyleValues};
-
-include!(concat!(env!("OUT_DIR"), "/style_values.rs"));
+use crate::style::{ColorFormat, Config, Style};
 
 type TextLookup = unsafe extern "C" fn(*mut c_void, *const c_char, *mut u8, usize) -> isize;
 type NumberLookup = unsafe extern "C" fn(*mut c_void, *const c_char, *mut i32) -> u8;
-type TextOutput = unsafe extern "C" fn(*mut c_void, usize, *const u16, usize) -> u8;
 
 #[repr(C)]
 pub struct RawConfig {
@@ -16,15 +13,6 @@ pub struct RawConfig {
     integer: Option<NumberLookup>,
     boolean: Option<NumberLookup>,
 }
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct WideView {
-    data: *const u16,
-    size: usize,
-}
-
-const TEXT_FIELDS: usize = 5;
 
 impl RawConfig {
     fn get_number(&self, function: Option<NumberLookup>, key: &str) -> Option<i32> {
@@ -101,91 +89,45 @@ pub unsafe extern "C" fn weasel_style_parse_color(
 }
 
 /// # Safety
-/// Config and callbacks must remain valid throughout the call, with no
-/// exceptions crossing the boundary. Values and text buffers are caller-owned.
-/// The callback may read temporary text only during that callback.
+/// Config and its synchronous callbacks must remain valid; callbacks may not
+/// unwind or retain buffers. The CXX style object is exclusively borrowed,
+/// theme points to readable bytes (or is null for zero length).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_style_resolve(
     config: *const RawConfig,
-    values: *mut RawValues,
-    text: *const [WideView; TEXT_FIELDS],
+    style: *mut Style,
     theme: *const u8,
     theme_size: usize,
     initialize: u8,
     colors_only: u8,
-    output_context: *mut c_void,
-    write_text: Option<TextOutput>,
 ) -> u8 {
-    if config.is_null() || values.is_null() || theme_size > isize::MAX as usize {
+    if config.is_null() || style.is_null() || theme_size > isize::MAX as usize {
         return 0;
     }
     let resolved = catch_unwind(AssertUnwindSafe(|| {
-        // SAFETY: config is readable and values points to an initialized ABI
-        // struct. Copy it before callbacks; we only write at the end.
-        let (config, input) = unsafe { (&*config, values.read()) };
+        // SAFETY: the synchronous native caller retains both objects and
+        // supplies the CXX-generated representation of Style.
+        let (config, style) = unsafe { (&*config, &mut *style) };
         let theme = if theme_size == 0 {
             &[]
         } else {
             if theme.is_null() {
                 return false;
             }
-            // SAFETY: a nonempty theme is caller-owned readable bytes.
+            // SAFETY: caller retains readable theme bytes for the call.
             unsafe { std::slice::from_raw_parts(theme, theme_size) }
         };
-        let mut style = Style {
-            values: input.into(),
-            ..Style::default()
-        };
+        // Apply to a detached snapshot and publish only on success, even if a
+        // configuration lookup or a future resolver change fails mid-layer.
+        let mut next = style.clone();
         if colors_only != 0 {
-            if !crate::style::apply_colors(config, &mut style, theme) {
+            if !crate::style::apply_colors(config, &mut next, theme) {
                 return false;
             }
         } else {
-            let Some(write_text) = write_text else {
-                return false;
-            };
-            if text.is_null() {
-                return false;
-            }
-            // SAFETY: the caller passes exactly five borrowed UTF-16 views.
-            let text = unsafe { &*text };
-            let fields = [
-                &mut style.font_face,
-                &mut style.label_font_face,
-                &mut style.comment_font_face,
-                &mut style.label_text_format,
-                &mut style.mark_text,
-            ];
-            for (view, field) in text.iter().zip(fields) {
-                if view.size == 0 {
-                    continue;
-                }
-                if view.data.is_null() || view.size > isize::MAX as usize / size_of::<u16>() {
-                    return false;
-                }
-                // SAFETY: each view contains readable UTF-16 until the call
-                // completes. Copy code units before calling any writer.
-                field
-                    .extend_from_slice(unsafe { std::slice::from_raw_parts(view.data, view.size) });
-            }
-            crate::style::apply_style(config, &mut style, initialize != 0, theme);
-            let fields = [
-                &style.font_face,
-                &style.label_font_face,
-                &style.comment_font_face,
-                &style.label_text_format,
-                &style.mark_text,
-            ];
-            for (index, field) in fields.into_iter().enumerate() {
-                // SAFETY: the output callback copies this buffer immediately.
-                if unsafe { write_text(output_context, index, field.as_ptr(), field.len()) } == 0 {
-                    return false;
-                }
-            }
+            crate::style::apply_style(config, &mut next, initialize != 0, theme);
         }
-        // SAFETY: the caller owns the output cell. No other pointers into it
-        // are used by Rust while publishing the resolved numeric values.
-        unsafe { values.write((&style.values).into()) };
+        *style = next;
         true
     }));
     u8::from(resolved.unwrap_or(false))

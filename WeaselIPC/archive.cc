@@ -24,20 +24,10 @@ struct CandidatesView {
   int32_t current_page, total_pages, highlighted, is_last_page;
   Group candies, comments, labels;
 };
-struct StyleFieldView {
-  int32_t kind, number;
-  Wide text;
-};
-
 using Output = int (*)(void*, const wchar_t*, size_t);
 extern "C" int weasel_archive_encode_candidates(const CandidatesView*,
                                                 void*,
                                                 Output);
-extern "C" int weasel_archive_encode_style(const StyleFieldView*,
-                                           size_t,
-                                           void*,
-                                           Output);
-
 static_assert(sizeof(wchar_t) == sizeof(uint16_t));
 static_assert(sizeof(int) == sizeof(int32_t));
 
@@ -53,14 +43,6 @@ int CopyOutput(void* context, const wchar_t* text, size_t len) noexcept {
     // Never allow a native exception to cross a Rust stack frame.
     return 0;
   }
-}
-
-template <typename T>
-StyleFieldView Field(T value) {
-  return {0, static_cast<int32_t>(value), {}};
-}
-StyleFieldView Field(const std::wstring& value) {
-  return {1, 0, View(value)};
 }
 
 // A single reservation for each of the two arrays keeps all view pointers
@@ -107,14 +89,4 @@ bool weasel::archive::EncodeCandidates(const CandidateInfo& value,
       views.Add(value.candies), views.Add(value.comments),
       views.Add(value.labels)};
   return weasel_archive_encode_candidates(&input, &result, CopyOutput);
-}
-
-bool weasel::archive::EncodeStyle(const UIStyle& value, std::wstring& result) {
-  const StyleFieldView fields[] = {
-#define ARCHIVE_FIELD(name) Field(value.name),
-#include <weasel_style_archive_fields.inc>
-#undef ARCHIVE_FIELD
-  };
-  return weasel_archive_encode_style(fields, std::size(fields), &result,
-                                     CopyOutput);
 }

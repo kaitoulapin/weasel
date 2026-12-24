@@ -6,6 +6,7 @@ module;
 #include <weasel_engine_runtime.h>
 #include <weasel_engine_service.h>
 #include <WeaselConstants.h>
+#include <weasel_style_snapshot.h>
 #include <wil/resource.h>
 
 module weasel.engine.native;
@@ -82,7 +83,7 @@ void native_engine_handler::Initialize() {
 }
 
 void native_engine_handler::warmup_base_style() {
-  m_base_style = m_ui->style();
+  m_base_style = style_data::capture_style(m_ui->style());
   m_ui->Refresh();
   m_ui->Hide();
 }

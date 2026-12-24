@@ -3,6 +3,7 @@ target("weasel_common")
   set_policy("build.optimization.lto", is_mode("release"))
   add_files("*.ccm", {public = true})
   add_files("*.cc")
+  add_rules("weasel.cxx", {bridge = "style"})
   on_load(function(target)
     -- Xmake 3.1.3 tracks module sources and compiler flags, but not
     -- textual includes when deciding whether to rebuild a BMI.

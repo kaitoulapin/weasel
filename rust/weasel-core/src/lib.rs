@@ -11,4 +11,4 @@ pub mod localization;
 mod style;
 
 pub use language::{UiLanguage, resolve_ui_language};
-pub use style::{ColorFormat, parse_color};
+pub use style::{ColorFormat, Style, parse_color};

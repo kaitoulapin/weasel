@@ -91,3 +91,27 @@ presentation. Raw CSV/logs retained locally in build/perf-cxx-20261224.
 ARM64 runtime/build and GitHub CI not verified on this computer; real
 privileged installation/uninstallation was intentionally not exercised.
 Do not merge or publish the experimental branch until the owner approves.
+
+## Complete style snapshot experiment
+
+The native adapter now keeps the CXX-generated `weasel::style_data::Style`
+for the base and per-session style. The C++ renderer/TSF retain a native
+`UIStyle` projection, refreshed at style changes. The configuration resolver
+operates directly on the typed snapshot; its narrow synchronous native lookup
+callbacks remain (Windows palette and RimeConfig access). Rust builds legacy
+style archives from the same snapshot without a C++ serialization callback.
+The original archive field order and separate reserve_mark_space extension
+are unchanged.
+
+Comparison against 70c9dcd: identical 588 x 498 premultiplied BGRA frames
+for light, dark and alternate system palette (zero differing pixels in each
+case), using identical test data and the real Direct2D/DirectWrite renderer.
+Frames were read from the composition swap chain immediately before Present
+with temporary capture instrumentation, removed afterward. This avoids desktop
+capture limitations with DirectComposition; it is a render-frame comparison,
+not a full desktop screenshot. The screenshot test now initializes COM.
+
+Validation: x64/x86 release server and TSF builds, x64 config UI,
+archive/IPC tests (11 per architecture), style parity (1 per architecture),
+preview and geometry (12), core Rust (11), managed format/lint and workspace
+Clippy passed. ARM64 was not available locally.

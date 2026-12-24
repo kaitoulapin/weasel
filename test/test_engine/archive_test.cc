@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <weasel_archive.h>
+#include <weasel_style_snapshot.h>
 #include <boost/archive/text_woarchive.hpp>
 #include <boost/archive/text_wiarchive.hpp>
 #include "../boost_archive_oracle.h"
@@ -98,6 +99,18 @@ TEST(ArchiveParity, EveryStyleFieldAndSignedColors) {
     ASSERT_TRUE(weasel::archive::EncodeStyle(value, actual));
     const auto legacy = Legacy(value);
     EXPECT_EQ(actual, legacy) << "sample " << sample;
+    auto snapshot = weasel::style_data::capture_style(value);
+    EXPECT_EQ(weasel::style_data::wide_text(
+                  weasel::style_data::encode_style_snapshot(snapshot)),
+              legacy);
+    const auto projected = weasel::style_data::render_style(snapshot);
+#define ARCHIVE_FIELD(name) EXPECT_EQ(projected.name, value.name) << #name;
+#include <weasel_style_archive_fields.inc>
+#undef ARCHIVE_FIELD
+    EXPECT_EQ(projected.reserve_mark_space, value.reserve_mark_space);
+    auto copy = weasel::style_data::clone_style(snapshot);
+    copy.values.font_point += 1;
+    EXPECT_NE(copy.values.font_point, snapshot.values.font_point);
     weasel::UIStyle decoded;
     decoded.reserve_mark_space = true;
     ASSERT_TRUE(weasel::archive::DecodeStyle(legacy, decoded));

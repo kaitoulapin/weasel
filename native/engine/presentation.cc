@@ -3,6 +3,7 @@ module;
 #include <WeaselIPC.h>
 #include <WeaselUI.h>
 #include <weasel_engine_presentation.h>
+#include <weasel_style_snapshot.h>
 
 module weasel.engine.native;
 import std;
@@ -106,15 +107,15 @@ void native_engine_handler::_GetStatus(Status& stat,
         stat.disabled = !!status.disabled;
         stat.full_shape = !!status.full_shape;
         if (change == WeaselSchemaChange::Reload) {
-          bool inline_preedit = session_style.inline_preedit;
+          bool inline_preedit = session_style.values.inline_preedit;
           _LoadSchemaSpecificSettings(ipc_id, status.schema_id);
           _LoadAppInlinePreeditSet(ipc_id, true);
-          if (session_style.inline_preedit != inline_preedit)
+          if (session_style.values.inline_preedit != inline_preedit)
             // in case of inline_preedit set in schema
             _UpdateInlinePreeditStatus(ipc_id);
           // refresh icon after schema changed
           _RefreshTrayIcon(session_id);
-          m_ui->style() = session_style;
+          m_ui->style() = style_data::render_style(session_style);
           const int timeout = weasel_presentation_schema_timeout(
               m_state.presentation, m_state.policy);
           if (timeout) {

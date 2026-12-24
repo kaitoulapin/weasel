@@ -4,84 +4,48 @@ use crate::{
     registry::{IpcId, SessionRegistry},
     response::assembly::{self, Options, PreeditMode},
 };
-use std::{
-    ffi::{c_int, c_void},
-    slice,
-};
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct WideText {
-    data: *const u16,
-    len: usize,
-}
-
-impl WideText {
-    // Null represents absence; a present empty string has a non-null pointer.
-    unsafe fn borrow(&self) -> Option<&[u16]> {
-        if self.data.is_null() || self.len > isize::MAX as usize / 2 {
-            return None;
-        }
-        // SAFETY: caller retains the wide string storage for the encode call.
-        Some(unsafe { slice::from_raw_parts(self.data, self.len) })
-    }
-}
-
-#[repr(C)]
-pub struct AssemblyOptions {
-    mark: WideText,
-    preedit_type: c_int,
-    label_enabled: c_int,
-    comment_enabled: c_int,
-    inline_preedit: c_int,
-    reserve_mark_space: c_int,
-}
+use std::ffi::{c_int, c_void};
+use weasel_core::Style;
 
 type FormatLabel = unsafe extern "C" fn(*mut c_void, *const u16, usize, *mut u16, usize) -> c_int;
-type EncodeStyle = unsafe extern "C" fn(*mut c_void, *mut WideText) -> c_int;
 type Output = unsafe extern "C" fn(*mut c_void, *const u16, usize, *const u16, usize) -> c_int;
 
 /// # Safety
-/// Engine, registry, options and borrowed mark must remain live for the call.
+/// Engine, registry, the CXX style must remain live for the call.
 /// The registry is exclusively borrowed. Callbacks must not reenter either
-/// handle, retain buffers, or unwind across the ABI. The style callback must
-/// keep its returned text live until this call returns.
+/// handle, retain buffers, or unwind across the ABI. The style snapshot is immutable throughout.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_engine_build_response(
     engine: *const NativeEngine,
     registry: *mut SessionRegistry,
     ipc_id: IpcId,
-    options: *const AssemblyOptions,
+    style: *const Style,
     user: *mut c_void,
     format_label: Option<FormatLabel>,
-    encode_style: Option<EncodeStyle>,
     output: Option<Output>,
 ) -> c_int {
     // SAFETY: all three pointers are retained by the native caller.
-    let (Some(engine), Some(registry), Some(view), Some(format), Some(style), Some(output)) = (
+    let (Some(engine), Some(registry), Some(style), Some(format), Some(output)) = (
         unsafe { engine.as_ref() },
         unsafe { registry.as_mut() },
-        unsafe { options.as_ref() },
+        unsafe { style.as_ref() },
         format_label,
-        encode_style,
         output,
     ) else {
         return 0;
     };
-    // SAFETY: mark is immutable and retained until assembly returns.
-    let mark = unsafe { view.mark.borrow() }.unwrap_or_default();
     let options = Options {
-        mark,
-        preedit_mode: match view.preedit_type {
+        mark: &style.mark_text,
+        preedit_mode: match style.values.preedit_type {
             0 => Some(PreeditMode::Composition),
             1 => Some(PreeditMode::Preview),
             2 => Some(PreeditMode::PreviewAll),
             _ => None,
         },
-        label_enabled: view.label_enabled != 0,
-        comment_enabled: view.comment_enabled != 0,
-        inline_preedit: view.inline_preedit != 0,
-        reserve_mark_space: view.reserve_mark_space != 0,
+        label_enabled: style.values.label_font_point > 0,
+        comment_enabled: style.values.comment_font_point > 0,
+        inline_preedit: style.values.inline_preedit,
+        reserve_mark_space: style.values.reserve_mark_space,
     };
     let Some(response) = assembly::assemble(
         engine,
@@ -101,18 +65,7 @@ pub unsafe extern "C" fn weasel_engine_build_response(
             };
             usize::try_from(len).ok().filter(|&len| len < buffer.len())
         },
-        || {
-            let mut result = WideText {
-                data: std::ptr::null(),
-                len: 0,
-            };
-            // SAFETY: callback writes a temporary borrowed view, owned by the caller.
-            if unsafe { style(user, &mut result) } == 0 {
-                return None;
-            }
-            // SAFETY: copy the returned bytes before invoking another callback.
-            unsafe { result.borrow() }.map(<[u16]>::to_vec)
-        },
+        || Some(style.encode_archive()),
     ) else {
         return 0;
     };

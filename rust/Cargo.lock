@@ -5704,6 +5704,7 @@ dependencies = [
 name = "weasel-core"
 version = "0.18.0"
 dependencies = [
+ "cxx",
  "fluent-bundle",
  "unic-langid",
  "weasel-localization-build",

@@ -36,6 +36,7 @@ function generate_for(target)
   local bridge = assert(target:extraconf("rules", "weasel.cxx", "bridge"), "missing CXX bridge")
   local sources = {
     engine = {"weasel-engine", "ffi/bridge.rs"},
+    style = {"weasel-core", "ffi/style_bridge.rs"},
     server = {"weasel-server", "ffi/startup.rs"},
     preview = {"weasel-platform", "preview.rs"},
     setup = {"weasel-platform", "setup.rs"}

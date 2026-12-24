@@ -8,24 +8,18 @@ namespace weasel::engine {
 bool BuildResponse(const WeaselEngine* engine,
                    WeaselSessionRegistry* registry,
                    uint32_t ipc_id,
-                   const UIStyle& style,
+                   const style_data::Style& style,
                    std::wstring& header,
                    std::wstring& body) {
-  static_assert(sizeof(wchar_t) == sizeof(uint16_t));
-  const WeaselAssemblyOptions options{
-      WideText(style.mark_text),  static_cast<int>(style.preedit_type),
-      style.label_font_point > 0, style.comment_font_point > 0,
-      style.inline_preedit,       style.reserve_mark_space};
   struct State {
-    const UIStyle& style;
+    const style_data::Style& style;
     std::wstring& header;
     std::wstring& body;
-    std::wstring encoded_style;
     std::exception_ptr error;
-  } state{style, header, body, {}, nullptr};
+  } state{style, header, body, nullptr};
   const bool ok =
       weasel_engine_build_response(
-          engine, registry, ipc_id, &options, &state,
+          engine, registry, ipc_id, &style, &state,
           // Keep the native printf label format, also used by WeaselUI. This
           // bridge is only called for the PREVIEW_ALL mode with labels enabled.
           [](void* user, const wchar_t* label, size_t len, wchar_t* out,
@@ -34,24 +28,13 @@ bool BuildResponse(const WeaselEngine* engine,
             try {
               const std::wstring text =
                   len ? std::wstring(label, len) : std::wstring();
-              return swprintf_s(out, capacity,
-                                state.style.label_text_format.c_str(),
-                                text.c_str());
+              return swprintf_s(
+                  out, capacity,
+                  style_data::wide_text(state.style.label_text_format).c_str(),
+                  text.c_str());
             } catch (...) {
               state.error = std::current_exception();
               return -1;
-            }
-          },
-          [](void* user, WeaselWideText* result) noexcept -> int {
-            auto& state = *static_cast<State*>(user);
-            try {
-              if (!archive::EncodeStyle(state.style, state.encoded_style))
-                return 0;
-              *result = WideText(state.encoded_style);
-              return 1;
-            } catch (...) {
-              state.error = std::current_exception();
-              return 0;
             }
           },
           [](void* user, const wchar_t* header, size_t header_len,

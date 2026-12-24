@@ -1,5 +1,5 @@
-// Shared C ABI field order; consumed by C++ and ffi/build.rs.
-// This list is internal. It does not define the serialized UIStyle layout.
+// Numeric rendering projection; consumed by C++ and build.rs.
+// The separate archive manifest defines the wire field order.
 STYLE_INT(font_point)
 STYLE_INT(label_font_point)
 STYLE_INT(comment_font_point)

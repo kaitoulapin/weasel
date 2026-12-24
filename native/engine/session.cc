@@ -4,6 +4,7 @@ module;
 #include <WeaselUI.h>
 #include <weasel_engine_dispatch.h>
 #include <weasel_session_registry.h>
+#include <weasel_style_snapshot.h>
 
 module weasel.engine.native;
 import std;
@@ -26,13 +27,13 @@ bool native_engine_handler::prepare_session_style(DWORD ipc_id) {
     return entry.first != 0 && !to_session_id(entry.first);
   });
   auto& style = get_session_style(ipc_id);
-  style = m_base_style;
-  return style.inline_preedit;
+  style = style_data::clone_style(m_base_style);
+  return style.values.inline_preedit;
 }
 
 void native_engine_handler::finish_session_style(DWORD ipc_id, EatLine eat) {
   _RefreshSessionStyle(ipc_id, true);
-  m_ui->style() = get_session_style(ipc_id);
+  m_ui->style() = style_data::render_style(get_session_style(ipc_id));
   if (eat)
     _Respond(ipc_id, eat);
   _UpdateUI(ipc_id, true);

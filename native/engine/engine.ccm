@@ -4,6 +4,7 @@ module;
 #include <WeaselUI.h>
 #include <weasel_engine_dispatch.h>
 #include <weasel_engine_service.h>
+#include <weasel_style_snapshot.h>
 
 #include <rime_api.h>
 
@@ -71,8 +72,12 @@ export class native_engine_handler : public weasel::RequestHandler {
   RimeSessionId to_session_id(WeaselSessionId id) const {
     return weasel_sessions_lookup(m_state.registry, id);
   }
-  weasel::UIStyle& get_session_style(WeaselSessionId id) {
-    return m_session_styles[id];
+  weasel::style_data::Style& get_session_style(WeaselSessionId id) {
+    const auto it = m_session_styles.find(id);
+    if (it != m_session_styles.end())
+      return it->second;
+    return m_session_styles.emplace(id, weasel::style_data::default_style())
+        .first->second;
   }
   WeaselSessionId active_session() const {
     return weasel_sessions_active(m_state.registry);
@@ -83,11 +88,11 @@ export class native_engine_handler : public weasel::RequestHandler {
 
   weasel_engine_view m_state{};
   weasel::UI* m_ui;  // reference
-  weasel::UIStyle m_base_style;
+  weasel::style_data::Style m_base_style = weasel::style_data::default_style();
   std::function<void(bool)> _UpdateUICallback;
 
   // Windows-only presentation, keyed by the Rust registry's IPC IDs.
-  std::map<WeaselSessionId, weasel::UIStyle> m_session_styles;
+  std::map<WeaselSessionId, weasel::style_data::Style> m_session_styles;
   const wchar_t* m_deploy_start;
   const wchar_t* m_deploy_success;
   const wchar_t* m_deploy_failure;

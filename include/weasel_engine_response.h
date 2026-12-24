@@ -3,27 +3,15 @@
 #include <cstdint>
 #include <string>
 #include <weasel_session_registry.h>
-#include <WeaselIPCData.h>
-
-struct WeaselWideText {
-  const wchar_t* data = nullptr;
-  size_t len = 0;
-};
-
-struct WeaselAssemblyOptions {
-  WeaselWideText mark;
-  int preedit_type, label_enabled, comment_enabled, inline_preedit,
-      reserve_mark_space;
-};
+#include <weasel_style_snapshot.h>
 
 extern "C" int weasel_engine_build_response(
     const WeaselEngine*,
     WeaselSessionRegistry*,
     uint32_t,
-    const WeaselAssemblyOptions*,
+    const weasel::style_data::Style*,
     void*,
     int (*)(void*, const wchar_t*, size_t, wchar_t*, size_t),
-    int (*)(void*, WeaselWideText*),
     int (*)(void*, const wchar_t*, size_t, const wchar_t*, size_t));
 
 namespace weasel::engine {
@@ -31,12 +19,8 @@ namespace weasel::engine {
 bool BuildResponse(const WeaselEngine*,
                    WeaselSessionRegistry*,
                    uint32_t,
-                   const UIStyle&,
+                   const style_data::Style&,
                    std::wstring&,
                    std::wstring&);
-
-inline WeaselWideText WideText(const std::wstring& value) {
-  return {value.data(), value.size()};
-}
 
 }  // namespace weasel::engine
