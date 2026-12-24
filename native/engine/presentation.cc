@@ -3,10 +3,11 @@ module;
 #include <WeaselIPC.h>
 #include <WeaselUI.h>
 #include <weasel_engine_presentation.h>
-#include <weasel_style_snapshot.h>
+#include <weasel_style_bridge.h>
 
 module weasel.engine.native;
 import std;
+import weasel.style.snapshot;
 import weasel.text;
 
 using namespace weasel;

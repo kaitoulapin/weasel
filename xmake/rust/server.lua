@@ -10,6 +10,26 @@ target("weasel_server")
   end)
 target_end()
 
+-- Separate archive for the independent Boost/Rust wire comparison.
+if has_config("tests") then
+  target("weasel_server_test_engine")
+    set_kind("static")
+    set_default(false)
+    add_packages("weasel-librime-sdk")
+    on_build(function(target)
+      import("rust-native", {alias = "rust_native", rootdir = path.join(os.projectdir(), "xmake", "rust")})
+      rust_native.build(target, "weasel-server", "test-archive")
+    end)
+  target_end()
+end
+
+rule("weasel.link-rust-server-test-engine")
+  after_load(function(target)
+    import("rust-native", {alias = "rust_native", rootdir = path.join(os.projectdir(), "xmake", "rust")})
+    rust_native.link(target, "weasel_server_test_engine")
+  end)
+rule_end()
+
 target("weasel_server_test_native")
   set_kind("static")
   set_default(false)

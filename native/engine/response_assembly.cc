@@ -3,6 +3,7 @@
 #include <weasel_engine_response.h>
 
 import std;
+import weasel.style.snapshot;
 
 namespace weasel::engine {
 bool BuildResponse(const WeaselEngine* engine,

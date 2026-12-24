@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include <weasel_archive.h>
-#include <weasel_style_snapshot.h>
+#include "archive_encoder.h"
+#include <weasel_style_bridge.h>
 #include <boost/archive/text_woarchive.hpp>
 #include <boost/archive/text_wiarchive.hpp>
 #include "../boost_archive_oracle.h"
@@ -9,6 +10,8 @@
 #include <limits>
 #include <sstream>
 #include <type_traits>
+
+import weasel.style.snapshot;
 
 namespace {
 template <typename T>
@@ -48,7 +51,7 @@ TEST(ArchiveParity, AllVectorAndClassRegistrationCombinations) {
           for (int i = 0; i < k; ++i)
             value.labels.push_back(Item(i + 2, flags & 4 ? i + 1 : 0));
           std::wstring actual;
-          ASSERT_TRUE(weasel::archive::EncodeCandidates(value, actual));
+          ASSERT_TRUE(weasel::test::encode_candidates(value, actual));
           const auto legacy = Legacy(value);
           weasel::CandidateInfo decoded;
           ASSERT_TRUE(weasel::archive::DecodeCandidates(legacy, decoded));
@@ -96,7 +99,7 @@ TEST(ArchiveParity, EveryStyleFieldAndSignedColors) {
     value.back_color = std::numeric_limits<int>::max();
     value.reserve_mark_space = sample % 2;  // not part of the archive
     std::wstring actual;
-    ASSERT_TRUE(weasel::archive::EncodeStyle(value, actual));
+    ASSERT_TRUE(weasel::test::encode_style(value, actual));
     const auto legacy = Legacy(value);
     EXPECT_EQ(actual, legacy) << "sample " << sample;
     auto snapshot = weasel::style_data::capture_style(value);
@@ -154,14 +157,14 @@ TEST(ArchiveParity, CandidateAndStyleBenchmarks) {
       run(candidates, [](const auto& value) { return Legacy(value); });
   const auto rust_candidates = run(candidates, [](const auto& value) {
     std::wstring result;
-    EXPECT_TRUE(weasel::archive::EncodeCandidates(value, result));
+    EXPECT_TRUE(weasel::test::encode_candidates(value, result));
     return result;
   });
   const auto legacy_style =
       run(style, [](const auto& value) { return Legacy(value); });
   const auto rust_style = run(style, [](const auto& value) {
     std::wstring result;
-    EXPECT_TRUE(weasel::archive::EncodeStyle(value, result));
+    EXPECT_TRUE(weasel::test::encode_style(value, result));
     return result;
   });
   EXPECT_EQ(legacy_candidates.second, rust_candidates.second);

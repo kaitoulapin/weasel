@@ -1,41 +1,44 @@
-#include <weasel_archive.h>
+#include "archive_encoder.h"
+#include <weasel_style_bridge.h>
 #include <array>
 #include <cstdint>
 #include <vector>
 
+import weasel.style.snapshot;
+
 namespace {
-struct Wide {
+struct wide {
   const wchar_t* data;
   size_t len;
 };
-struct Attribute {
+struct attribute {
   int32_t start, end, cursor, kind;
 };
-struct TextView {
-  Wide text;
-  const Attribute* attributes;
+struct text_view {
+  wide text;
+  const attribute* attributes;
   size_t attribute_count;
 };
-struct Group {
-  const TextView* data;
+struct group {
+  const text_view* data;
   size_t len;
 };
-struct CandidatesView {
+struct candidates_view {
   int32_t current_page, total_pages, highlighted, is_last_page;
-  Group candies, comments, labels;
+  group candies, comments, labels;
 };
-using Output = int (*)(void*, const wchar_t*, size_t);
-extern "C" int weasel_archive_encode_candidates(const CandidatesView*,
+using output_callback = int (*)(void*, const wchar_t*, size_t);
+extern "C" int weasel_archive_encode_candidates(const candidates_view*,
                                                 void*,
-                                                Output);
+                                                output_callback);
 static_assert(sizeof(wchar_t) == sizeof(uint16_t));
 static_assert(sizeof(int) == sizeof(int32_t));
 
-Wide View(const std::wstring& value) {
+wide view(const std::wstring& value) {
   return {value.data(), value.size()};
 }
 
-int CopyOutput(void* context, const wchar_t* text, size_t len) noexcept {
+int copy_output(void* context, const wchar_t* text, size_t len) noexcept {
   try {
     static_cast<std::wstring*>(context)->assign(text, len);
     return 1;
@@ -47,11 +50,11 @@ int CopyOutput(void* context, const wchar_t* text, size_t len) noexcept {
 
 // A single reservation for each of the two arrays keeps all view pointers
 // stable even when the source contains text attributes.
-struct CandidateViews {
-  std::vector<TextView> text;
-  std::vector<Attribute> attributes;
+struct candidate_views {
+  std::vector<text_view> text;
+  std::vector<attribute> attributes;
 
-  explicit CandidateViews(const weasel::CandidateInfo& value) {
+  explicit candidate_views(const weasel::CandidateInfo& value) {
     size_t count = 0, attr_count = 0;
     for (const auto* group : {&value.candies, &value.comments, &value.labels}) {
       count += group->size();
@@ -61,7 +64,7 @@ struct CandidateViews {
     text.reserve(count);
     attributes.reserve(attr_count);
   }
-  Group Add(const std::vector<weasel::Text>& items) {
+  group add(const std::vector<weasel::Text>& items) {
     const auto start = text.size();
     for (const auto& item : items) {
       const auto attr_start = attributes.size();
@@ -71,7 +74,7 @@ struct CandidateViews {
                               static_cast<int32_t>(attr.type)});
       }
       text.push_back(
-          {View(item.str),
+          {view(item.str),
            item.attributes.empty() ? nullptr : attributes.data() + attr_start,
            item.attributes.size()});
     }
@@ -80,13 +83,19 @@ struct CandidateViews {
 };
 }  // namespace
 
-bool weasel::archive::EncodeCandidates(const CandidateInfo& value,
-                                       std::wstring& result) {
-  CandidateViews views(value);
-  const CandidatesView input{
+bool weasel::test::encode_candidates(const CandidateInfo& value,
+                                     std::wstring& result) {
+  candidate_views views(value);
+  const candidates_view input{
       value.currentPage,        value.totalPages,
       value.highlighted,        value.is_last_page,
-      views.Add(value.candies), views.Add(value.comments),
-      views.Add(value.labels)};
-  return weasel_archive_encode_candidates(&input, &result, CopyOutput);
+      views.add(value.candies), views.add(value.comments),
+      views.add(value.labels)};
+  return weasel_archive_encode_candidates(&input, &result, copy_output);
+}
+
+bool weasel::test::encode_style(const UIStyle& style, std::wstring& result) {
+  result = style_data::wide_text(
+      style_data::encode_style_snapshot(style_data::capture_style(style)));
+  return true;
 }

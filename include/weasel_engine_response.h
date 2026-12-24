@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <string>
 #include <weasel_session_registry.h>
-#include <weasel_style_snapshot.h>
+#include <weasel_style_bridge.h>
 
 extern "C" int weasel_engine_build_response(
     const WeaselEngine*,

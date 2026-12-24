@@ -1,0 +1,25 @@
+module;
+#include <WeaselIPCData.h>
+#include <WeaselStyleRust.h>
+#include <weasel_style_bridge.h>
+
+export module weasel.style.snapshot;
+import std;
+
+export namespace weasel::style_data {
+// UIStyle is the native renderer/TSF projection, never the wire schema owner.
+Style capture_style(const UIStyle&);
+UIStyle render_style(const Style&);
+bool resolve_snapshot(const StyleConfigReader&,
+                      Style&,
+                      bool initialize,
+                      std::string_view theme,
+                      bool colors_only);
+bool resolve_ui_style(const StyleConfigReader&,
+                      UIStyle&,
+                      bool initialize,
+                      std::string_view theme,
+                      bool colors_only);
+std::wstring wide_text(const rust::Vec<std::uint16_t>&);
+rust::Vec<std::uint16_t> utf16_text(std::wstring_view);
+}  // namespace weasel::style_data

@@ -20,6 +20,8 @@
 #include <vector>
 #include "fixture.h"
 
+import weasel.style.snapshot;
+
 namespace {
 using namespace weasel;
 using namespace weasel::test;

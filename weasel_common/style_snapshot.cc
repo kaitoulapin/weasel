@@ -1,10 +1,12 @@
+module;
 #include <windows.h>
 #include <WeaselIPCData.h>
-#include <weasel_style_snapshot.h>
-#include <weasel_archive.h>
+#include <WeaselStyleRust.h>
+#include <weasel_style_bridge.h>
 #include <cstring>
 #include <type_traits>
 
+module weasel.style.snapshot;
 import std;
 import weasel.system_theme;
 
@@ -247,13 +249,12 @@ bool resolve_snapshot(const StyleConfigReader& config,
   return weasel_style_resolve(&reader, &style, bytes, theme.size(), initialize,
                               colors_only) != 0;
 }
-}  // namespace weasel::style_data
 
-bool weasel::ResolveUIStyle(const StyleConfigReader& config,
-                            UIStyle& style,
-                            bool initialize,
-                            std::string_view theme,
-                            bool colors_only) {
+bool resolve_ui_style(const StyleConfigReader& config,
+                      UIStyle& style,
+                      bool initialize,
+                      std::string_view theme,
+                      bool colors_only) {
   auto snapshot = style_data::capture_style(style);
   if (!style_data::resolve_snapshot(config, snapshot, initialize, theme,
                                     colors_only))
@@ -261,11 +262,4 @@ bool weasel::ResolveUIStyle(const StyleConfigReader& config,
   style = style_data::render_style(snapshot);
   return true;
 }
-
-namespace weasel::archive {
-bool EncodeStyle(const UIStyle& style, std::wstring& result) {
-  result = style_data::wide_text(
-      style_data::encode_style_snapshot(style_data::capture_style(style)));
-  return true;
-}
-}  // namespace weasel::archive
+}  // namespace weasel::style_data

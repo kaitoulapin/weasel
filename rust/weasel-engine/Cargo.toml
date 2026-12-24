@@ -13,6 +13,9 @@ cxx = "=1.0.206"
 rime-api = { version = "=0.16.0", package = "rime-api-xbuild" }
 weasel-core = { path = "../weasel-core", features = ["native-localization"] }
 
+[features]
+test-archive = ["weasel-core/test-archive"]
+
 [dev-dependencies]
 tempfile = "3.27.0"
 

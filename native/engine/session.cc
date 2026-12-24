@@ -4,10 +4,11 @@ module;
 #include <WeaselUI.h>
 #include <weasel_engine_dispatch.h>
 #include <weasel_session_registry.h>
-#include <weasel_style_snapshot.h>
+#include <weasel_style_bridge.h>
 
 module weasel.engine.native;
 import std;
+import weasel.style.snapshot;
 
 using namespace weasel;
 

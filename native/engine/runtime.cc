@@ -6,11 +6,12 @@ module;
 #include <weasel_engine_runtime.h>
 #include <weasel_engine_service.h>
 #include <WeaselConstants.h>
-#include <weasel_style_snapshot.h>
+#include <weasel_style_bridge.h>
 #include <wil/resource.h>
 
 module weasel.engine.native;
 import std;
+import weasel.style.snapshot;
 import weasel.text;
 import weasel.log;
 import weasel.system;

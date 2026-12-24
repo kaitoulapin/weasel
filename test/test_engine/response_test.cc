@@ -3,6 +3,7 @@
 #include <boost/archive/text_woarchive.hpp>
 #include "../boost_archive_oracle.h"
 #include <weasel_archive.h>
+#include "archive_encoder.h"
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -43,7 +44,7 @@ TEST(ResponseParity, ExistingClientParsesRealArchives) {
   boost::archive::text_woarchive candidates_archive(candidates_stream);
   candidates_archive << sent;
   std::wstring candidates;
-  ASSERT_TRUE(weasel::archive::EncodeCandidates(sent, candidates));
+  ASSERT_TRUE(weasel::test::encode_candidates(sent, candidates));
   EXPECT_EQ(candidates, candidates_stream.str());
 
   weasel::UIStyle sent_style;
@@ -54,7 +55,7 @@ TEST(ResponseParity, ExistingClientParsesRealArchives) {
   boost::archive::text_woarchive style_archive(style_stream);
   style_archive << sent_style;
   std::wstring style;
-  ASSERT_TRUE(weasel::archive::EncodeStyle(sent_style, style));
+  ASSERT_TRUE(weasel::test::encode_style(sent_style, style));
   EXPECT_EQ(style, style_stream.str());
 
   std::wstring response = L"action=commit,status,ctx,config,style\n";
