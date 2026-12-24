@@ -14,7 +14,12 @@ package("weasel-librime-sdk")
   end)
 
   on_install("windows|x86", "windows|x64", "windows|arm64", function (package)
-    local revision = assert(package:commit(), "librime must use an exact source revision")
+    -- Xmake can classify a numeric-leading SHA as a regular version.
+    -- The selected version string is the immutable cache key in either case.
+    local revision = package:version_str()
+    assert(type(revision) == "string" and #revision == 40 and revision:match("^%x+$") and
+           revision == package:requireinfo().version,
+           "librime must use an exact source revision")
     local actual = os.iorunv("git", {"rev-parse", "HEAD"}):trim()
     assert(actual == revision, "unexpected librime source revision: " .. actual)
     import("package.tools.xmake")
@@ -25,14 +30,37 @@ package("weasel-librime-sdk")
     envs.GIT_CONFIG_COUNT = tostring(index + 1)
     envs["GIT_CONFIG_KEY_" .. index] = "core.longpaths"
     envs["GIT_CONFIG_VALUE_" .. index] = "true"
-    xmake.install(package, {
-      library = "shared",
-      mode = "release",
-      deps = "managed",
-      tests = "n",
-      tools = "n",
-      merged_plugins = "y"
-    }, {envs = envs})
+    -- MSVC also uses relative paths from its working directory. A shorter
+    -- object directory alone is insufficient when the source is deeply nested.
+    -- Fetch the already verified cache checkout locally into a short,
+    -- architecture-specific build tree, without another network download.
+    local source = path.join(os.projectdir(), "build", "rime-sdk", revision, package:arch(), "src")
+    if not os.isdir(path.join(source, ".git")) then
+      os.mkdir(source)
+      os.vrunv("git", {"-C", source, "init", "--quiet"})
+    end
+    local head = try {function() return os.iorunv("git", {"-C", source, "rev-parse", "HEAD"}):trim() end}
+    if head ~= revision then
+      os.vrunv("git", {"-C", source, "-c", "core.longpaths=true", "fetch", "--depth=1", "--no-tags", os.curdir(), revision})
+      os.vrunv("git", {"-C", source, "-c", "core.longpaths=true", "checkout", "--quiet", "--detach", "FETCH_HEAD"})
+    end
+    assert(os.iorunv("git", {"-C", source, "rev-parse", "HEAD"}):trim() == revision,
+           "unexpected project-local librime revision")
+    assert(os.iorunv("git", {"-C", source, "status", "--porcelain", "--untracked-files=no"}):trim() == "",
+           "project-local librime source has tracked modifications")
+    -- Force the child project root as well: the short checkout is nested in
+    -- Weasel, so relying on Xmake's parent-project discovery is ambiguous.
+    envs.XMAKE_PROJECT_DIR = source
+    envs.XMAKE_CONFIGDIR = source
+    local function run(args)
+      os.vrunv(os.programfile(), args, {envs = envs, curdir = source})
+    end
+    run({"f", "-P", source, "-p", package:plat(), "-a", package:arch(),
+      "-m", "release", "--toolchain=msvc", "--runtimes=MT", "--builddir=build",
+      "--library=shared", "--deps=managed", "--tests=n", "--tools=n",
+      "--merged_plugins=y", "-y", "-c"})
+    run({"build", "-P", source, "-y"})
+    run({"install", "-P", source, "--packages=n", "-o", package:installdir(), "-y"})
     local sdk = package:installdir()
     assert(os.isfile(path.join(sdk, "include", "rime_api.h")) and
            os.isfile(path.join(sdk, "include", "rime_levers_api.h")) and
