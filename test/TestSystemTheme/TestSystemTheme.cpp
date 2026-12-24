@@ -103,7 +103,7 @@ void TestResolution(const system_theme::palette& real_palette) {
   Config config(kThemeYaml);
   system_theme::scoped_palette_override cache(fixture);
   UIStyle light;
-  LoadWeaselUIStyle(&config.config, light, true, "light");
+  load_ui_style(&config.config, light, true, "light");
   ASSERT_TRUE(static_cast<unsigned int>(light.back_color) == 0xfff9f9f9 &&
               static_cast<unsigned int>(light.hilited_mark_color) ==
                   fixture[0] &&
@@ -115,18 +115,18 @@ void TestResolution(const system_theme::palette& real_palette) {
   changed[0] = 0xff114488;
   cache.update(changed);
   // Reuse the same parsed YAML, as when Windows sends a color change.
-  LoadWeaselUIStyle(&config.config, light, true, "light");
+  load_ui_style(&config.config, light, true, "light");
   ASSERT_TRUE(static_cast<unsigned int>(light.hilited_mark_color) == changed[0])
       << "palette change requires reloading YAML";
 
   UIStyle fixed;
-  LoadWeaselUIStyle(&config.config, fixed, true, "static");
+  load_ui_style(&config.config, fixed, true, "static");
   ASSERT_TRUE(static_cast<unsigned int>(fixed.hilited_mark_color) ==
                   0xff275ec4 &&
               fixed.hilited_candidate_back_color == fixed.back_color)
       << "literal color or unknown-token fallback changed";
   cache.update(real_palette);
-  LoadWeaselUIStyle(&config.config, fixed, true, "static");
+  load_ui_style(&config.config, fixed, true, "static");
   ASSERT_TRUE(static_cast<unsigned int>(fixed.hilited_mark_color) ==
                   0xff275ec4 &&
               fixed.hilited_candidate_back_color == fixed.back_color)
@@ -217,7 +217,7 @@ void ShowAndCapture(const fs::path& directory,
   status.schema_name = L"System accent smoke test";
   status.schema_id = L"fixture";
   UI ui;
-  LoadWeaselUIStyle(&config.config, ui.style(), true, "light");
+  load_ui_style(&config.config, ui.style(), true, "light");
   ASSERT_TRUE(ui.Create(nullptr)) << "candidate window creation failed";
   ui.UpdateInputPosition(RECT{80, 80, 82, 104});
   ui.Update(context, status);
@@ -236,14 +236,14 @@ void ShowAndCapture(const fs::path& directory,
   };
 
   capture(L"system-accent-light.bmp");
-  LoadWeaselUIStyle(&config.config, ui.style(), true, "dark");
+  load_ui_style(&config.config, ui.style(), true, "dark");
   capture(L"system-accent-dark.bmp");
 
   auto alternate = palette;
   alternate[0] = 0xff559620;
   alternate[3] = 0xffd8f3c5;
   cache.update(alternate);
-  LoadWeaselUIStyle(&config.config, ui.style(), true, "light");
+  load_ui_style(&config.config, ui.style(), true, "light");
   capture(L"system-accent-alternate.bmp");
   ui.Hide();
 }

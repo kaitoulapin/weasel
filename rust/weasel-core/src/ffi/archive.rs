@@ -100,3 +100,21 @@ pub unsafe extern "C" fn weasel_archive_encode_candidates(
     // SAFETY: payload remains valid until the synchronous callback returns.
     unsafe { output(user, payload.as_ptr(), payload.len()) }
 }
+
+/// # Safety
+/// The CXX snapshot must remain readable for the entire synchronous call.
+/// The callback must not retain the borrowed output or unwind across the ABI.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weasel_archive_encode_style(
+    style: *const crate::Style,
+    user: *mut c_void,
+    output: Option<Output>,
+) -> i32 {
+    // SAFETY: the test host borrows its live CXX snapshot for this call.
+    let (Some(style), Some(output)) = (unsafe { style.as_ref() }, output) else {
+        return 0;
+    };
+    let payload = style.encode_archive();
+    // SAFETY: the payload and callback context remain live until return.
+    unsafe { output(user, payload.as_ptr(), payload.len()) }
+}

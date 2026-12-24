@@ -103,9 +103,10 @@ TEST(ArchiveParity, EveryStyleFieldAndSignedColors) {
     const auto legacy = Legacy(value);
     EXPECT_EQ(actual, legacy) << "sample " << sample;
     auto snapshot = weasel::style_data::capture_style(value);
-    EXPECT_EQ(weasel::style_data::wide_text(
-                  weasel::style_data::encode_style_snapshot(snapshot)),
-              legacy);
+    std::wstring snapshot_archive;
+    ASSERT_TRUE(
+        weasel::test::encode_style_snapshot(snapshot, snapshot_archive));
+    EXPECT_EQ(snapshot_archive, legacy);
     const auto projected = weasel::style_data::render_style(snapshot);
 #define ARCHIVE_FIELD(name) EXPECT_EQ(projected.name, value.name) << #name;
 #include <weasel_style_archive_fields.inc>

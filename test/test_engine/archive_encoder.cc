@@ -31,6 +31,9 @@ using output_callback = int (*)(void*, const wchar_t*, size_t);
 extern "C" int weasel_archive_encode_candidates(const candidates_view*,
                                                 void*,
                                                 output_callback);
+extern "C" int weasel_archive_encode_style(const weasel::style_data::Style*,
+                                           void*,
+                                           output_callback);
 static_assert(sizeof(wchar_t) == sizeof(uint16_t));
 static_assert(sizeof(int) == sizeof(int32_t));
 
@@ -95,7 +98,10 @@ bool weasel::test::encode_candidates(const CandidateInfo& value,
 }
 
 bool weasel::test::encode_style(const UIStyle& style, std::wstring& result) {
-  result = style_data::wide_text(
-      style_data::encode_style_snapshot(style_data::capture_style(style)));
-  return true;
+  return encode_style_snapshot(style_data::capture_style(style), result);
+}
+
+bool weasel::test::encode_style_snapshot(const style_data::Style& style,
+                                         std::wstring& result) {
+  return weasel_archive_encode_style(&style, &result, copy_output) != 0;
 }

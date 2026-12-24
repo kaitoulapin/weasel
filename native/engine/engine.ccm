@@ -14,23 +14,26 @@ import std;
 import weasel.engine.adapter;
 import weasel.style.snapshot;
 
-using WeaselSessionId = DWORD;
+using ipc_session_id = DWORD;
 
-export void LoadWeaselUIStyle(RimeConfig* config,
-                              weasel::UIStyle& style,
-                              bool initialize = true,
-                              const std::string& color_scheme = std::string());
+export enum class style_load_scope { full, colors_only };
 
-export bool LoadWeaselUIStyleColors(RimeConfig* config,
-                                    weasel::UIStyle& style,
-                                    const std::string& theme);
+export bool load_ui_style(RimeConfig* config,
+                          weasel::UIStyle& style,
+                          bool initialize = true,
+                          const std::string& theme = {},
+                          style_load_scope scope = style_load_scope::full);
 
 export class native_engine_handler : public weasel::RequestHandler {
  public:
   native_engine_handler(weasel::Server& server, weasel::UI* ui);
-  virtual ~native_engine_handler();
-  virtual void Initialize();
-  virtual void Finalize();
+  native_engine_handler(const native_engine_handler&) = delete;
+  native_engine_handler& operator=(const native_engine_handler&) = delete;
+  native_engine_handler(native_engine_handler&&) = delete;
+  native_engine_handler& operator=(native_engine_handler&&) = delete;
+  ~native_engine_handler() override;
+  void Initialize() override;
+  void Finalize() override;
   void apply_engine_effects(DWORD ipc_id,
                             std::uint32_t effects,
                             EatLine eat) override;
@@ -44,58 +47,58 @@ export class native_engine_handler : public weasel::RequestHandler {
                         WeaselStyleLayer,
                         const char*) override;
   void warmup_base_style() override;
-  void set_ascii_mode(WeaselSessionId ipc_id, bool enabled) override;
-  virtual void UpdateColorTheme(BOOL darkMode);
+  void set_ascii_mode(ipc_session_id ipc_id, bool enabled) override;
+  void UpdateColorTheme(BOOL dark_mode) override;
 
-  void OnUpdateUI(std::function<void(bool)> const& cb);
+  void set_update_callback(std::function<void(bool)> const& cb);
 
  private:
-  void _Setup(weasel::Server& server);
-  bool _IsDeployerRunning();
-  bool _IsDisabled() const {
-    return weasel::engine::service_state(m_state.engine) !=
+  void setup(weasel::Server& server);
+  bool is_deployer_running();
+  bool is_disabled() const {
+    return weasel::engine::service_state(state_.engine) !=
            WeaselServiceState::Ready;
   }
-  void _UpdateUI(WeaselSessionId ipc_id, bool adding = false);
-  void _LoadSchemaSpecificSettings(WeaselSessionId ipc_id,
-                                   const char* schema_id);
-  void _LoadAppInlinePreeditSet(WeaselSessionId ipc_id,
-                                bool ignore_app_name = false);
-  bool _ShowMessage(weasel::Context& ctx, weasel::Status& status, bool adding);
-  bool _Respond(WeaselSessionId ipc_id, EatLine eat);
-  void _GetStatus(weasel::Status& stat,
-                  WeaselSessionId ipc_id,
+  void update_ui(ipc_session_id ipc_id, bool adding = false);
+  void load_schema_specific_settings(ipc_session_id ipc_id,
+                                     const char* schema_id);
+  void load_app_inline_preedit(ipc_session_id ipc_id,
+                               bool ignore_app_name = false);
+  bool show_message(weasel::Context& ctx, weasel::Status& status, bool adding);
+  bool respond(ipc_session_id ipc_id, EatLine eat);
+  void get_status(weasel::Status& stat,
+                  ipc_session_id ipc_id,
                   RimeSessionId session_id,
                   weasel::Context& ctx);
-  void _RefreshSessionStyle(WeaselSessionId ipc_id, bool created);
+  void refresh_session_style(ipc_session_id ipc_id, bool created);
 
-  void _UpdateInlinePreeditStatus(WeaselSessionId ipc_id);
+  void update_inline_preedit_status(ipc_session_id ipc_id);
 
-  RimeSessionId to_session_id(WeaselSessionId id) const {
-    return weasel::engine::lookup_session(m_state.registry, id);
+  RimeSessionId to_session_id(ipc_session_id id) const {
+    return weasel::engine::lookup_session(state_.registry, id);
   }
-  weasel::style_data::Style& get_session_style(WeaselSessionId id) {
-    const auto it = m_session_styles.find(id);
-    if (it != m_session_styles.end())
+  weasel::style_data::Style& get_session_style(ipc_session_id id) {
+    const auto it = session_styles_.find(id);
+    if (it != session_styles_.end())
       return it->second;
-    return m_session_styles.emplace(id, weasel::style_data::default_style())
+    return session_styles_.emplace(id, weasel::style_data::default_style())
         .first->second;
   }
-  WeaselSessionId active_session() const {
-    return weasel::engine::get_active_session(m_state.registry);
+  ipc_session_id active_session() const {
+    return weasel::engine::get_active_session(state_.registry);
   }
 
-  void _RefreshTrayIcon(RimeSessionId session_id);
-  void _LoadBaseStyle(const WeaselConfig*, bool dark);
+  void refresh_tray_icon(RimeSessionId session_id);
+  void load_base_style(const WeaselConfig*, bool dark);
 
-  weasel_engine_view m_state{};
-  weasel::UI* m_ui;  // reference
-  weasel::style_data::Style m_base_style = weasel::style_data::default_style();
-  std::function<void(bool)> _UpdateUICallback;
+  weasel_engine_view state_{};
+  weasel::UI* ui_;  // reference
+  weasel::style_data::Style base_style_ = weasel::style_data::default_style();
+  std::function<void(bool)> update_ui_callback_;
 
   // Windows-only presentation, keyed by the Rust registry's IPC IDs.
-  std::map<WeaselSessionId, weasel::style_data::Style> m_session_styles;
-  const wchar_t* m_deploy_start;
-  const wchar_t* m_deploy_success;
-  const wchar_t* m_deploy_failure;
+  std::map<ipc_session_id, weasel::style_data::Style> session_styles_;
+  const wchar_t* deploy_start_ = nullptr;
+  const wchar_t* deploy_success_ = nullptr;
+  const wchar_t* deploy_failure_ = nullptr;
 };

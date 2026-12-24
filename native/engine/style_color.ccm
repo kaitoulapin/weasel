@@ -13,9 +13,11 @@ enum class color_format : std::int32_t { abgr = 0, argb, rgba };
 inline bool parse_color_value(std::string_view text,
                               color_format fmt,
                               unsigned int* out) {
-  return weasel_style_parse_color(
-             reinterpret_cast<const std::uint8_t*>(text.data()), text.size(),
-             static_cast<std::int32_t>(fmt), out) != 0;
+  // The Rust color parser borrows exactly the UTF-8 bytes of this view.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  const auto* bytes = reinterpret_cast<const std::uint8_t*>(text.data());
+  return weasel_style_parse_color(bytes, text.size(),
+                                  static_cast<std::int32_t>(fmt), out) != 0;
 }
 
 inline bool resolve_theme_color(std::string_view text,
@@ -33,12 +35,12 @@ inline bool resolve_theme_color(std::string_view text,
 }
 
 // The canonical list of user-editable color keys, in display order.
-inline const std::array<const char*, 22>& get_color_keys() {
-  static const std::array<const char*, 22> keys = {
+inline const auto& get_color_keys() {
+  static constexpr auto keys = std::to_array<const char*>({
 #define THEME_COLOR(name) #name,
-#include "../include/WeaselThemeColorKeys.inc"
+#include "../../include/WeaselThemeColorKeys.inc"
 #undef THEME_COLOR
-  };
+  });
   return keys;
 }
 

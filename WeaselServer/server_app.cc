@@ -51,7 +51,7 @@ int WeaselServerApp::Run(bool check_updates) {
   weasel::log(weasel::log_level::info) << "initializing Rime handler";
   m_handler->Initialize();
   weasel::log(weasel::log_level::info) << "Rime handler initialized";
-  m_handler->OnUpdateUI(
+  m_handler->set_update_callback(
       [this](bool delayed) { tray_icon.RequestRefresh(delayed); });
 
   weasel::log(weasel::log_level::info) << "creating tray icon";

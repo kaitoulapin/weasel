@@ -9,12 +9,12 @@ namespace weasel::engine::detail {
 // The callback lives on the stack for a synchronous borrowed call. A C++
 // exception is saved and rethrown only after Rust has relinquished its borrow.
 template <typename Fn, typename... Args>
-  requires std::invocable<Fn&, Args...>
+  requires std::invocable<const Fn&, const Args&...>
 bool invoke_guarded(std::exception_ptr& error,
-                    Fn& callback,
-                    Args&&... args) noexcept {
+                    const Fn& callback,
+                    const Args&... args) noexcept {
   try {
-    std::invoke(callback, std::forward<Args>(args)...);
+    std::invoke(callback, args...);
     return true;
   } catch (...) {
     error = std::current_exception();
@@ -24,7 +24,7 @@ bool invoke_guarded(std::exception_ptr& error,
 
 template <typename Fn>
 struct callback_state {
-  Fn& callback;
+  std::reference_wrapper<const Fn> callback;
   std::exception_ptr error{};
   void rethrow() const {
     if (error)
@@ -34,21 +34,21 @@ struct callback_state {
 
 template <typename Style, typename Icon>
 struct style_visitor {
-  Style& style;
-  Icon& icon;
+  std::reference_wrapper<const Style> style;
+  std::reference_wrapper<const Icon> icon;
   std::exception_ptr error{};
   static int apply(void* user,
                    const WeaselConfig* config,
                    WeaselStyleLayer layer,
                    const char* name) noexcept {
     auto& state = *static_cast<style_visitor*>(user);
-    return invoke_guarded(state.error, state.style, config, layer, name);
+    return invoke_guarded(state.error, state.style.get(), config, layer, name);
   }
   static int apply_icon(void* user,
                         WeaselSchemaIcon kind,
                         const char* name) noexcept {
     auto& state = *static_cast<style_visitor*>(user);
-    return invoke_guarded(state.error, state.icon, kind, name);
+    return invoke_guarded(state.error, state.icon.get(), kind, name);
   }
   void rethrow() const {
     if (error)
@@ -148,9 +148,11 @@ inline StyleConfigReader style_reader(const WeaselConfig* config) noexcept {
   return {
       config,
       [](const void* context, const char* key, char* buffer, std::size_t size) {
+        // CXX takes a byte slice over the original native output buffer.
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        auto* bytes = reinterpret_cast<std::uint8_t*>(buffer);
         return static_cast<const WeaselConfig*>(context)->string(
-            config_key(key), {reinterpret_cast<std::uint8_t*>(buffer), size});
+            config_key(key), {bytes, size});
       },
       [](const void* context, const char* key, int* output) {
         const auto value =
@@ -169,109 +171,113 @@ inline StyleConfigReader style_reader(const WeaselConfig* config) noexcept {
 }
 
 template <typename Fn>
-  requires std::invocable<Fn&, const WeaselStatusView&, WeaselSchemaChange>
-bool with_status(WeaselPresentation* state,
-                 WeaselSessionRegistry* registry,
-                 const WeaselEngine* engine,
-                 std::uint32_t id,
-                 RimeSessionId session,
-                 Fn&& fn) {
-  detail::callback_state<std::remove_reference_t<Fn>> visitor{fn};
+  requires std::
+      invocable<const Fn&, const WeaselStatusView&, WeaselSchemaChange>
+    bool with_status(WeaselPresentation* state,
+                     WeaselSessionRegistry* registry,
+                     const WeaselEngine* engine,
+                     std::uint32_t id,
+                     RimeSessionId session,
+                     const Fn& fn) {
+  detail::callback_state<Fn> visitor{std::cref(fn)};
   const bool found = weasel_presentation_visit_status(
       state, registry, engine, id, session, &visitor,
       [](void* context, const WeaselStatusView* view,
          WeaselSchemaChange change) noexcept {
         auto& state = *static_cast<decltype(visitor)*>(context);
-        detail::invoke_guarded(state.error, state.callback, *view, change);
+        detail::invoke_guarded(state.error, state.callback.get(), *view,
+                               change);
       });
   visitor.rethrow();
   return found;
 }
 template <typename Fn>
-  requires std::invocable<Fn&, RimeSessionId, const char*>
+  requires std::invocable<const Fn&, RimeSessionId, const char*>
 bool session_style(WeaselPresentation* state,
                    WeaselSessionRegistry* registry,
                    const WeaselEngine* engine,
                    std::uint32_t id,
                    bool created,
-                   Fn&& fn) {
-  detail::callback_state<std::remove_reference_t<Fn>> visitor{fn};
+                   const Fn& fn) {
+  detail::callback_state<Fn> visitor{std::cref(fn)};
   const bool found = weasel_presentation_session_style(
       state, registry, engine, id, created, &visitor,
       [](void* context, RimeSessionId session,
          const char* schema) noexcept -> int {
         auto& state = *static_cast<decltype(visitor)*>(context);
-        return detail::invoke_guarded(state.error, state.callback, session,
-                                      schema);
+        return detail::invoke_guarded(state.error, state.callback.get(),
+                                      session, schema);
       });
   visitor.rethrow();
   return found;
 }
 template <typename Fn>
-  requires std::invocable<Fn&, const WeaselNoticeView&>
+  requires std::invocable<const Fn&, const WeaselNoticeView&>
 bool with_notice(const WeaselPresentation* state,
                  const WeaselEnginePolicy* policy,
                  const WeaselEngine* engine,
                  bool adding,
                  bool counting,
-                 Fn&& fn) {
-  detail::callback_state<std::remove_reference_t<Fn>> visitor{fn};
+                 const Fn& fn) {
+  detail::callback_state<Fn> visitor{std::cref(fn)};
   const bool found = weasel_presentation_visit_notice(
       state, policy, engine, adding, counting, &visitor,
       [](void* context, const WeaselNoticeView* view) noexcept {
         auto& state = *static_cast<decltype(visitor)*>(context);
-        detail::invoke_guarded(state.error, state.callback, *view);
+        detail::invoke_guarded(state.error, state.callback.get(), *view);
       });
   visitor.rethrow();
   return found;
 }
 
 template <typename Style>
-  requires std::
-      invocable<Style&, const WeaselConfig*, WeaselStyleLayer, const char*>
-    void base_style(WeaselPresentation* state,
-                    const WeaselConfig* config,
-                    bool dark,
-                    Style&& style) {
+  requires std::invocable<const Style&,
+                          const WeaselConfig*,
+                          WeaselStyleLayer,
+                          const char*>
+void base_style(WeaselPresentation* state,
+                const WeaselConfig* config,
+                bool dark,
+                const Style& style) {
   auto unused = [](WeaselSchemaIcon, const char*) {};
-  detail::style_visitor<std::remove_reference_t<Style>, decltype(unused)>
-      visitor{style, unused};
+  detail::style_visitor<Style, decltype(unused)> visitor{std::cref(style),
+                                                         std::cref(unused)};
   weasel_presentation_base(state, config, dark, &visitor,
                            decltype(visitor)::apply);
   visitor.rethrow();
 }
 template <typename Style, typename Icon>
-  requires std::invocable<Style&,
+  requires std::invocable<const Style&,
                           const WeaselConfig*,
                           WeaselStyleLayer,
                           const char*> &&
-           std::invocable<Icon&, WeaselSchemaIcon, const char*>
+           std::invocable<const Icon&, WeaselSchemaIcon, const char*>
 void schema_style(const WeaselPresentation* state,
                   const WeaselEngine* engine,
                   const char* schema,
-                  Style&& style,
-                  Icon&& icon) {
-  detail::style_visitor<std::remove_reference_t<Style>,
-                        std::remove_reference_t<Icon>>
-      visitor{style, icon};
+                  const Style& style,
+                  const Icon& icon) {
+  detail::style_visitor<Style, Icon> visitor{std::cref(style), std::cref(icon)};
   weasel_presentation_schema(state, engine, schema, &visitor,
                              decltype(visitor)::apply,
                              decltype(visitor)::apply_icon);
   visitor.rethrow();
 }
 template <typename Style>
-  requires std::
-      invocable<Style&, const WeaselConfig*, WeaselStyleLayer, const char*>
-    WeaselServiceStart start_service(WeaselEngine* engine,
-                                     WeaselSessionRegistry* sessions,
-                                     WeaselEnginePolicy* policy,
-                                     WeaselPresentation* presentation,
-                                     const WeaselServiceOptions& options,
-                                     WeaselServiceState& state,
-                                     Style&& style) {
+  requires std::invocable<const Style&,
+                          const WeaselConfig*,
+                          WeaselStyleLayer,
+                          const char*>
+WeaselServiceStart start_service(WeaselEngine* engine,
+                                 WeaselSessionRegistry* sessions,
+                                 WeaselEnginePolicy* policy,
+                                 WeaselPresentation* presentation,
+                                 const WeaselServiceOptions& options,
+                                 WeaselServiceState& state,
+                                 const Style& style) {
   auto unused = [](WeaselSchemaIcon, const char*) {};
-  detail::style_visitor<std::remove_reference_t<Style>, decltype(unused)>
-      visitor{style, unused};
+  detail::style_visitor<Style, decltype(unused)> visitor{std::cref(style),
+                                                         std::cref(unused)};
   WeaselServiceStart result{WeaselServiceState::Failed, 1, 0};
   weasel_service_initialize(engine, sessions, policy, presentation, &options,
                             &result, &visitor, decltype(visitor)::apply);

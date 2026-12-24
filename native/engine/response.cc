@@ -8,10 +8,10 @@ module weasel.engine.native;
 import std;
 import weasel.engine.adapter;
 
-bool native_engine_handler::_Respond(WeaselSessionId ipc_id, EatLine eat) {
+bool native_engine_handler::respond(ipc_session_id ipc_id, EatLine eat) {
   std::wstring header, body;
-  return weasel::engine::build_response(m_state.engine, m_state.registry,
-                                        ipc_id, get_session_style(ipc_id),
-                                        header, body) &&
+  return weasel::engine::build_response(state_.engine, state_.registry, ipc_id,
+                                        get_session_style(ipc_id), header,
+                                        body) &&
          eat(header) && eat(body);
 }

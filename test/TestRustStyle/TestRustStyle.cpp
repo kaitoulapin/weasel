@@ -137,22 +137,22 @@ TEST(RustStyle, MatchesLegacyFieldByField) {
   legacy_style.client_caps = rust_style.client_caps = 37;
   legacy_style.current_ascii_icon = rust_style.current_ascii_icon = L"keep.ico";
   legacy::LoadWeaselUIStyle(&base.config, legacy_style, true, "");
-  LoadWeaselUIStyle(&base.config, rust_style, true, "");
+  load_ui_style(&base.config, rust_style, true, "");
   Compare("base", legacy_style, rust_style);
   legacy::LoadWeaselUIStyle(&overlay.config, legacy_style, false, "");
-  LoadWeaselUIStyle(&overlay.config, rust_style, false, "");
+  load_ui_style(&overlay.config, rust_style, false, "");
   Compare("overlay", legacy_style, rust_style);
   const bool old_selected =
       legacy::_UpdateUIStyleColor(&base.config, legacy_style, "dark");
-  const bool new_selected =
-      LoadWeaselUIStyleColors(&base.config, rust_style, "dark");
+  const bool new_selected = load_ui_style(
+      &base.config, rust_style, false, "dark", style_load_scope::colors_only);
   EXPECT_TRUE(old_selected);
   EXPECT_TRUE(new_selected);
   Compare("dark preview", legacy_style, rust_style);
   const bool old_missing =
       legacy::_UpdateUIStyleColor(&overlay.config, legacy_style, "");
-  const bool new_missing =
-      LoadWeaselUIStyleColors(&overlay.config, rust_style, "");
+  const bool new_missing = load_ui_style(&overlay.config, rust_style, false, "",
+                                         style_load_scope::colors_only);
   EXPECT_FALSE(old_missing);
   EXPECT_FALSE(new_missing);
   Compare("missing theme", legacy_style, rust_style);

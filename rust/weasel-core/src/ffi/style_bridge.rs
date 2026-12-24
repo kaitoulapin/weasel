@@ -84,7 +84,6 @@ pub mod generated {
     extern "Rust" {
         fn default_style() -> Style;
         fn clone_style(style: &Style) -> Style;
-        fn encode_style_snapshot(style: &Style) -> Vec<u16>;
     }
 }
 
@@ -96,8 +95,4 @@ fn default_style() -> Style {
 
 fn clone_style(style: &Style) -> Style {
     style.clone()
-}
-
-fn encode_style_snapshot(style: &Style) -> Vec<u16> {
-    style.encode_archive()
 }

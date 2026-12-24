@@ -224,7 +224,7 @@ class preview_owner::implementation {
     // Apply the overlay before the real resolver so inherited/derived colors
     // match an actual deployment, not just a paint-time field override.
     weasel::UIStyle style{};
-    LoadWeaselUIStyle(&config, style, true, preset);
+    load_ui_style(&config, style, true, preset);
     if (style.font_face.empty())
       style.font_face = L"Microsoft YaHei";
     if (style.label_font_face.empty())
