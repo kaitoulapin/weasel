@@ -1,44 +1,51 @@
--- The release includes OpenCC runtime data in the SDK; the separate
--- rime-deps archive is only needed when consuming the static native SDK.
+-- The C++ and Rust targets consume the same SDK, built from one immutable
+-- snapshot of the moving Rabbit branch rather than a published release.
 package("weasel-librime-sdk")
-  set_description("The xbuild librime SDK for Weasel")
+  set_description("The Rabbit librime SDK for Weasel")
   set_homepage("https://github.com/kaitoulapin/librime")
   set_kind("library")
-
-  local release = "https://github.com/kaitoulapin/librime/releases/download/$(version)/rime-$(version)-Windows-msvc-"
-  if is_arch("x86") then
-    add_urls(release .. "x86.7z")
-    add_versions("1.19.0-xbuild.2", "71e1e35202aa191e31cf96a37bff95e82a1d7f3062677f71ab27bae011d7fdb7")
-  elseif is_arch("arm64") then
-    add_urls(release .. "arm64.7z")
-    add_versions("1.19.0-xbuild.2", "f5b1dddf844ebe4376c96ff5d8c8e29e306fb9cf2b1f661bcca5a62bcfa17fe5")
-  else
-    add_urls(release .. "x64.7z")
-    add_versions("1.19.0-xbuild.2", "093e01b0e64b74612832fd232af2264bc0732258717500253b1e77a8d6fd9093")
-  end
-
+  add_urls("https://github.com/kaitoulapin/librime.git")
   add_links("rime")
 
+  -- Xmake invokes on_source before selecting the package version and cache key.
+  on_source(function (package)
+    import("librime_head", {rootdir = path.join(os.projectdir(), "xmake", "packages")})
+    package:requireinfo().version = librime_head.resolve()
+  end)
+
   on_install("windows|x86", "windows|x64", "windows|arm64", function (package)
-    local dist = os.isdir("dist") and "dist" or "."
-    local headers = path.join(dist, "include")
-    local importlib = path.join(dist, "lib", "rime.lib")
-    local dll = path.join(dist, "bin", "rime.dll")
-    local dictionaries = path.join(dist, "share", "rime-data", "opencc")
-    assert(os.isfile(path.join(headers, "rime_api.h")) and
-           os.isfile(path.join(headers, "rime_levers_api.h")) and
-           os.isfile(importlib) and os.isfile(dll) and
-           os.isfile(path.join(dictionaries, "s2t.json")),
-           "incomplete librime SDK release")
-    os.cp(headers, package:installdir())
-    os.cp(importlib, package:installdir("lib"))
-    os.cp(dll, package:installdir("bin"))
-    os.cp(dictionaries, package:installdir("share"))
+    local revision = assert(package:commit(), "librime must use an exact source revision")
+    local actual = os.iorunv("git", {"rev-parse", "HEAD"}):trim()
+    assert(actual == revision, "unexpected librime source revision: " .. actual)
+    import("package.tools.xmake")
+    -- Xmake's package cache adds several path components before librime's
+    -- managed plugin checkouts. Scope Git long-path support to this build.
+    local envs = xmake.buildenvs(package)
+    local index = tonumber(os.getenv("GIT_CONFIG_COUNT")) or 0
+    envs.GIT_CONFIG_COUNT = tostring(index + 1)
+    envs["GIT_CONFIG_KEY_" .. index] = "core.longpaths"
+    envs["GIT_CONFIG_VALUE_" .. index] = "true"
+    xmake.install(package, {
+      library = "shared",
+      mode = "release",
+      deps = "managed",
+      tests = "n",
+      tools = "n",
+      merged_plugins = "y"
+    }, {envs = envs})
+    local sdk = package:installdir()
+    assert(os.isfile(path.join(sdk, "include", "rime_api.h")) and
+           os.isfile(path.join(sdk, "include", "rime_levers_api.h")) and
+           os.isfile(path.join(sdk, "lib", "rime.lib")) and
+           os.isfile(path.join(sdk, "bin", "rime.dll")) and
+           os.isfile(path.join(sdk, "share", "rime-data", "opencc", "s2t.json")),
+           "incomplete Rabbit librime SDK")
+    io.writefile(path.join(sdk, "rabbit-revision.txt"), revision .. "\n")
   end)
 package_end()
 
 if is_arch("x86", "x64", "arm64") then
-  add_requires("weasel-librime-sdk 1.19.0-xbuild.2", {system = false, configs = {shared = true}})
+  add_requires("weasel-librime-sdk rabbit", {system = false, configs = {shared = true, runtimes = "MT"}})
 end
 
 rule("weasel.rime-sdk")
@@ -58,6 +65,6 @@ rule("weasel.stage-rime-runtime")
     os.mkdir(bindir)
     os.cp(path.join(sdk:installdir(), "bin", "rime.dll"), bindir)
     os.mkdir(path.join(bindir, "data"))
-    os.cp(path.join(sdk:installdir(), "share", "opencc"), path.join(bindir, "data"))
+    os.cp(path.join(sdk:installdir(), "share", "rime-data", "opencc"), path.join(bindir, "data"))
   end)
 rule_end()

@@ -14,9 +14,14 @@ submodules or manually staged librime SDK are required.
   (WINVER/_WIN32_WINNT 0x0A00, NTDDI_WIN10_19H1).
 - Inno Setup 7 (automatically downloaded for packaging if unavailable) and rustfmt (only for formatting). Xmake provisions the pinned LLVM toolchain for formatting and analysis on demand.
 
-Xmake downloads WIL, the librime SDK and WinSparkle; Cargo downloads the published
-`rime-api-xbuild` crate. Boost.Serialization is used only by optional native
-compatibility tests, not by the application or installer.
+Xmake downloads WIL and WinSparkle and builds the librime SDK from the latest
+`rabbit` branch of [kaitoulapin/librime](https://github.com/kaitoulapin/librime).
+The resolved commit is used as the Xmake package version and cache key; the
+C++ and Rust targets use the same headers, import library, DLL and OpenCC data.
+Cargo downloads the pinned published `rime-api-xbuild` crate.
+Installer/portable builds and CI share one resolved commit across all
+architectures. To reproduce a known source snapshot, set
+`WEASEL_LIBRIME_REVISION` to its full commit SHA before running Xmake. Boost.Serialization is used only by optional native compatibility tests, not by the application or installer.
 
 ## Local build
 
@@ -26,7 +31,7 @@ xmake build
 ```
 
 Targets stage the executables in `output/` (x86 applications in `output/Win32/`).
-Use `-m debug` when configuring for development. Generate a compilation database
+Use `-m debug` when configuring for development. Reconfigure with `xmake f -c` to resolve a fresh Rabbit HEAD snapshot. Generate a compilation database
 with `xmake project -k compile_commands`; use `xmake clean` to clean build outputs.
 
 Both modes use the static MSVC runtime and emit native PDBs. Debug disables

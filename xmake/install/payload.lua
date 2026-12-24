@@ -1,7 +1,10 @@
 -- Shared Release binaries and pinned input data for both distribution formats.
 function build(root)
+  import("librime_head", {rootdir = path.join(root, "xmake", "packages")})
+  local revision = librime_head.resolve()
+  print("Building with Rabbit librime " .. revision)
   local function xmake(args)
-    os.execv(os.programfile(), args, {curdir = root})
+    os.execv(os.programfile(), args, {curdir = root, envs = {WEASEL_LIBRIME_REVISION = revision}})
   end
   local function configure_and_build(arch, target)
     print("Configuring Weasel for " .. arch)

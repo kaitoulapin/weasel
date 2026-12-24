@@ -13,7 +13,16 @@ permissions:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    outputs:
+      librime_revision: ${{ steps.librime.outputs.revision }}
     steps:
+      - name: Resolve Rabbit librime HEAD
+        id: librime
+        run: |
+          revision=$(git ls-remote --exit-code https://github.com/kaitoulapin/librime.git refs/heads/rabbit | cut -f1)
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          echo "Rabbit librime: $revision"
       - uses: actions/checkout@v7
       - uses: xmake-io/github-action-setup-xmake@v1
         with:
@@ -26,6 +35,8 @@ jobs:
   build:
     needs: lint
     runs-on: windows-latest
+    env:
+      WEASEL_LIBRIME_REVISION: ${{ needs.lint.outputs.librime_revision }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -87,6 +98,8 @@ jobs:
     name: Windows x86 (cross build)
     needs: lint
     runs-on: windows-latest
+    env:
+      WEASEL_LIBRIME_REVISION: ${{ needs.lint.outputs.librime_revision }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -125,6 +138,8 @@ jobs:
     name: Windows ARM64 (native)
     needs: lint
     runs-on: windows-11-arm
+    env:
+      WEASEL_LIBRIME_REVISION: ${{ needs.lint.outputs.librime_revision }}
     steps:
       - uses: actions/checkout@v7
         with:
