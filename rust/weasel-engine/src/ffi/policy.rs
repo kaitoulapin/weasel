@@ -1,8 +1,8 @@
 //! Synchronous policy bridge. The policy has its own owner, separate from
 //! the runtime, so calling it from a native snapshot visitor is valid.
 use super::NativeEngine;
+use super::config::WeaselConfig;
 use crate::policy::Policy;
-use rime_api::Config;
 use rime_api::SessionId;
 use std::ffi::c_int;
 /// # Safety
@@ -46,11 +46,13 @@ pub unsafe extern "C" fn weasel_policy_apply_inline(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_policy_load_notifications(
     policy: *mut Policy,
-    config: *const Config<'static>,
+    config: *const WeaselConfig<'static>,
     initialize: c_int,
 ) {
     // SAFETY: the caller retains both handles for the call.
-    if let (Some(policy), Some(config)) = unsafe { (policy.as_mut(), config.as_ref()) } {
+    if let (Some(policy), Some(config)) = unsafe { (policy.as_mut(), config.as_ref()) }
+        && let Some(config) = config.get()
+    {
         policy.load_notifications(config, initialize != 0);
     }
 }

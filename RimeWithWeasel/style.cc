@@ -17,10 +17,11 @@ using namespace weasel;
 void RimeWithWeaselHandler::UpdateColorTheme(BOOL darkMode) {
   if (_IsDisabled() || !m_ui)
     return;
-  auto config = engine::OpenConfig(m_state.engine, "weasel");
-  if (config) {
-    _LoadBaseStyle(config.get(), darkMode);
-    config.reset();
+  {
+    const auto config =
+        open_config(*m_state.engine, engine::config_key("weasel"));
+    if (config->exists())
+      _LoadBaseStyle(&*config, darkMode);
   }
 
   for (const auto& pair : m_session_styles)

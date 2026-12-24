@@ -2,7 +2,7 @@
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::ptr;
 
-use rime_api::Config;
+use super::config::WeaselConfig;
 
 use super::{
     NativeEngine,
@@ -23,7 +23,7 @@ pub struct NoticeView {
     label: *const c_char,
 }
 
-type NativeConfig = Config<'static>;
+type NativeConfig = WeaselConfig<'static>;
 pub(super) type Apply =
     unsafe extern "C" fn(*mut c_void, *const NativeConfig, Layer, *const c_char) -> c_int;
 type ApplyIcon = unsafe extern "C" fn(*mut c_void, Icon, *const c_char) -> c_int;
@@ -68,11 +68,14 @@ pub unsafe extern "C" fn weasel_presentation_base(
     else {
         return;
     };
+    let Some(config) = config.get() else {
+        return;
+    };
     state.dark = dark != 0;
     theme::base(config, state.dark, |config, layer, name| {
-        // SAFETY: borrowed config and name are valid during the callback;
-        // erasing the lifetime does not transfer ownership.
-        unsafe { apply(user, ptr::from_ref(config).cast(), layer, name.as_ptr()) != 0 }
+        let view = WeaselConfig::borrowed(config);
+        // SAFETY: the view and name remain borrowed for this callback only.
+        unsafe { apply(user, ptr::from_ref(&view).cast(), layer, name.as_ptr()) != 0 }
     });
 }
 
@@ -106,8 +109,9 @@ pub unsafe extern "C" fn weasel_presentation_schema(
         schema,
         state.dark,
         |config, layer, name| {
-            // SAFETY: callback borrows the configuration and string only.
-            unsafe { apply(user, ptr::from_ref(config).cast(), layer, name.as_ptr()) != 0 }
+            let view = WeaselConfig::borrowed(config);
+            // SAFETY: the view and name remain borrowed for this callback only.
+            unsafe { apply(user, ptr::from_ref(&view).cast(), layer, name.as_ptr()) != 0 }
         },
         |kind, name| {
             // SAFETY: name stays live for the callback (null means absent).

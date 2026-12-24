@@ -1,46 +1,36 @@
 #pragma once
 #include <weasel_engine.h>
 #include <WeaselStyleRust.h>
-#include <memory>
-#include <exception>
-#include <type_traits>
-
-// Native configuration resources live in this opaque Rust-owned handle.
-struct WeaselConfig;
-extern "C" {
-WeaselConfig* weasel_engine_config_open(const WeaselEngine*, const char*);
-void weasel_engine_config_free(WeaselConfig*);
-int weasel_engine_config_bool(const WeaselConfig*, const char*, int*);
-int weasel_engine_config_int(const WeaselConfig*, const char*, int*);
-int weasel_engine_config_string(const WeaselConfig*,
-                                const char*,
-                                char*,
-                                size_t);
-}
+#include <weasel_config_bridge.h>
+#include <cstring>
 
 namespace weasel::engine {
-using ConfigPtr =
-    std::unique_ptr<WeaselConfig, decltype(&weasel_engine_config_free)>;
-
-inline ConfigPtr OpenConfig(const WeaselEngine* engine, const char* id) {
-  return ConfigPtr(weasel_engine_config_open(engine, id),
-                   weasel_engine_config_free);
+inline rust::Slice<const std::uint8_t> config_key(const char* key) {
+  if (!key)
+    return {};
+  return {reinterpret_cast<const std::uint8_t*>(key), std::strlen(key) + 1};
 }
-// Keep native configuration ownership and all reads within the safe API.
+
 inline StyleConfigReader StyleReader(const WeaselConfig* config) {
-  return {config,
-          [](const void* context, const char* key, char* buffer, size_t size) {
-            return !!weasel_engine_config_string(
-                static_cast<const WeaselConfig*>(context), key, buffer, size);
-          },
-          [](const void* context, const char* key, int* output) {
-            return !!weasel_engine_config_int(
-                static_cast<const WeaselConfig*>(context), key, output);
-          },
-          [](const void* context, const char* key, int* output) {
-            return !!weasel_engine_config_bool(
-                static_cast<const WeaselConfig*>(context), key, output);
-          }};
+  return {
+      config,
+      [](const void* context, const char* key, char* buffer, size_t size) {
+        return static_cast<const WeaselConfig*>(context)->string(
+            config_key(key), {reinterpret_cast<std::uint8_t*>(buffer), size});
+      },
+      [](const void* context, const char* key, int* output) {
+        const auto value =
+            static_cast<const WeaselConfig*>(context)->integer(config_key(key));
+        if (value.found)
+          *output = value.value;
+        return value.found;
+      },
+      [](const void* context, const char* key, int* output) {
+        const auto value =
+            static_cast<const WeaselConfig*>(context)->boolean(config_key(key));
+        if (value.found)
+          *output = value.value;
+        return value.found;
+      }};
 }
-
 }  // namespace weasel::engine

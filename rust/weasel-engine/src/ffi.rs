@@ -1,5 +1,5 @@
 //! Native ABI boundary. All C-facing ownership and pointer checks live here.
-mod config;
+pub(crate) mod config;
 mod dispatch;
 mod policy;
 mod presentation;

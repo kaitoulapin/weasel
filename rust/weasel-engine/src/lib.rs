@@ -15,6 +15,8 @@ mod service;
 mod session;
 mod state;
 
+#[doc(hidden)]
+pub use ffi::config::WeaselConfig;
 pub use ffi::runtime::RuntimeTraitsView;
 pub use state::EngineState;
 

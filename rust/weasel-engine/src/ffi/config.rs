@@ -1,121 +1,97 @@
-//! Bridge the existing Windows handler to the reusable rime-api configuration
-//! and property wrappers. Config handles own their native allocation in Rust.
-use std::ffi::{CStr, c_char, c_int};
-use std::{ptr, slice};
+//! Typed configuration handles for the C++ style resolver.
+use std::ffi::CStr;
 
-use super::NativeEngine;
+use crate::SessionEngine as WeaselEngine;
 use rime_api::Config;
-type NativeConfig = Config<'static>;
-/// # Safety
-/// Engine and NUL-terminated ID must be valid. The result must be freed before
-/// the engine is finalized, and never shared between concurrent requests.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn weasel_engine_config_open(
-    engine: *const NativeEngine,
-    id: *const c_char,
-) -> *mut NativeConfig {
-    if id.is_null() {
-        return ptr::null_mut();
+
+#[cxx::bridge]
+mod bridge {
+    struct ConfigNumber {
+        found: bool,
+        value: i32,
     }
-    // SAFETY: caller retains engine and ID for this call.
-    let Some(engine) = (unsafe { engine.as_ref() }) else {
-        return ptr::null_mut();
-    };
-    // SAFETY: the configuration ID is a live, NUL-terminated string.
-    let id = unsafe { CStr::from_ptr(id) };
-    let Some(runtime) = engine.runtime() else {
-        return ptr::null_mut();
-    };
-    let config = runtime.open_config_cstr(id);
-    config
+
+    extern "Rust" {
+        type WeaselEngine;
+        type WeaselConfig<'a>;
+
+        /// The native owner must outlive the handle and serialize access.
+        unsafe fn open_config<'a>(engine: &'a WeaselEngine, id: &[u8]) -> Box<WeaselConfig<'a>>;
+        fn exists(self: &WeaselConfig) -> bool;
+        fn integer(self: &WeaselConfig, key: &[u8]) -> ConfigNumber;
+        fn boolean(self: &WeaselConfig, key: &[u8]) -> ConfigNumber;
+        fn string(self: &WeaselConfig, key: &[u8], buffer: &mut [u8]) -> bool;
+    }
+}
+
+/// A configuration supplied by a scoped renderer or a native-owned Box.
+/// The lifetime is retained instead of erasing it to 'static in Rust.
+pub enum WeaselConfig<'a> {
+    Owned(Config<'a>),
+    Borrowed(&'a Config<'a>),
+    Missing,
+}
+
+impl<'a> WeaselConfig<'a> {
+    pub fn borrowed(config: &'a Config<'a>) -> Self {
+        Self::Borrowed(config)
+    }
+
+    pub(super) fn get(&self) -> Option<&Config<'a>> {
+        match self {
+            Self::Owned(config) => Some(config),
+            Self::Borrowed(config) => Some(config),
+            Self::Missing => None,
+        }
+    }
+
+    fn exists(&self) -> bool {
+        self.get().is_some()
+    }
+
+    fn integer(&self, key: &[u8]) -> bridge::ConfigNumber {
+        number(self.get().and_then(|config| {
+            config
+                .integer_cstr(CStr::from_bytes_with_nul(key).ok()?)
+                .ok()
+                .flatten()
+        }))
+    }
+
+    fn boolean(&self, key: &[u8]) -> bridge::ConfigNumber {
+        number(self.get().and_then(|config| {
+            config
+                .boolean_cstr(CStr::from_bytes_with_nul(key).ok()?)
+                .ok()
+                .flatten()
+                .map(i32::from)
+        }))
+    }
+
+    fn string(&self, key: &[u8], buffer: &mut [u8]) -> bool {
+        if buffer.is_empty() {
+            return false;
+        }
+        self.get().is_some_and(|config| {
+            CStr::from_bytes_with_nul(key)
+                .is_ok_and(|key| config.string_into(key, buffer).unwrap_or(false))
+        })
+    }
+}
+
+fn number(value: Option<i32>) -> bridge::ConfigNumber {
+    bridge::ConfigNumber {
+        found: value.is_some(),
+        value: value.unwrap_or_default(),
+    }
+}
+
+/// # Safety
+/// C++ must drop the box before stopping its engine and serialize access to
+/// the engine and configuration for the whole borrow.
+unsafe fn open_config<'a>(engine: &'a WeaselEngine, id: &[u8]) -> Box<WeaselConfig<'a>> {
+    let config = CStr::from_bytes_with_nul(id)
         .ok()
-        .flatten()
-        // Erase the borrowed lifetime only here at the foreign ABI. The C++
-        // RAII handle must be released before its owning runtime stops.
-        .map(|config| Box::into_raw(Box::new(config)).cast::<NativeConfig>())
-        .unwrap_or(ptr::null_mut())
-}
-
-/// # Safety
-/// A non-null config must be an owning handle from config_open, freed once.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn weasel_engine_config_free(config: *mut NativeConfig) {
-    if !config.is_null() {
-        // SAFETY: the C++ RAII owner transfers ownership back exactly once.
-        drop(unsafe { Box::from_raw(config) });
-    }
-}
-
-/// # Safety
-/// Handle and key must be valid, output must point to writable int storage.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn weasel_engine_config_bool(
-    config: *const NativeConfig,
-    key: *const c_char,
-    output: *mut c_int,
-) -> c_int {
-    if key.is_null() || output.is_null() {
-        return 0;
-    }
-    // SAFETY: caller retains the open config and its NUL-terminated key.
-    let Some(config) = (unsafe { config.as_ref() }) else {
-        return 0;
-    };
-    // SAFETY: the caller retains a NUL-terminated key through the call.
-    let key = unsafe { CStr::from_ptr(key) };
-    let Ok(Some(value)) = config.boolean_cstr(key) else {
-        return 0;
-    };
-    // SAFETY: caller supplies writable output for this call.
-    unsafe { output.write(value.into()) };
-    1
-}
-
-/// # Safety
-/// Handle and key must be valid, output must point to writable int storage.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn weasel_engine_config_int(
-    config: *const NativeConfig,
-    key: *const c_char,
-    output: *mut c_int,
-) -> c_int {
-    if key.is_null() || output.is_null() {
-        return 0;
-    }
-    // SAFETY: caller retains the open config and its NUL-terminated key.
-    let Some(config) = (unsafe { config.as_ref() }) else {
-        return 0;
-    };
-    // SAFETY: the caller retains a NUL-terminated key through the call.
-    let key = unsafe { CStr::from_ptr(key) };
-    let Ok(Some(value)) = config.integer_cstr(key) else {
-        return 0;
-    };
-    // SAFETY: caller supplies writable output for this call.
-    unsafe { output.write(value) };
-    1
-}
-
-/// # Safety
-/// Handle and NUL-terminated key remain live. Buffer must be initialized,
-/// writable for capacity bytes, and disjoint from the other arguments.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn weasel_engine_config_string(
-    config: *const NativeConfig,
-    key: *const c_char,
-    buffer: *mut c_char,
-    capacity: usize,
-) -> c_int {
-    if key.is_null() || buffer.is_null() || capacity == 0 || capacity > isize::MAX as usize {
-        return 0;
-    }
-    // SAFETY: the caller retains these arguments for the synchronous copy.
-    let Some(config) = (unsafe { config.as_ref() }) else {
-        return 0;
-    };
-    // SAFETY: the caller retains a NUL-terminated key through the call.
-    let key = unsafe { CStr::from_ptr(key) };
-    // SAFETY: the initialized buffer is exclusively writable for capacity bytes.
-    let buffer = unsafe { slice::from_raw_parts_mut(buffer.cast::<u8>(), capacity) };
-    config.string_into(key, buffer).unwrap_or(false).into()
+        .and_then(|id| engine.runtime()?.open_config_cstr(id).ok().flatten());
+    Box::new(config.map_or(WeaselConfig::Missing, WeaselConfig::Owned))
 }

@@ -3,7 +3,7 @@
 use std::ffi::{c_int, c_void};
 use std::ptr;
 
-use super::{NativeEngine, presentation::Apply};
+use super::{NativeEngine, config::WeaselConfig, presentation::Apply};
 use crate::policy::Policy;
 use crate::presentation::Presentation;
 use crate::registry::SessionRegistry;
@@ -65,9 +65,10 @@ pub unsafe extern "C" fn weasel_service_initialize(
             dark: options.dark != 0,
         },
         |config, layer, name| {
-            // SAFETY: the callback borrows config/name only for this call.
+            let view = WeaselConfig::borrowed(config);
+            // SAFETY: the callback borrows the view/name only for this call.
             apply.is_some_and(|apply| unsafe {
-                apply(user, ptr::from_ref(config).cast(), layer, name.as_ptr()) != 0
+                apply(user, ptr::from_ref(&view).cast(), layer, name.as_ptr()) != 0
             })
         },
     );

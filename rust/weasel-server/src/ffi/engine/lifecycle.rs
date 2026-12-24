@@ -119,12 +119,13 @@ impl NativeHost {
                     dark: environment.dark != 0,
                 },
                 |config, layer, name| {
-                    // SAFETY: config and name are scoped to this callback;
+                    let view = weasel_engine::WeaselConfig::borrowed(config);
+                    // SAFETY: view and name are scoped to this callback;
                     // native renderer may query the configuration only.
                     let ok = unsafe {
                         apply(
                             self.context,
-                            ptr::from_ref(config).cast(),
+                            ptr::from_ref(&view).cast(),
                             layer as i32,
                             name.as_ptr(),
                         )
