@@ -251,3 +251,5 @@ native-not-found = { "見つかりません: " }
 native-deploy-start = RIME をデプロイしています
 native-deploy-success = デプロイが完了しました
 native-deploy-failure = エラーが発生しました。ログを確認してください %TEMP%\rime.weasel\rime.weasel.*.INFO
+
+rabbit-extension = Rabbit 専用拡張

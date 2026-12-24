@@ -251,3 +251,5 @@ native-not-found = { "找不到：" }
 native-deploy-start = 正在部署 RIME
 native-deploy-success = 部署完成
 native-deploy-failure = 有錯誤，請查看日誌 %TEMP%\rime.weasel\rime.weasel.*.INFO
+
+rabbit-extension = Rabbit 專屬擴充

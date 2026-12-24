@@ -290,7 +290,22 @@ impl StyleEditor {
                             .active(|style| style.bg(colors.pressed))
                     })
                     .when(chosen, |el| el.child(selection_indicator(colors.indicator)))
-                    .child(div().whitespace_normal().child(field_label(entry.key)))
+                    .child(
+                        div()
+                            .flex()
+                            .items_start()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .whitespace_normal()
+                                    .child(field_label(entry.key)),
+                            )
+                            .when(entry.rabbit_extension(), |el| {
+                                el.child(div().flex_none().child("🐰"))
+                            }),
+                    )
                     .child(
                         div()
                             .text_size(px(12.))
@@ -351,7 +366,15 @@ impl StyleEditor {
         let title = div()
             .text_size(px(16.))
             .whitespace_normal()
-            .child(field_label(field.key));
+            .child(field_label(field.key))
+            .when(field.rabbit_extension(), |el| {
+                el.child(
+                    div()
+                        .text_sm()
+                        .text_color(p.muted)
+                        .child(format!("🐰 {}", tr("rabbit-extension"))),
+                )
+            });
         let key = div()
             .text_sm()
             .text_color(p.muted)

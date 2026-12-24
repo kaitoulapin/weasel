@@ -1001,7 +1001,7 @@ impl Render for ThemeEditor {
             .on_key_down(cx.listener(Self::input_key));
             let mut system = div().flex().flex_col().gap_1();
             for (i, token) in SYSTEM_COLORS.into_iter().enumerate() {
-                let label = tr(&theme_system_id(token));
+                let label = format!("{} 🐰", tr(&theme_system_id(token)));
                 let selected = self.input.value() == token;
                 let colors = p.list_card(selected);
                 let swatch = self.colors.theme_color(token);
@@ -1010,7 +1010,7 @@ impl Render for ThemeEditor {
                         .id(("system-color", i))
                         .accessibility_id(format!("system-color-{i}"))
                         .role(gpui::Role::Button)
-                        .aria_label(format!("{label} ({token})"))
+                        .aria_label(format!("{label} ({token}): {}", tr("rabbit-extension")))
                         .aria_selected(selected)
                         .relative()
                         .flex()

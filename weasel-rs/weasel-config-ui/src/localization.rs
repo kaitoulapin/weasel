@@ -92,7 +92,7 @@ mod tests {
     #[test]
     fn all_global_style_fields_and_choices_have_localized_labels() {
         use weasel_config::{StyleKind, style_fields};
-        let mut ids = BTreeSet::new();
+        let mut ids = BTreeSet::from(["rabbit-extension".to_owned()]);
         for field in style_fields() {
             ids.insert(format!(
                 "style-field-{}",

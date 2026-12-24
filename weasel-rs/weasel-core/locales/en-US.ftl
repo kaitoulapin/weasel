@@ -260,3 +260,5 @@ native-not-found = { "Not found: " }
 native-deploy-start = Deploying RIME
 native-deploy-success = Deployed
 native-deploy-failure = There is an error, please check the logs %TEMP%\rime.weasel\rime.weasel.*.INFO
+
+rabbit-extension = Rabbit-exclusive extension

@@ -251,3 +251,5 @@ native-not-found = { "찾을 수 없음: " }
 native-deploy-start = RIME 배포 중
 native-deploy-success = 배포 완료
 native-deploy-failure = 오류가 발생했습니다. 로그를 확인하세요 %TEMP%\rime.weasel\rime.weasel.*.INFO
+
+rabbit-extension = Rabbit 전용 확장
