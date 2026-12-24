@@ -292,7 +292,8 @@ style:
   }
   // Actual frontend reload path: the legacy file has no Rabbit settings.
   // Resolve the same dark preset twice as the system palette changes.
-  std::ofstream(root / "user/build/rabbit.yaml") << R"yaml(config_version: '1.0'
+  std::ofstream(root / "user/build/rabbit.yaml")
+      << R"yaml(config_version: '1.0'
 rabbit_config_version: '1'
 app_options:
   example.exe:
