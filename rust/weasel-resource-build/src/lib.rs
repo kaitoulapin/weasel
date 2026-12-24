@@ -1,5 +1,7 @@
 //! Build-time icon catalog. Never linked into a shipped application.
+mod server;
 use serde::Deserialize;
+pub use server::ServerResources;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write as _,

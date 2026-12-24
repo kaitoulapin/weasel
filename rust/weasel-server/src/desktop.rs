@@ -4,3 +4,4 @@ mod bridge;
 mod host;
 mod menu;
 mod tray;
+mod update_channel;

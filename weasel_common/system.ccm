@@ -113,22 +113,4 @@ export std::wstring ime_display_name() {
   }
 }
 
-export std::string read_executable_resource(const char* name,
-                                            const char* type) {
-  const HRSRC resource = FindResourceA(nullptr, name, type);
-  if (!resource)
-    return {};
-  // LoadResource and LockResource borrow storage owned by the image.
-  const HGLOBAL loaded = LoadResource(nullptr, resource);
-  if (!loaded)
-    return {};
-  const auto* data = static_cast<const char*>(LockResource(loaded));
-  auto size = static_cast<std::size_t>(SizeofResource(nullptr, resource));
-  if (!data || !size)
-    return {};
-  std::string_view contents(data, size);
-  if (contents.back() == '\0')
-    contents.remove_suffix(1);
-  return std::string(contents);
-}
 }  // namespace weasel

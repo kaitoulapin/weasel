@@ -2,6 +2,7 @@ use super::{
     bridge::native,
     menu::{self, Command},
     tray::{TrayMailbox, TrayUi},
+    update_channel::UpdateChannel,
 };
 use crate::startup::{Next, windows};
 use std::{
@@ -31,14 +32,12 @@ fn language_id() -> u16 {
     }
 }
 
-fn feed() -> Option<Vec<u8>> {
-    let testing = CurrentUserKey::new(r"Software\Rime\Weasel")
+fn selected_channel() -> UpdateChannel {
+    let preference = CurrentUserKey::new(r"Software\Rime\Weasel")
         .and_then(|key| key.read("UpdateChannel"))
         .ok()
-        .flatten()
-        .as_deref()
-        == Some("testing");
-    desktop::appcast(testing).ok()
+        .flatten();
+    UpdateChannel::from_preference(preference.as_deref())
 }
 
 pub(super) struct Commands {
@@ -147,7 +146,7 @@ impl Desktop {
                 if language_id() != self.updates.language() {
                     self.launch("WeaselServer.exe", &["/update"])?;
                 } else {
-                    self.updates.check(feed().as_deref());
+                    self.updates.check(Some(selected_channel().feed()));
                 }
             }
         }
@@ -197,8 +196,8 @@ pub(super) fn run(command_line: &[u16]) -> Result<i32, Box<dyn std::error::Error
     if hwnd == 0 {
         return Err(io::Error::other("could not create server window").into());
     }
-    let manual_feed = check_updates.then(feed).flatten();
-    let updates = Updates::new(language_id(), manual_feed.as_deref())?;
+    let channel = UpdateChannel::startup(check_updates, selected_channel());
+    let updates = Updates::new(language_id(), channel.feed())?;
     host.pin_mut().initialize_renderer()?;
     let tray = match TrayUi::new(hwnd, host.tray_visible()) {
         Ok(tray) => Some(tray),

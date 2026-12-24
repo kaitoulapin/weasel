@@ -57,9 +57,6 @@ TEST(System, SharedDataIsAdjacentToExecutable) {
   ASSERT_LT(count, std::size(executable));
   EXPECT_EQ(weasel::shared_data_path(),
             std::filesystem::path(executable).parent_path() / L"data");
-  EXPECT_TRUE(
-      weasel::read_executable_resource("missing-test-resource", "APPCAST")
-          .empty());
 }
 
 TEST(Log, PreservesStrictHresultContract) {

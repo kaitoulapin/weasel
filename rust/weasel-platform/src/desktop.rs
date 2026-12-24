@@ -1,19 +1,12 @@
 use crate::registry::CurrentUserKey;
 use std::{io, path::PathBuf};
-use windows_sys::{
-    Win32::{
-        Globalization::{SetThreadLocale, SetThreadUILanguage},
-        System::{
-            Diagnostics::Debug::OutputDebugStringW,
-            LibraryLoader::{FindResourceW, LoadResource, LockResource, SizeofResource},
-            Recovery::RegisterApplicationRestart,
-        },
-        UI::{
-            Controls::{ICC_BAR_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx},
-            Input::Ime::ImmDisableIME,
-        },
+use windows_sys::Win32::{
+    Globalization::{SetThreadLocale, SetThreadUILanguage},
+    System::{Diagnostics::Debug::OutputDebugStringW, Recovery::RegisterApplicationRestart},
+    UI::{
+        Controls::{ICC_BAR_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx},
+        Input::Ime::ImmDisableIME,
     },
-    w,
 };
 
 pub fn initialize(language: u16) {
@@ -65,34 +58,4 @@ pub fn user_dir() -> io::Result<PathBuf> {
 
 pub fn log_dir() -> io::Result<PathBuf> {
     Ok(PathBuf::from(std::env::var_os("TEMP").ok_or(io::ErrorKind::NotFound)?).join("rime.weasel"))
-}
-
-/// Copy the versioned feed from the existing executable APPCAST resource.
-/// WinSparkle's automatic feed still uses the same RC metadata.
-pub fn appcast(testing: bool) -> io::Result<Vec<u8>> {
-    let name = if testing {
-        w!("TestingManualUpdateFeedURL")
-    } else {
-        w!("ManualUpdateFeedURL")
-    };
-    // SAFETY: fixed resource names; the null module selects the current exe.
-    let resource = unsafe { FindResourceW(std::ptr::null_mut(), name, w!("APPCAST")) };
-    if resource.is_null() {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: the resource belongs to the process image.
-    let loaded = unsafe { LoadResource(std::ptr::null_mut(), resource) };
-    if loaded.is_null() {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: the resource remains mapped for the life of the image.
-    let pointer = unsafe { LockResource(loaded) };
-    // SAFETY: resource belongs to the current executable.
-    let size = unsafe { SizeofResource(std::ptr::null_mut(), resource) } as usize;
-    if pointer.is_null() || size == 0 || size > isize::MAX as usize {
-        return Err(io::Error::other("invalid APPCAST resource"));
-    }
-    // SAFETY: LockResource returns exactly SizeofResource readable bytes.
-    let bytes = unsafe { std::slice::from_raw_parts(pointer.cast::<u8>(), size) };
-    Ok(bytes.strip_suffix(&[0]).unwrap_or(bytes).to_vec())
 }

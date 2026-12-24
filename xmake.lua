@@ -26,7 +26,7 @@ add_defines("MSVC")
 add_rules("weasel.version")
 
 add_includedirs("$(projectdir)/include")
-add_rules("weasel.icons")
+add_rules("weasel.resources")
 -- Boost is only an independent compatibility oracle for native tests.
 if has_config("tests") then
   add_requires("boost 1.92.0", {system = false, configs = {
@@ -57,7 +57,7 @@ if is_arch("x64", "x86", "arm64") then
   if has_config("tests") then
     includes("test/TestRustStyle", "test/TestSystemTheme", "test/TestConfigMenu", "test/test_engine", "test/test_native_setup")
   end
-  includes("native/engine", "WeaselIPCServer", "native/server", "WeaselServer")
+  includes("native/engine", "WeaselIPCServer", "native/server")
 end
 
 if is_arch("x64", "arm64") then
@@ -97,13 +97,21 @@ rule("add_rcfiles")
 rule_end()
 
 
-rule("weasel.icons")
+rule("weasel.resources")
   on_load(function(target)
-    import("icons", {rootdir = path.join(os.projectdir(), "xmake", "resources")})
-    target:add("includedirs", icons.generate(), path.join(os.projectdir(), "resource"))
+    import("resources", {rootdir = path.join(os.projectdir(), "xmake", "resources")})
+    target:add("includedirs", resources.generate(), path.join(os.projectdir(), "resource"))
   end)
   before_build(function(target)
-    import("icons", {rootdir = path.join(os.projectdir(), "xmake", "resources")})
-    icons.generate()
+    import("resources", {rootdir = path.join(os.projectdir(), "xmake", "resources")})
+    resources.generate()
+  end)
+rule_end()
+
+
+rule("weasel.server-resources")
+  on_load(function(target)
+    import("resources", {rootdir = path.join(os.projectdir(), "xmake", "resources")})
+    target:add("files", path.join(resources.generate(), "weasel_server.rc"))
   end)
 rule_end()

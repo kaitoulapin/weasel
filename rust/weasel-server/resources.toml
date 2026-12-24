@@ -1,0 +1,28 @@
+# Localized Windows executable metadata. Version numbers come from VERSION
+# and Xmake's Git build identity, not from this catalog.
+internal_name = "WeaselServer"
+original_filename = "WeaselServer.exe"
+
+[[versions]]
+language = 0x0804
+comments = "Powered by RIME | 中州韵输入法引擎"
+company_name = "式恕堂"
+file_description = "小狼毫算法服务"
+legal_copyright = "式恕堂 版权所无"
+product_name = "小狼毫"
+
+[[versions]]
+language = 0x0404
+comments = "Powered by RIME | 中州韻輸入法引擎"
+company_name = "式恕堂"
+file_description = "小狼毫算法服務"
+legal_copyright = "式恕堂 版權所無"
+product_name = "小狼毫"
+
+[[versions]]
+language = 0x0409
+comments = "Powered by RIME | Rime Input Method Engine"
+company_name = "Shishutang"
+file_description = "Weasel Server"
+legal_copyright = "Copyleft RIME Developers"
+product_name = "Weasel"

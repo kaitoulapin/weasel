@@ -1,5 +1,5 @@
 use std::{
-    ffi::{CString, c_char},
+    ffi::{CStr, c_char},
     io,
     marker::PhantomData,
     rc::Rc,
@@ -27,7 +27,7 @@ pub struct Updates {
 static INITIALIZED: AtomicBool = AtomicBool::new(false);
 
 impl Updates {
-    pub fn new(language: u16, manual_feed: Option<&[u8]>) -> io::Result<Self> {
+    pub fn new(language: u16, feed: &CStr) -> io::Result<Self> {
         if INITIALIZED.swap(true, Ordering::AcqRel) {
             return Err(io::Error::other("WinSparkle is already initialized"));
         }
@@ -37,9 +37,7 @@ impl Updates {
             win_sparkle_set_registry_path(c"Software\\Rime\\Weasel\\Updates".as_ptr());
             win_sparkle_set_langid(language);
         }
-        if let Some(feed) = manual_feed {
-            set_feed(feed);
-        }
+        set_feed(feed);
         // SAFETY: WinSparkle configured above; one successful initialization.
         unsafe { win_sparkle_init() };
         Ok(Self {
@@ -52,7 +50,7 @@ impl Updates {
         self.language
     }
 
-    pub fn check(&self, manual_feed: Option<&[u8]>) {
+    pub fn check(&self, manual_feed: Option<&CStr>) {
         if let Some(feed) = manual_feed {
             set_feed(feed);
         }
@@ -61,11 +59,9 @@ impl Updates {
     }
 }
 
-fn set_feed(feed: &[u8]) {
-    if let Ok(url) = CString::new(feed) {
-        // SAFETY: SDK copies this terminated URL during the call.
-        unsafe { win_sparkle_set_appcast_url(url.as_ptr()) };
-    }
+fn set_feed(feed: &CStr) {
+    // SAFETY: SDK copies the terminated URL during the call.
+    unsafe { win_sparkle_set_appcast_url(feed.as_ptr()) };
 }
 
 impl Drop for Updates {
