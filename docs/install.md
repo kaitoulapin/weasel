@@ -87,7 +87,8 @@ The task uses Xmake's built-in `clang.tidy` checker with a separate Clang
 configuration, compilation database and PCM files under `build/clang-tidy/`.
 The normal MSVC configuration and artifacts remain independent. MSVC IFC files
 cannot be consumed by Clang-Tidy. Defaults to the modernized `weasel_common`
-archive; additional native static targets can be named explicitly.
+archive; additional native static targets can be named explicitly. CXX-generated bridge
+sources and headers are excluded from analysis; they are still compiled normally.
 
 ## Build script layout
 

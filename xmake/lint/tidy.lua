@@ -8,9 +8,9 @@ task("tidy")
     local target = option.get("target") or "weasel_common"
     -- These targets build native archives, not deployable executables.
     local supported = {
-      weasel_common = true, ["weasel-engine-native"] = true, WeaselIPC = true,
-      WeaselIPCServer = true, WeaselUI = true,
-      ["weasel-config-native"] = true, ["weasel-config-ui-native"] = true
+      weasel_common = "weasel_common", ["weasel-engine-native"] = "native/engine",
+      WeaselIPC = "WeaselIPC", WeaselIPCServer = "WeaselIPCServer", WeaselUI = "WeaselUI",
+      ["weasel-config-native"] = "native/config", ["weasel-config-ui-native"] = "native/config_ui"
     }
     assert(supported[target], "choose a native static target (see xmake tidy --help)")
     local llvm = import("llvm", {rootdir = path.join(root, "xmake", "lint")})
@@ -36,12 +36,43 @@ task("tidy")
     if not option.get("statistics") then table.insert(args, "--quiet") end
     local jobs = option.get("jobs")
     if jobs then table.insert(args, "--jobs=" .. jobs) end
-    local files = option.get("files")
-    if files then
-      table.insert(args, "--files=" .. files)
-    else
-      table.insert(args, target)
+    -- The target's compilation database includes generated CXX translation
+    -- units, dependency modules and std. They must compile, but they are
+    -- not this target's own sources. Preserve its analysis scope while keeping
+    -- the complete database for module resolution.
+    import("core.base.json")
+    local function normalized(file, directory)
+      return path.absolute(file, directory):gsub("\\", "/")
     end
+    local root_prefix = normalized(root):lower() .. "/"
+    local source_prefix = supported[target]:lower() .. "/"
+    local requested = option.get("files")
+    local selected = {}
+    if requested then
+      for _, pattern in ipairs(path.splitenv(requested)) do
+        for _, file in ipairs(os.files(pattern)) do
+          selected[normalized(file, root):lower()] = true
+        end
+      end
+    end
+    local files, seen = {}, {}
+    for _, entry in ipairs(json.loadfile(path.join(database, "compile_commands.json"))) do
+      local file = normalized(entry.file, entry.directory)
+      local key = file:lower()
+      local relative = key:sub(#root_prefix + 1)
+      if key:startswith(root_prefix) and
+         relative:startswith(source_prefix) and
+         (not requested or selected[key]) and not seen[key] then
+        seen[key] = true
+        table.insert(files, file:sub(#root_prefix + 1))
+      end
+    end
+    table.sort(files)
+    if #files == 0 then
+      print("No project source files match the analysis selection.")
+      return
+    end
+    table.insert(args, "--files=" .. path.joinenv(files))
     run(args)
   end)
   set_menu {
