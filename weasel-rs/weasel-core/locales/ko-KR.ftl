@@ -1,5 +1,7 @@
 # 설정 UI. 스키마 이름, 테마 이름 및 파일 경로는 설정 데이터입니다.
 window-title = Weasel 설정
+brand-title = Weasel
+brand-attribution = @kaitoulapin 수정판
 window-open-failed = 설정 창을 열 수 없습니다: { $error }
 page-maintenance = 유지 관리
 page-schemes = 입력 스키마
@@ -218,9 +220,9 @@ preferences-default = 기본값 복원
 preferences-directory-picker = 사용자 데이터 폴더 선택
 preferences-directory-saved = 사용자 폴더를 저장했습니다. 배포하거나 입력하기 전에 Weasel을 다시 시작하세요.
 preferences-language = 표시 언어
-preferences-language-description = 설정 앱을 다시 시작하면 적용됩니다.
+preferences-language-description = 설정 앱에 즉시 적용됩니다.
 preferences-language-system = 시스템 설정 따르기
-preferences-language-saved = 표시 언어를 저장했습니다. 앱을 다시 시작하세요.
+preferences-language-saved = 표시 언어가 저장되었습니다.
 preferences-update-checks = 자동으로 업데이트 확인
 preferences-update-description = Weasel을 다시 시작하면 적용됩니다.
 preferences-update-saved = 업데이트 설정을 저장했습니다. Weasel을 다시 시작하세요.

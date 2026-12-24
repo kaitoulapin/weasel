@@ -1,5 +1,7 @@
 # 設定 UI。スキーマ名、テーマ名、ファイルパスは設定データです。
 window-title = Weasel 設定
+brand-title = Weasel
+brand-attribution = @kaitoulapin 改変版
 window-open-failed = 設定画面を開けませんでした：{ $error }
 page-maintenance = メンテナンス
 page-schemes = 入力スキーマ
@@ -218,9 +220,9 @@ preferences-default = 既定に戻す
 preferences-directory-picker = ユーザーデータのフォルダーを選択
 preferences-directory-saved = ユーザーフォルダーを保存しました。再デプロイや入力の前に Weasel を再起動してください。
 preferences-language = 表示言語
-preferences-language-description = 設定アプリを再起動すると反映されます。
+preferences-language-description = 設定アプリにすぐに反映されます。
 preferences-language-system = システムに従う
-preferences-language-saved = 表示言語を保存しました。アプリを再起動してください。
+preferences-language-saved = 表示言語を保存しました。
 preferences-update-checks = 更新を自動的に確認する
 preferences-update-description = Weasel を再起動すると反映されます。
 preferences-update-saved = 更新設定を保存しました。Weasel を再起動してください。

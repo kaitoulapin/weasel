@@ -34,6 +34,7 @@ fn language_label(language: Option<UiLanguage>) -> String {
 pub(super) struct PreferenceSnapshot {
     pub(super) directory: PathBuf,
     pub(super) language: Option<UiLanguage>,
+    pub(super) effective_language: UiLanguage,
     pub(super) update_checks: bool,
 }
 
@@ -42,6 +43,7 @@ impl PreferenceSnapshot {
         Ok(Self {
             directory: preferences::user_dir()?,
             language: preferences::display_language()?,
+            effective_language: weasel_config::ui_language(),
             update_checks: preferences::automatic_update_checks()?,
         })
     }
@@ -81,11 +83,20 @@ impl Settings {
         self.report = Some(Ok(tr("preferences-directory-saved")));
     }
 
-    pub(super) fn language_changed(&mut self, language: Option<UiLanguage>) {
+    pub(super) fn language_changed(
+        &mut self,
+        preference: Option<UiLanguage>,
+        effective: UiLanguage,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(snapshot) = &mut self.preferences.snapshot {
-            snapshot.language = language;
+            snapshot.language = preference;
+            snapshot.effective_language = effective;
         }
         self.preferences.dropdown.close();
+        if crate::localization::select(effective) {
+            cx.refresh_windows();
+        }
         self.report = Some(Ok(tr("preferences-language-saved")));
     }
 
@@ -172,7 +183,10 @@ impl Settings {
         }
         self.run(cx, move |_| {
             preferences::set_display_language(language)?;
-            Ok(Update::DisplayLanguage(language))
+            Ok(Update::DisplayLanguage {
+                preference: language,
+                effective: weasel_config::ui_language(),
+            })
         });
     }
 

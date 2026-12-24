@@ -204,10 +204,16 @@ enum Update {
     ThemesApplied(ThemeDraft),
     Preferences(PreferenceSnapshot),
     UserDirectory(PathBuf),
-    DisplayLanguage(Option<weasel_config::UiLanguage>),
+    DisplayLanguage {
+        preference: Option<weasel_config::UiLanguage>,
+        effective: weasel_config::UiLanguage,
+    },
     AutomaticUpdateChecks(bool),
     Done(String),
-    FileWritten { message: String, path: PathBuf },
+    FileWritten {
+        message: String,
+        path: PathBuf,
+    },
 }
 
 enum DictionaryFile {
@@ -291,6 +297,7 @@ impl FolderLaunch {
 
 pub struct Settings {
     mica: bool,
+    rendered_language: weasel_config::UiLanguage,
     colors: SystemColors,
     _color_updates: Option<Task<()>>,
     page: Page,
@@ -343,6 +350,7 @@ impl Settings {
         });
         let mut settings = Self {
             mica,
+            rendered_language: crate::localization::language(),
             colors,
             _color_updates: color_updates,
             page,
@@ -432,9 +440,14 @@ impl Settings {
                         state.theme_draft = ThemeDraft::default();
                         state.report = Some(Ok(tr("themes-applied")));
                     }
-                    Ok(Update::Preferences(snapshot)) => state.preferences.snapshot = Some(snapshot),
+                    Ok(Update::Preferences(snapshot)) => {
+                        if crate::localization::select(snapshot.effective_language) {
+                            cx.refresh_windows();
+                        }
+                        state.preferences.snapshot = Some(snapshot);
+                    }
                     Ok(Update::UserDirectory(path)) => state.directory_changed(path),
-                    Ok(Update::DisplayLanguage(language)) => state.language_changed(language),
+                    Ok(Update::DisplayLanguage { preference, effective }) => state.language_changed(preference, effective, cx),
                     Ok(Update::AutomaticUpdateChecks(enabled)) => state.update_checks_changed(enabled),
                     Ok(Update::Done(message)) => state.report = Some(Ok(message)),
                     Ok(Update::FileWritten { message, path }) => {
@@ -1376,8 +1389,81 @@ impl Settings {
     }
 }
 
+const BRAND_REPOSITORY: &str = "https://github.com/kaitoulapin/weasel";
+
+fn branding(p: &Palette, compact: bool, cx: &Context<Settings>) -> impl IntoElement {
+    static LOGO: OnceLock<Arc<Image>> = OnceLock::new();
+    let logo = LOGO
+        .get_or_init(|| {
+            Arc::new(Image::from_bytes(
+                ImageFormat::Ico,
+                include_bytes!("../../../resource/weasel.ico").to_vec(),
+            ))
+        })
+        .clone();
+    let icon = img(logo)
+        .size(px(if compact { 32. } else { 44. }))
+        .flex_none();
+    let title = div()
+        .text_size(px(if compact { 18. } else { 22. }))
+        .line_height(px(if compact { 22. } else { 26. }))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .child(tr("brand-title"));
+    let attribution = tr("brand-attribution");
+    let subtitle = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x_1()
+        .text_size(px(12.))
+        .line_height(px(16.))
+        .text_color(p.muted)
+        .child(concat!("v", env!("CARGO_PKG_VERSION"), " ·"))
+        .child(
+            div()
+                .id("brand-repository")
+                .accessibility_id("brand-repository")
+                .role(gpui::Role::Link)
+                .aria_label(attribution.clone())
+                .focusable()
+                .tab_stop(true)
+                .cursor_pointer()
+                .hover(|s| s.text_color(p.accent_text).underline())
+                .focus_visible(|s| s.text_color(p.accent_text).underline())
+                .on_click(cx.listener(|_, _, _, cx| cx.open_url(BRAND_REPOSITORY)))
+                .child(attribution),
+        );
+
+    // Keep the full-width navigation unchanged at the minimum window size.
+    // Only the branding metadata moves below the icon/title on narrow windows.
+    let header = div().flex().flex_col().gap_1().pl_2().pb_4().pt_1();
+    if compact {
+        header
+            .child(div().flex().items_center().gap_2().child(icon).child(title))
+            .child(subtitle)
+    } else {
+        header.child(
+            div().flex().items_center().gap(px(10.)).child(icon).child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .min_w_0()
+                    .flex_1()
+                    .child(title)
+                    .child(subtitle),
+            ),
+        )
+    }
+}
+
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let language = crate::localization::language();
+        if self.rendered_language != language {
+            self.rendered_language = language;
+            window.set_window_title(&tr("window-title"));
+        }
         let mut p = Palette::new(window.appearance(), self.colors);
         let contrast = self.colors.high_contrast();
         let mica = self.mica && !contrast;
@@ -1395,7 +1481,8 @@ impl Render for Settings {
             .flex_none()
             .gap_1()
             .px_2()
-            .pt_3();
+            .pt_3()
+            .child(branding(&p, compact, cx));
         for (i, page) in [
             Page::Maintenance,
             Page::Schemes,

@@ -34,6 +34,7 @@ fn alphabetical_color_order() -> Vec<usize> {
 
 pub(crate) struct ThemeEditor {
     scope: PreviewScope,
+    rendered_language: weasel_config::UiLanguage,
     style: StyleEditor,
     parent: WeakEntity<Settings>,
     owner: isize,
@@ -162,6 +163,7 @@ impl ThemeEditor {
 
         Self {
             scope: PreviewScope::PresetColors,
+            rendered_language: crate::localization::language(),
             style,
             parent,
             owner,
@@ -782,6 +784,11 @@ fn control(
 
 impl Render for ThemeEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let language = crate::localization::language();
+        if self.rendered_language != language {
+            self.rendered_language = language;
+            window.set_window_title(&tr("theme-edit-title"));
+        }
         self.refresh_preview(window);
         let p = Palette::new(window.appearance(), self.colors);
         let mut frame = div()

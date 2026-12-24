@@ -1,17 +1,75 @@
-use std::sync::OnceLock;
-use weasel_core::localization::{FluentArgs, Localizer};
+use std::sync::{OnceLock, RwLock};
+use weasel_core::{
+    UiLanguage,
+    localization::{FluentArgs, Localizer},
+};
 
-fn system() -> &'static Localizer {
-    static LOCALIZER: OnceLock<Localizer> = OnceLock::new();
-    LOCALIZER.get_or_init(|| Localizer::new(weasel_config::ui_language()))
+/// Only the selected language changes. Each bundled catalog is parsed once,
+/// and translations remain usable from both GPUI and background workers.
+struct LocaleState {
+    selected: RwLock<UiLanguage>,
+    english: OnceLock<Localizer>,
+    simplified: OnceLock<Localizer>,
+    traditional: OnceLock<Localizer>,
+    japanese: OnceLock<Localizer>,
+    korean: OnceLock<Localizer>,
+}
+
+impl LocaleState {
+    fn new(language: UiLanguage) -> Self {
+        Self {
+            selected: RwLock::new(language),
+            english: OnceLock::new(),
+            simplified: OnceLock::new(),
+            traditional: OnceLock::new(),
+            japanese: OnceLock::new(),
+            korean: OnceLock::new(),
+        }
+    }
+
+    fn language(&self) -> UiLanguage {
+        *self.selected.read().expect("UI locale lock poisoned")
+    }
+
+    fn select(&self, language: UiLanguage) -> bool {
+        let mut selected = self.selected.write().expect("UI locale lock poisoned");
+        let changed = *selected != language;
+        *selected = language;
+        changed
+    }
+
+    fn catalog(&self) -> &Localizer {
+        let language = self.language();
+        let cache = match language {
+            UiLanguage::English => &self.english,
+            UiLanguage::SimplifiedChinese => &self.simplified,
+            UiLanguage::TraditionalChinese => &self.traditional,
+            UiLanguage::Japanese => &self.japanese,
+            UiLanguage::Korean => &self.korean,
+        };
+        cache.get_or_init(|| Localizer::new(language))
+    }
+}
+
+fn system() -> &'static LocaleState {
+    static STATE: OnceLock<LocaleState> = OnceLock::new();
+    STATE.get_or_init(|| LocaleState::new(weasel_config::ui_language()))
+}
+
+pub(crate) fn language() -> UiLanguage {
+    system().language()
+}
+
+pub(crate) fn select(language: UiLanguage) -> bool {
+    system().select(language)
 }
 
 pub(crate) fn tr(id: &str) -> String {
-    system().lookup(id, None).into_owned()
+    system().catalog().lookup(id, None).into_owned()
 }
 
 pub(crate) fn tr_args(id: &'static str, args: &FluentArgs<'_>) -> String {
-    system().lookup(id, Some(args)).into_owned()
+    system().catalog().lookup(id, Some(args)).into_owned()
 }
 
 pub(crate) fn theme_field_id(key: &str) -> String {
@@ -33,6 +91,26 @@ mod tests {
     use super::*;
     use std::collections::BTreeSet;
     use weasel_core::UiLanguage;
+
+    #[test]
+    fn switching_locale_updates_translations_without_rebuilding_catalogs() {
+        let catalog = LocaleState::new(UiLanguage::English);
+        let english = catalog.catalog();
+        assert_eq!(english.lookup("window-title", None), "Weasel Settings");
+        for (language, title) in [
+            (UiLanguage::SimplifiedChinese, "小狼毫设置"),
+            (UiLanguage::TraditionalChinese, "小狼毫設定"),
+            (UiLanguage::Japanese, "Weasel 設定"),
+            (UiLanguage::Korean, "Weasel 설정"),
+        ] {
+            assert!(catalog.select(language));
+            assert_eq!(catalog.language(), language);
+            assert_eq!(catalog.catalog().lookup("window-title", None), title);
+            assert!(!catalog.select(language));
+        }
+        assert!(catalog.select(UiLanguage::English));
+        assert!(std::ptr::eq(catalog.catalog(), english));
+    }
 
     #[test]
     fn all_theme_color_parameters_have_localized_labels() {
@@ -60,6 +138,25 @@ mod tests {
                     .unwrap_or_else(|| panic!("{tag}: missing or invalid {id}"));
                 assert!(!label.is_empty(), "{tag}/{id}: empty label");
             }
+        }
+    }
+
+    #[test]
+    fn sidebar_brand_has_all_five_localizations() {
+        for language in [
+            UiLanguage::English,
+            UiLanguage::SimplifiedChinese,
+            UiLanguage::TraditionalChinese,
+            UiLanguage::Japanese,
+            UiLanguage::Korean,
+        ] {
+            let localizer = Localizer::new(language);
+            let title = localizer.lookup_selected("brand-title", None).unwrap();
+            let attribution = localizer
+                .lookup_selected("brand-attribution", None)
+                .unwrap();
+            assert!(!title.is_empty());
+            assert!(attribution.starts_with("@kaitoulapin "));
         }
     }
 

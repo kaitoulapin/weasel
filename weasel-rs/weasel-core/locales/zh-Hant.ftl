@@ -1,5 +1,7 @@
 # Weasel Settings UI. Configured schema names, theme names and file paths are data.
 window-title = 小狼毫設定
+brand-title = 小狼毫
+brand-attribution = @kaitoulapin 修改版
 window-open-failed = 無法開啟小狼毫設定：{ $error }
 page-maintenance = 維護
 page-schemes = 輸入方案
@@ -218,9 +220,9 @@ preferences-default = 恢復預設
 preferences-directory-picker = 選擇使用者資料目錄
 preferences-directory-saved = 使用者目錄已儲存。請先重新啟動小狼毫，再進行部署或輸入。
 preferences-language = 顯示語言
-preferences-language-description = 重新啟動設定應用程式後生效。
+preferences-language-description = 設定介面立即生效。
 preferences-language-system = 跟隨系統
-preferences-language-saved = 顯示語言已儲存，重新啟動應用程式後生效。
+preferences-language-saved = 顯示語言已儲存。
 preferences-update-checks = 自動檢查更新
 preferences-update-description = 重新啟動小狼毫後生效。
 preferences-update-saved = 更新設定已儲存，重新啟動小狼毫後生效。

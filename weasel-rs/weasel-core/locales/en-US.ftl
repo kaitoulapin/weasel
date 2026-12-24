@@ -1,5 +1,7 @@
 # Weasel Settings UI. Configured schema names, theme names and file paths are data.
 window-title = Weasel Settings
+brand-title = Weasel
+brand-attribution = @kaitoulapin mod
 window-open-failed = Could not open Weasel Settings: { $error }
 page-maintenance = Maintenance
 page-schemes = Input Schemes
@@ -227,9 +229,9 @@ preferences-default = Use default
 preferences-directory-picker = Choose a user data directory
 preferences-directory-saved = User directory saved. Restart Weasel before deploying or typing.
 preferences-language = Display language
-preferences-language-description = Restart Settings to apply the display language.
+preferences-language-description = Changes take effect immediately in Settings.
 preferences-language-system = Follow system
-preferences-language-saved = Display language saved. Restart the application to apply it.
+preferences-language-saved = Display language saved.
 preferences-update-checks = Automatically check for updates
 preferences-update-description = Restart Weasel to apply this setting.
 preferences-update-saved = Update preference saved. Restart Weasel to apply it.
