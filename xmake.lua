@@ -26,6 +26,7 @@ add_defines("MSVC")
 add_rules("weasel.version")
 
 add_includedirs("$(projectdir)/include")
+add_rules("weasel.icons")
 -- Boost is only an independent compatibility oracle for native tests.
 if has_config("tests") then
   add_requires("boost 1.92.0", {system = false, configs = {
@@ -92,5 +93,17 @@ rule_end()
 rule("add_rcfiles")
   on_load(function(target)
     target:add("files", path.join(target:scriptdir(), "*.rc"))
+  end)
+rule_end()
+
+
+rule("weasel.icons")
+  on_load(function(target)
+    import("icons", {rootdir = path.join(os.projectdir(), "xmake", "resources")})
+    target:add("includedirs", icons.generate(), path.join(os.projectdir(), "resource"))
+  end)
+  before_build(function(target)
+    import("icons", {rootdir = path.join(os.projectdir(), "xmake", "resources")})
+    icons.generate()
   end)
 rule_end()

@@ -1,4 +1,8 @@
 pub mod archive;
+/// Compile-time Win32 group icon identifiers shared with C++ and RC.
+pub mod icon_ids {
+    include!(concat!(env!("OUT_DIR"), "/icon_ids.rs"));
+}
 #[allow(
     unsafe_code,
     reason = "native ABI boundary; keep foreign pointer access here"

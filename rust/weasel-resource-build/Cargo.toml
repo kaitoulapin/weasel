@@ -1,0 +1,12 @@
+[package]
+name = "weasel-resource-build"
+version.workspace = true
+edition = "2024"
+publish = false
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"
+
+[lints]
+workspace = true

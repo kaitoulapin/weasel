@@ -16,8 +16,8 @@ fn main() {
 fn embed_cli_icon() {
     use winresource::{VersionInfo, WindowsResource};
 
-    const ICON: &str = "../../resource/weasel.ico";
-    println!("cargo:rerun-if-changed={ICON}");
+    use weasel_resource_build::{Catalog, Target};
+    let catalog = Catalog::for_cargo().expect("load shared icons");
     println!("cargo:rerun-if-env-changed=WEASEL_BUILD_VERSION");
 
     // Keep Explorer's version in sync with the CLI's --version. The optional
@@ -34,8 +34,11 @@ fn embed_cli_icon() {
         (version << 16) | u64::from(component)
     });
 
-    WindowsResource::new()
-        .set_icon(ICON)
+    let mut resources = WindowsResource::new();
+    for icon in catalog.embedded(Target::ConfigCli) {
+        resources.set_icon_with_id(icon.path.to_str().expect("icon path"), &icon.id.to_string());
+    }
+    resources
         .set("FileDescription", "Weasel deployment CLI")
         .set("FileVersion", &file_version)
         .set("ProductVersion", &version)

@@ -1,16 +1,12 @@
-//{{NO_DEPENDENCIES}}
+﻿//{{NO_DEPENDENCIES}}
 // Microsoft Visual C++ generated include file.
 // Used by WeaselTSF.rc
 //
+#include <weasel_icon_ids.h>
+
 // Resource compiler IDs must remain preprocessor constants.
 // NOLINTBEGIN(cppcoreguidelines-macro-to-enum,cppcoreguidelines-macro-usage)
-#define IDI_WEASEL 100
-#define IDI_EN 101
-#define IDI_ZH 102
-#define IDI_RELOAD 103
 #define IDR_MENU_POPUP 105
-#define IDI_FULL_SHAPE 106
-#define IDI_HALF_SHAPE 107
 #define ID_WEASELTRAY_QUIT 40001
 #define ID_WEASELTRAY_DEPLOY 40002
 #define ID_WEASELTRAY_CHECKUPDATE 40003

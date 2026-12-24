@@ -18,6 +18,7 @@ native-localization = ["dep:weasel-localization-build"]
 localization = ["dep:fluent-bundle", "dep:unic-langid"]
 
 [build-dependencies]
+weasel-resource-build = { path = "../weasel-resource-build" }
 # Keep Fluent on the host side when only native-localization is enabled.
 weasel-localization-build = { path = "localization-build", optional = true }
 

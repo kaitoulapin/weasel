@@ -20,7 +20,7 @@ use {
         menu::MenuEvent,
     },
     uuid::Uuid,
-    weasel_core::NativeMessage,
+    weasel_core::{NativeMessage, icon_ids},
     weasel_platform::tray::balloon,
 };
 
@@ -244,7 +244,7 @@ impl TrayUi {
             .to_path_buf();
         let guid = guid_for(&executable);
         let icon = TrayIconBuilder::new()
-            .with_icon(Icon::from_resource(102, None).map_err(io::Error::other)?)
+            .with_icon(Icon::from_resource(icon_ids::ZH, None).map_err(io::Error::other)?)
             .with_tooltip(menu::ime_name())
             .with_guid(guid)
             .with_menu_on_left_click(false)
@@ -303,9 +303,9 @@ impl Inner {
         let visible = display != Display::Hidden;
         if visible && self.displayed.as_ref() != Some(&display) {
             let (path, fallback) = match &display {
-                Display::Chinese(path) => (Some(path), 102),
-                Display::Ascii(path) => (Some(path), 101),
-                Display::Maintenance => (None, 103),
+                Display::Chinese(path) => (Some(path), icon_ids::ZH),
+                Display::Ascii(path) => (Some(path), icon_ids::EN),
+                Display::Maintenance => (None, icon_ids::RELOAD),
                 Display::Hidden => unreachable!(),
             };
             let icon = path

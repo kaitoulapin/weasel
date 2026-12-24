@@ -5,29 +5,18 @@ fn main() {
     version::check();
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         link_native_preview();
-        const ICON: &str = "../../resource/weasel.ico";
+        use weasel_resource_build::{Catalog, Target};
         const ICON_LICENSE: &str = "assets/fluent/LICENSE";
-        println!("cargo:rerun-if-changed={ICON}");
         println!("cargo:rerun-if-changed={ICON_LICENSE}");
-        // The real candidate renderer looks up these status icons in the host executable.
-        let mut preview_icons = String::new();
-        for (id, name) in [
-            (101, "en"),
-            (102, "zh"),
-            (103, "reload"),
-            (106, "full"),
-            (107, "half"),
-        ] {
-            let path = format!("../../resource/{name}.ico");
-            println!("cargo:rerun-if-changed={path}");
-            preview_icons.push_str(&format!("\n{id} ICON \"{path}\""));
+        let catalog = Catalog::for_cargo().expect("load shared icons");
+        let mut resources = winresource::WindowsResource::new();
+        for icon in catalog.embedded(Target::ConfigUi) {
+            resources
+                .set_icon_with_id(icon.path.to_str().expect("icon path"), &icon.id.to_string());
         }
-        // GPUI also looks up application icon resource ID 1 for its window.
-        winresource::WindowsResource::new()
-            .set_icon(ICON)
+        resources
             .set("FileDescription", "Weasel settings")
             .append_rc_content(&format!(r#"FLUENT_ICON_LICENSE RCDATA "{ICON_LICENSE}""#))
-            .append_rc_content(&preview_icons)
             .compile_for("weasel-config-ui")
             .expect("could not compile the Weasel settings icon");
     }

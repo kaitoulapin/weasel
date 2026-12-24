@@ -1,0 +1,33 @@
+# Stable Win32 group icon IDs. All consumers select their own embedded subset.
+# The Rust CLI and GPUI use ID 1 for the application icon; the native hosts
+# retain ID 100 for compatibility with existing DLL/EXE resources.
+[icons.weasel]
+id = 100
+file = "weasel.ico"
+targets = ["server", "tsf", "config_cli", "config_ui"]
+target_ids = { config_cli = 1, config_ui = 1 }
+
+[icons.en]
+id = 101
+file = "en.ico"
+targets = ["server", "tsf", "config_ui"]
+
+[icons.zh]
+id = 102
+file = "zh.ico"
+targets = ["server", "tsf", "config_ui"]
+
+[icons.reload]
+id = 103
+file = "reload.ico"
+targets = ["server", "tsf", "config_ui"]
+
+[icons.full_shape]
+id = 106
+file = "full.ico"
+targets = ["server", "config_ui"]
+
+[icons.half_shape]
+id = 107
+file = "half.ico"
+targets = ["server", "config_ui"]

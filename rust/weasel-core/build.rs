@@ -45,6 +45,8 @@ fn main() {
     }
     implementation.push_str("])\n}\n}\n");
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
+    let icons = weasel_resource_build::Catalog::for_cargo().expect("load shared icons");
+    fs::write(out.join("icon_ids.rs"), icons.rust_constants()).expect("write icon IDs");
     fs::write(out.join("style_archive.rs"), implementation)
         .expect("write style archive projection");
     #[cfg(feature = "native-localization")]
