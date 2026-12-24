@@ -1,13 +1,11 @@
 //! Native ABI boundary. All C-facing ownership and pointer checks live here.
+mod bridge;
 pub(crate) mod config;
-mod dispatch;
-mod policy;
+mod operations;
 mod presentation;
-mod registry;
 mod response;
 pub(crate) mod runtime;
 mod service;
-mod session;
 mod snapshot;
 
 type NativeEngine = crate::SessionEngine;

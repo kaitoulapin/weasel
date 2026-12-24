@@ -183,7 +183,7 @@ int apply_base(void* raw,
   if (!config || !config->exists())
     return 0;
   // Borrowed renderer views use the same typed bridge as owned configs.
-  const auto point = config->integer(engine::config_key("style/font_point"));
+  const auto point = config->integer(engine_key("style/font_point"));
   if (!point.found || point.value != 19)
     return 0;
   return record_native<base_name>(raw);
@@ -254,35 +254,34 @@ style:
   ASSERT_EQ(start(), WeaselServiceState::Ready);
   // The Rust-owned configuration is borrowed only until this scope ends.
   {
-    const auto config = open_config(*view.engine, engine::config_key("weasel"));
+    const auto config = open_config(*view.engine, engine_key("weasel"));
     ASSERT_TRUE(config->exists());
-    const auto font = config->integer(engine::config_key("style/font_point"));
+    const auto font = config->integer(engine_key("style/font_point"));
     EXPECT_TRUE(font.found);
     EXPECT_EQ(font.value, 19);
-    const auto ascii = config->boolean(
-        engine::config_key("app_options/example.exe/ascii_mode"));
+    const auto ascii =
+        config->boolean(engine_key("app_options/example.exe/ascii_mode"));
     EXPECT_TRUE(ascii.found);
     EXPECT_EQ(ascii.value, 1);
-    EXPECT_FALSE(config->integer(engine::config_key("absent")).found);
+    EXPECT_FALSE(config->integer(engine_key("absent")).found);
     EXPECT_FALSE(config->integer({}).found);
     std::array<std::uint8_t, 16> text{};
-    EXPECT_TRUE(config->string(engine::config_key("config_version"),
+    EXPECT_TRUE(config->string(engine_key("config_version"),
                                {text.data(), text.size()}));
     EXPECT_STREQ(reinterpret_cast<const char*>(text.data()), "1.0");
-    EXPECT_FALSE(config->string(engine::config_key("absent"),
-                                {text.data(), text.size()}));
-    EXPECT_FALSE(config->string(engine::config_key("config_version"), {}));
+    EXPECT_FALSE(
+        config->string(engine_key("absent"), {text.data(), text.size()}));
+    EXPECT_FALSE(config->string(engine_key("config_version"), {}));
   }
   {
     const auto missing = open_config(*view.engine, {});
     EXPECT_FALSE(missing->exists());
-    EXPECT_FALSE(missing->integer(engine::config_key("any")).found);
+    EXPECT_FALSE(missing->integer(engine_key("any")).found);
     // librime may open an empty handle for an unknown configuration.
     const auto unknown =
-        open_config(*view.engine, engine::config_key("no-such-config"));
-    EXPECT_FALSE(unknown->integer(engine::config_key("any")).found);
-    const auto reopened =
-        open_config(*view.engine, engine::config_key("weasel"));
+        open_config(*view.engine, engine_key("no-such-config"));
+    EXPECT_FALSE(unknown->integer(engine_key("any")).found);
+    const auto reopened = open_config(*view.engine, engine_key("weasel"));
     ASSERT_TRUE(reopened->exists());
   }
 

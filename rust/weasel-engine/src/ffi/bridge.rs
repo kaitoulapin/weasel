@@ -1,0 +1,73 @@
+//! Generated, typed C++ interface. Callback-based presentation remains in its
+//! explicit synchronous ABI; this bridge has no manually dereferenced pointers.
+use super::config::{WeaselConfig, open_config};
+use super::operations::*;
+use crate::{
+    EnginePolicy as WeaselEnginePolicy, Presentation as WeaselPresentation,
+    SessionEngine as WeaselEngine, SessionRegistry as WeaselSessionRegistry,
+};
+
+#[cxx::bridge]
+pub(super) mod bridge {
+    struct ConfigNumber {
+        found: bool,
+        value: i32,
+    }
+
+    #[repr(i32)]
+    enum WeaselServiceState {
+        Stopped,
+        Ready,
+        DeployerRunning,
+        MaintenanceFinished,
+        Failed,
+    }
+
+    extern "Rust" {
+        type WeaselEngine;
+        type WeaselSessionRegistry;
+        type WeaselEnginePolicy;
+        type WeaselPresentation;
+        type WeaselConfig<'a>;
+
+        /// The native owner must outlive the handle and serialize access.
+        unsafe fn open_config<'a>(engine: &'a WeaselEngine, id: &[u8]) -> Box<WeaselConfig<'a>>;
+        // Native host retains the referenced state under the dispatch gate.
+        unsafe fn session_lookup(registry: &WeaselSessionRegistry, id: u32) -> usize;
+        unsafe fn active_session(registry: &WeaselSessionRegistry) -> u32;
+        unsafe fn engine_option(engine: &WeaselEngine, id: usize, name: &[u8]) -> bool;
+        unsafe fn tray_refresh_delayed(engine: &WeaselEngine, id: usize) -> bool;
+        unsafe fn set_ascii_mode(
+            engine: &WeaselEngine,
+            registry: &mut WeaselSessionRegistry,
+            id: u32,
+            enabled: bool,
+        ) -> u32;
+        unsafe fn policy_set_inline(engine: &WeaselEngine, id: usize, enabled: bool);
+        unsafe fn policy_apply_inline(
+            policy: &mut WeaselEnginePolicy,
+            engine: &WeaselEngine,
+            id: usize,
+            force: bool,
+            base: bool,
+            current: bool,
+            has_ui: bool,
+        ) -> bool;
+        unsafe fn policy_load_notifications(
+            policy: &mut WeaselEnginePolicy,
+            config: &WeaselConfig,
+            initialize: bool,
+        );
+        unsafe fn schema_timeout(state: &WeaselPresentation, policy: &WeaselEnginePolicy) -> i32;
+        unsafe fn engine_service_stop(
+            engine: &mut WeaselEngine,
+            registry: &mut WeaselSessionRegistry,
+        ) -> WeaselServiceState;
+        unsafe fn engine_service_state(engine: &WeaselEngine) -> WeaselServiceState;
+
+        fn exists(self: &WeaselConfig) -> bool;
+        fn integer(self: &WeaselConfig, key: &[u8]) -> ConfigNumber;
+        fn boolean(self: &WeaselConfig, key: &[u8]) -> ConfigNumber;
+        fn string(self: &WeaselConfig, key: &[u8], buffer: &mut [u8]) -> bool;
+    }
+}

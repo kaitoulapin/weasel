@@ -18,8 +18,7 @@ void RimeWithWeaselHandler::UpdateColorTheme(BOOL darkMode) {
   if (_IsDisabled() || !m_ui)
     return;
   {
-    const auto config =
-        open_config(*m_state.engine, engine::config_key("weasel"));
+    const auto config = open_config(*m_state.engine, engine_key("weasel"));
     if (config->exists())
       _LoadBaseStyle(&*config, darkMode);
   }

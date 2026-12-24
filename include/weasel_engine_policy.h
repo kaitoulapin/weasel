@@ -13,16 +13,26 @@ enum class WeaselNotice : int {
   FullShape
 };
 
-extern "C" {
-void weasel_policy_set_inline(const WeaselEngine*, RimeSessionId, int);
-int weasel_policy_apply_inline(WeaselEnginePolicy*,
-                               const WeaselEngine*,
-                               RimeSessionId,
-                               int force,
-                               int base,
-                               int current,
-                               int has_ui);
-void weasel_policy_load_notifications(WeaselEnginePolicy*,
-                                      const WeaselConfig*,
-                                      int initialize);
+inline void weasel_policy_set_inline(const WeaselEngine* engine,
+                                     RimeSessionId id,
+                                     bool value) noexcept {
+  if (engine)
+    policy_set_inline(*engine, id, value);
+}
+inline bool weasel_policy_apply_inline(WeaselEnginePolicy* policy,
+                                       const WeaselEngine* engine,
+                                       RimeSessionId id,
+                                       bool force,
+                                       bool base,
+                                       bool current,
+                                       bool has_ui) noexcept {
+  return policy && engine ? policy_apply_inline(*policy, *engine, id, force,
+                                                base, current, has_ui)
+                          : current;
+}
+inline void weasel_policy_load_notifications(WeaselEnginePolicy* policy,
+                                             const WeaselConfig* config,
+                                             bool initialize) noexcept {
+  if (policy && config)
+    policy_load_notifications(*policy, *config, initialize);
 }

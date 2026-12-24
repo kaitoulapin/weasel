@@ -1,28 +1,9 @@
 //! Typed configuration handles for the C++ style resolver.
 use std::ffi::CStr;
 
+use super::bridge::bridge;
 use crate::SessionEngine as WeaselEngine;
 use rime_api::Config;
-
-#[cxx::bridge]
-mod bridge {
-    struct ConfigNumber {
-        found: bool,
-        value: i32,
-    }
-
-    extern "Rust" {
-        type WeaselEngine;
-        type WeaselConfig<'a>;
-
-        /// The native owner must outlive the handle and serialize access.
-        unsafe fn open_config<'a>(engine: &'a WeaselEngine, id: &[u8]) -> Box<WeaselConfig<'a>>;
-        fn exists(self: &WeaselConfig) -> bool;
-        fn integer(self: &WeaselConfig, key: &[u8]) -> ConfigNumber;
-        fn boolean(self: &WeaselConfig, key: &[u8]) -> ConfigNumber;
-        fn string(self: &WeaselConfig, key: &[u8], buffer: &mut [u8]) -> bool;
-    }
-}
 
 /// A configuration supplied by a scoped renderer or a native-owned Box.
 /// The lifetime is retained instead of erasing it to 'static in Rust.
@@ -45,11 +26,11 @@ impl<'a> WeaselConfig<'a> {
         }
     }
 
-    fn exists(&self) -> bool {
+    pub(super) fn exists(&self) -> bool {
         self.get().is_some()
     }
 
-    fn integer(&self, key: &[u8]) -> bridge::ConfigNumber {
+    pub(super) fn integer(&self, key: &[u8]) -> bridge::ConfigNumber {
         number(self.get().and_then(|config| {
             config
                 .integer_cstr(CStr::from_bytes_with_nul(key).ok()?)
@@ -58,7 +39,7 @@ impl<'a> WeaselConfig<'a> {
         }))
     }
 
-    fn boolean(&self, key: &[u8]) -> bridge::ConfigNumber {
+    pub(super) fn boolean(&self, key: &[u8]) -> bridge::ConfigNumber {
         number(self.get().and_then(|config| {
             config
                 .boolean_cstr(CStr::from_bytes_with_nul(key).ok()?)
@@ -68,7 +49,7 @@ impl<'a> WeaselConfig<'a> {
         }))
     }
 
-    fn string(&self, key: &[u8], buffer: &mut [u8]) -> bool {
+    pub(super) fn string(&self, key: &[u8], buffer: &mut [u8]) -> bool {
         if buffer.is_empty() {
             return false;
         }
@@ -89,7 +70,7 @@ fn number(value: Option<i32>) -> bridge::ConfigNumber {
 /// # Safety
 /// C++ must drop the box before stopping its engine and serialize access to
 /// the engine and configuration for the whole borrow.
-unsafe fn open_config<'a>(engine: &'a WeaselEngine, id: &[u8]) -> Box<WeaselConfig<'a>> {
+pub(super) unsafe fn open_config<'a>(engine: &'a WeaselEngine, id: &[u8]) -> Box<WeaselConfig<'a>> {
     let config = CStr::from_bytes_with_nul(id)
         .ok()
         .and_then(|id| engine.runtime()?.open_config_cstr(id).ok().flatten());

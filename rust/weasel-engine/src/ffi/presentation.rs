@@ -37,20 +37,6 @@ fn schema_name(schema: *const c_char) -> *const c_char {
 }
 
 /// # Safety
-/// State and policy remain live throughout the synchronous call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn weasel_presentation_schema_timeout(
-    state: *const Presentation,
-    policy: *const Policy,
-) -> c_int {
-    // SAFETY: both handles are retained by the caller.
-    match unsafe { (state.as_ref(), policy.as_ref()) } {
-        (Some(state), Some(policy)) => state.schema_timeout(policy),
-        _ => 0,
-    }
-}
-
-/// # Safety
 /// State is uniquely accessible and config remains live. Callback arguments
 /// are borrowed only during each invocation. Callbacks must neither unwind
 /// nor re-enter this presentation state.

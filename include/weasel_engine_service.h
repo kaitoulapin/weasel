@@ -1,14 +1,6 @@
 #pragma once
 #include <weasel_engine_presentation.h>
 
-enum class WeaselServiceState : int {
-  Stopped,
-  Ready,
-  DeployerRunning,
-  MaintenanceFinished,
-  Failed
-};
-
 struct WeaselServiceOptions {
   int deployer_running;
   int resume_only;
@@ -31,8 +23,17 @@ int weasel_service_initialize(WeaselEngine*,
                               WeaselServiceStart*,
                               void*,
                               WeaselApplyStyle);
-WeaselServiceState weasel_service_stop(WeaselEngine*, WeaselSessionRegistry*);
-WeaselServiceState weasel_service_state(const WeaselEngine*);
+}
+
+inline WeaselServiceState weasel_service_stop(
+    WeaselEngine* engine,
+    WeaselSessionRegistry* registry) noexcept {
+  return engine && registry ? engine_service_stop(*engine, *registry)
+                            : WeaselServiceState::Failed;
+}
+inline WeaselServiceState weasel_service_state(
+    const WeaselEngine* engine) noexcept {
+  return engine ? engine_service_state(*engine) : WeaselServiceState::Failed;
 }
 
 namespace weasel::engine {

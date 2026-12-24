@@ -48,8 +48,6 @@ int weasel_presentation_visit_notice(const WeaselPresentation*,
                                      int counting,
                                      void*,
                                      void (*)(void*, const WeaselNoticeView*));
-int weasel_presentation_schema_timeout(const WeaselPresentation*,
-                                       const WeaselEnginePolicy*);
 void weasel_presentation_base(WeaselPresentation*,
                               const WeaselConfig*,
                               int dark,
@@ -61,6 +59,12 @@ void weasel_presentation_schema(const WeaselPresentation*,
                                 void*,
                                 WeaselApplyStyle,
                                 WeaselApplyIcon);
+}
+
+inline int weasel_presentation_schema_timeout(
+    const WeaselPresentation* state,
+    const WeaselEnginePolicy* policy) noexcept {
+  return state && policy ? schema_timeout(*state, *policy) : 0;
 }
 
 namespace weasel::engine {

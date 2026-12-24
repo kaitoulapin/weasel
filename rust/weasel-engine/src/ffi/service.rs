@@ -82,26 +82,3 @@ pub unsafe extern "C" fn weasel_service_initialize(
     };
     1
 }
-
-/// # Safety
-/// Both handles must be live and exclusively accessible. No outstanding config
-/// or snapshot may borrow the runtime when it is stopped.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn weasel_service_stop(
-    engine: *mut NativeEngine,
-    sessions: *mut SessionRegistry,
-) -> ServiceState {
-    // SAFETY: the caller serializes lifecycle changes.
-    match unsafe { (engine.as_mut(), sessions.as_mut()) } {
-        (Some(engine), Some(sessions)) => service::stop(engine, sessions),
-        _ => ServiceState::Failed,
-    }
-}
-
-/// # Safety
-/// Engine is live, and the caller serializes access to it.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn weasel_service_state(engine: *const NativeEngine) -> ServiceState {
-    // SAFETY: the native owner retains the engine during the read.
-    unsafe { engine.as_ref() }.map_or(ServiceState::Failed, NativeEngine::service_state)
-}

@@ -8,11 +8,17 @@ enum WeaselDispatchEffect : uint32_t {
   EraseStyle = 8
 };
 
-extern "C" {
-int weasel_engine_set_ascii_mode(const WeaselEngine*,
-                                 WeaselSessionRegistry*,
-                                 uint32_t id,
-                                 int enabled,
-                                 uint32_t* target);
-int weasel_tray_refresh_delayed(const WeaselEngine*, RimeSessionId);
+inline bool weasel_engine_set_ascii_mode(const WeaselEngine* engine,
+                                         WeaselSessionRegistry* registry,
+                                         std::uint32_t id,
+                                         bool enabled,
+                                         std::uint32_t* target) noexcept {
+  if (!engine || !registry || !target)
+    return false;
+  *target = set_ascii_mode(*engine, *registry, id, enabled);
+  return true;
+}
+inline bool weasel_tray_refresh_delayed(const WeaselEngine* engine,
+                                        RimeSessionId id) noexcept {
+  return !engine || tray_refresh_delayed(*engine, id);
 }

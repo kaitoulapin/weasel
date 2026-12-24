@@ -3,12 +3,19 @@
 #include <cstddef>
 #include <rime_api.h>
 
-// Borrowed from Rust's Server Runtime by native presentation.
-struct WeaselEngine;
-extern "C" {
-int weasel_engine_option(const WeaselEngine* engine,
-                         RimeSessionId id,
-                         const char* name);
+#include <weasel_engine_bridge.h>
+#include <cstring>
+
+inline rust::Slice<const std::uint8_t> engine_key(const char* key) noexcept {
+  if (!key)
+    return {};
+  return {reinterpret_cast<const std::uint8_t*>(key), std::strlen(key) + 1};
+}
+
+inline bool weasel_engine_option(const WeaselEngine* engine,
+                                 RimeSessionId id,
+                                 const char* name) noexcept {
+  return engine && engine_option(*engine, id, engine_key(name));
 }
 
 // Read-only status view borrowed during native presentation.
