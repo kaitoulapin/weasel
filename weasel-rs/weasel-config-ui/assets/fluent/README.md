@@ -10,3 +10,5 @@ wrench-screwdriver.svg | assets/Wrench Screwdriver/SVG/ic_fluent_wrench_screwdri
 text-edit-style.svg | assets/Text Edit Style/SVG/ic_fluent_text_edit_style_24_color.svg
 paint-brush.svg | assets/Paint Brush/SVG/ic_fluent_paint_brush_32_color.svg
 book-database.svg | assets/Book Database/SVG/ic_fluent_book_database_32_color.svg
+
+The `input-behavior.svg` keyboard/toggle icon is an original project asset.

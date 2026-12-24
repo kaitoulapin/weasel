@@ -161,6 +161,35 @@ mod tests {
     }
 
     #[test]
+    fn input_behavior_has_all_five_localizations() {
+        for language in [
+            UiLanguage::English,
+            UiLanguage::SimplifiedChinese,
+            UiLanguage::TraditionalChinese,
+            UiLanguage::Japanese,
+            UiLanguage::Korean,
+        ] {
+            let localizer = Localizer::new(language);
+            for id in [
+                "page-behavior",
+                "section-behavior",
+                "detail-behavior",
+                "behavior-global-ascii",
+                "behavior-global-ascii-description",
+                "behavior-global-schema",
+                "behavior-global-schema-description",
+                "behavior-saved",
+                "behavior-not-loaded",
+            ] {
+                assert!(
+                    !localizer.lookup_selected(id, None).unwrap().is_empty(),
+                    "{id}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn update_switch_has_all_five_localizations() {
         for language in [
             UiLanguage::English,

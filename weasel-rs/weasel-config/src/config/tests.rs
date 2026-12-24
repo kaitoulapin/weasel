@@ -688,6 +688,7 @@ fn bundled_rabbit_theme_is_default_without_overriding_user_preferences() {
     {
         let settings = runtime.user_settings("rabbit", "test").unwrap();
         for (key, expected) in [
+            ("global_schema", "true"),
             ("style/color_scheme", "win11_light"),
             ("style/color_scheme_dark", "win11_dark"),
             ("style/horizontal", "true"),
@@ -719,11 +720,15 @@ fn bundled_rabbit_theme_is_default_without_overriding_user_preferences() {
         );
     }
     let standard = "patch:\n  'style/color_scheme': aqua\n  'style/font_point': 20\n";
-    let rabbit = "patch:\n  'style/font_point': 21\n  'style/layout/reserve_mark_space': false\n";
+    let rabbit = "patch:\n  'style/font_point': 21\n  'style/layout/reserve_mark_space': false\n  global_schema: false\n";
     fs::write(user.join("weasel.custom.yaml"), standard).unwrap();
     fs::write(user.join("rabbit.custom.yaml"), rabbit).unwrap();
     assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
     let settings = runtime.user_settings("rabbit", "test").unwrap();
+    assert_eq!(
+        settings.string("global_schema").unwrap().as_deref(),
+        Some("false")
+    );
     assert_eq!(
         settings.string("style/color_scheme").unwrap().as_deref(),
         Some("aqua")
@@ -864,4 +869,51 @@ fn staged_rime_ice_deploys_and_types() {
             assert!(!commit.text().contains(['「', '『']));
         }
     }
+}
+
+#[test]
+fn input_behavior_routes_rabbit_and_upstream_settings_independently() {
+    let _runtime = RUNTIME_TEST.lock().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let shared = root.path().join("shared");
+    let user = root.path().join("user");
+    fs::create_dir(&shared).unwrap();
+    fs::create_dir(&user).unwrap();
+    fs::write(
+        shared.join("weasel.yaml"),
+        "config_version: '1.0'\nglobal_ascii: false\n",
+    )
+    .unwrap();
+    fs::write(shared.join("rabbit.yaml"), "__include: build/.rabbit/weasel-base.custom:/\nrabbit_config_version: '1'\n__patch:\n  - weasel.custom:/patch?\n  - rabbit.custom:/patch?\nglobal_schema: true\n").unwrap();
+    let profile = Profile::new(
+        &shared,
+        &user,
+        &root.path().join("log"),
+        "Weasel behavior test",
+    )
+    .unwrap();
+    {
+        let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
+        assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+    }
+    assert_eq!(
+        crate::behavior::read(&profile).unwrap(),
+        crate::InputBehavior {
+            global_ascii: false,
+            global_schema: true
+        }
+    );
+    crate::behavior::set(&profile, crate::BehaviorOption::GlobalAscii, true).unwrap();
+    crate::behavior::set(&profile, crate::BehaviorOption::GlobalSchema, false).unwrap();
+    assert_eq!(
+        crate::behavior::read(&profile).unwrap(),
+        crate::InputBehavior {
+            global_ascii: true,
+            global_schema: false
+        }
+    );
+    let stock = fs::read_to_string(user.join("weasel.custom.yaml")).unwrap();
+    let rabbit = fs::read_to_string(user.join("rabbit.custom.yaml")).unwrap();
+    assert!(stock.contains("global_ascii") && !stock.contains("global_schema"));
+    assert!(rabbit.contains("global_schema") && !rabbit.contains("global_ascii"));
 }

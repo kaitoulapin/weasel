@@ -79,6 +79,7 @@ impl Settings {
             self.themes = None;
             self.theme_draft = Default::default();
             self.dictionaries = None;
+            self.behavior = None;
         }
         self.report = Some(Ok(tr("preferences-directory-saved")));
     }

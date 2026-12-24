@@ -201,7 +201,7 @@ pub(crate) fn apply(
     deployer::configuration::deploy_saved_patch(
         &mut runtime,
         profile,
-        deployer::configuration::SavedPatch::Appearance,
+        deployer::configuration::SavedPatch::Frontend,
         |runtime| {
             let settings = runtime.user_settings("rabbit", "Weasel::Config")?;
             for (key, value) in &changes {

@@ -17,6 +17,7 @@ impl Request {
             Self::Page(Page::Schemes) => 2,
             Self::Page(Page::Themes) => 3,
             Self::Page(Page::Dictionaries) => 4,
+            Self::Page(Page::Behavior) => 5,
         }
     }
 
@@ -27,6 +28,7 @@ impl Request {
             2 => Some(Self::Page(Page::Schemes)),
             3 => Some(Self::Page(Page::Themes)),
             4 => Some(Self::Page(Page::Dictionaries)),
+            5 => Some(Self::Page(Page::Behavior)),
             _ => None,
         }
     }
@@ -60,10 +62,11 @@ mod tests {
             Request::Page(Page::Schemes),
             Request::Page(Page::Themes),
             Request::Page(Page::Dictionaries),
+            Request::Page(Page::Behavior),
         ] {
             assert_eq!(Request::decode(request.encode()), Some(request));
         }
-        for byte in 5..=255 {
+        for byte in 6..=255 {
             assert_eq!(Request::decode(byte), None);
         }
     }
@@ -79,6 +82,7 @@ mod tests {
         for request in [
             Request::Page(Page::Themes),
             Request::Page(Page::Dictionaries),
+            Request::Page(Page::Behavior),
             Request::Activate,
         ] {
             assert!(matches!(

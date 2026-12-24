@@ -255,3 +255,13 @@ native-deploy-success = 배포 완료
 native-deploy-failure = 오류가 발생했습니다. 로그를 확인하세요 %TEMP%\rime.weasel\rime.weasel.*.INFO
 
 rabbit-extension = Rabbit 전용 확장
+
+page-behavior = 입력 동작
+section-behavior = 세션 설정
+detail-behavior = 창 간에 입력 상태를 공유할지 선택합니다. 변경 후 설정을 다시 배포합니다.
+behavior-global-ascii = 전역 입력 모드
+behavior-global-ascii-description = 세션 간에 중국어／영어 입력 모드를 공유합니다.
+behavior-global-schema = 전역 입력 방식
+behavior-global-schema-description = 각 창에서 마지막으로 선택한 입력 방식을 사용합니다. 미확정 입력은 조합 종료 후 전환됩니다.
+behavior-saved = 입력 동작을 저장했습니다.
+behavior-not-loaded = 로드되지 않음

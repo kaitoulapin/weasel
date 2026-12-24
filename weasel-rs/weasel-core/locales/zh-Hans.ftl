@@ -255,3 +255,13 @@ native-deploy-success = 部署完成
 native-deploy-failure = 有错误，请查看日志 %TEMP%\rime.weasel\rime.weasel.*.INFO
 
 rabbit-extension = Rabbit 专属扩展
+
+page-behavior = 输入行为
+section-behavior = 会话偏好
+detail-behavior = 选择是否在多个窗口间共享输入状态。修改后将重新部署配置。
+behavior-global-ascii = 全局中英文状态
+behavior-global-ascii-description = 在不同会话间共享中文／英文输入状态。
+behavior-global-schema = 全局输入方案
+behavior-global-schema-description = 在不同窗口使用最近选择的输入方案。未上屏的组合文本将在结束后再切换。
+behavior-saved = 输入行为已保存。
+behavior-not-loaded = 未加载

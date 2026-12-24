@@ -13,14 +13,14 @@ use crate::config::{Error, Result};
 #[derive(Clone, Copy)]
 pub(crate) enum SavedPatch {
     Schemes,
-    Appearance,
+    Frontend,
 }
 
 impl SavedPatch {
     fn file(self) -> &'static str {
         match self {
             Self::Schemes => "default.custom.yaml",
-            Self::Appearance => "weasel.custom.yaml or rabbit.custom.yaml",
+            Self::Frontend => "weasel.custom.yaml or rabbit.custom.yaml",
         }
     }
 }
@@ -38,7 +38,7 @@ pub(crate) fn deploy_saved_patch(
     for attempt in 0..2 {
         let success = match patch {
             SavedPatch::Schemes => runtime.deploy_workspace()?,
-            SavedPatch::Appearance => super::frontend::deploy(runtime, profile)?,
+            SavedPatch::Frontend => super::frontend::deploy(runtime, profile)?,
         };
         if !success {
             return Err(Error::DeploymentFailed {
@@ -53,7 +53,7 @@ pub(crate) fn deploy_saved_patch(
             let user = Path::new(paths.user_data_dir);
             match patch {
                 SavedPatch::Schemes => refresh_patch_timestamp(&user.join(patch.file()))?,
-                SavedPatch::Appearance => {
+                SavedPatch::Frontend => {
                     for name in ["weasel.custom.yaml", "rabbit.custom.yaml"] {
                         let path = user.join(name);
                         if path.try_exists()? {
@@ -183,7 +183,7 @@ pub fn set_themes(
         return Ok(());
     }
     super::frontend::write_changes(runtime, &changes)?;
-    deploy_saved_patch(runtime, profile, SavedPatch::Appearance, |runtime| {
+    deploy_saved_patch(runtime, profile, SavedPatch::Frontend, |runtime| {
         let settings = runtime.user_settings("rabbit", GENERATOR)?;
         for (key, id) in requested() {
             if settings.string(key)?.as_deref() != Some(id) {

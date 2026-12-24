@@ -255,3 +255,13 @@ native-deploy-success = デプロイが完了しました
 native-deploy-failure = エラーが発生しました。ログを確認してください %TEMP%\rime.weasel\rime.weasel.*.INFO
 
 rabbit-extension = Rabbit 専用拡張
+
+page-behavior = 入力動作
+section-behavior = セッション設定
+detail-behavior = ウィンドウ間で入力状態を共有するかを選択します。変更後は設定を再デプロイします。
+behavior-global-ascii = グローバル入力モード
+behavior-global-ascii-description = セッション間で中国語／英語の入力モードを共有します。
+behavior-global-schema = グローバル入力方式
+behavior-global-schema-description = 各ウィンドウで最後に選択した入力方式を使用します。未確定の入力は確定または取消後に切り替えます。
+behavior-saved = 入力動作を保存しました。
+behavior-not-loaded = 未読み込み

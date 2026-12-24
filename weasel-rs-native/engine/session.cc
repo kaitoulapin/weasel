@@ -15,6 +15,11 @@ using namespace weasel;
 void native_engine_handler::apply_engine_effects(DWORD ipc_id,
                                                  std::uint32_t effects,
                                                  EatLine eat) {
+  if (engine::has_effect(effects, engine::dispatch_effect::reload_style)) {
+    refresh_session_style(ipc_id, false);
+    if (ui_)
+      ui_->style() = style_data::render_style(get_session_style(ipc_id));
+  }
   if (engine::has_effect(effects, engine::dispatch_effect::respond))
     respond(ipc_id, eat);
   if (engine::has_effect(effects, engine::dispatch_effect::refresh))

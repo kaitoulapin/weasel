@@ -62,7 +62,8 @@ enum class dispatch_effect : std::uint32_t {
   respond = 1,
   refresh = 2,
   activate = 4,
-  erase_style = 8
+  erase_style = 8,
+  reload_style = 16
 };
 constexpr std::uint32_t effect_bits(dispatch_effect effect) noexcept {
   return std::to_underlying(effect);

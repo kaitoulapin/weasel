@@ -16,6 +16,7 @@ bitflags::bitflags! {
         const RESPOND = 1;
         const REFRESH = 2;
         const ERASE_STYLE = 8;
+        const RELOAD_STYLE = 16;
     }
 }
 
@@ -96,8 +97,12 @@ pub fn dispatch(
             plan.effects = NativeEffects::ERASE_STYLE;
         }
         Command::Key(key) => {
+            let schema_changed = engine.sync_global_schema(registry.lookup(id));
             plan.handled = engine.process_key(registry.lookup(id), key);
             plan.effects = NativeEffects::RESPOND | NativeEffects::REFRESH;
+            if schema_changed {
+                plan.effects |= NativeEffects::RELOAD_STYLE;
+            }
             plan.activate_after_effects = true;
         }
         Command::Commit => {
@@ -122,7 +127,11 @@ pub fn dispatch(
             plan.effects = NativeEffects::RESPOND | NativeEffects::REFRESH;
         }
         Command::FocusIn => {
+            let schema_changed = engine.sync_global_schema(registry.lookup(id));
             plan.effects = NativeEffects::REFRESH;
+            if schema_changed {
+                plan.effects |= NativeEffects::RELOAD_STYLE;
+            }
             plan.activate_after_effects = true;
         }
         Command::FocusOut => {
@@ -133,7 +142,11 @@ pub fn dispatch(
         }
         Command::Position => {
             if registry.active() != id {
+                let schema_changed = engine.sync_global_schema(registry.lookup(id));
                 plan.effects = NativeEffects::REFRESH;
+                if schema_changed {
+                    plan.effects |= NativeEffects::RELOAD_STYLE;
+                }
                 plan.activate_after_effects = true;
             }
         }

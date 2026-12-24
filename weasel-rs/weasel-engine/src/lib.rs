@@ -6,6 +6,7 @@ mod dispatch;
     reason = "native ABI boundary; keep foreign pointer access here"
 )]
 mod ffi;
+mod global_schema;
 mod key;
 mod policy;
 mod presentation;

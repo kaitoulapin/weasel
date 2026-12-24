@@ -107,6 +107,13 @@ pub fn initialize(
         if let Ok(Some(global_ascii)) = config.boolean_cstr(c"global_ascii") {
             sessions.set_global_ascii(global_ascii);
         }
+        engine.set_global_schema(
+            config
+                .boolean_cstr(c"global_schema")
+                .ok()
+                .flatten()
+                .unwrap_or(false),
+        );
         presentation.configure(&config);
         policy.load_app_options(&config);
     }

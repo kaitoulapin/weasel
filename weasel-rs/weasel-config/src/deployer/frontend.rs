@@ -65,7 +65,8 @@ fn overlaps_manual_key(other: &str, key: &str) -> bool {
 }
 
 fn is_extension(key: &str, value: &str) -> bool {
-    crate::style::style_fields().any(|field| field.key == key && field.rabbit_extension())
+    key == "global_schema"
+        || crate::style::style_fields().any(|field| field.key == key && field.rabbit_extension())
         || (preset_id(key).is_some() && crate::theme::SYSTEM_COLORS.contains(&value))
 }
 

@@ -628,3 +628,128 @@ fn staged_bundle_cold_start_automatically_compiles_rabbit() {
         6
     );
 }
+
+#[test]
+fn global_schema_sync_is_opt_in_and_preserves_composition() {
+    let _exclusive = REAL_RUNTIME
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    for enabled in [false, true] {
+        let (root, traits) = fixture();
+        let shared = root.path().join("shared");
+        let base = fs::read_to_string(shared.join("default.yaml")).unwrap();
+        let base = base.replace(
+            "  - schema: fixture",
+            "  - schema: fixture\n  - schema: alternate",
+        );
+        fs::write(
+            shared.join("default.yaml"),
+            format!("{base}\nswitcher:\n  hotkeys: [Control+grave]\n  fold_options: true\n"),
+        )
+        .unwrap();
+        let alternate = fs::read_to_string(shared.join("fixture.schema.yaml"))
+            .unwrap()
+            .replace("schema_id: fixture", "schema_id: alternate")
+            .replace("name: Fixture", "name: Alternate");
+        fs::write(shared.join("alternate.schema.yaml"), alternate).unwrap();
+        if enabled {
+            fs::write(shared.join("rabbit.yaml"), "__include: build/.rabbit/weasel-base.custom:/\nrabbit_config_version: '1'\nglobal_schema: true\n").unwrap();
+        }
+        let mut state = EngineState::prepare(traits, 42).unwrap();
+        assert_eq!(
+            initialize(&mut state, false, false, false, &mut Vec::new()),
+            ServiceState::Ready
+        );
+        let a = state.registry.create(&state.engine).unwrap().get();
+        let b = state.registry.create(&state.engine).unwrap().get();
+        let idle = state.registry.create(&state.engine).unwrap().get();
+        let na = state.registry.lookup(a);
+        let nb = state.registry.lookup(b);
+        let schema =
+            |engine: &crate::SessionEngine, id| engine.status(id).unwrap().schema_id().into_owned();
+        assert_eq!(schema(&state.engine, na), "fixture");
+        assert_eq!(schema(&state.engine, nb), "fixture");
+        let _ = dispatch_session(
+            &state.engine,
+            &mut state.registry,
+            b,
+            Command::Key(KeyEvent {
+                code: u16::from(b'a'),
+                modifiers: 0,
+            }),
+        );
+        assert!(state.engine.status(nb).unwrap().is_composing);
+        for key in [
+            KeyEvent {
+                code: 0x60,
+                modifiers: 4,
+            },
+            KeyEvent {
+                code: 0x60,
+                modifiers: 4,
+            },
+            KeyEvent {
+                code: 0xff0d,
+                modifiers: 0,
+            },
+        ] {
+            let _ = dispatch_session(&state.engine, &mut state.registry, a, Command::Key(key));
+        }
+        assert_eq!(schema(&state.engine, na), "alternate");
+        // No focus event from the client: the very first key must still use
+        // the selected scheme and request a fresh native style if needed.
+        let first_key = dispatch_session(
+            &state.engine,
+            &mut state.registry,
+            idle,
+            Command::Key(KeyEvent {
+                code: u16::from(b'a'),
+                modifiers: 0,
+            }),
+        );
+        assert_eq!(
+            first_key
+                .native_effects()
+                .contains(crate::NativeEffects::RELOAD_STYLE),
+            enabled
+        );
+        assert_eq!(
+            schema(&state.engine, state.registry.lookup(idle)),
+            if enabled { "alternate" } else { "fixture" }
+        );
+        let c = state.registry.create(&state.engine).unwrap().get();
+        assert_eq!(schema(&state.engine, state.registry.lookup(c)), "alternate");
+        let focus = dispatch_session(&state.engine, &mut state.registry, b, Command::FocusIn);
+        assert!(
+            !focus
+                .native_effects()
+                .contains(crate::NativeEffects::RELOAD_STYLE)
+        );
+        assert_eq!(schema(&state.engine, nb), "fixture");
+        assert!(state.engine.status(nb).unwrap().is_composing);
+        let _ = dispatch_session(&state.engine, &mut state.registry, b, Command::Commit);
+        assert!(!state.engine.status(nb).unwrap().is_composing);
+        state.engine.set_option(nb, c"ascii_mode", true);
+        let focus = dispatch_session(&state.engine, &mut state.registry, b, Command::FocusIn);
+        assert_eq!(
+            focus
+                .native_effects()
+                .contains(crate::NativeEffects::RELOAD_STYLE),
+            enabled
+        );
+        assert_eq!(
+            schema(&state.engine, nb),
+            if enabled { "alternate" } else { "fixture" }
+        );
+        assert!(state.engine.option(nb, c"ascii_mode"));
+        assert_eq!(schema(&state.engine, na), "alternate");
+        // Repeated focus does not reapply the same scheme.
+        let focus = dispatch_session(&state.engine, &mut state.registry, b, Command::FocusIn);
+        assert!(
+            !focus
+                .native_effects()
+                .contains(crate::NativeEffects::RELOAD_STYLE)
+        );
+        stop_service(&mut state.engine, &mut state.registry);
+    }
+}

@@ -110,6 +110,16 @@ impl Config {
         self.run(|profile| write_schemes(profile, ids))
     }
 
+    /// Read merged input behavior without pausing the server.
+    pub fn input_behavior(self) -> Result<crate::InputBehavior> {
+        self.read_profile(crate::behavior::read)
+    }
+
+    /// Write only the selected behavior key and deploy the frontend configuration.
+    pub fn set_input_behavior(self, option: crate::BehaviorOption, enabled: bool) -> Result<()> {
+        self.run(|profile| crate::behavior::set(profile, option, enabled))
+    }
+
     pub fn themes(self) -> Result<Themes> {
         self.run(read_themes)
     }

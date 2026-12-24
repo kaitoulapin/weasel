@@ -264,3 +264,13 @@ native-deploy-success = Deployed
 native-deploy-failure = There is an error, please check the logs %TEMP%\rime.weasel\rime.weasel.*.INFO
 
 rabbit-extension = Rabbit-exclusive extension
+
+page-behavior = Input Behavior
+section-behavior = Session preferences
+detail-behavior = Choose whether input behavior is shared across windows. Changes redeploy the configuration.
+behavior-global-ascii = Global input mode
+behavior-global-ascii-description = Share Chinese/English mode across sessions.
+behavior-global-schema = Global input scheme
+behavior-global-schema-description = Use the most recently selected input scheme in each window. Uncommitted text is preserved until composition ends.
+behavior-saved = Input behavior saved.
+behavior-not-loaded = Not loaded

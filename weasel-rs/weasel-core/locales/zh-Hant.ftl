@@ -255,3 +255,13 @@ native-deploy-success = 部署完成
 native-deploy-failure = 有錯誤，請查看日誌 %TEMP%\rime.weasel\rime.weasel.*.INFO
 
 rabbit-extension = Rabbit 專屬擴充
+
+page-behavior = 輸入行為
+section-behavior = 工作階段偏好
+detail-behavior = 選擇是否在多個視窗間共用輸入狀態。變更後將重新部署設定。
+behavior-global-ascii = 全域中英文狀態
+behavior-global-ascii-description = 在不同工作階段間共用中文／英文輸入狀態。
+behavior-global-schema = 全域輸入方案
+behavior-global-schema-description = 在不同視窗使用最近選擇的輸入方案。未上屏的組合文字會在結束後再切換。
+behavior-saved = 輸入行為已儲存。
+behavior-not-loaded = 未載入
