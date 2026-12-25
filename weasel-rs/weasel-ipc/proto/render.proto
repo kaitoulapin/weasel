@@ -1,0 +1,224 @@
+// Canonical Rabbit render side-channel wire schema. Never renumber fields;
+// reserve removed tags. Byte payloads marked UTF-16LE preserve raw code units.
+syntax = "proto3";
+package rabbit.render.v1;
+
+enum TransportKind {
+  TRANSPORT_KIND_UNSPECIFIED = 0;
+  TRANSPORT_KIND_DX12_SURFACE = 1;
+  TRANSPORT_KIND_SHARED_BGRA = 2;
+}
+
+enum ReleaseKind {
+  RELEASE_KIND_UNSPECIFIED = 0;
+  // Never attached; safe once the published rendering/interop work completes.
+  RELEASE_KIND_DISCARDED = 1;
+  // Previously attached; only after independently confirmed compositor retirement.
+  RELEASE_KIND_RETIRED = 2;
+}
+
+message StreamId {
+  uint32 session = 1;
+  fixed64 connection_epoch = 2;
+  fixed64 context_generation = 3;
+  fixed64 window_generation = 4;
+  fixed64 surface_generation = 5;
+}
+
+message FrameId {
+  StreamId stream = 1;
+  // Monotonic within a window generation; hover/layout changes also advance it.
+  fixed64 revision = 2;
+  // Revision of the input model, not the rendering operation.
+  fixed64 input_revision = 3;
+}
+
+message Rect {
+  sint32 left = 1;
+  sint32 top = 2;
+  sint32 right = 3;
+  sint32 bottom = 4;
+}
+
+message Point {
+  sint32 x = 1;
+  sint32 y = 2;
+}
+
+message Attribute {
+  sint32 start = 1;
+  sint32 end = 2;
+  sint32 cursor = 3;
+  sint32 kind = 4;
+}
+
+message Text {
+  // UTF-16LE code units (including unpaired surrogates), not a UTF-8 string.
+  bytes units = 1;
+  repeated Attribute attributes = 2;
+}
+
+message Content {
+  Text preedit = 1;
+  Text auxiliary = 2;
+  sint32 current_page = 3;
+  sint32 total_pages = 4;
+  sint32 highlighted = 5;
+  bool last_page = 6;
+  repeated Text candidates = 7;
+  repeated Text labels = 8;
+  repeated Text comments = 9;
+}
+
+message Status {
+  bytes schema_id = 1;
+  bytes schema_name = 2;
+  bool ascii_mode = 3;
+  bool composing = 4;
+  bool disabled = 5;
+  bool full_shape = 6;
+  sint32 icon_type = 7;
+}
+
+message StyleSnapshot {
+  sint32 font_point = 1;
+  sint32 label_font_point = 2;
+  sint32 comment_font_point = 3;
+  sint32 candidate_abbreviate_length = 4;
+  sint32 baseline = 5;
+  sint32 linespacing = 6;
+  sint32 min_width = 7;
+  sint32 max_width = 8;
+  sint32 min_height = 9;
+  sint32 max_height = 10;
+  sint32 border = 11;
+  sint32 margin_x = 12;
+  sint32 margin_y = 13;
+  sint32 spacing = 14;
+  sint32 candidate_spacing = 15;
+  sint32 hilite_spacing = 16;
+  sint32 hilite_padding_x = 17;
+  sint32 hilite_padding_y = 18;
+  sint32 round_corner = 19;
+  sint32 round_corner_ex = 20;
+  sint32 shadow_radius = 21;
+  sint32 shadow_offset_x = 22;
+  sint32 shadow_offset_y = 23;
+  bool inline_preedit = 24;
+  bool display_tray_icon = 25;
+  bool ascii_tip_follow_cursor = 26;
+  bool paging_on_scroll = 27;
+  bool enhanced_position = 28;
+  bool click_to_capture = 29;
+  bool vertical_text_left_to_right = 30;
+  bool vertical_text_with_wrap = 31;
+  bool vertical_right_to_left = 32;
+  bool vertical_auto_reverse = 33;
+  bool reserve_mark_space = 34;
+  sint32 layout_type = 35;
+  sint32 align_type = 36;
+  sint32 hover_type = 37;
+  sint32 antialias_mode = 38;
+  sint32 preedit_type = 39;
+  fixed32 text_color = 40;
+  fixed32 candidate_text_color = 41;
+  fixed32 candidate_back_color = 42;
+  fixed32 candidate_shadow_color = 43;
+  fixed32 candidate_border_color = 44;
+  fixed32 label_text_color = 45;
+  fixed32 comment_text_color = 46;
+  fixed32 back_color = 47;
+  fixed32 shadow_color = 48;
+  fixed32 border_color = 49;
+  fixed32 hilited_text_color = 50;
+  fixed32 hilited_back_color = 51;
+  fixed32 hilited_shadow_color = 52;
+  fixed32 hilited_candidate_text_color = 53;
+  fixed32 hilited_candidate_back_color = 54;
+  fixed32 hilited_candidate_shadow_color = 55;
+  fixed32 hilited_candidate_border_color = 56;
+  fixed32 hilited_label_text_color = 57;
+  fixed32 hilited_comment_text_color = 58;
+  fixed32 hilited_mark_color = 59;
+  fixed32 prevpage_color = 60;
+  fixed32 nextpage_color = 61;
+  // UTF-16LE code units.
+  bytes font_face = 101;
+  // UTF-16LE code units.
+  bytes label_font_face = 102;
+  // UTF-16LE code units.
+  bytes comment_font_face = 103;
+  // UTF-16LE code units.
+  bytes label_text_format = 104;
+  // UTF-16LE code units.
+  bytes mark_text = 105;
+  // UTF-16LE code units.
+  bytes current_zhung_icon = 106;
+  // UTF-16LE code units.
+  bytes current_ascii_icon = 107;
+  // UTF-16LE code units.
+  bytes current_half_icon = 108;
+  // UTF-16LE code units.
+  bytes current_full_icon = 109;
+  sint32 client_caps = 120;
+}
+
+message RenderSnapshot {
+  FrameId id = 1;
+  Content content = 2;
+  Status status = 3;
+  StyleSnapshot style = 4;
+  Rect anchor = 5;
+  Rect work_area = 6;
+  uint32 dpi = 7;
+  Point pointer = 8;
+  bool reversed = 9;
+}
+
+message SlotOffer {
+  uint32 slot = 1;
+  // A duplicated kernel handle valid exclusively in the recipient process.
+  fixed64 recipient_handle = 2;
+  fixed64 byte_capacity = 3;
+}
+
+message SurfaceOffer {
+  StreamId stream = 1;
+  TransportKind kind = 2;
+  repeated SlotOffer slots = 3;
+}
+
+message Lease {
+  FrameId id = 1;
+  uint32 slot = 2;
+}
+
+message FrameReady {
+  Lease lease = 1;
+  uint32 width = 2;
+  uint32 height = 3;
+  // 0 for DirectComposition; byte stride for premultiplied BGRA slots.
+  uint32 stride = 4;
+  repeated Rect candidate_hits = 5;
+  Rect previous_page = 6;
+  Rect next_page = 7;
+  Point suggested_origin = 8;
+}
+
+message FrameRelease {
+  Lease lease = 1;
+  ReleaseKind kind = 2;
+}
+
+message Envelope {
+  uint32 version = 1;
+  oneof payload {
+    SurfaceOffer offer = 2;
+    RenderSnapshot snapshot = 3;
+    FrameReady ready = 4;
+    Lease applied = 5;
+    FrameRelease release = 6;
+    FrameId hide = 7;
+    StreamId close = 8;
+  }
+}

@@ -1,0 +1,254 @@
+//! Versioned protobuf messages. Generated from proto/render.proto;
+//! validation and framing are handwritten, not the schema.
+use prost::Message;
+
+pub const VERSION: u32 = 1;
+pub const MAX_PACKET: usize = 1024 * 1024;
+pub const MAX_SURFACE_BYTES: u64 = 64 * 1024 * 1024;
+pub const SLOT_COUNT: usize = 2;
+const MAX_CANDIDATES: usize = 1024;
+
+include!(concat!(env!("OUT_DIR"), "/rabbit.render.v1.rs"));
+pub use envelope::Payload;
+
+impl StreamId {
+    pub fn valid(self) -> bool {
+        self.session != 0
+            && self.connection_epoch != 0
+            && self.context_generation != 0
+            && self.window_generation != 0
+            && self.surface_generation != 0
+    }
+}
+
+impl FrameId {
+    pub fn valid(self) -> bool {
+        self.stream.is_some_and(StreamId::valid) && self.revision > 0
+    }
+}
+
+impl Rect {
+    fn ordered(self) -> bool {
+        self.left <= self.right && self.top <= self.bottom
+    }
+    fn clipped(self, width: u32, height: u32) -> bool {
+        self.ordered()
+            && self.left >= 0
+            && self.top >= 0
+            && i64::from(self.right) <= i64::from(width)
+            && i64::from(self.bottom) <= i64::from(height)
+    }
+}
+
+impl Text {
+    fn valid(&self) -> bool {
+        self.units.len().is_multiple_of(2) && self.attributes.len() <= self.units.len() + 1
+    }
+}
+
+impl Content {
+    fn valid(&self) -> bool {
+        self.candidates.len() <= MAX_CANDIDATES
+            && self.labels.len() <= MAX_CANDIDATES
+            && self.comments.len() <= MAX_CANDIDATES
+            && self
+                .preedit
+                .iter()
+                .chain(&self.auxiliary)
+                .chain(&self.candidates)
+                .chain(&self.labels)
+                .chain(&self.comments)
+                .all(Text::valid)
+    }
+}
+
+impl Status {
+    fn valid(&self) -> bool {
+        self.schema_id.len().is_multiple_of(2) && self.schema_name.len().is_multiple_of(2)
+    }
+}
+
+impl StyleSnapshot {
+    fn valid(&self) -> bool {
+        [
+            &self.font_face,
+            &self.label_font_face,
+            &self.comment_font_face,
+            &self.label_text_format,
+            &self.mark_text,
+            &self.current_zhung_icon,
+            &self.current_ascii_icon,
+            &self.current_half_icon,
+            &self.current_full_icon,
+        ]
+        .into_iter()
+        .all(|v| v.len().is_multiple_of(2))
+    }
+}
+
+impl RenderSnapshot {
+    pub fn valid(&self) -> bool {
+        self.id.is_some_and(FrameId::valid)
+            && self.content.as_ref().is_some_and(Content::valid)
+            && self.status.as_ref().is_some_and(Status::valid)
+            && self.style.as_ref().is_some_and(StyleSnapshot::valid)
+            && self.anchor.is_some_and(Rect::ordered)
+            && self.work_area.is_some_and(Rect::ordered)
+            && (24..=1920).contains(&self.dpi)
+    }
+}
+
+impl SurfaceOffer {
+    pub fn valid(&self) -> bool {
+        self.stream.is_some_and(StreamId::valid)
+            && self.slots.len() == SLOT_COUNT
+            && self.slots[0].slot == 0
+            && self.slots[1].slot == 1
+            && self.slots[0].recipient_handle != self.slots[1].recipient_handle
+            && self.slots.iter().all(|s| {
+                s.recipient_handle != 0
+                    && match TransportKind::try_from(self.kind) {
+                        Ok(TransportKind::Dx12Surface) => s.byte_capacity == 0,
+                        Ok(TransportKind::SharedBgra) => {
+                            (4..=MAX_SURFACE_BYTES).contains(&s.byte_capacity)
+                        }
+                        _ => false,
+                    }
+            })
+    }
+    /// Verify geometry and byte capacity before mapping or displaying a slot.
+    pub fn supports_frame(&self, frame: &FrameReady) -> bool {
+        if !self.valid() || !frame.valid() {
+            return false;
+        }
+        let lease = frame.lease.expect("validated frame");
+        if lease.id.and_then(|id| id.stream) != self.stream {
+            return false;
+        }
+        match TransportKind::try_from(self.kind) {
+            Ok(TransportKind::Dx12Surface) => frame.stride == 0,
+            Ok(TransportKind::SharedBgra) => {
+                frame.stride != 0
+                    && frame.stride.is_multiple_of(4)
+                    && u64::from(frame.stride) * u64::from(frame.height)
+                        <= self.slots[lease.slot as usize].byte_capacity
+            }
+            _ => false,
+        }
+    }
+}
+
+impl Lease {
+    pub fn valid(self) -> bool {
+        self.id.is_some_and(FrameId::valid) && (self.slot as usize) < SLOT_COUNT
+    }
+}
+
+impl FrameReady {
+    pub fn valid(&self) -> bool {
+        if self.width == 0 || self.height == 0 || self.width > 8192 || self.height > 8192 {
+            return false;
+        }
+        let min_stride = u64::from(self.width) * 4;
+        let bytes = u64::from(self.height)
+            * if self.stride == 0 {
+                min_stride
+            } else {
+                u64::from(self.stride)
+            };
+        self.lease.is_some_and(Lease::valid)
+            && (self.stride == 0 || u64::from(self.stride) >= min_stride)
+            && bytes <= MAX_SURFACE_BYTES
+            && self.candidate_hits.len() <= MAX_CANDIDATES
+            && self
+                .candidate_hits
+                .iter()
+                .chain(&self.previous_page)
+                .chain(&self.next_page)
+                .all(|r| r.clipped(self.width, self.height))
+    }
+}
+
+impl Envelope {
+    pub fn new(payload: Payload) -> Self {
+        Self {
+            version: VERSION,
+            payload: Some(payload),
+        }
+    }
+    fn valid(&self) -> bool {
+        self.version == VERSION
+            && self.payload.as_ref().is_some_and(|p| match p {
+                Payload::Offer(v) => v.valid(),
+                Payload::Snapshot(v) => v.valid(),
+                Payload::Ready(v) => v.valid(),
+                Payload::Applied(v) => v.valid(),
+                Payload::Release(v) => {
+                    v.lease.is_some_and(Lease::valid)
+                        && matches!(
+                            ReleaseKind::try_from(v.kind),
+                            Ok(ReleaseKind::Discarded | ReleaseKind::Retired)
+                        )
+                }
+                Payload::Hide(v) => v.valid(),
+                Payload::Close(v) => v.valid(),
+            })
+    }
+    pub fn encode_packet(&self) -> Result<Vec<u8>, WireError> {
+        if !self.valid() {
+            return Err(WireError::InvalidMessage);
+        }
+        let len = self.encoded_len();
+        if len > MAX_PACKET {
+            return Err(WireError::InvalidLength);
+        }
+        let mut bytes = Vec::with_capacity(4 + len);
+        bytes.extend_from_slice(&(len as u32).to_le_bytes());
+        self.encode(&mut bytes)
+            .map_err(|_| WireError::InvalidMessage)?;
+        Ok(bytes)
+    }
+    pub fn decode_packet(bytes: &[u8]) -> Result<Self, WireError> {
+        let prefix: [u8; 4] = bytes
+            .get(..4)
+            .ok_or(WireError::InvalidLength)?
+            .try_into()
+            .map_err(|_| WireError::InvalidLength)?;
+        let len = packet_len(prefix)?;
+        if bytes.len() != len + 4 {
+            return Err(WireError::InvalidLength);
+        }
+        let value = Self::decode(&bytes[4..]).map_err(|_| WireError::InvalidMessage)?;
+        if !value.valid() {
+            return Err(WireError::InvalidMessage);
+        }
+        Ok(value)
+    }
+}
+
+pub fn packet_len(prefix: [u8; 4]) -> Result<usize, WireError> {
+    let len = u32::from_le_bytes(prefix) as usize;
+    if len == 0 || len > MAX_PACKET {
+        return Err(WireError::InvalidLength);
+    }
+    Ok(len)
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WireError {
+    InvalidLength,
+    InvalidMessage,
+}
+
+pub fn utf16le(units: &[u16]) -> Vec<u8> {
+    units.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+pub fn decode_utf16le(bytes: &[u8]) -> Option<Vec<u16>> {
+    bytes.len().is_multiple_of(2).then(|| {
+        bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|v| u16::from_le_bytes([v[0], v[1]]))
+            .collect()
+    })
+}

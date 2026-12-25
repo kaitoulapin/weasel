@@ -1,6 +1,6 @@
 # Remote candidate rendering experiment
 
-Status: DX12 two-process presentation prototype verified; production TSF integration not implemented. Branch: exp/ui/vello-remote-render.
+Status: DX12 two-process presentation and versioned asynchronous protocol prototypes verified; production TSF integration not implemented. Branch: exp/ui/vello-remote-render.
 The in-process TSF Vello experiment remains separate and stashed.
 
 ## Existing behavior
@@ -113,7 +113,7 @@ is explicitly released. Authenticate bootstrap and bound resource lifetimes.
 The existing GpuPresenter already selects premultiplied alpha and supports
 public wgpu surfaces. This approach requires validating premultiplied BGRA,
 resize, cross-process composition, and DWM visibility before adoption; the
-documented API path is not yet an actual verified cross-process result.
+documented API path has now been verified in the two-process test below.
 
 Use two reusable presentation slots (or another explicitly synchronized
 publication mechanism) so the TIP selects the pixels and corresponding hit
@@ -188,3 +188,82 @@ $exe = (Get-ChildItem build/.objs/weasel-config-ui/windows/x64/release/config-ui
 ```
 
 The test briefly creates a non-activating visible test window; run on an unlocked interactive desktop. The proof is restricted to two same-user native x64 processes and DX12. It does not yet establish mixed-bitness or integrity-level behavior, production revision/frame synchronization, candidate layout parity, Vulkan transport, or input-to-display latency. Integration must preserve the existing TSF lifecycle and input path and should use a bounded asynchronous side channel.
+## Versioned render IPC prototype
+
+The canonical schema is `weasel-rs/weasel-ipc/proto/render.proto` (proto3,
+package `rabbit.render.v1`). Prost 0.14.6 generates the Rust types in Cargo's
+output directory with prost-build and Protox 0.10.0. Protox is a build-only,
+pure-Rust protobuf compiler; no system protoc or checked-in generated code is
+required. Tokio 1.55.0 provides async byte-stream framing. The new
+`render-protocol` and `render-transport` features are opt-in; the existing
+input protocol and feature set remain unchanged.
+
+Each packet has a little-endian 32-bit body length (1 MiB maximum) followed
+by a protobuf envelope carrying protocol version 1. Candidate text and
+resolved style string fields preserve raw UTF-16LE units. HWNDs, pointers
+and COM interfaces are never sent as data. Slot offers carry only the
+kernel handle already duplicated into the recipient process, encoded as
+fixed64, and bounded shared memory capacity where required. The production
+resource importer will additionally validate whether handles fit the
+recipient architecture, the authenticated peer, and the actual mapping.
+Frame extents, stride, hit rectangles and mapping capacity are checked.
+
+The state machines do not depend on Tokio or a graphics backend:
+
+- A stream is identified by session, connection epoch, context, window and
+  surface generation. Frame and input revisions must not regress.
+- Each renderer pool retains one newest pending snapshot and exactly two
+  slots. Work on an old unpublished frame can be discarded locally once
+  the rendering resources are safe. Published slots cannot be silently reused.
+- FrameApplied confirms the new visual selection, not the release of the
+  previous slot. FrameRelease distinguishes never-attached Discarded and
+  independently confirmed Retired. The native adapter still needs to
+  establish a compositor-safe retirement signal; the protocol does not
+  equate submission, commit or elapsed time with visibility.
+- Hide clears queued work and retires the currently attached slot. Old
+  FrameReady messages cannot resurrect a hidden window. Pointer actions
+  require an exact currently requested and applied frame.
+- A Tokio read/write timeout or cancelled partial message poisons that
+  connection half; the caller must close the connection rather than
+  resume/replay it. Named-pipe I/O and rendering are distinct tasks, and
+  TSF must never block on either.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Free
+    Free --> Rendering: take latest snapshot
+    Rendering --> Free: stale/failed, drained
+    Rendering --> Ready: completed and published
+    Ready --> Free: exact discard
+    Ready --> Displayed: FrameApplied
+    Displayed --> Retiring: new visual or Hide
+    Retiring --> Free: exact FrameRelease after compositor retirement
+```
+
+The tests use a synthetic renderer in a separate real process over Tokio
+Windows named pipes, not the actual candidate layout or GPU resources. They
+exercise coalescing, acknowledgement ordering, stale revisions, hidden
+frames, bounded malformed inputs, UTF-16, timeout and cancellation; the
+same binary fixture can pair x64 and x86 peers. Production pipe bootstrap,
+authentication, handle duplication, runtime/thread ownership and real
+surface retirement remain to be integrated in the next stage.
+
+### Vulkan compatibility note
+
+The pinned wgpu 30.0.2 has no VulkanSwapchainKind. wgpu 31.0.1 adds transparent
+Vulkan-DXGI HWND presentation, but external CompositionVisual and SurfaceHandle
+targets still dispatch exclusively to DX12. The Vello 0.12.1 release and
+main branch currently require wgpu 30. Keep the cross-process DX12 surface
+and Vulkan shared-memory paths under the same protocol without custom HAL
+interop until upstream exposes a suitable Vulkan surface target.
+Protocol test result (2026-12-25, same Windows x64 development system):
+- x64 and x86: 16 tests per architecture with the optional render transport
+  (plus the invoked child fixture in each run).
+- Mixed-bitness real process pairing passed in both directions, x64 → x86 and
+  x86 → x64; fixed-width wire values and latest-frame/retirement ordering
+  verified. No actual kernel handles or GPU pixels were transported in this fixture.
+- x64 all IPC features: 25 passed, including existing named-pipe client,
+  server, timeout and cancellation regressions.
+- Default/no-feature IPC: 6 passed, with an empty dependency tree.
+- Strict Clippy all IPC features/all targets passed; ARM64 render transport
+  cargo check passed (not runtime tested).
