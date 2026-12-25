@@ -12,6 +12,19 @@ fn main() {
                 std::process::exit(1);
             }
         },
+        Some("--managed") => {
+            let _diagnostics = std::env::var_os("TEMP").and_then(|temp| {
+                weasel_platform::render_diagnostics::start(
+                    &std::path::PathBuf::from(temp).join("rime.weasel"),
+                    weasel_platform::process::session_id().ok()?,
+                )
+                .ok()
+            });
+            if let Err(error) = run_endpoint() {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        }
         None => {
             if let Err(error) = run_endpoint() {
                 eprintln!("{error}");

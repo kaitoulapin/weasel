@@ -110,6 +110,7 @@ fn protobuf_roundtrips_all_messages_and_raw_utf16() {
     roundtrip(Payload::Snapshot(Box::new(snapshot(key))));
     roundtrip(Payload::Ready(ready(lease)));
     roundtrip(Payload::Applied(lease));
+    roundtrip(Payload::CopyPresented(key));
     roundtrip(Payload::Release(FrameRelease {
         lease: Some(lease),
         kind: ReleaseKind::Retired as i32,

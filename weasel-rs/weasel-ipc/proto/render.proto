@@ -173,6 +173,8 @@ message RenderSnapshot {
   uint32 dpi = 7;
   Point pointer = 8;
   bool reversed = 9;
+  bool owner_presentation = 10;
+  float bar_scale = 11;
 }
 
 message SlotOffer {
@@ -217,6 +219,7 @@ message FrameReady {
   Rect previous_page = 6;
   Rect next_page = 7;
   Point suggested_origin = 8;
+  GpuApi actual_gpu = 9;
 }
 
 message FrameRelease {
@@ -235,5 +238,7 @@ message Envelope {
     FrameId hide = 7;
     StreamId close = 8;
     Connect connect = 9;
+    // Submitted to local swapchain after copying shared BGRA. Not slot retirement.
+    FrameId copy_presented = 10;
   }
 }

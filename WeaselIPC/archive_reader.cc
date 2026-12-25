@@ -240,6 +240,7 @@ bool weasel::archive::DecodeStyle(std::wstring_view input, UIStyle& result) {
     return false;
   // This extension is transmitted separately in the config response.
   value.reserve_mark_space = result.reserve_mark_space;
+  value.independent_render_mode = result.independent_render_mode;
   result = std::move(value);
   return true;
 }

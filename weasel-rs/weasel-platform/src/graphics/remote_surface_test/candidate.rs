@@ -582,3 +582,197 @@ fn actual_renderer_binary_bootstrap() {
     }
     drop(target);
 }
+
+#[cfg(feature = "independent-presenter")]
+#[test]
+#[ignore = "requires staged actual renderer and interactive desktop"]
+fn actual_tip_copy_presenter() {
+    use crate::graphics::{
+        bridge::RemoteDrawRequest, independent::IndependentRenderer, remote_identity::endpoint_name,
+    };
+    use weasel_core::render_backend::VelloGpuBackend;
+    use weasel_ipc::render::wire::Lease;
+    let binary = std::path::PathBuf::from(
+        std::env::var_os("WEASEL_RENDERER_TEST_EXE").expect("set staged renderer"),
+    )
+    .canonicalize()
+    .unwrap();
+    let diagnostic_root = tempfile::tempdir().unwrap();
+    let worker = Worker(
+        Command::new(&binary)
+            .arg("--managed")
+            .env("TEMP", diagnostic_root.path())
+            .spawn()
+            .unwrap(),
+    );
+    let name = endpoint_name().unwrap();
+    let _sta = crate::process::Sta::new().unwrap();
+    // SAFETY: test windows are placed using physical screen coordinates.
+    let previous =
+        unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    assert!(!previous.is_null());
+    let _dpi = DesktopScope(previous);
+    let base = create_window(WS_EX_TOPMOST | WS_EX_NOACTIVATE, 6, 640, 500);
+    // SAFETY: test window only, not the user's active application.
+    unsafe {
+        ShowWindow(base.0, SW_SHOWNOACTIVATE);
+    }
+    until(|| similar(pixel(42, 42), 0xffffff), "white reference");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            match ClientOptions::new().open(&name) {
+                Ok(client) => {
+                    let mut pid = 0;
+                    assert_ne!(
+                        // SAFETY: the live connection identifies the actual test worker.
+                        unsafe {
+                            windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId(
+                                client.as_raw_handle(),
+                                &mut pid,
+                            )
+                        },
+                        0
+                    );
+                    assert_eq!(pid, worker.0.id());
+                    break;
+                }
+                Err(_) => {
+                    assert!(Instant::now() < deadline);
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            }
+        }
+    });
+    let mut measurements = IndependentRenderer::new(VelloGpuBackend::Dx12).unwrap();
+    for (mode, gpu, expected_status) in [
+        (
+            3,
+            "DX12",
+            crate::render_diagnostics::RenderStatusKind::VelloDx12Readback,
+        ),
+        (
+            4,
+            "Vulkan",
+            crate::render_diagnostics::RenderStatusKind::VelloVulkanReadback,
+        ),
+    ] {
+        let host = create_window(
+            WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
+            0,
+            640,
+            500,
+        );
+        let mut shared = new_shared_graphics();
+        assert_eq!(shared.ensure(), 0);
+        let mut window = new_window_graphics();
+        let mut prepared = measurements
+            .prepare(
+                &snapshot(1, 1, 96),
+                Lease {
+                    id: Some(id(1)),
+                    slot: 0,
+                },
+            )
+            .unwrap()
+            .unwrap();
+        let size = prepared.frame.layout().size;
+        assert_eq!(
+            window.rebuild(
+                &shared,
+                host.0 as isize,
+                size.width as u32,
+                size.height as u32,
+                0
+            ),
+            0
+        );
+        window.remote.expected = Some(binary.clone());
+        // SAFETY: owned candidate HWND, no activation or external input.
+        unsafe {
+            SetWindowPos(
+                host.0,
+                std::ptr::null_mut(),
+                0,
+                0,
+                size.width,
+                size.height,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+            ShowWindow(host.0, SW_SHOWNOACTIVATE);
+        }
+        let request = || RemoteDrawRequest {
+            hwnd: host.0 as isize,
+            anchor: Rect {
+                left: 40,
+                top: 30,
+                right: 42,
+                bottom: 40,
+            },
+            work: Rect {
+                left: 0,
+                top: 0,
+                right: 1600,
+                bottom: 1000,
+            },
+            dpi: 96,
+            mode,
+            reversed: false,
+            hover: -1,
+            bar_scale: 1.0,
+        };
+        // First paint schedules the real renderer, not an in-process Vello draw.
+        assert!(!window.remote_frame(&prepared.frame, request()));
+        until(
+            || window.remote_frame(&prepared.frame, request()),
+            "production copy presenter",
+        );
+        until(
+            || desktop_contains_green_and_dark(&prepared.metadata),
+            "copied real pixels",
+        );
+        until(
+            || {
+                crate::render_diagnostics::read(
+                    &diagnostic_root.path().join("rime.weasel"),
+                    crate::process::session_id().unwrap(),
+                )
+                .unwrap()
+                .is_some_and(|status| status.kind == expected_status)
+            },
+            "actual presented-copy diagnostic",
+        );
+        // A new revision cannot accidentally reuse the previous frame; two
+        // successive copies release their shared mappings to the renderer.
+        prepared = measurements
+            .prepare(
+                &snapshot(2, 1, 96),
+                Lease {
+                    id: Some(id(2)),
+                    slot: 0,
+                },
+            )
+            .unwrap()
+            .unwrap();
+        assert!(!window.remote_frame(&prepared.frame, request()));
+        until(
+            || window.remote_frame(&prepared.frame, request()),
+            "second copied revision",
+        );
+        window.remote_hide();
+        assert!(!window.remote_frame(
+            &prepared.frame,
+            RemoteDrawRequest {
+                mode: 0,
+                ..request()
+            }
+        ));
+        println!(
+            "{gpu}: native host presented two authenticated independent frames and disabled mode fell back"
+        );
+    }
+}

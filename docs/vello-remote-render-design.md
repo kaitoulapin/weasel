@@ -312,15 +312,15 @@ Measured x64 on Intel Arc:
 - Core → protobuf → Core style and raw UTF-16 round trip tested; malformed
   geometry/text sizes rejected before the native layout solver.
 
-The future prerequisite is **Independent rendering mode** (`独立渲染模式`),
+The prerequisite is **Independent rendering mode** (`独立渲染模式`),
 `experimental/independent_rendering: false` by default. The Rabbit-only
 configuration API, CLI option, and five localized UI toggle with disabled
 renderer/GPU dropdowns when off are defined behind
 `independent-rendering-settings`. Do not enable that settings feature in a
 distribution until the actual TIP presenter and trusted renderer bootstrap
-are included. The current installed production TIP still uses its native
-local path. The test renderer is not an installed executable, and status
-icons in a future worker executable need the normal resource manifest.
+are included. At this earlier prototype stage the production TIP still used its native
+local path. The worker was not yet bundled; the following sections describe
+the subsequent standalone and installable integration.
 
 Remaining integration: trusted per-session renderer launch/handle broker,
 user-facing worker binaries and icons, native TIP HWND/visual attachment,
@@ -343,9 +343,9 @@ xmake build weasel-renderer
 
 Xmake stages the runnable executable and PDB under
 `build/renderer-stage/<arch>/`, intentionally outside the installer payload.
-The production packaging entry will be
+The proposed packaging entry was
 `xmake installer --independent-rendering=y --vello=y` (and `portable`),
-but is not enabled until the real TIP activation and retirement are complete.
+which is now enabled for the copy-based compatibility presenter described below.
 
 The new Connect message contains only a stream identity, requested transport,
 GPU API and mapping capacity; the requester cannot supply a kernel handle.
@@ -367,8 +367,53 @@ candidate pixels; trying to map the returned BGRA handle writable failed,
 as expected. The test completed in 8.86 seconds and cleaned up the renderer.
 Protocol tests (16) and resource catalog tests (3) passed.
 
-The endpoint is ready for a trusted WeaselServer-supervised renderer launch.
-The TIP still needs authenticated server identity, nonblocking client delivery,
-native visual attachment and retirement, input/visible-frame coordination,
-and local fallback. The renderer listener must never be activated as an
-installed production feature before these are complete.
+The endpoint was ready for a trusted WeaselServer-supervised renderer launch.
+The subsequent compatibility presenter connects the authenticated TIP and the
+managed renderer while leaving zero-copy retirement as a separate task.
+## Installable compatibility presenter (experimental)
+
+The normal TIP now has a feature-gated authenticated client in
+`weasel-platform`. The installed server owns `weasel-renderer.exe` in a
+kill-on-close job. The old input request/response remains synchronous and
+compatible: a single optional `config.independent_render_mode` field selects
+the renderer, but candidate snapshots and Protobuf parsing never go through
+the Engine. The TIP uses a Windows threadpool callback (with a held module
+reference until return) and a Tokio current-thread transport. No Vello/WGPU
+dependency enters the TIP archive in independent builds.
+
+For the first installable variant **both DX12 and Vulkan use the bounded
+premultiplied BGRA compatibility transport**, with local Direct2D as
+fallback. The client copies a completed read-only slot before returning it
+as discarded; the actual local swapchain never sees the mapped slot.
+Only the newest exact revision and matching local geometry may be shown.
+The native measurement path remains the fallback oracle; moving the last
+font measurement out of TIP is a later step. A successful owner-thread
+swapchain submission sends a separate `CopyPresented` report; it is not a
+slot-release or scanout guarantee. The managed renderer reports its actual
+GPU API only after receiving this acknowledgement. The existing GPU-only
+DX12 cross-process surface fixture remains valid, but is not enabled in
+TIP until safe asynchronous compositor retirement is verified.
+
+Build (no installation is performed):
+
+```powershell
+xmake installer --independent-rendering=y --vello=y --flavor=origin
+xmake portable --independent-rendering=y --vello=y --flavor=ice
+```
+
+The normal package retains legacy Direct2D by default. The independent
+package includes the native-architecture renderer plus the x86/x64 TIP as
+required, and the experiment is opt-in. Enable Independent rendering,
+select Vello, then choose DX12 or Vulkan. In this iteration selecting D2D
+still uses the local legacy path, not an independent D2D implementation.
+A failed renderer connection, unsupported host integrity level, missing
+bundled executable or unmatched geometry keeps the synchronous input
+path and legacy presentation intact. The candidate UI test uses an
+isolated registry-independent authenticated renderer path only in test
+builds; no production environment override is accepted.
+
+Verified on developer Windows x64 with Intel Arc: both actual backend
+paths presented the first and second matching revisions through the
+production TIP copy presenter; actual candidate glyph and highlight
+pixels on a real non-activating HWND passed, and disabling the mode
+returned to the legacy path.

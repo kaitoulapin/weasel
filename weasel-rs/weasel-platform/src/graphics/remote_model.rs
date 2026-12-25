@@ -1,12 +1,15 @@
 //! Lossless projection between the protobuf snapshot and owned core values.
+#[cfg(any(feature = "independent-renderer", test))]
+use weasel_core::candidate::frame::{FrameAttribute, FrameRange};
 use weasel_core::{
     Style,
     candidate::{
-        frame::{FrameAttribute, FrameContent, FrameRange, FrameStatus, FrameText, PointerPoint},
+        frame::{FrameContent, FrameStatus, FrameText, PointerPoint},
         layout::Rect,
     },
 };
 use weasel_ipc::render::wire::{self, RenderSnapshot, StyleSnapshot};
+#[cfg(any(feature = "independent-renderer", test))]
 fn text(value: Option<&wire::Text>) -> Result<FrameText, String> {
     let Some(value) = value else {
         return Ok(FrameText::default());
@@ -32,9 +35,11 @@ fn text(value: Option<&wire::Text>) -> Result<FrameText, String> {
         attributes,
     })
 }
+#[cfg(any(feature = "independent-renderer", test))]
 fn utf16(value: &[u8]) -> Result<Vec<u16>, String> {
     wire::decode_utf16le(value).ok_or_else(|| "invalid UTF-16LE".into())
 }
+#[cfg(any(feature = "independent-renderer", test))]
 fn rect(value: wire::Rect) -> Rect {
     Rect {
         left: value.left,
@@ -43,7 +48,8 @@ fn rect(value: wire::Rect) -> Rect {
         bottom: value.bottom,
     }
 }
-pub(super) fn checked_rect(value: Option<wire::Rect>) -> Result<Rect, String> {
+#[cfg(any(feature = "independent-renderer", test))]
+pub(crate) fn checked_rect(value: Option<wire::Rect>) -> Result<Rect, String> {
     let value = value.ok_or("missing screen rectangle")?;
     if [value.left, value.top, value.right, value.bottom]
         .into_iter()
@@ -55,6 +61,7 @@ pub(super) fn checked_rect(value: Option<wire::Rect>) -> Result<Rect, String> {
     }
     Ok(rect(value))
 }
+#[cfg(any(feature = "independent-renderer", test))]
 fn convert_style(source: &StyleSnapshot) -> Result<Style, String> {
     let mut style = Style::default();
     style.values.font_point = source.font_point;
@@ -171,7 +178,8 @@ fn convert_style(source: &StyleSnapshot) -> Result<Style, String> {
     style.client_caps = source.client_caps;
     Ok(style)
 }
-pub(super) fn model(value: &RenderSnapshot) -> Result<(FrameContent, FrameStatus, Style), String> {
+#[cfg(any(feature = "independent-renderer", test))]
+pub(crate) fn model(value: &RenderSnapshot) -> Result<(FrameContent, FrameStatus, Style), String> {
     if !value.valid() || value.dpi > 768 {
         return Err("invalid render snapshot".into());
     }
@@ -372,6 +380,8 @@ pub fn encode_snapshot(input: SnapshotInput<'_>) -> Result<RenderSnapshot, Strin
         dpi: input.dpi,
         pointer: input.pointer.map(|p| wire::Point { x: p.x, y: p.y }),
         reversed: input.reversed,
+        owner_presentation: false,
+        bar_scale: 1.0,
     };
     if !snapshot.valid() {
         return Err("invalid candidate snapshot".into());

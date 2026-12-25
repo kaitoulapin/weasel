@@ -37,6 +37,7 @@ where
 {
     let mut pool = RendererPool::new(offer.clone()).map_err(|e| format!("{e:?}"))?;
     let stream = offer.stream.ok_or("missing stream")?;
+    let copied_transport = offer.kind == weasel_ipc::render::wire::TransportKind::SharedBgra as i32;
     let (jobs_tx, mut jobs_rx) = mpsc::channel::<Job>(1);
     let (results_tx, mut results_rx) = mpsc::channel::<Completion>(1);
     // All native resources are initialized and dropped on this thread.
@@ -77,6 +78,8 @@ where
         }
     });
     let mut busy = false;
+    let mut published = None;
+    let mut copied = None;
     let result = async {
         loop {
             if !busy && let Some(job) = pool.take_next() {
@@ -89,7 +92,25 @@ where
                     match payload {
                         Payload::Snapshot(value) => pool.submit(*value).map_err(|e| format!("{e:?}"))?,
                         Payload::Applied(value) => pool.applied(value).map_err(|e| format!("{e:?}"))?,
-                        Payload::Release(value) => pool.release(value).map_err(|e| format!("{e:?}"))?,
+                        Payload::Release(value) => {
+                            pool.release(value).map_err(|e| format!("{e:?}"))?;
+                            if copied_transport && value.kind == weasel_ipc::render::wire::ReleaseKind::Discarded as i32
+                                && published.is_some_and(|(lease, _)| Some(lease) == value.lease) {
+                                copied = published;
+                            }
+                        }
+                        Payload::CopyPresented(id) if copied_transport && id.stream == Some(stream) => {
+                            if let Some((lease, gpu)) = copied
+                                && lease.id == Some(id) {
+                                use crate::render_diagnostics::{self, RenderStatusKind};
+                                use weasel_ipc::render::wire::GpuApi;
+                                match GpuApi::try_from(gpu) {
+                                    Ok(GpuApi::Dx12) => render_diagnostics::vello(RenderStatusKind::VelloDx12Readback, ""),
+                                    Ok(GpuApi::Vulkan) => render_diagnostics::vello(RenderStatusKind::VelloVulkanReadback, ""),
+                                    _ => {}
+                                }
+                            }
+                        }
                         Payload::Hide(value) => pool.hide(value).map_err(|e| format!("{e:?}"))?,
                         Payload::Close(value) if value == stream => return Ok(()),
                         _ => return Err("unexpected producer command".to_string()),
@@ -100,6 +121,7 @@ where
                     busy = false;
                     match result? {
                         Some(frame) if pool.complete(&frame).map_err(|e| format!("{e:?}"))? => {
+                            published = frame.lease.map(|lease| (lease, frame.actual_gpu));
                             writer.send(&Envelope::new(Payload::Ready(frame)), IO_TIMEOUT).await.map_err(|e| format!("{e:?}"))?;
                         }
                         Some(_) => {}

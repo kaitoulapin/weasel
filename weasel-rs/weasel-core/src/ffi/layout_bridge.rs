@@ -540,3 +540,10 @@ use crate::candidate::position::position_panel;
 use crate::candidate::path::rounded_path;
 
 use crate::candidate::label::format_candidate_label;
+
+// SAFETY: the generated layout bridge owns the exact opaque Rust type with
+// this qualified C++ name. Other CXX bridges only borrow it by reference.
+unsafe impl cxx::ExternType for crate::candidate::frame::CandidateFrame {
+    type Id = cxx::type_id!("weasel::layout_data::CandidateFrame");
+    type Kind = cxx::kind::Opaque;
+}

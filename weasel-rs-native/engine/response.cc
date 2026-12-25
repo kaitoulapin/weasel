@@ -10,8 +10,12 @@ import weasel.engine.adapter;
 
 bool native_engine_handler::respond(ipc_session_id ipc_id, EatLine eat) {
   std::wstring header, body;
-  return weasel::engine::build_response(state_.engine, state_.registry, ipc_id,
-                                        get_session_style(ipc_id), header,
-                                        body) &&
-         eat(header) && eat(body);
+  if (!weasel::engine::build_response(state_.engine, state_.registry, ipc_id,
+                                      get_session_style(ipc_id), header, body))
+    return false;
+  if (independent_render_mode_ && body.ends_with(L".\n"))
+    body.insert(body.size() - 2, L"config.independent_render_mode=" +
+                                     std::to_wstring(independent_render_mode_) +
+                                     L"\n");
+  return eat(header) && eat(body);
 }

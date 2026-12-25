@@ -24,8 +24,17 @@ void Configurator::Store(Deserializer::KeyType const& key,
   }
   // inline_preedit is sent first on every response, including by old servers
   // that do not send reserve_mark_space. Missing extensions keep the default.
-  if (key[1] == L"inline_preedit" && m_pTarget->p_style)
+  if (key[1] == L"inline_preedit" && m_pTarget->p_style) {
     m_pTarget->p_style->reserve_mark_space = false;
+    m_pTarget->p_style->independent_render_mode = 0;
+  }
+  if (key[1] == L"independent_render_mode") {
+    if (m_pTarget->p_style && value.size() == 1 && value[0] >= L'2' &&
+        value[0] <= L'4')
+      m_pTarget->p_style->independent_render_mode =
+          static_cast<unsigned char>(value[0] - L'0');
+    return;
+  }
   if (!m_pTarget->p_context || !m_pTarget->p_config)
     return;
   bool bool_value = (!value.empty() && value != L"0");

@@ -10,19 +10,21 @@ task("portable")
     import("install_data", {rootdir = path.join(root, "xmake", "install")})
     local arch = option.get("arch")
     local flavors = install_data.flavors(option.get("flavor"))
-    payload.build(root, arch, option.get("vello"))
+    payload.build(root, arch, option.get("vello"), option.get("independent-rendering"))
     local archives = path.join(root, "output", "archives")
     local staging = os.tmpfile()
     os.mkdir(archives)
     try {
       function()
         for _, flavor in ipairs(flavors) do
-          local stem = "weasel-" .. arch .. "-" .. version.artifact_version(root) .. "-" .. flavor .. "-portable"
+          local independent = option.get("independent-rendering")
+          local variant = (independent == "y" or independent == true) and "-independent" or ""
+          local stem = "weasel-" .. arch .. "-" .. version.artifact_version(root) .. variant .. "-" .. flavor .. "-portable"
           local dest = path.join(staging, stem)
           local archive = path.join(staging, stem .. ".7z")
           os.mkdir(dest)
           print("Staging portable files: " .. flavor)
-          payload.stage(root, dest, sevenzip, arch, flavor)
+          payload.stage(root, dest, sevenzip, arch, flavor, option.get("independent-rendering"))
           local docs = path.join(dest, "docs")
           os.mkdir(docs)
           for _, name in ipairs({"LICENSE.txt", "README.txt", "COPYING-plum-rs.txt",
@@ -53,6 +55,7 @@ task("portable")
       {nil, "arch", "kv", "x64", "Target architecture: x64, arm64."},
       {nil, "flavor", "kv", "ice", "Input scheme bundle: origin, ice, all."},
       {nil, "vello", "kv", "n", "Include the experimental Vello renderer: y, n."},
+      {nil, "independent-rendering", "kv", "n", "Include the independent candidate renderer: y, n."},
       {nil, "sevenzip", "kv", nil, "Path to 7z.exe or the 7-Zip installation directory."},
     }
   }

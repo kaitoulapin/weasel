@@ -300,6 +300,8 @@ struct UIStyle {
   // Sent separately through config.reserve_mark_space to preserve the existing
   // serialized UIStyle format.
   bool reserve_mark_space;
+  // Optional config response extension, never part of the legacy archive.
+  unsigned char independent_render_mode = 0;
 
   UIStyle()
       : font_face(),
@@ -376,6 +378,7 @@ struct UIStyle {
   bool operator!=(const UIStyle& st) const {
     return (
         reserve_mark_space != st.reserve_mark_space ||
+        independent_render_mode != st.independent_render_mode ||
         align_type != st.align_type || antialias_mode != st.antialias_mode ||
         preedit_type != st.preedit_type || layout_type != st.layout_type ||
         vertical_text_left_to_right != st.vertical_text_left_to_right ||

@@ -43,6 +43,29 @@ impl<'a> WeaselConfig<'a> {
         .then_some(config)
     }
 
+    pub(super) fn independent_render_mode(&self) -> u8 {
+        use weasel_core::render_backend::{
+            INDEPENDENT_RENDERING_KEY, VelloGpuBackend, independent_rendering,
+        };
+        let Some(config) = self.rabbit_config() else {
+            return 0;
+        };
+        if !independent_rendering(
+            config
+                .string(INDEPENDENT_RENDERING_KEY)
+                .ok()
+                .flatten()
+                .as_deref(),
+        ) || !self.vello_requested()
+        {
+            return 0;
+        }
+        match VelloGpuBackend::from_config(Some(&self.vello_gpu_backend())) {
+            VelloGpuBackend::Auto => 2,
+            VelloGpuBackend::Dx12 => 3,
+            VelloGpuBackend::Vulkan => 4,
+        }
+    }
     pub(super) fn vello_requested(&self) -> bool {
         use weasel_core::render_backend::RenderBackend;
         let value = self

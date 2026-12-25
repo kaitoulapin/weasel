@@ -93,6 +93,7 @@ export class native_engine_handler : public weasel::RequestHandler {
 
   weasel_engine_view state_{};
   weasel::UI* ui_;  // reference
+  std::uint8_t independent_render_mode_ = 0;
   weasel::style_data::Style base_style_ = weasel::style_data::default_style();
   std::function<void(bool)> update_ui_callback_;
 

@@ -470,6 +470,20 @@ HRESULT D2D::CreateRoundedRectanglePath(const RECT& rect,
   return static_cast<HRESULT>(result.hr);
 }
 
+bool D2D::DrawRemoteFrame(const layout_data::CandidateFrame& frame,
+                          layout_data::Rect anchor,
+                          layout_data::Rect work,
+                          unsigned char mode,
+                          bool reversed,
+                          int hover_index,
+                          float bar_scale) {
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  return native_window_->remote_frame(
+      frame, {reinterpret_cast<std::intptr_t>(m_hWnd), anchor, work,
+              static_cast<std::uint32_t>(m_dpiY), mode, reversed, hover_index,
+              bar_scale});
+}
+
 graphics::RenderOutcome D2D::DrawFrame(const layout_data::CandidateFrame& frame,
                                        bool reversed,
                                        int hover_index,

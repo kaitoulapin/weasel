@@ -124,6 +124,14 @@ struct D2D {
                                      float radius,
                                      const corner_rounding& roundInfo,
                                      ComPtr<ID2D1PathGeometry>& pPathGeometry);
+  bool DrawRemoteFrame(const layout_data::CandidateFrame& frame,
+                       layout_data::Rect anchor,
+                       layout_data::Rect work,
+                       unsigned char mode,
+                       bool reversed,
+                       int hover_index,
+                       float bar_scale);
+  void HideRemoteFrame() { native_window_->remote_hide(); }
   graphics::RenderOutcome DrawFrame(const layout_data::CandidateFrame& frame,
                                     bool reversed,
                                     int hover_index,

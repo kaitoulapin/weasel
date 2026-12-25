@@ -108,6 +108,65 @@ pub fn launch_sibling(root: &std::path::Path, filename: &str, args: &[&str]) -> 
     Ok(())
 }
 
+/// Own the renderer for the lifetime of the server, including abrupt exit.
+#[cfg(feature = "renderer-supervisor")]
+pub struct RendererProcess {
+    _job: OwnedHandle,
+    child: std::process::Child,
+}
+#[cfg(feature = "renderer-supervisor")]
+impl RendererProcess {
+    pub fn start(root: &std::path::Path) -> io::Result<Self> {
+        use std::os::windows::{io::AsRawHandle, process::CommandExt};
+        use windows_sys::Win32::System::{JobObjects::*, Threading::CREATE_NO_WINDOW};
+        let exe = root.join("weasel-renderer.exe");
+        if !root.is_absolute() || !exe.is_file() {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        // SAFETY: new job, no inheritable handle or external name.
+        let raw = unsafe { CreateJobObjectW(null(), null()) };
+        if raw.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: successful job creation transfers one owned handle.
+        let job = unsafe { OwnedHandle::from_raw_handle(raw) };
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        // SAFETY: job and initialized limit structure are live during synchronous call.
+        if unsafe {
+            SetInformationJobObject(
+                job.as_raw_handle(),
+                JobObjectExtendedLimitInformation,
+                std::ptr::from_ref(&limits).cast(),
+                std::mem::size_of_val(&limits) as u32,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let mut child = std::process::Command::new(exe)
+            .arg("--managed")
+            .current_dir(root)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()?;
+        // SAFETY: both process and job are owned handles.
+        if unsafe { AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) } == 0 {
+            let error = io::Error::last_os_error();
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+        Ok(Self { _job: job, child })
+    }
+}
+#[cfg(feature = "renderer-supervisor")]
+impl Drop for RendererProcess {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
 /// Terminal Services session of the current process, for session-local diagnostics.
 pub fn session_id() -> io::Result<u32> {
     use windows_sys::Win32::System::{

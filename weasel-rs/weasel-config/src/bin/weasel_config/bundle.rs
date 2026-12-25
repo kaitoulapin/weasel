@@ -40,8 +40,10 @@ fn invalid(message: impl Into<String>) -> io::Error {
 
 fn valid_name(name: &str) -> bool {
     // No absolute paths, path traversal, alternate data streams, UNC, or
-    // user-directory paths. The only managed non-data file is Ice's license.
-    (name.starts_with("data/") || name == "docs/COPYING-rime-ice.txt")
+    // user-directory paths. Only the Ice license and optional renderer are managed outside data/.
+    (name.starts_with("data/")
+        || name == "docs/COPYING-rime-ice.txt"
+        || name == "weasel-renderer.exe")
         && name.split('/').all(|part| {
             !part.is_empty()
                 && part != "."
@@ -359,6 +361,7 @@ mod tests {
         ice.extend([
             ("data/ice.yaml", b"ice" as &[u8]),
             ("docs/COPYING-rime-ice.txt", b"license"),
+            ("weasel-renderer.exe", b"experimental renderer"),
         ]);
         let legacy = inventory(&[
             ("data/t9.schema.yaml", b"old t9"),
@@ -394,8 +397,9 @@ mod tests {
         stage(root, &origin);
         fs::write(root.join(INSTALLED), marker).unwrap();
         let r = reconcile(root, &user, Mode::Prune, legacy.clone()).unwrap();
-        assert_eq!(r.removed, 2);
+        assert_eq!(r.removed, 3);
         assert!(!root.join("docs/COPYING-rime-ice.txt").exists());
+        assert!(!root.join("weasel-renderer.exe").exists());
         reconcile(root, &user, Mode::Retire, legacy.clone()).unwrap();
         assert!(root.join("data/origin.yaml").exists()); // portable unregister keeps active payload
         reconcile(root, &user, Mode::Uninstall, legacy).unwrap();

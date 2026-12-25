@@ -17,7 +17,10 @@ vello-base = ["graphics-base", "weasel-render/vello", "dep:windows-core", "windo
 desktop-picker = ["dep:windows", "windows/Win32_Graphics_Gdi", "windows-sys/Win32_Graphics_Gdi", "windows-sys/Win32_UI_HiDpi", "windows-sys/Win32_UI_Input_KeyboardAndMouse", "windows-sys/Win32_System_LibraryLoader"]
 desktop = []
 updates = []
-independent-renderer = ["vello-base", "dep:weasel-ipc", "weasel-ipc/render-transport", "dep:tokio", "windows-sys/Win32_System_Memory", "windows-sys/Win32_System_Pipes", "windows-sys/Win32_Security_Authorization"]
+independent-renderer = ["vello-base", "remote-transport"]
+independent-presenter = ["graphics", "remote-transport"]
+renderer-supervisor = ["windows-sys/Win32_System_JobObjects"]
+remote-transport = ["graphics-base", "dep:weasel-ipc", "weasel-ipc/render-transport", "dep:tokio", "windows-sys/Win32_System_Memory", "windows-sys/Win32_System_Pipes", "windows-sys/Win32_Security_Authorization"]
 
 [lints]
 workspace = true

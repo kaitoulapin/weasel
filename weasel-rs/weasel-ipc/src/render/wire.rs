@@ -95,6 +95,7 @@ impl RenderSnapshot {
             && self.anchor.is_some_and(Rect::ordered)
             && self.work_area.is_some_and(Rect::ordered)
             && (24..=1920).contains(&self.dpi)
+            && (!self.owner_presentation || (0.0..=1.0).contains(&self.bar_scale))
     }
 }
 
@@ -174,6 +175,7 @@ impl FrameReady {
                 u64::from(self.stride)
             };
         self.lease.is_some_and(Lease::valid)
+            && GpuApi::try_from(self.actual_gpu).is_ok()
             && (self.stride == 0 || u64::from(self.stride) >= min_stride)
             && bytes <= MAX_SURFACE_BYTES
             && self.candidate_hits.len() <= MAX_CANDIDATES
@@ -210,6 +212,7 @@ impl Envelope {
                 Payload::Hide(v) => v.valid(),
                 Payload::Close(v) => v.valid(),
                 Payload::Connect(v) => v.valid(),
+                Payload::CopyPresented(v) => v.valid(),
             })
     }
     pub fn encode_packet(&self) -> Result<Vec<u8>, WireError> {

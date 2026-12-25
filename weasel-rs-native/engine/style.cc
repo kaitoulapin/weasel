@@ -55,6 +55,7 @@ void native_engine_handler::apply_base_layer(const WeaselConfig* config,
                                              const char* name) {
   const bool base = layer == WeaselStyleLayer::Base;
   if (base) {
+    independent_render_mode_ = config->independent_render_mode();
     const auto gpu_backend = config->vello_gpu_backend();
     ui_->set_vello_requested(
         config->vello_requested(),

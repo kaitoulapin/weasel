@@ -98,6 +98,16 @@ pub mod bridge {
         pub stage: RenderStage,
     }
 
+    pub struct RemoteDrawRequest {
+        pub hwnd: isize,
+        pub anchor: Rect,
+        pub work: Rect,
+        pub dpi: u32,
+        pub mode: u8,
+        pub reversed: bool,
+        pub hover: i32,
+        pub bar_scale: f32,
+    }
     pub struct FillSettings {
         pub radius: u32,
         pub shadow: bool,
@@ -161,6 +171,8 @@ pub mod bridge {
         type Style = weasel_core::Style;
         #[namespace = "weasel::layout_data"]
         type FrameContent = weasel_core::candidate::frame::FrameContent;
+        #[namespace = "weasel::layout_data"]
+        type CandidateFrame = weasel_core::candidate::frame::CandidateFrame;
         #[namespace = "weasel::layout_data"]
         type FrameStatus = weasel_core::candidate::frame::FrameStatus;
         #[namespace = "weasel::layout_data"]
@@ -238,6 +250,12 @@ pub mod bridge {
         ) -> TextMeasure;
         fn line_metrics(font_size: f32, linespacing: i32, baseline: i32) -> LineMetrics;
 
+        fn remote_frame(
+            self: &mut WindowGraphics,
+            frame: &CandidateFrame,
+            request: RemoteDrawRequest,
+        ) -> bool;
+        fn remote_hide(self: &mut WindowGraphics);
         type SharedGraphics;
         type WindowGraphics;
         fn new_shared_graphics() -> Box<SharedGraphics>;
@@ -263,6 +281,12 @@ use bridge::{SharedHandles, WindowHandles};
 mod draw;
 mod icon;
 mod recovery;
+#[cfg(feature = "independent-presenter")]
+mod remote_client;
+#[cfg(feature = "remote-transport")]
+mod remote_identity;
+#[cfg(feature = "remote-transport")]
+mod remote_model;
 mod text;
 #[cfg(feature = "vello-base")]
 mod vello_draw;
@@ -567,6 +591,8 @@ impl Drop for WindowResources {
 pub struct WindowGraphics {
     resources: Option<WindowResources>,
     icons: icon::StatusIcons,
+    #[cfg(feature = "independent-presenter")]
+    remote: remote_client::RemotePresenter,
     #[cfg(feature = "vello-base")]
     vello: Option<vello_draw::VelloState>,
     _thread: PhantomData<Rc<()>>,
@@ -575,12 +601,35 @@ pub fn new_window_graphics() -> Box<WindowGraphics> {
     Box::new(WindowGraphics {
         resources: None,
         icons: icon::StatusIcons::default(),
+        #[cfg(feature = "independent-presenter")]
+        remote: Default::default(),
         #[cfg(feature = "vello-base")]
         vello: None,
         _thread: PhantomData,
     })
 }
 impl WindowGraphics {
+    pub fn remote_frame(
+        &mut self,
+        frame: &weasel_core::candidate::frame::CandidateFrame,
+        request: bridge::RemoteDrawRequest,
+    ) -> bool {
+        #[cfg(feature = "independent-presenter")]
+        {
+            if let Some(window) = &mut self.resources {
+                return self.remote.draw(window, frame, request);
+            }
+        }
+        #[cfg(not(feature = "independent-presenter"))]
+        let _ = (frame, request);
+        false
+    }
+    pub fn remote_hide(&mut self) {
+        #[cfg(feature = "independent-presenter")]
+        {
+            self.remote = Default::default();
+        }
+    }
     pub fn rebuild(
         &mut self,
         shared: &SharedGraphics,
@@ -613,6 +662,7 @@ impl WindowGraphics {
         )
     }
     pub fn clear(&mut self) {
+        self.remote_hide();
         #[cfg(feature = "vello-base")]
         {
             let _ = self.restore_native_presentation();

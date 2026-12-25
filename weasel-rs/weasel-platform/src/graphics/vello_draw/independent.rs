@@ -29,10 +29,9 @@ use windows::Win32::{
 
 mod connection;
 mod endpoint;
+pub use crate::graphics::remote_model::{SnapshotInput, encode_snapshot};
+use crate::graphics::remote_model::{checked_rect, model};
 pub use endpoint::{endpoint_name, run_endpoint};
-mod model;
-pub use model::{SnapshotInput, encode_snapshot};
-use model::{checked_rect, model};
 mod worker;
 pub use connection::serve;
 pub use worker::RemoteWorker;
@@ -175,7 +174,12 @@ impl IndependentRenderer {
                 reversed: snapshot.reversed,
             },
         );
-        let presentation = frame.presentation(placement.reversed);
+        let reversed = if snapshot.owner_presentation {
+            snapshot.reversed
+        } else {
+            placement.reversed
+        };
+        let presentation = frame.presentation(reversed);
         let hover = snapshot
             .pointer
             .and_then(|p| {
@@ -185,7 +189,16 @@ impl IndependentRenderer {
                     .position(|r| p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom)
             })
             .map_or(-1, |v| v as i32);
-        let scene = build_render_scene(&frame, placement.reversed, hover, 1.0);
+        let scene = build_render_scene(
+            &frame,
+            reversed,
+            hover,
+            if snapshot.owner_presentation {
+                snapshot.bar_scale.clamp(0.0, 1.0)
+            } else {
+                1.0
+            },
+        );
         let mut output = VelloScene::default();
         let factory = self
             .text
@@ -256,6 +269,11 @@ impl IndependentRenderer {
                 .collect(),
             previous_page: Some(clipped(presentation.previous_page, size.width, size.height)),
             next_page: Some(clipped(presentation.next_page, size.width, size.height)),
+            actual_gpu: match self.gpu.backend() {
+                wgpu::Backend::Dx12 => wire::GpuApi::Dx12,
+                wgpu::Backend::Vulkan => wire::GpuApi::Vulkan,
+                _ => wire::GpuApi::Auto,
+            } as i32,
             suggested_origin: Some(wire::Point {
                 x: placement.origin.x,
                 y: placement.origin.y,

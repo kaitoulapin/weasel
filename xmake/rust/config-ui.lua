@@ -54,7 +54,9 @@ rule("weasel.config-ui")
       path.join(os.projectdir(), "weasel-rs", "weasel-config-ui", "Cargo.toml"),
       "--target", triple, "--target-dir", cargo_dir, "--profile", profile
     }
-    if has_config("vello") then
+    if has_config("independent-rendering") then
+      table.join2(args, {"--features", "weasel-config-ui/independent-rendering-settings"})
+    elseif has_config("vello") then
       table.join2(args, {"--features", "weasel-config-ui/vello"})
     end
     if testing then

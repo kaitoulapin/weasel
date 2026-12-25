@@ -63,6 +63,8 @@ void WeaselPanel::ShowWindow(int nCmdShow) {
     interaction_->cancel_press();
     native_host_->cancel_click();
     state_->reset_bar();
+    if (m_pD2D)
+      m_pD2D->HideRemoteFrame();
   }
   native_host_->show(nCmdShow);
   if (m_pD2D) {
@@ -306,8 +308,16 @@ void WeaselPanel::DoPaint() {
   });
   const auto window = this->hwnd();
   const bool reversed = state_->reversed();
-  if (m_renderer.draw(*device, *frame, reversed, interaction_->hover_index(),
-                      state_->bar_scale()) &&
+  const auto input = state_->input_rect();
+  const auto monitor = panel::monitor_area(input);
+  const auto remote =
+      !m_preview_mode && !m_in_server &&
+      device->DrawRemoteFrame(frame->model(), input, monitor.work,
+                              m_style.independent_render_mode, reversed,
+                              interaction_->hover_index(), state_->bar_scale());
+  if ((remote ||
+       m_renderer.draw(*device, *frame, reversed, interaction_->hover_index(),
+                       state_->bar_scale())) &&
       window && this->hwnd() == window) {
     interaction_->presented(frame->model(), reversed);
   }

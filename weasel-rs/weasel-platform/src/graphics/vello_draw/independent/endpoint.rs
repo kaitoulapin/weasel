@@ -1,8 +1,9 @@
 //! Renderer-owned endpoint. The peer sends a logical request, never kernel
 //! handles. Only this process creates the graphics/mapping resources.
 use super::serve;
+pub use crate::graphics::remote_identity::endpoint_name;
+use crate::graphics::remote_identity::{LocalAlloc, current_sid, user_sid};
 use std::{
-    ffi::c_void,
     io,
     mem::size_of,
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
@@ -27,84 +28,23 @@ use windows::Win32::Graphics::DirectComposition::{
 use windows_sys::Win32::{
     Foundation::{
         DUPLICATE_CLOSE_SOURCE, DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE,
-        INVALID_HANDLE_VALUE, LocalFree,
+        INVALID_HANDLE_VALUE,
     },
     Security::{
-        Authorization::{
-            ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
-            SDDL_REVISION_1,
-        },
-        GetTokenInformation, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
+        Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1},
+        SECURITY_ATTRIBUTES,
     },
     System::{
         Memory::{CreateFileMappingW, FILE_MAP_READ, PAGE_READWRITE},
         Pipes::{GetNamedPipeClientProcessId, GetNamedPipeClientSessionId},
         Threading::{
-            GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_DUP_HANDLE,
-            PROCESS_QUERY_LIMITED_INFORMATION,
+            GetCurrentProcess, OpenProcess, PROCESS_DUP_HANDLE, PROCESS_QUERY_LIMITED_INFORMATION,
         },
     },
 };
 const HANDSHAKE: Duration = Duration::from_secs(5);
 const MAX_CONNECTIONS: usize = 4;
 
-struct LocalAlloc(*mut c_void);
-impl Drop for LocalAlloc {
-    fn drop(&mut self) {
-        // SAFETY: ownership was transferred by a successful LocalAlloc-backed API.
-        unsafe { LocalFree(self.0) };
-    }
-}
-fn user_sid(process: HANDLE) -> io::Result<String> {
-    let mut token = null_mut();
-    // SAFETY: the process handle is live and the token output is writable.
-    if unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: successful OpenProcessToken transfers one owned handle.
-    let token = unsafe { OwnedHandle::from_raw_handle(token) };
-    let mut bytes = 0u32;
-    // SAFETY: null buffer and zero length query the required storage size.
-    unsafe { GetTokenInformation(token.as_raw_handle(), TokenUser, null_mut(), 0, &mut bytes) };
-    if bytes < size_of::<TOKEN_USER>() as u32 || bytes > 64 * 1024 {
-        return Err(io::Error::last_os_error());
-    }
-    let mut buffer = vec![0usize; (bytes as usize).div_ceil(size_of::<usize>())];
-    // SAFETY: aligned buffer has at least the required length and remains alive.
-    if unsafe {
-        GetTokenInformation(
-            token.as_raw_handle(),
-            TokenUser,
-            buffer.as_mut_ptr().cast(),
-            bytes,
-            &mut bytes,
-        )
-    } == 0
-    {
-        return Err(io::Error::last_os_error());
-    }
-    let mut raw = null_mut();
-    // SAFETY: successful token query populated the SID within the live buffer.
-    let sid = unsafe { &*buffer.as_ptr().cast::<TOKEN_USER>() }.User.Sid;
-    // SAFETY: SID is owned by the token information buffer; output is writable.
-    if unsafe { ConvertSidToStringSidW(sid, &mut raw) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let _guard = LocalAlloc(raw.cast());
-    // SAFETY: the API returns a null-terminated UTF-16 SID for the live allocation.
-    unsafe { windows::core::PWSTR(raw).to_string() }.map_err(|_| io::ErrorKind::InvalidData.into())
-}
-fn current_sid() -> io::Result<String> {
-    // SAFETY: GetCurrentProcess returns the live current-process pseudo-handle.
-    user_sid(unsafe { GetCurrentProcess() })
-}
-pub fn endpoint_name() -> io::Result<String> {
-    Ok(format!(
-        r"\\.\pipe\rabbit-render-v1-{}-{}",
-        current_sid()?,
-        crate::process::session_id()?
-    ))
-}
 struct PipeAcl {
     attributes: SECURITY_ATTRIBUTES,
     _descriptor: LocalAlloc,

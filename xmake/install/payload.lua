@@ -5,11 +5,14 @@ function tsf_files(arch)
   return {"weasel.dll", "weaselx64.dll", "weaselARM64.dll", "weaselARM64X.dll"}
 end
 
-function build(root, arch, vello)
+function build(root, arch, vello, independent)
   tsf_files(arch)
   -- Xmake normalizes y/n task option values to booleans.
   if type(vello) == "boolean" then vello = vello and "y" or "n" end
   assert(vello == "y" or vello == "n", "--vello must be y or n")
+  if type(independent) == "boolean" then independent = independent and "y" or "n" end
+  assert(independent == "y" or independent == "n", "--independent-rendering must be y or n")
+  assert(independent ~= "y" or vello == "y", "independent rendering currently requires --vello=y")
   import("librime_head", {rootdir = path.join(root, "xmake", "packages")})
   local revision = librime_head.resolve()
   print("Building with Rabbit librime " .. revision)
@@ -19,13 +22,14 @@ function build(root, arch, vello)
   local function configure_and_build(target_arch, target)
     local renderer = target and "n" or vello
     print("Configuring Weasel for " .. target_arch .. " (Vello: " .. renderer .. ")")
-    xmake({"f", "-p", "windows", "-a", target_arch, "-m", "release", "--toolchain=msvc", "--tests=n", "--vello=" .. renderer, "-y"})
+    xmake({"f", "-p", "windows", "-a", target_arch, "-m", "release", "--toolchain=msvc", "--tests=n", "--vello=" .. renderer, "--independent-rendering=" .. independent, "-y"})
     print("Building Weasel for " .. target_arch)
     xmake(target and {"build", target} or {"build"})
   end
   configure_and_build("x86", "WeaselTSF")
   if arch == "arm64" then configure_and_build("x64", "WeaselTSF") end
   configure_and_build(arch)
+  if independent == "y" then xmake({"build", "weasel-renderer"}) end
   if arch == "arm64" then xmake({"build", "WeaselARM64X"}) end
 end
 
@@ -36,10 +40,14 @@ function copy(source, dest, relative)
   os.cp(src, dst)
 end
 
-function symbols(root, dest, arch)
+function symbols(root, dest, arch, independent)
   import("windows_arch", {rootdir = path.join(root, "xmake", "windows")})
   local files = {"WeaselServer.pdb", "weasel-config.pdb", "weasel-config-ui.pdb"}
   for _, name in ipairs(files) do copy(windows_arch.output_dir(root, arch), dest, name) end
+  if independent == "y" or independent == true then
+    copy(path.join(root, "build", "renderer-stage", arch), dest, "weasel_renderer.pdb")
+    table.insert(files, "weasel_renderer.pdb")
+  end
   for _, name in ipairs(tsf_files(arch)) do
     if name ~= "weaselARM64X.dll" then
       local pdb = name:gsub("%.dll$", ".pdb")
@@ -50,7 +58,7 @@ function symbols(root, dest, arch)
   return files
 end
 
-function stage(root, dest, sevenzip, arch, flavor)
+function stage(root, dest, sevenzip, arch, flavor, independent)
   import("bundle_manifest", {rootdir = path.join(root, "xmake", "install")})
   import("install_data", {rootdir = path.join(root, "xmake", "install")})
   import("plum_release", {rootdir = path.join(root, "xmake", "packages")})
@@ -63,6 +71,9 @@ function stage(root, dest, sevenzip, arch, flavor)
     copy(runtime, dest, file)
   end
   copy(runtime, dest, "weasel-config-ui.exe")
+  if independent == "y" or independent == true then
+    copy(path.join(root, "build", "renderer-stage", arch), dest, "weasel-renderer.exe")
+  end
   for _, file in ipairs(tsf_files(arch)) do copy(output, dest, file) end
   os.mkdir(path.join(dest, "data"))
   os.cp(path.join(runtime, "data", "opencc"), path.join(dest, "data"))
