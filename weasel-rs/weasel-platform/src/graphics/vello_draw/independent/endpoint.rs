@@ -1,8 +1,8 @@
 //! Renderer-owned endpoint. The peer sends a logical request, never kernel
 //! handles. Only this process creates the graphics/mapping resources.
 use super::{RendererBackend, serve};
-pub use crate::graphics::remote_identity::endpoint_name;
-use crate::graphics::remote_identity::{LocalAlloc, current_sid, user_sid};
+pub use crate::graphics::remote::identity::endpoint_name;
+use crate::graphics::remote::identity::{LocalAlloc, current_sid, user_sid};
 use std::{
     io,
     mem::size_of,

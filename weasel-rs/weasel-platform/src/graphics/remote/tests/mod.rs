@@ -1,5 +1,5 @@
 //! Two-process DirectComposition proof of concept, not connected to TSF.
-use super::*;
+use crate::graphics::*;
 use std::{
     fs,
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
@@ -28,7 +28,7 @@ use windows_sys::Win32::{
 };
 mod composition_swapchain;
 
-const CHILD_TEST: &str = "graphics::remote_surface_test::renderer_child";
+const CHILD_TEST: &str = "graphics::remote::tests::renderer_child";
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 struct Worker(Child);

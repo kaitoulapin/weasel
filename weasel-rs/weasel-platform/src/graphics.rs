@@ -299,12 +299,8 @@ use bridge::{SharedHandles, WindowHandles};
 mod draw;
 mod icon;
 mod recovery;
-#[cfg(feature = "independent-presenter")]
-mod remote_client;
-#[cfg(feature = "remote-transport")]
-mod remote_identity;
-#[cfg(feature = "remote-transport")]
-mod remote_model;
+#[cfg(any(feature = "remote-transport", all(test, feature = "vello-base")))]
+mod remote;
 mod text;
 #[cfg(feature = "vello-base")]
 mod vello_draw;
@@ -817,7 +813,7 @@ pub struct WindowGraphics {
     resources: Option<WindowResources>,
     icons: icon::StatusIcons,
     #[cfg(feature = "independent-presenter")]
-    remote: remote_client::RemotePresenter,
+    remote: remote::client::RemotePresenter,
     #[cfg(feature = "independent-presenter")]
     remote_trace: Option<(u8, u64, isize)>,
     #[cfg(feature = "independent-presenter")]
@@ -858,7 +854,7 @@ impl WindowGraphics {
     #[cfg(feature = "independent-presenter")]
     fn trace_remote_context(context: Option<(u8, u64, isize)>, event: impl std::fmt::Display) {
         if let Some((mode, revision, hwnd)) = context {
-            remote_client::client_trace(
+            remote::client::client_trace(
                 mode,
                 &format!("trace hwnd={hwnd:x} revision={revision} {event}"),
             );
@@ -1233,6 +1229,3 @@ mod tests {
         assert!(!window.begin_draw());
     }
 }
-
-#[cfg(all(test, feature = "vello-base"))]
-mod remote_surface_test;

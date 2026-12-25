@@ -159,7 +159,7 @@ until the simple paths are measured.
 
 ## Native proof of concept
 
-The opt-in Windows test `graphics::remote_surface_test::dx12_cross_process_surface_actual_pixels_resize_and_restart` in `weasel-platform` runs separate consumer and producer processes. The consumer owns only the test HWND and DirectComposition device/visual (no Direct3D rendering device). It creates the composition surface, duplicates its kernel handle directly into the spawned producer, and attaches the surface to the visual. The child opens that handle via wgpu's public DX12 SurfaceHandle target and uses the existing Vello GPU premultiplication/presentation path. The temporary-directory handshake transfers a handle and test signals, not frame pixels. This test is intentionally not a production IPC design.
+The opt-in Windows test `graphics::remote::tests::dx12_cross_process_surface_actual_pixels_resize_and_restart` in `weasel-platform` runs separate consumer and producer processes. The consumer owns only the test HWND and DirectComposition device/visual (no Direct3D rendering device). It creates the composition surface, duplicates its kernel handle directly into the spawned producer, and attaches the surface to the visual. The child opens that handle via wgpu's public DX12 SurfaceHandle target and uses the existing Vello GPU premultiplication/presentation path. The temporary-directory handshake transfers a handle and test signals, not frame pixels. This test is intentionally not a production IPC design.
 
 The test uses a white reference window and a non-activating transparent host window. Its desktop pixel sampling is for verification only; there is no CPU readback or pixel copy in the presenter or rendering path. It uses per-monitor-v2 physical coordinates, so the test does not confuse DPI virtualization with incorrect presentation.
 
@@ -184,7 +184,7 @@ Run the ignored desktop test separately from the x64 platform test executable:
 
 ```powershell
 $exe = (Get-ChildItem build/.objs/weasel-config-ui/windows/x64/release/config-ui-cargo/x86_64-pc-windows-msvc/release/build/weasel-platform -Filter 'weasel_platform-*.exe' -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
-& $exe --exact graphics::remote_surface_test::dx12_cross_process_surface_actual_pixels_resize_and_restart --ignored --nocapture
+& $exe --exact graphics::remote::tests::dx12_cross_process_surface_actual_pixels_resize_and_restart --ignored --nocapture
 ```
 
 The test briefly creates a non-activating visible test window; run on an unlocked interactive desktop. The proof is restricted to two same-user native x64 processes and DX12. It does not yet establish mixed-bitness or integrity-level behavior, production revision/frame synchronization, candidate layout parity, Vulkan transport, or input-to-display latency. Integration must preserve the existing TSF lifecycle and input path and should use a bounded asynchronous side channel.

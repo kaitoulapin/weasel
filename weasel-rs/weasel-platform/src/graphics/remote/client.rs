@@ -2,11 +2,10 @@
 //! completed read-only BGRA slot into an owned image before returning the lease;
 //! the compositor never sees the shared mapping. No Vello code enters the TIP.
 use super::{
-    WindowResources,
-    bridge::RemoteFrameState,
-    remote_identity,
-    remote_model::{SnapshotInput, encode_snapshot},
+    identity,
+    model::{SnapshotInput, encode_snapshot},
 };
+use crate::graphics::{WindowResources, bridge::RemoteFrameState};
 use std::{
     ffi::c_void,
     io,
@@ -135,7 +134,7 @@ fn authenticate(pipe: &NamedPipeClient, expected: &Path) -> io::Result<()> {
     }
     // SAFETY: successful OpenProcess transfers one owned handle.
     let process = unsafe { OwnedHandle::from_raw_handle(raw) };
-    if remote_identity::user_sid(process.as_raw_handle())? != remote_identity::current_sid()? {
+    if identity::user_sid(process.as_raw_handle())? != identity::current_sid()? {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     let mut units = vec![0u16; 32768];
@@ -322,7 +321,7 @@ unsafe extern "system" fn run_callback(instance: PTP_CALLBACK_INSTANCE, raw: *mu
     }));
 }
 
-pub(super) fn client_trace(mode: u8, error: &str) {
+pub(in crate::graphics) fn client_trace(mode: u8, error: &str) {
     use std::io::Write;
     static WRITER: Mutex<()> = Mutex::new(());
     let Ok(_guard) = WRITER.lock() else {
@@ -396,10 +395,10 @@ async fn run(mut context: Context) -> Result<(), String> {
     let name = context
         .endpoint
         .clone()
-        .map_or_else(remote_identity::endpoint_name, Ok)
+        .map_or_else(identity::endpoint_name, Ok)
         .map_err(|e| e.to_string())?;
     #[cfg(not(test))]
-    let name = remote_identity::endpoint_name().map_err(|e| e.to_string())?;
+    let name = identity::endpoint_name().map_err(|e| e.to_string())?;
     let mut options = ClientOptions::new();
     // Do not allow a spoofed pipe to impersonate an elevated host.
     options.security_qos_flags(0x0001_0000); // SECURITY_IDENTIFICATION
@@ -581,7 +580,7 @@ struct Key {
 }
 
 #[derive(Default)]
-pub(super) struct RemotePresenter {
+pub(in crate::graphics) struct RemotePresenter {
     connection: Option<Connection>,
     retiring: Option<Connection>,
     shown_stream: Option<StreamId>,
@@ -607,12 +606,12 @@ impl RemotePresenter {
             .map(|c| (c.stream, c.byte_capacity))
     }
 
-    pub(super) fn prepare(
+    pub(in crate::graphics) fn prepare(
         &mut self,
         frame: &CandidateFrame,
-        request: super::bridge::RemoteDrawRequest,
+        request: crate::graphics::bridge::RemoteDrawRequest,
     ) -> RemoteFrameState {
-        let super::bridge::RemoteDrawRequest {
+        let crate::graphics::bridge::RemoteDrawRequest {
             hwnd,
             anchor,
             work,
@@ -654,7 +653,7 @@ impl RemotePresenter {
                 (work.right.saturating_sub(work.left)).max(0) as u32,
                 (work.bottom.saturating_sub(work.top)).max(0) as u32,
             );
-            let (width, height) = super::independent_surface_capacity(
+            let (width, height) = crate::graphics::independent_surface_capacity(
                 size.width as u32,
                 size.height as u32,
                 work_size,
@@ -761,7 +760,7 @@ impl RemotePresenter {
                 return RemoteFrameState::Failed;
             };
             snapshot.owner_presentation = true;
-            snapshot.host_layout = Some(super::remote_model::encode_layout(frame.layout()));
+            snapshot.host_layout = Some(super::model::encode_layout(frame.layout()));
             snapshot.bar_scale = bar_scale;
             connection.requests.send_replace(Some(snapshot));
             self.key = Some(key);
@@ -791,8 +790,7 @@ impl RemotePresenter {
                 r.bottom.clamp(0, size.height),
             )
         };
-        let wire =
-            |r: &crate::graphics::remote_client::RectWire| (r.left, r.top, r.right, r.bottom);
+        let wire = |r: &RectWire| (r.left, r.top, r.right, r.bottom);
         if image.ready.width != size.width as u32
             || image.ready.height != size.height as u32
             || image.ready.candidate_hits.len() != presentation.hits.len()
@@ -822,28 +820,28 @@ impl RemotePresenter {
         RemoteFrameState::Ready
     }
 
-    pub(super) fn ready(&self) -> bool {
+    pub(in crate::graphics) fn ready(&self) -> bool {
         self.image.is_some()
     }
-    pub(super) fn shown(&self) -> bool {
+    pub(in crate::graphics) fn shown(&self) -> bool {
         self.shown
     }
-    pub(super) fn needs_blank(&self) -> bool {
+    pub(in crate::graphics) fn needs_blank(&self) -> bool {
         !self.blanked
     }
-    pub(super) fn mark_blank(&mut self) {
+    pub(in crate::graphics) fn mark_blank(&mut self) {
         self.shown = false;
         self.shown_stream = None;
         self.retiring = None;
         self.blanked = true;
     }
-    pub(super) fn mark_local(&mut self) {
+    pub(in crate::graphics) fn mark_local(&mut self) {
         self.shown = false;
         self.shown_stream = None;
         self.retiring = None;
         self.blanked = false;
     }
-    pub(super) fn present(&mut self, window: &mut WindowResources) -> bool {
+    pub(in crate::graphics) fn present(&mut self, window: &mut WindowResources) -> bool {
         let (Some(connection), Some(image)) = (&self.connection, &self.image) else {
             return false;
         };

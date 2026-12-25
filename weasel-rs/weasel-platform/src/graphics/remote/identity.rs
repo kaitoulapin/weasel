@@ -14,14 +14,14 @@ use windows_sys::Win32::{
     },
     System::Threading::{GetCurrentProcess, OpenProcessToken},
 };
-pub(super) struct LocalAlloc(pub(super) *mut c_void);
+pub(in crate::graphics) struct LocalAlloc(pub(in crate::graphics) *mut c_void);
 impl Drop for LocalAlloc {
     fn drop(&mut self) {
         // SAFETY: ownership was transferred by a successful LocalAlloc-backed API.
         unsafe { LocalFree(self.0) };
     }
 }
-pub(super) fn user_sid(process: HANDLE) -> io::Result<String> {
+pub(in crate::graphics) fn user_sid(process: HANDLE) -> io::Result<String> {
     let mut token = null_mut();
     // SAFETY: the process handle is live and the token output is writable.
     if unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) } == 0 {
@@ -60,7 +60,7 @@ pub(super) fn user_sid(process: HANDLE) -> io::Result<String> {
     // SAFETY: the API returns a null-terminated UTF-16 SID for the live allocation.
     unsafe { windows::core::PWSTR(raw).to_string() }.map_err(|_| io::ErrorKind::InvalidData.into())
 }
-pub(super) fn current_sid() -> io::Result<String> {
+pub(in crate::graphics) fn current_sid() -> io::Result<String> {
     // SAFETY: GetCurrentProcess returns the live current-process pseudo-handle.
     user_sid(unsafe { GetCurrentProcess() })
 }

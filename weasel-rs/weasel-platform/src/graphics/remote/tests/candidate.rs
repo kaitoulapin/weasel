@@ -17,7 +17,7 @@ use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
 use windows_sys::Win32::System::Memory::{
     CreateFileMappingW, FILE_MAP_READ, MapViewOfFile, PAGE_READWRITE, UnmapViewOfFile,
 };
-const CHILD: &str = "graphics::remote_surface_test::candidate::candidate_worker_child";
+const CHILD: &str = "graphics::remote::tests::candidate::candidate_worker_child";
 
 fn stream() -> StreamId {
     StreamId {
@@ -145,7 +145,7 @@ fn candidate_worker_child() {
                 writer,
                 offer,
                 handles,
-                super::super::independent::RendererBackend::Vello(backend),
+                crate::graphics::independent::RendererBackend::Vello(backend),
             )
             .await
         }
@@ -734,7 +734,8 @@ fn actual_tip_persistent_surface_fallback() {
 #[cfg(feature = "independent-presenter")]
 fn tip_copy_presenter(resize_slots: bool, strict: bool, persistent: bool, force_fallback: bool) {
     use crate::graphics::{
-        bridge::RemoteDrawRequest, independent::IndependentRenderer, remote_identity::endpoint_name,
+        bridge::RemoteDrawRequest, independent::IndependentRenderer,
+        remote::identity::endpoint_name,
     };
     use weasel_ipc::render::wire::Lease;
     let binary = std::path::PathBuf::from(
@@ -1471,7 +1472,7 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool, persistent: bool, force_
 fn actual_legacy_d2d_baseline() {
     use crate::graphics::{
         bridge::{LayoutSettings, RenderInputs},
-        remote_model::{checked_rect, model},
+        remote::model::{checked_rect, model},
     };
     use weasel_core::candidate::{
         chrome::FontSizes, frame::make_candidate_frame, scene::build_render_scene,

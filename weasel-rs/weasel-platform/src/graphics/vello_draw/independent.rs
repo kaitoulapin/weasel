@@ -33,8 +33,8 @@ mod endpoint;
 mod executor;
 mod flexible_surface;
 mod persistent;
-pub use crate::graphics::remote_model::{SnapshotInput, encode_snapshot};
-use crate::graphics::remote_model::{checked_rect, model};
+pub use crate::graphics::remote::model::{SnapshotInput, encode_snapshot};
+use crate::graphics::remote::model::{checked_rect, model};
 pub use endpoint::{
     endpoint_name, run_endpoint, run_fixture_endpoint, run_managed_endpoint,
     run_warm_fixture_endpoint,
@@ -214,7 +214,7 @@ impl IndependentRenderer {
                 .host_layout
                 .as_ref()
                 .map(|layout| {
-                    crate::graphics::remote_model::decode_layout(layout, content.candidates.len())
+                    crate::graphics::remote::model::decode_layout(layout, content.candidates.len())
                 })
                 .transpose()?
                 .unwrap_or(measured)
