@@ -2,7 +2,9 @@
 //! completed read-only BGRA slot into an owned image before returning the lease;
 //! the compositor never sees the shared mapping. No Vello code enters the TIP.
 use super::{
-    WindowResources, remote_identity,
+    WindowResources,
+    bridge::RemoteFrameState,
+    remote_identity,
     remote_model::{SnapshotInput, encode_snapshot},
 };
 use std::{
@@ -16,7 +18,7 @@ use std::{
     ptr::{null, null_mut},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -38,7 +40,7 @@ use weasel_ipc::render::{
 };
 use windows::Win32::Graphics::{
     Direct2D::{Common::*, *},
-    Dxgi::{Common::*, DXGI_PRESENT},
+    Dxgi::Common::*,
 };
 use windows_sys::Win32::{
     Foundation::{FreeLibrary, HMODULE},
@@ -132,6 +134,7 @@ struct Connection {
     requests: watch::Sender<Option<RenderSnapshot>>,
     presented: watch::Sender<Option<PresentationReport>>,
     result: FrameSlot,
+    failed: Arc<AtomicBool>,
 }
 impl Connection {
     fn start(
@@ -155,6 +158,7 @@ impl Connection {
         let (requests, rx) = watch::channel(None);
         let (presented, presented_rx) = watch::channel(None);
         let result = Arc::new(Mutex::new(None));
+        let failed = Arc::new(AtomicBool::new(false));
         // Hold an actual DLL reference until the Windows threadpool callback
         // has returned. TSF can otherwise unload while a request is in flight.
         let mut module: HMODULE = null_mut();
@@ -178,6 +182,7 @@ impl Connection {
             rx,
             presented: presented_rx,
             result: result.clone(),
+            failed: failed.clone(),
             #[cfg(test)]
             expected,
             #[cfg(test)]
@@ -199,6 +204,7 @@ impl Connection {
             requests,
             presented,
             result,
+            failed,
         })
     }
 }
@@ -227,6 +233,7 @@ struct Context {
     rx: watch::Receiver<Option<RenderSnapshot>>,
     presented: watch::Receiver<Option<PresentationReport>>,
     result: FrameSlot,
+    failed: Arc<AtomicBool>,
     #[cfg(test)]
     expected: Option<std::path::PathBuf>,
     #[cfg(test)]
@@ -239,11 +246,18 @@ unsafe extern "system" fn run_callback(instance: PTP_CALLBACK_INSTANCE, raw: *mu
     unsafe {
         FreeLibraryWhenCallbackReturns(instance, context.module as HMODULE);
     }
+    let hwnd = context.hwnd;
+    let failed = context.failed.clone();
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
         else {
+            failed.store(true, Ordering::Release);
+            // SAFETY: value-only notification to the owning window.
+            unsafe {
+                PostMessageW(hwnd as *mut _, WM_APP + 2, 0, 0);
+            }
             return;
         };
         let mode = context.mode;
@@ -253,6 +267,11 @@ unsafe extern "system" fn run_callback(instance: PTP_CALLBACK_INSTANCE, raw: *mu
             && error != "idle"
             && error != "closed"
         {
+            failed.store(true, Ordering::Release);
+            // SAFETY: notification is value-only; obsolete HWNDs cannot access this connection.
+            unsafe {
+                PostMessageW(hwnd as *mut _, WM_APP + 2, 0, 0);
+            }
             #[cfg(test)]
             if fixture {
                 eprintln!("fixture render client: {error}");
@@ -507,6 +526,8 @@ pub(super) struct RemotePresenter {
     id: u64,
     image: Option<Image>,
     last_connection: Option<Instant>,
+    shown: bool,
+    blanked: bool,
     #[cfg(test)]
     pub(in crate::graphics) expected: Option<std::path::PathBuf>,
     #[cfg(test)]
@@ -520,12 +541,11 @@ impl RemotePresenter {
             .map(|c| (c.stream, c.byte_capacity))
     }
 
-    pub(super) fn draw(
+    pub(super) fn prepare(
         &mut self,
-        window: &mut WindowResources,
         frame: &CandidateFrame,
         request: super::bridge::RemoteDrawRequest,
-    ) -> bool {
+    ) -> RemoteFrameState {
         let super::bridge::RemoteDrawRequest {
             hwnd,
             anchor,
@@ -540,17 +560,22 @@ impl RemotePresenter {
             weasel_core::render_backend::decode_independent_mode(mode).filter(|_| !frame.hidden())
         else {
             *self = Self::default();
-            return false;
+            return RemoteFrameState::Inactive;
         };
         if self.key.is_some_and(|key| key.mode != mode) {
-            *self = Self::default();
+            self.connection = None;
+            self.key = None;
+            self.image = None;
+            self.last_connection = None;
+            self.shown = false;
+            self.blanked = false;
         }
         let size = frame.layout().size;
         let Some(byte_capacity) = slot_capacity(size.width, size.height) else {
             self.connection = None;
             self.key = None;
             self.image = None;
-            return false;
+            return RemoteFrameState::Failed;
         };
         // A larger frame needs a new authenticated stream and mapping pair.
         // Keep the high-water capacity when shrinking to avoid reconnect churn.
@@ -564,21 +589,27 @@ impl RemotePresenter {
             self.image = None;
             self.last_connection = None;
         }
-        if self
-            .connection
-            .as_ref()
-            .is_some_and(|c| c.requests.is_closed())
-        {
-            self.connection = None;
-            self.key = None;
-            self.image = None;
+        if let Some(connection) = self.connection.as_ref() {
+            let failed = connection.failed.load(Ordering::Acquire);
+            if failed || connection.requests.is_closed() {
+                self.connection = None;
+                self.key = None;
+                self.image = None;
+                if failed {
+                    self.last_connection = Some(Instant::now());
+                    return RemoteFrameState::Failed;
+                }
+                // Idle expiration is not a render failure; reconnect while
+                // retaining the visible image.
+                self.last_connection = None;
+            }
         }
         if self.connection.is_none() {
             if self
                 .last_connection
                 .is_some_and(|t| t.elapsed() < Duration::from_millis(250))
             {
-                return false;
+                return RemoteFrameState::Failed;
             }
             self.last_connection = Some(Instant::now());
             self.connection = Connection::start(
@@ -592,7 +623,7 @@ impl RemotePresenter {
             );
         }
         let Some(connection) = &self.connection else {
-            return false;
+            return RemoteFrameState::Failed;
         };
         let key = Key {
             revision: frame.revision(),
@@ -629,7 +660,7 @@ impl RemotePresenter {
                 pointer,
                 reversed,
             }) else {
-                return false;
+                return RemoteFrameState::Failed;
             };
             snapshot.owner_presentation = true;
             snapshot.host_layout = Some(super::remote_model::encode_layout(frame.layout()));
@@ -648,7 +679,7 @@ impl RemotePresenter {
             self.image = Some(image);
         }
         let Some(image) = &self.image else {
-            return false;
+            return RemoteFrameState::Pending;
         };
         let size = frame.layout().size;
         // For this compatibility presenter, native geometry is the fallback
@@ -686,8 +717,33 @@ impl RemotePresenter {
                     connection.presented.send_replace(Some(report));
                 }
             }
-            return false;
+            self.image = None;
+            return RemoteFrameState::Failed;
         }
+        RemoteFrameState::Ready
+    }
+
+    pub(super) fn ready(&self) -> bool {
+        self.image.is_some()
+    }
+    pub(super) fn shown(&self) -> bool {
+        self.shown
+    }
+    pub(super) fn needs_blank(&self) -> bool {
+        !self.blanked
+    }
+    pub(super) fn mark_blank(&mut self) {
+        self.shown = false;
+        self.blanked = true;
+    }
+    pub(super) fn mark_local(&mut self) {
+        self.shown = false;
+        self.blanked = false;
+    }
+    pub(super) fn present(&mut self, window: &mut WindowResources) -> bool {
+        let (Some(connection), Some(image)) = (&self.connection, &self.image) else {
+            return false;
+        };
         // SAFETY: the completed owned BGRA image is independent of remote
         // mappings. The presentation target belongs to this owner UI thread.
         let result = unsafe {
@@ -720,7 +776,7 @@ impl RemotePresenter {
                     None,
                 );
                 target.EndDraw(None, None)?;
-                window.swap_chain.Present(0, DXGI_PRESENT(0)).ok()
+                window.present_composition(0)
             })
         };
         if let Some(id) = image.ready.lease.and_then(|lease| lease.id) {
@@ -735,6 +791,10 @@ impl RemotePresenter {
             if *connection.presented.borrow() != Some(report) {
                 connection.presented.send_replace(Some(report));
             }
+        }
+        if result.is_ok() {
+            self.shown = true;
+            self.blanked = false;
         }
         result.is_ok()
     }

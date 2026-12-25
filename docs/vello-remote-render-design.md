@@ -498,10 +498,12 @@ the active GPU renderer has a small memory footprint.
 
 The optional Rabbit setting `experimental/disable_render_fallback` defaults
 to false and is effective only with independent rendering in a build that
-contains the presenter. If strict mode has no exact returned image
-(for example pending, backend error, or unavailable renderer), the TIP's
-existing surface is cleared and candidate pointer interaction is disabled.
-Keyboard handling is unchanged. The settings preview is unaffected. The
+contains the presenter. Strict mode never substitutes a local renderer.
+While awaiting a replacement image it retains the last successfully
+presented independent frame; the new input has no interactive hit targets
+until its matching frame arrives. On first presentation with no prior
+remote image, policy change, hide or actual failure, the surface is cleared
+as needed. Keyboard handling is unchanged; the Settings preview is unaffected. The
 renderer status distinguishes `d2d-independent` from local Direct2D and
 Vello/DX12/Vulkan. The settings switch can also be changed with
 `weasel-config experimental disable-render-fallback set true`.
@@ -571,3 +573,38 @@ and device when cold. Legacy Present uses sync interval 1; the independent
 copy presenter submits with interval 0. These are presentation-submission
 measurements, not input-to-photon latency, and the single independent
 samples do not establish a speedup over the legacy system.
+
+
+### Eliminate intermediate blank candidate frames
+
+A 60-fps recording of strict independent Direct2D reproduced complete
+candidate-bar disappearance for three captured frames and, on a later
+revision, a clipped old bar followed by five blank frames (approximately
+50–83 ms) while preedit remained visible. The installed settings confirmed
+independent Direct2D and disabled fallback. The cause was the presentation
+policy, not the selected renderer: the strict presenter cleared the
+swap chain on every missing new revision, and Refresh resized/repositioned
+the HWND and visible swap chain before the asynchronous replacement arrived.
+
+The presenter now distinguishes inactive, pending, ready, and failed
+states. While pending, the last independently presented surface remains
+visible and the native window is neither resized nor repositioned to the
+new geometry. Candidate pointer interaction is invalidated until the
+matching revision is presented. On a valid ready frame, a size change
+creates a replacement composition swap chain rather than resizing the
+visible one. Only after the new surface contains submitted pixels does
+DirectComposition attach it; the host applies the matching position without
+an asynchronous delay. Failure still clears in strict mode or invokes the
+local fallback otherwise. A disconnected idle stream may reconnect without
+clearing the previous visible frame. Explicit hide discards the visible
+remote pixels before reuse.
+
+The real-process strict fixture covered Direct2D, Vello/DX12 and Vello/Vulkan,
+including new revision, increase/decrease of candidate extent and mapping
+capacity, actual disconnection, and hide. It deliberately deferred consuming
+new frames by at least four 20-ms intervals and inspected the desktop for
+the previous real glyph/highlight pixels throughout. It verified the
+visible content survived staging a replacement swap chain before its
+presentation. All six connections passed. This validates the real
+presenter and DComp surfaces in isolation; full installed TIP behavior
+should additionally be checked in the original typing workflow.

@@ -13,7 +13,6 @@ use windows::{
         Graphics::{
             Direct2D::{Common::*, *},
             DirectWrite::*,
-            Dxgi::DXGI_PRESENT,
         },
     },
     core::{Error, Interface, Result},
@@ -219,7 +218,19 @@ impl WindowGraphics {
             return E_POINTER.0;
         };
         // SAFETY: the draw has ended; the swap chain is owned on this thread.
-        unsafe { window.swap_chain.Present(1, DXGI_PRESENT(0)).0 }
+        #[cfg(feature = "independent-presenter")]
+        {
+            code(window.present_composition(1))
+        }
+        #[cfg(not(feature = "independent-presenter"))]
+        {
+            unsafe {
+                window
+                    .swap_chain
+                    .Present(1, windows::Win32::Graphics::Dxgi::DXGI_PRESENT(0))
+                    .0
+            }
+        }
     }
     pub fn fill_geometry(
         &self,
@@ -391,6 +402,8 @@ impl WindowGraphics {
             };
         };
         let context = window.context.clone();
+        #[cfg(feature = "independent-presenter")]
+        self.remote.mark_local();
         if !self.begin_draw() {
             return RenderOutcome {
                 hr: E_POINTER.0,

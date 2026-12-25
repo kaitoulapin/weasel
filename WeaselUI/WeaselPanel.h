@@ -77,6 +77,7 @@ class WeaselPanel : public std::enable_shared_from_this<WeaselPanel> {
   bool m_preview_mode = false;
   bool m_preview_positioned = false;
   bool m_preview_detached = false;
+  bool remote_adjust_position_ = false;
   bool painting_ = false;
   bool destroying_ = false;
   bool release_window_pending_ = false;

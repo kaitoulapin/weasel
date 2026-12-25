@@ -2,6 +2,8 @@
 //! the creating UI thread. Native callers must drain these owners outside
 //! the loader lock. CXX exposes temporary borrowed interface addresses for
 //! the remaining C++ draw adapter; it never transfers raw ownership.
+#[cfg(feature = "independent-presenter")]
+use std::cell::Cell;
 use std::{marker::PhantomData, rc::Rc};
 // The native static archive includes the shared rendering/model exports.
 pub use weasel_core as render_core;
@@ -96,6 +98,14 @@ pub mod bridge {
     pub struct RenderOutcome {
         pub hr: i32,
         pub stage: RenderStage,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum RemoteFrameState {
+        Inactive,
+        Pending,
+        Ready,
+        Failed,
     }
 
     pub struct RemoteDrawRequest {
@@ -250,6 +260,11 @@ pub mod bridge {
         ) -> TextMeasure;
         fn line_metrics(font_size: f32, linespacing: i32, baseline: i32) -> LineMetrics;
 
+        fn prepare_remote_frame(
+            self: &mut WindowGraphics,
+            frame: &CandidateFrame,
+            request: RemoteDrawRequest,
+        ) -> RemoteFrameState;
         fn remote_frame(
             self: &mut WindowGraphics,
             frame: &CandidateFrame,
@@ -257,6 +272,8 @@ pub mod bridge {
         ) -> bool;
         fn remote_hide(self: &mut WindowGraphics);
         fn strict_remote_mode(mode: u8) -> bool;
+        fn independent_remote_mode(mode: u8) -> bool;
+        fn remote_clear(self: &mut WindowGraphics);
         type SharedGraphics;
         type WindowGraphics;
         fn new_shared_graphics() -> Box<SharedGraphics>;
@@ -472,6 +489,12 @@ struct D2dDrawing {
 
 struct WindowResources {
     drawing: D2dDrawing,
+    #[cfg(feature = "independent-presenter")]
+    dxgi_factory: IDXGIFactory2,
+    #[cfg(feature = "independent-presenter")]
+    dxgi_device: IDXGIDevice,
+    #[cfg(feature = "independent-presenter")]
+    staged: Cell<bool>,
     swap_chain: IDXGISwapChain1,
     buffer: Option<BackBuffer>,
     composition: IDCompositionDevice,
@@ -491,6 +514,29 @@ impl std::ops::DerefMut for WindowResources {
         &mut self.drawing
     }
 }
+fn create_composition_swap_chain(
+    factory: &IDXGIFactory2,
+    device: &IDXGIDevice,
+    width: u32,
+    height: u32,
+) -> Result<IDXGISwapChain1> {
+    let description = DXGI_SWAP_CHAIN_DESC1 {
+        Width: width,
+        Height: height,
+        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+        BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+        SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+        BufferCount: 2,
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
+        AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
+        ..Default::default()
+    };
+    // SAFETY: factory and device are live on the owning UI thread.
+    unsafe { factory.CreateSwapChainForComposition(device, &description, None::<&IDXGIOutput>) }
+}
 impl WindowResources {
     fn create(
         shared: &SharedResources,
@@ -499,20 +545,6 @@ impl WindowResources {
         height: u32,
         antialias: i32,
     ) -> Result<Self> {
-        let description = DXGI_SWAP_CHAIN_DESC1 {
-            Width: width,
-            Height: height,
-            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-            BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
-            SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
-            BufferCount: 2,
-            SampleDesc: DXGI_SAMPLE_DESC {
-                Count: 1,
-                Quality: 0,
-            },
-            AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
-            ..Default::default()
-        };
         // SAFETY: the HWND was validated on this thread; shared resources
         // are borrowed from the same apartment. SDK operations own their COM output.
         unsafe {
@@ -520,10 +552,11 @@ impl WindowResources {
             let context = base.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
             context.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             context.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE(antialias));
-            let swap_chain = shared.dxgi_factory.CreateSwapChainForComposition(
+            let swap_chain = create_composition_swap_chain(
+                &shared.dxgi_factory,
                 &shared.dxgi_device,
-                &description,
-                None::<&IDXGIOutput>,
+                width,
+                height,
             )?;
             let buffer = BackBuffer::attach(&context, &swap_chain)?;
             let target = shared.composition.CreateTargetForHwnd(hwnd, true)?;
@@ -548,6 +581,12 @@ impl WindowResources {
                     context,
                     brush,
                 },
+                #[cfg(feature = "independent-presenter")]
+                dxgi_factory: shared.dxgi_factory.clone(),
+                #[cfg(feature = "independent-presenter")]
+                dxgi_device: shared.dxgi_device.clone(),
+                #[cfg(feature = "independent-presenter")]
+                staged: Cell::new(false),
                 swap_chain,
                 buffer: Some(buffer),
                 composition: shared.composition.clone(),
@@ -568,6 +607,32 @@ impl WindowResources {
         self.buffer = None;
     }
 
+    #[cfg(feature = "independent-presenter")]
+    fn stage_resize(&mut self, width: u32, height: u32) -> Result<()> {
+        // Do not resize a swap chain which is still visible in DComp. Prepare
+        // a replacement target; the previous visual retains its old content.
+        let chain =
+            create_composition_swap_chain(&self.dxgi_factory, &self.dxgi_device, width, height)?;
+        let buffer = BackBuffer::attach(&self.context, &chain)?;
+        self.swap_chain = chain;
+        self.buffer = Some(buffer);
+        self.staged.set(true);
+        Ok(())
+    }
+    #[cfg(feature = "independent-presenter")]
+    fn present_composition(&self, interval: u32) -> Result<()> {
+        // SAFETY: EndDraw completed; stage the new content only after a
+        // successful submission. Existing visual owns the previous surface.
+        unsafe {
+            self.swap_chain.Present(interval, DXGI_PRESENT(0)).ok()?;
+            if self.staged.get() {
+                self.visual.SetContent(&self.swap_chain)?;
+                self.composition.Commit()?;
+                self.staged.set(false);
+            }
+        }
+        Ok(())
+    }
     fn resize(&mut self, width: u32, height: u32) -> Result<()> {
         self.detach_buffer();
         // SAFETY: C++ has released its bitmap/surface projections before
@@ -582,6 +647,8 @@ impl WindowResources {
             )?;
             self.buffer = Some(BackBuffer::attach(&self.context, &self.swap_chain)?);
             self.visual.SetContent(&self.swap_chain)?;
+            #[cfg(feature = "independent-presenter")]
+            self.staged.set(false);
             #[cfg(feature = "vello-base")]
             if self.vello_root {
                 return Ok(());
@@ -629,12 +696,39 @@ pub fn new_window_graphics() -> Box<WindowGraphics> {
         _thread: PhantomData,
     })
 }
-pub fn strict_remote_mode(mode: u8) -> bool {
+pub fn independent_remote_mode(mode: u8) -> bool {
     cfg!(feature = "independent-presenter")
+        && weasel_core::render_backend::decode_independent_mode(mode).is_some()
+}
+pub fn strict_remote_mode(mode: u8) -> bool {
+    independent_remote_mode(mode)
         && weasel_core::render_backend::decode_independent_mode(mode)
             .is_some_and(|(_, strict)| strict)
 }
 impl WindowGraphics {
+    pub fn prepare_remote_frame(
+        &mut self,
+        frame: &weasel_core::candidate::frame::CandidateFrame,
+        request: bridge::RemoteDrawRequest,
+    ) -> bridge::RemoteFrameState {
+        #[cfg(feature = "independent-presenter")]
+        {
+            let strict = strict_remote_mode(request.mode);
+            let state = self.remote.prepare(frame, request);
+            if strict
+                && (state == bridge::RemoteFrameState::Failed
+                    || (state == bridge::RemoteFrameState::Pending && !self.remote.shown()))
+            {
+                self.remote_clear();
+            }
+            state
+        }
+        #[cfg(not(feature = "independent-presenter"))]
+        {
+            let _ = (frame, request);
+            bridge::RemoteFrameState::Inactive
+        }
+    }
     pub fn remote_frame(
         &mut self,
         frame: &weasel_core::candidate::frame::CandidateFrame,
@@ -642,30 +736,48 @@ impl WindowGraphics {
     ) -> bool {
         #[cfg(feature = "independent-presenter")]
         {
-            if let Some(window) = &mut self.resources {
-                let strict = strict_remote_mode(request.mode);
-                let rendered = self.remote.draw(window, frame, request);
-                if strict && !rendered {
-                    // Clear stale pixels, never draw a local candidate in strict mode.
-                    // SAFETY: owner thread, no active native draw.
-                    unsafe {
-                        window.context.BeginDraw();
-                        window.context.Clear(None);
-                        if window.context.EndDraw(None, None).is_ok() {
-                            let _ = window.swap_chain.Present(0, DXGI_PRESENT(0));
-                        }
-                    }
-                }
-                return rendered;
+            let strict = strict_remote_mode(request.mode);
+            if self.prepare_remote_frame(frame, request) != bridge::RemoteFrameState::Ready {
+                return false;
+            }
+            if let Some(window) = &mut self.resources
+                && self.remote.present(window)
+            {
+                return true;
+            }
+            if strict {
+                self.remote_clear();
             }
         }
         #[cfg(not(feature = "independent-presenter"))]
         let _ = (frame, request);
         false
     }
+    pub fn remote_clear(&mut self) {
+        #[cfg(feature = "independent-presenter")]
+        if self.remote.needs_blank()
+            && let Some(window) = &mut self.resources
+        {
+            // SAFETY: owner thread, no active native draw. Blank only on
+            // first/policy transition, explicit failure or hide, not each
+            // pending candidate revision.
+            unsafe {
+                window.context.BeginDraw();
+                window.context.Clear(None);
+                if window.context.EndDraw(None, None).is_ok()
+                    && window.present_composition(0).is_ok()
+                {
+                    self.remote.mark_blank();
+                }
+            }
+        }
+    }
     pub fn remote_hide(&mut self) {
         #[cfg(feature = "independent-presenter")]
         {
+            if self.remote.shown() {
+                self.remote_clear();
+            }
             self.remote = Default::default();
         }
     }
@@ -697,11 +809,20 @@ impl WindowGraphics {
             self.resources
                 .as_mut()
                 .ok_or_else(|| Error::from_hresult(E_POINTER))
-                .and_then(|resource| resource.resize(width, height)),
+                .and_then(|resource| {
+                    #[cfg(feature = "independent-presenter")]
+                    if self.remote.ready() {
+                        return resource.stage_resize(width, height);
+                    }
+                    resource.resize(width, height)
+                }),
         )
     }
     pub fn clear(&mut self) {
-        self.remote_hide();
+        #[cfg(feature = "independent-presenter")]
+        {
+            self.remote = Default::default();
+        }
         #[cfg(feature = "vello-base")]
         {
             let _ = self.restore_native_presentation();

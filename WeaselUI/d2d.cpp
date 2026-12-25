@@ -260,6 +260,7 @@ bool D2D::OnResize(UINT width, UINT height) {
     return IsReady();
   }
   const auto handles = native_window_->handles();
+  project_interface(swapChain, handles.swap_chain);
   project_interface(surface, handles.surface);
   project_interface(bitmap, handles.bitmap);
   return IsReady();
@@ -468,6 +469,21 @@ HRESULT D2D::CreateRoundedRectanglePath(const RECT& rect,
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
   geometry.Attach(reinterpret_cast<ID2D1PathGeometry*>(result.address));
   return static_cast<HRESULT>(result.hr);
+}
+
+graphics::RemoteFrameState D2D::PrepareRemoteFrame(
+    const layout_data::CandidateFrame& frame,
+    layout_data::Rect anchor,
+    layout_data::Rect work,
+    unsigned char mode,
+    bool reversed,
+    int hover_index,
+    float bar_scale) {
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  return native_window_->prepare_remote_frame(
+      frame, {reinterpret_cast<std::intptr_t>(m_hWnd), anchor, work,
+              static_cast<std::uint32_t>(m_dpiY), mode, reversed, hover_index,
+              bar_scale});
 }
 
 bool D2D::DrawRemoteFrame(const layout_data::CandidateFrame& frame,

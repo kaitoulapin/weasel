@@ -876,6 +876,16 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool) {
             false,
         );
         assert!(!window.remote_frame(&prepared.frame, request()));
+        // Deliberately delay consuming the new frame across several display
+        // refresh intervals. The existing remotely rendered pixels must
+        // remain visible, even in strict mode.
+        for _ in 0..4 {
+            thread::sleep(Duration::from_millis(20));
+            assert!(
+                desktop_contains_green_and_dark(&prepared.metadata),
+                "pending revision erased the last presented image"
+            );
+        }
         until(
             || window.remote_frame(&prepared.frame, request()),
             "second copied revision",
@@ -900,7 +910,36 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool) {
                     false,
                 );
                 let size = frame.layout().size;
+                let before = window.handles().swap_chain;
+                assert_eq!(
+                    window.prepare_remote_frame(&frame, request()),
+                    crate::graphics::bridge::RemoteFrameState::Pending
+                );
+                for _ in 0..4 {
+                    thread::sleep(Duration::from_millis(20));
+                    assert!(
+                        desktop_contains_green_and_dark(&prepared.metadata),
+                        "pending resize erased the last presented image"
+                    );
+                    assert_eq!(window.handles().swap_chain, before);
+                }
+                until(
+                    || {
+                        window.prepare_remote_frame(&frame, request())
+                            == crate::graphics::bridge::RemoteFrameState::Ready
+                    },
+                    "matching resized frame ready",
+                );
+                // Only now allocate the new target; DComp must still show the
+                // old swap chain until the new one has submitted pixels.
                 assert_eq!(window.resize(size.width as u32, size.height as u32), 0);
+                assert_ne!(window.handles().swap_chain, before);
+                assert!(window.resources.as_ref().unwrap().staged.get());
+                thread::sleep(Duration::from_millis(20));
+                assert!(
+                    desktop_contains_green_and_dark(&prepared.metadata),
+                    "staged resize exposed an empty surface"
+                );
                 // SAFETY: the fixture owns this non-activating HWND.
                 unsafe {
                     SetWindowPos(
@@ -913,10 +952,11 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool) {
                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
                     );
                 }
-                assert!(!window.remote_frame(&frame, request()));
+                assert!(window.remote_frame(&frame, request()));
+                assert!(!window.resources.as_ref().unwrap().staged.get());
                 until(
-                    || window.remote_frame(&frame, request()),
-                    "resized copied frame",
+                    || desktop_contains_green_and_dark(&prepared.metadata),
+                    "resized copied pixels",
                 );
                 let (stream, capacity) = window.remote.allocation().unwrap();
                 assert_eq!(capacity, 512 * 1024);
@@ -936,7 +976,7 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool) {
             assert!(!window.remote_frame(&prepared.frame, request()));
             until(
                 || similar(pixel(42, 42), 0xffffff),
-                "strict pending clears old pixels",
+                "strict hide/failure clears old pixels",
             );
             assert!(!window.remote_frame(&prepared.frame, request()));
             assert!(!desktop_contains_green_and_dark(&prepared.metadata));
