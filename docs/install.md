@@ -137,7 +137,8 @@ include the Rabbit frontend configuration and architecture-appropriate TSF
 components. Origin restores the seven pinned original Rime schema packages,
 without Rabbit's smart-quotes Lua script. Both bundles retain the Rabbit default of six candidates.
 Ice bundles SHA-256-verified [Rime Ice 2026.06.30](https://github.com/iDvel/rime-ice/releases/tag/2026.06.30)
-`full.zip`, omits Squirrel configuration, sets `menu/page_size` to 6,
+`full.zip`, omits Squirrel configuration and the mobile-only T9 nine-key
+scheme and its Lua filter, sets `menu/page_size` to 6,
 and adds Rabbit's smart-corner-quotes processor before the punctuator.
 Neither package modifies the user's existing data during packaging. To switch bundles, uninstall the old installer-managed copy first (user data is retained); for portable copies use a clean extraction and retain userdata separately, rather than mixing two bundled schema sets.
 

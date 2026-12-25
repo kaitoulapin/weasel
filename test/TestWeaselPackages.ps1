@@ -71,6 +71,15 @@ try {
     if ($flavor -eq 'ice') {
       Assert-File $quote
       Assert-File $ice
+      foreach ($file in 'data\t9.schema.yaml', 'data\lua\t9_preedit.lua') {
+        if (Test-Path -LiteralPath (Join-Path $root $file)) {
+          throw "Mobile-only T9 resource leaked into Ice: $file"
+        }
+      }
+      $defaultConfig = Join-Path $root 'data\default.yaml'
+      if (Select-String -LiteralPath $defaultConfig -Pattern '^\s*-\s*schema:\s*t9(?:\s|$)' -Quiet) {
+        throw 'Ice default.yaml still references T9'
+      }
       Assert-File (Join-Path $root 'docs\COPYING-rime-ice.txt')
       if (!(Select-String -LiteralPath $ice -SimpleMatch 'lua_processor@*rabbit.smart_corner_quotes' -Quiet)) {
         throw 'Ice scheme missing Rabbit smart quotes'

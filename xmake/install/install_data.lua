@@ -78,20 +78,25 @@ end
 local function stage_ice(cache, dest, sevenzip)
   local data = path.join(dest, "data")
   os.mkdir(data)
-  -- Keep Rime Ice's Weasel settings, all schemas and their resources. Squirrel
-  -- is a different frontend; Rabbit's own frontend overlay is staged separately.
-  os.execv(sevenzip, {"x", "-y", "-o" .. data, fetch(cache), "-x!squirrel.yaml"})
+  -- Keep Weasel settings and desktop schemas. Omit Squirrel's frontend
+  -- configuration and the mobile-only nine-key scheme and its private Lua filter.
+  os.execv(sevenzip, {"x", "-y", "-o" .. data, fetch(cache),
+    "-x!squirrel.yaml", "-x!t9.schema.yaml", "-x!lua/t9_preedit.lua"})
   os.mv(path.join(data, "LICENSE"), path.join(dest, "COPYING-rime-ice.txt"))
   for _, name in ipairs({"weasel.yaml", "rime_ice.schema.yaml", "rime_ice.dict.yaml", "lua/lunar.db"}) do
     assert(os.isfile(path.join(data, name)), "missing Rime Ice resource: " .. name)
   end
-  -- Only the candidate count changes; all other defaults stay upstream.
+  -- Keep upstream defaults except the candidate count and mobile-only T9.
   local config = path.join(data, "default.yaml")
   local yaml = assert(io.readfile(config), "missing Rime Ice default.yaml")
   local patched, count = yaml:gsub("(\nmenu:\r?\n  page_size: )5([ \t]+#[^\r\n]*\r?\n)", function(prefix, suffix)
     return prefix .. "6" .. suffix
   end)
   assert(count == 1, "unexpected Rime Ice default.yaml menu/page_size")
+  patched, count = patched:gsub("(\r?\n)  %- schema: t9[ \t]+#[^\r\n]*\r?\n", "%1")
+  assert(count == 1, "unexpected Rime Ice default.yaml T9 scheme entry")
+  patched, count = patched:gsub("(\r?\n)  #[^\r\n]*t9[^\r\n]*\r?\n", "%1")
+  assert(count == 1, "unexpected Rime Ice default.yaml T9 scheme comment")
   io.writefile(config, patched)
 
   -- The Rabbit quote processor is independent of Wanxiang; only Chinese
@@ -103,7 +108,6 @@ local function stage_ice(cache, dest, sevenzip)
   local schemas = os.files(path.join(data, "double_pinyin*.schema.yaml"))
   assert(#schemas == 7, "unexpected Rime Ice double-pinyin scheme list")
   table.insert(schemas, path.join(data, "rime_ice.schema.yaml"))
-  table.insert(schemas, path.join(data, "t9.schema.yaml"))
   for _, schema in ipairs(schemas) do
     local original = assert(io.readfile(schema), "missing Rime Ice schema: " .. schema)
     local updated, replacements = original:gsub("(\r?\n)(    %- punctuator\r?\n)", function(newline, punctuator)
