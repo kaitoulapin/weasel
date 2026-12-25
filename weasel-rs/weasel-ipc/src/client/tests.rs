@@ -170,3 +170,49 @@ fn sends_nonzero_parameter_and_session_and_decodes_reply() {
     );
     worker.join().unwrap();
 }
+
+#[test]
+fn unresponsive_peer_does_not_keep_client_waiting_or_replay_request() {
+    let name = name();
+    let fixture = server(&name);
+    let worker = thread::spawn(move || {
+        accept(&fixture);
+        let mut frame = [0; 12];
+        read(&fixture, &mut frame).unwrap();
+        assert_eq!(
+            frame,
+            RequestHeader::new(Command::ShutdownServer, 0, 0).encode()
+        );
+        thread::sleep(Duration::from_millis(500));
+    });
+    let mut client = HeaderClient::connect_with_timeout(&name, Duration::from_millis(80)).unwrap();
+    let started = Instant::now();
+    assert_eq!(
+        client
+            .send(RequestHeader::new(Command::ShutdownServer, 0, 0))
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::TimedOut
+    );
+    assert!(started.elapsed() < Duration::from_millis(400));
+    assert!(client.pipe.is_none());
+    worker.join().unwrap();
+}
+
+#[test]
+fn busy_pipe_connect_has_a_deadline() {
+    let name = name();
+    let fixture = server(&name);
+    let first = HeaderClient::connect_with_timeout(&name, Duration::from_millis(80)).unwrap();
+    let started = Instant::now();
+    assert_eq!(
+        HeaderClient::connect_with_timeout(&name, Duration::from_millis(80))
+            .err()
+            .unwrap()
+            .kind(),
+        io::ErrorKind::TimedOut
+    );
+    assert!(started.elapsed() < Duration::from_millis(400));
+    drop(first);
+    drop(fixture);
+}

@@ -4,7 +4,14 @@
 #[forbid(unsafe_code)]
 mod frame;
 
-#[cfg(all(windows, any(feature = "native-server", feature = "ui-activation")))]
+#[cfg(all(
+    windows,
+    any(
+        feature = "native-server",
+        feature = "native-client",
+        feature = "ui-activation"
+    )
+))]
 #[allow(
     unsafe_code,
     reason = "shared Win32 overlapped I/O ownership and cancellation"

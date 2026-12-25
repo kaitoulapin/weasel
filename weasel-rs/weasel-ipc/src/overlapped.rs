@@ -4,17 +4,17 @@ use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows_sys::Win32::Foundation::{
-    ERROR_IO_PENDING, ERROR_OPERATION_ABORTED, ERROR_PIPE_CONNECTED, WAIT_FAILED, WAIT_OBJECT_0,
-    WAIT_TIMEOUT,
+    ERROR_IO_PENDING, ERROR_OPERATION_ABORTED, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Storage::FileSystem::{ReadFile, WriteFile};
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
-use windows_sys::Win32::System::Pipes::ConnectNamedPipe;
 #[cfg(feature = "native-server")]
 use windows_sys::Win32::System::Threading::WaitForSingleObject;
-use windows_sys::Win32::System::Threading::{
-    CreateEventW, INFINITE, ResetEvent, SetEvent, WaitForMultipleObjects,
-};
+use windows_sys::Win32::System::Threading::{CreateEventW, ResetEvent, WaitForMultipleObjects};
+#[cfg(any(test, feature = "native-server", feature = "ui-activation"))]
+use windows_sys::Win32::System::Threading::{INFINITE, SetEvent};
+#[cfg(any(test, feature = "native-server", feature = "ui-activation"))]
+use windows_sys::Win32::{Foundation::ERROR_PIPE_CONNECTED, System::Pipes::ConnectNamedPipe};
 use windows_sys::core::BOOL;
 
 fn event() -> io::Result<OwnedHandle> {
@@ -61,6 +61,7 @@ impl Cancellation {
         }
     }
 
+    #[cfg(any(test, feature = "native-server", feature = "ui-activation"))]
     pub fn signal(&self) {
         self.requested.store(true, Ordering::Release);
         // SAFETY: the event remains live until every worker is joined.
@@ -140,6 +141,7 @@ impl OverlappedIo {
         Ok(Self { event: event()? })
     }
 
+    #[cfg(any(test, feature = "native-server", feature = "ui-activation"))]
     pub(crate) fn connect(
         &mut self,
         pipe: BorrowedHandle<'_>,

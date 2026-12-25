@@ -101,3 +101,18 @@ fn restart_waits_for_mutex_after_the_pipe_disappears() {
     assert!(pipe.next().is_none());
     assert!(mutex.next().is_none());
 }
+
+#[test]
+fn failed_shutdown_connection_does_not_spawn_against_existing_instance() {
+    assert_eq!(
+        coordinate(
+            &[],
+            ENABLE,
+            DISABLE,
+            |_| false,
+            || true,
+            |_| panic!("no retries")
+        ),
+        Next::Exit
+    );
+}

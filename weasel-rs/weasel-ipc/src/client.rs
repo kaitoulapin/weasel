@@ -1,6 +1,10 @@
+use crate::overlapped::{Cancellation, OverlappedIo};
 use std::io;
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+#[cfg(test)]
+use std::os::windows::io::AsRawHandle;
+use std::os::windows::io::{AsHandle, FromRawHandle, OwnedHandle};
 use std::ptr::{null, null_mut};
+use std::time::{Duration, Instant};
 
 use crate::{REPLY_HEADER_BYTES, ReplyHeader, RequestHeader};
 
@@ -8,7 +12,9 @@ use windows_sys::Win32::Foundation::{
     ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_NOT_CONNECTED, ERROR_SEM_TIMEOUT,
     GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE,
 };
-use windows_sys::Win32::Storage::FileSystem::{CreateFileW, OPEN_EXISTING, ReadFile, WriteFile};
+use windows_sys::Win32::Storage::FileSystem::{CreateFileW, FILE_FLAG_OVERLAPPED, OPEN_EXISTING};
+#[cfg(test)]
+use windows_sys::Win32::Storage::FileSystem::{ReadFile, WriteFile};
 use windows_sys::Win32::System::Pipes::{
     PIPE_READMODE_MESSAGE, SetNamedPipeHandleState, WaitNamedPipeW,
 };
@@ -16,28 +22,36 @@ use windows_sys::Win32::System::WindowsProgramming::GetUserNameW;
 
 /// Synchronous message-mode connection for header-only control requests.
 /// A disconnected write can reconnect once; a lost reply is never replayed.
+/// The deadline covers connect/reconnect, write and reply; cancellation drains native I/O.
 pub struct HeaderClient {
     name: Box<[u16]>,
     pipe: Option<OwnedHandle>,
+    timeout: Duration,
 }
 
 impl HeaderClient {
     pub fn connect(name: &[u16]) -> io::Result<Self> {
+        Self::connect_with_timeout(name, Duration::from_secs(30))
+    }
+
+    pub fn connect_with_timeout(name: &[u16], timeout: Duration) -> io::Result<Self> {
         if name.is_empty() || name.contains(&0) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let name = name.iter().copied().chain([0]).collect::<Box<_>>();
-        let pipe = Self::open(&name)?;
+        let pipe = Self::open(&name, deadline(timeout)?)?;
         Ok(Self {
             name,
             pipe: Some(pipe),
+            timeout,
         })
     }
 
-    fn open(name: &[u16]) -> io::Result<OwnedHandle> {
+    fn open(name: &[u16], deadline: Instant) -> io::Result<OwnedHandle> {
         loop {
-            // SAFETY: connect built a NUL-terminated name. A synchronous
-            // client does not need security attributes or a template handle.
+            let wait = remaining(deadline)?.min(500);
+            // SAFETY: connect built a NUL-terminated name. The overlapped
+            // client uses no inheritable security attributes or template.
             let raw = unsafe {
                 CreateFileW(
                     name.as_ptr(),
@@ -45,7 +59,7 @@ impl HeaderClient {
                     0,
                     null(),
                     OPEN_EXISTING,
-                    0,
+                    FILE_FLAG_OVERLAPPED,
                     null_mut(),
                 )
             };
@@ -64,9 +78,9 @@ impl HeaderClient {
             if error.raw_os_error() != Some(ERROR_PIPE_BUSY as i32) {
                 return Err(error);
             }
-            // SAFETY: same NUL-terminated name as CreateFileW. Continue
-            // waiting while all instances are busy, as the C++ client did.
-            if unsafe { WaitNamedPipeW(name.as_ptr(), 500) } == 0 {
+            // SAFETY: same NUL-terminated name as CreateFileW. Bound each wait
+            // by the remaining transaction deadline.
+            if unsafe { WaitNamedPipeW(name.as_ptr(), wait) } == 0 {
                 let error = io::Error::last_os_error();
                 if error.raw_os_error() != Some(ERROR_SEM_TIMEOUT as i32) {
                     return Err(error);
@@ -79,12 +93,20 @@ impl HeaderClient {
     /// Commands that return response bodies require a different client.
     pub fn send(&mut self, request: RequestHeader) -> io::Result<ReplyHeader> {
         let request = request.encode();
-
+        let deadline = deadline(self.timeout)?;
+        let mut io = OverlappedIo::new()?;
+        let stop = Cancellation::new()?;
+        let write = |pipe: &OwnedHandle, io: &mut OverlappedIo| -> io::Result<()> {
+            if io.write(pipe.as_handle(), &stop, &request, remaining(deadline)?)? != request.len() {
+                return Err(io::ErrorKind::WriteZero.into());
+            }
+            Ok(())
+        };
         let mut pipe = match self.pipe.take() {
             Some(pipe) => pipe,
-            None => Self::open(&self.name)?,
+            None => Self::open(&self.name, deadline)?,
         };
-        if let Err(error) = write(&pipe, &request) {
+        if let Err(error) = write(&pipe, &mut io) {
             if !matches!(
                 error.raw_os_error().map(|code| code as u32),
                 Some(ERROR_BROKEN_PIPE | ERROR_NO_DATA | ERROR_PIPE_NOT_CONNECTED)
@@ -96,19 +118,36 @@ impl HeaderClient {
             // reconnect when the write hit a disconnected pipe; never replay
             // after a successful write and a lost acknowledgement.
             drop(pipe);
-            pipe = Self::open(&self.name)?;
-            write(&pipe, &request)?;
+            pipe = Self::open(&self.name, deadline)?;
+            write(&pipe, &mut io)?;
         }
 
         // The server writes one DWORD after handling the message (zero is
         // normal). Reading it is sufficient; a separate flush adds no ordering.
         let mut reply = [0; REPLY_HEADER_BYTES];
-        read(&pipe, &mut reply)?;
+        if io.read(pipe.as_handle(), &stop, &mut reply, remaining(deadline)?)? != reply.len() {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
         self.pipe = Some(pipe);
         Ok(ReplyHeader::decode(reply))
     }
 }
 
+fn deadline(timeout: Duration) -> io::Result<Instant> {
+    Instant::now()
+        .checked_add(timeout)
+        .ok_or_else(|| io::ErrorKind::InvalidInput.into())
+}
+fn remaining(deadline: Instant) -> io::Result<u32> {
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        return Err(io::ErrorKind::TimedOut.into());
+    }
+    Ok(left.as_millis().max(1).min(u128::from(u32::MAX - 1)) as u32)
+}
+
+// Synchronous fixtures only; production uses the shared cancellation-safe adapter.
+#[cfg(test)]
 fn write<const N: usize>(pipe: &OwnedHandle, buffer: &[u8; N]) -> io::Result<()> {
     let mut written = 0;
     let size = u32::try_from(buffer.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
@@ -132,6 +171,7 @@ fn write<const N: usize>(pipe: &OwnedHandle, buffer: &[u8; N]) -> io::Result<()>
     Ok(())
 }
 
+#[cfg(test)]
 fn read<const N: usize>(pipe: &OwnedHandle, buffer: &mut [u8; N]) -> io::Result<()> {
     let mut received = 0;
     let size = u32::try_from(buffer.len()).map_err(|_| io::ErrorKind::InvalidInput)?;

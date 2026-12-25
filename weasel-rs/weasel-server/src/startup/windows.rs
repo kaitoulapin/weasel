@@ -32,7 +32,9 @@ pub(crate) fn run(command_line: &[u16], ascii_enable: u32, ascii_disable: u32) -
 }
 
 fn send_control(name: &[u16], request: RequestHeader) -> bool {
-    let Ok(mut client) = HeaderClient::connect(name) else {
+    let Ok(mut client) =
+        HeaderClient::connect_with_timeout(name, std::time::Duration::from_secs(1))
+    else {
         return false;
     };
     // An existing server may close immediately after processing shutdown.

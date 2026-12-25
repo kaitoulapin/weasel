@@ -94,6 +94,9 @@ pub fn coordinate(
         if !stopped {
             return Next::Exit;
         }
+    } else if instance_present() {
+        // A failed connection is not proof that the existing process exited.
+        return Next::Exit;
     }
 
     match invocation {
