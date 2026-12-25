@@ -176,7 +176,7 @@ impl Catalog {
 
     pub fn native_header(&self) -> String {
         let mut output = String::from(
-            "// Generated from resource/icons.toml. Do not edit.\n#ifndef WEASEL_ICON_IDS_H\n#define WEASEL_ICON_IDS_H\n",
+            "// Generated from resource/icons.toml. Do not edit.\n#ifndef WEASEL_ICON_IDS_H\n#define WEASEL_ICON_IDS_H\n// NOLINTBEGIN(cppcoreguidelines-macro-to-enum,cppcoreguidelines-macro-usage)\n",
         );
         for (name, icon) in &self.manifest.icons {
             writeln!(
@@ -243,7 +243,12 @@ mod tests {
         assert_eq!(ids(Target::Tsf), [100, 101, 102, 103]);
         assert_eq!(ids(Target::ConfigCli), [1]);
         assert_eq!(ids(Target::ConfigUi), [1, 101, 102, 103, 106, 107]);
-        assert!(catalog.native_header().contains("#define IDI_ZH 102"));
+        let header = catalog.native_header();
+        let begin = header.find("// NOLINTBEGIN(").unwrap();
+        let first_id = header.find("#define IDI_").unwrap();
+        let end = header.find("// NOLINTEND(").unwrap();
+        assert!(begin < first_id && first_id < end);
+        assert!(header.contains("#define IDI_ZH 102"));
         assert!(
             catalog
                 .rust_constants()
