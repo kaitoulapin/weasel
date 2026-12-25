@@ -323,6 +323,31 @@ impl FolderLaunch {
     }
 }
 
+/// Each page owns its scroll position. Keep the mapping exhaustive so a new
+/// page cannot compile until it has a scrollbar of its own.
+#[derive(Default)]
+struct PageScrollbars {
+    maintenance: Scrollbar,
+    schemes: Scrollbar,
+    themes: Scrollbar,
+    dictionaries: Scrollbar,
+    behavior: Scrollbar,
+    experimental: Scrollbar,
+}
+
+impl PageScrollbars {
+    fn get(&self, page: Page) -> &Scrollbar {
+        match page {
+            Page::Maintenance => &self.maintenance,
+            Page::Schemes => &self.schemes,
+            Page::Themes => &self.themes,
+            Page::Dictionaries => &self.dictionaries,
+            Page::Behavior => &self.behavior,
+            Page::Experimental => &self.experimental,
+        }
+    }
+}
+
 pub struct Settings {
     mica: bool,
     rendered_language: weasel_config::UiLanguage,
@@ -330,7 +355,7 @@ pub struct Settings {
     _color_updates: Option<Task<()>>,
     page: Page,
     pending_page: Option<Page>,
-    scrollbars: [Scrollbar; 5],
+    scrollbars: PageScrollbars,
     schemes: Option<SwitcherDetails>,
     expanded_scheme: Option<String>,
     draft: Vec<String>,
@@ -1792,9 +1817,13 @@ impl Render for Settings {
             )
             .on_scroll(cx.listener(|state, _, _, cx| state.close_language_popup(cx)))
             .child(nav)
-            .child(frame.child(
-                self.scrollbars[self.page as usize].view(page_name, content, &p, page_inset),
-            ))
+            .child(
+                frame.child(
+                    self.scrollbars
+                        .get(self.page)
+                        .view(page_name, content, &p, page_inset),
+                ),
+            )
             .when_some(self.language_popup(&p, cx), |el, popup| el.child(popup))
     }
 }
@@ -1924,6 +1953,26 @@ mod icon_tests {
                 .filter(|pixel| pixel[3] >= 230 && (pixel[0] != pixel[1] || pixel[1] != pixel[2]))
                 .collect();
             assert!(colors.len() >= 4, "missing SVG colors for {}", page.title());
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn all_settings_pages_have_independent_scrollbars() {
+    let scrollbars = PageScrollbars::default();
+    let pages = [
+        Page::Maintenance,
+        Page::Schemes,
+        Page::Themes,
+        Page::Dictionaries,
+        Page::Behavior,
+        Page::Experimental,
+    ];
+    for (index, page) in pages.iter().enumerate() {
+        let scrollbar = scrollbars.get(*page);
+        for other in &pages[..index] {
+            assert!(!std::ptr::eq(scrollbar, scrollbars.get(*other)));
         }
     }
 }
