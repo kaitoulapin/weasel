@@ -35,7 +35,7 @@ void weasel::VerticalLayout::DoLayout() {
   int comment_shift_width = 0; /* distance to the left of the candidate text */
   int max_candidate_width = 0; /* label + text */
   int max_comment_width = 0;   /* comment, or none */
-  for (auto i = 0; i < candidates_count && i < MAX_CANDIDATES_COUNT; ++i) {
+  for (auto i = 0; i < candidates_count && i < max_candidate_count; ++i) {
     if (i > 0)
       height += _style.candidate_spacing;
 
@@ -47,7 +47,7 @@ void weasel::VerticalLayout::DoLayout() {
               height + labelSize.cy);
     ::OffsetRect(&_candidateLabelRects[i], offsetX, offsetY);
     w += (labelSize.cx + space) * labelFontValid;
-    h = MAX(h, labelSize.cy);
+    h = max_value(h, labelSize.cy);
     candidate_width += (labelSize.cx + space) * labelFontValid;
 
     /* Text */
@@ -56,9 +56,9 @@ void weasel::VerticalLayout::DoLayout() {
               height + textSize.cy);
     ::OffsetRect(&_candidateTextRects[i], offsetX, offsetY);
     w += textSize.cx * textFontValid;
-    h = MAX(h, textSize.cy);
+    h = max_value(h, textSize.cy);
     candidate_width += textSize.cx * textFontValid;
-    max_candidate_width = MAX(max_candidate_width, candidate_width);
+    max_candidate_width = max_value(max_candidate_width, candidate_width);
 
     /* Comment */
     bool cmtFontNotTrans =
@@ -66,16 +66,16 @@ void weasel::VerticalLayout::DoLayout() {
         (i != id && (_style.comment_text_color & 0xff000000));
     if (!comments.at(i).str.empty() && cmtFontValid && cmtFontNotTrans) {
       w += space;
-      comment_shift_width = MAX(comment_shift_width, w);
+      comment_shift_width = max_value(comment_shift_width, w);
 
       const auto& commentSize = _candidateCommentSizes[i];
       ::SetRect(&_candidateCommentRects[i], 0, height, commentSize.cx,
                 height + commentSize.cy);
       ::OffsetRect(&_candidateCommentRects[i], offsetX, offsetY);
       w += commentSize.cx * cmtFontValid;
-      h = MAX(h, commentSize.cy);
+      h = max_value(h, commentSize.cy);
       comment_width += commentSize.cx * cmtFontValid;
-      max_comment_width = MAX(max_comment_width, comment_width);
+      max_comment_width = max_value(max_comment_width, comment_width);
     }
     if (_style.align_type != UIStyle::ALIGN_TOP) {
       int ol = 0, ot = 0, oc = 0;
@@ -96,41 +96,41 @@ void weasel::VerticalLayout::DoLayout() {
     int hlTop = _candidateTextRects[i].top;
     int hlBot = _candidateTextRects[i].bottom;
     if (rect_height(_candidateLabelRects[i]) > 0) {
-      hlTop = MIN(_candidateLabelRects[i].top, hlTop);
-      hlBot =
-          MAX(_candidateLabelRects[i].bottom, _candidateTextRects[i].bottom);
+      hlTop = min_value(_candidateLabelRects[i].top, hlTop);
+      hlBot = max_value(_candidateLabelRects[i].bottom,
+                        _candidateTextRects[i].bottom);
     }
     if (rect_height(_candidateCommentRects[i]) > 0) {
-      hlTop = MIN(hlTop, _candidateCommentRects[i].top);
-      hlBot = MAX(hlBot, _candidateCommentRects[i].bottom);
+      hlTop = min_value(hlTop, _candidateCommentRects[i].top);
+      hlBot = max_value(hlBot, _candidateCommentRects[i].bottom);
     }
     ::SetRect(&_candidateRects[i], real_margin_x + offsetX, hlTop,
               width - real_margin_x + offsetX, hlBot);
 
-    width = MAX(width, w);
+    width = max_value(width, w);
     height += h;
   }
   /* comments are left-aligned to the right of the longest candidate who has a
    * comment */
   int max_content_width =
-      MAX(max_candidate_width, comment_shift_width + max_comment_width);
-  width = MAX(width, max_content_width + 2 * real_margin_x);
+      max_value(max_candidate_width, comment_shift_width + max_comment_width);
+  width = max_value(width, max_content_width + 2 * real_margin_x);
 
   /* Align comments */
-  for (auto i = 0; i < candidates_count && i < MAX_CANDIDATES_COUNT; ++i) {
+  for (auto i = 0; i < candidates_count && i < max_candidate_count; ++i) {
     int hlTop = _candidateTextRects[i].top;
     int hlBot = _candidateTextRects[i].bottom;
 
     ::OffsetRect(&_candidateCommentRects[i],
                  real_margin_x + comment_shift_width, 0);
     if (rect_height(_candidateLabelRects[i]) > 0) {
-      hlTop = MIN(_candidateLabelRects[i].top, hlTop);
-      hlBot =
-          MAX(_candidateLabelRects[i].bottom, _candidateTextRects[i].bottom);
+      hlTop = min_value(_candidateLabelRects[i].top, hlTop);
+      hlBot = max_value(_candidateLabelRects[i].bottom,
+                        _candidateTextRects[i].bottom);
     }
     if (rect_height(_candidateCommentRects[i]) > 0) {
-      hlTop = MIN(hlTop, _candidateCommentRects[i].top);
-      hlBot = MAX(hlBot, _candidateCommentRects[i].bottom);
+      hlTop = min_value(hlTop, _candidateCommentRects[i].top);
+      hlBot = max_value(hlBot, _candidateCommentRects[i].bottom);
     }
 
     ::SetRect(&_candidateRects[i], real_margin_x + offsetX, hlTop,
@@ -146,15 +146,15 @@ void weasel::VerticalLayout::DoLayout() {
   height += real_margin_y;
 
   if (candidates_count) {
-    width = MAX(width, _style.min_width);
-    height = MAX(height, _style.min_height);
+    width = max_value(width, _style.min_width);
+    height = max_value(height, _style.min_height);
   }
   _UpdateStatusIconLayout(&width, &height);
   // candidate rectangle always align to right side, margin_x to the right edge
-  for (auto i = 0; i < candidates_count && i < MAX_CANDIDATES_COUNT; ++i) {
-    int right =
-        MAX(_candidateRects[i].right,
-            _candidateRects[i].left - real_margin_x + width - real_margin_x);
+  for (auto i = 0; i < candidates_count && i < max_candidate_count; ++i) {
+    int right = max_value(
+        _candidateRects[i].right,
+        _candidateRects[i].left - real_margin_x + width - real_margin_x);
     ::OffsetRect(&_candidateCommentRects[i], right - _candidateRects[i].right,
                  0);
     _candidateRects[i].right = right;
@@ -176,8 +176,8 @@ void weasel::VerticalLayout::DoLayout() {
               _prePageRect.right + _style.hilite_spacing + _pageNextSize.cx,
               _prey + _pageNextSize.cy);
     if (ShouldDisplayStatusIcon()) {
-      ::OffsetRect(&_prePageRect, -STATUS_ICON_SIZE, 0);
-      ::OffsetRect(&_nextPageRect, -STATUS_ICON_SIZE, 0);
+      ::OffsetRect(&_prePageRect, -status_icon_size, 0);
+      ::OffsetRect(&_nextPageRect, -status_icon_size, 0);
     }
   }
 
@@ -190,7 +190,7 @@ void weasel::VerticalLayout::DoLayout() {
                           _auxHiliteRect, _auxAfterRect);
 
   if (_style.vertical_right_to_left) {
-    for (auto i = 0; i < candidates_count && i < MAX_CANDIDATES_COUNT; ++i) {
+    for (auto i = 0; i < candidates_count && i < max_candidate_count; ++i) {
       size_t left = _candidateRects[i].left;
       size_t right = _candidateRects[i].right;
       auto& labelRect = _candidateLabelRects[i];
@@ -204,7 +204,7 @@ void weasel::VerticalLayout::DoLayout() {
   }
   // calc roundings start
   ::SetRect(&_contentRect, 0, 0, _contentSize.cx, _contentSize.cy);
-  // background rect prepare for Hemispherical calculation
+  // background rect prepare for hemispherical calculation
   _bgRect = _contentRect;
   deflate_rect(_bgRect, offsetX + 1, offsetY + 1);
 

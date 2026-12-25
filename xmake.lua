@@ -46,7 +46,7 @@ add_links("shell32", "advapi32", "gdi32", "user32", "uuid", "ole32")
 
 includes("weasel-common", "WeaselIPC", "WeaselUI", "WeaselTSF")
 if has_config("tests") then
-  includes("test/test-common", "test/TestTsfLifecycle")
+  includes("test/test-common", "test/TestTsfLifecycle", "test/test-render")
 end
 if is_arch("arm64") then
   includes("xmake/windows/arm64x.lua")

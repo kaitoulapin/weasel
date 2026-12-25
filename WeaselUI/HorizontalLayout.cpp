@@ -14,11 +14,11 @@ void HorizontalLayout::DoLayout() {
 
   // Explicit linespacing/baseline keeps the legacy per-role alignment.
   const bool auto_line_box = !(_style.linespacing && _style.baseline);
-  const int shared_baseline = auto_line_box
-                                  ? MAX(_candidateLabelLineMetrics.baseline,
-                                        _candidateTextLineMetrics.baseline,
-                                        _candidateCommentLineMetrics.baseline)
-                                  : 0;
+  const int shared_baseline =
+      auto_line_box ? max_value(_candidateLabelLineMetrics.baseline,
+                                _candidateTextLineMetrics.baseline,
+                                _candidateCommentLineMetrics.baseline)
+                    : 0;
   const int label_below =
       _candidateLabelLineMetrics.height - _candidateLabelLineMetrics.baseline;
   const int text_below =
@@ -26,7 +26,7 @@ void HorizontalLayout::DoLayout() {
   const int comment_below = _candidateCommentLineMetrics.height -
                             _candidateCommentLineMetrics.baseline;
   const int shared_below =
-      auto_line_box ? MAX(label_below, text_below, comment_below) : 0;
+      auto_line_box ? max_value(label_below, text_below, comment_below) : 0;
   const int stable_row_height = shared_baseline + shared_below;
 
   // calc page indicator
@@ -55,7 +55,7 @@ void HorizontalLayout::DoLayout() {
   // only when there are candidates
   if (candidates_count) {
     w = offsetX + real_margin_x;
-    for (auto i = 0; i < candidates_count && i < MAX_CANDIDATES_COUNT; ++i) {
+    for (auto i = 0; i < candidates_count && i < max_candidate_count; ++i) {
       int current_cand_width = 0;
       if (i > 0)
         w += _style.candidate_spacing;
@@ -120,7 +120,7 @@ void HorizontalLayout::DoLayout() {
            _style.max_width)) {
         // max_width_of_rows current row
         max_width_of_rows =
-            MAX(max_width_of_rows, _candidateCommentRects[i - 1].right);
+            max_value(max_width_of_rows, _candidateCommentRects[i - 1].right);
         w = offsetX + real_margin_x + mark_offset;
         int ofx = w - _candidateLabelRects[i].left;
         int ofy = height_of_rows[row_cnt] + _style.candidate_spacing;
@@ -131,40 +131,40 @@ void HorizontalLayout::DoLayout() {
         // max width of next row, if it's the last candidate, make sure
         // max_width_of_rows calc right
         max_width_of_rows =
-            MAX(max_width_of_rows, _candidateCommentRects[i].right);
+            max_value(max_width_of_rows, _candidateCommentRects[i].right);
         mintop_of_rows[row_cnt] = height;
         height += ofy;
         // re calc rect position, decrease offsetX for origin
         w += current_cand_width;
         row_cnt++;
       } else
-        max_width_of_rows = MAX(max_width_of_rows, w);
+        max_width_of_rows = max_value(max_width_of_rows, w);
       // calculate height of current row is the max of three rects
       mintop_of_rows[row_cnt] = height;
       height_of_rows[row_cnt] =
-          MAX(height_of_rows[row_cnt], stable_row_height,
-              _candidateLabelRects[i].bottom - mintop_of_rows[row_cnt],
-              _candidateTextRects[i].bottom - mintop_of_rows[row_cnt],
-              _candidateCommentRects[i].bottom - mintop_of_rows[row_cnt]);
+          max_value(height_of_rows[row_cnt], stable_row_height,
+                    _candidateLabelRects[i].bottom - mintop_of_rows[row_cnt],
+                    _candidateTextRects[i].bottom - mintop_of_rows[row_cnt],
+                    _candidateCommentRects[i].bottom - mintop_of_rows[row_cnt]);
       // set row info of current candidate
       row_of_candidate[i] = row_cnt;
     }
 
     // Align a whole row once; aligning each candidate by its own height would
     // move shorter, wrapped candidates off the shared baseline.
-    for (auto i = 0; i < candidates_count && i < MAX_CANDIDATES_COUNT; ++i) {
+    for (auto i = 0; i < candidates_count && i < max_candidate_count; ++i) {
       const int row = row_of_candidate[i];
       blocktop_of_rows[row] =
-          MIN(blocktop_of_rows[row], _candidateLabelRects[i].top,
-              _candidateTextRects[i].top, _candidateCommentRects[i].top);
-      blockbottom_of_rows[row] =
-          MAX(blockbottom_of_rows[row], _candidateLabelRects[i].bottom,
-              _candidateTextRects[i].bottom, _candidateCommentRects[i].bottom);
+          min_value(blocktop_of_rows[row], _candidateLabelRects[i].top,
+                    _candidateTextRects[i].top, _candidateCommentRects[i].top);
+      blockbottom_of_rows[row] = max_value(
+          blockbottom_of_rows[row], _candidateLabelRects[i].bottom,
+          _candidateTextRects[i].bottom, _candidateCommentRects[i].bottom);
     }
 
     // reposition for alignment, exp when rect height not equal to
     // height_of_rows
-    for (auto i = 0; i < candidates_count && i < MAX_CANDIDATES_COUNT; ++i) {
+    for (auto i = 0; i < candidates_count && i < max_candidate_count; ++i) {
       const int mark_offset =
           (_style.reserve_mark_space || i == id) ? base_offset : 0;
       int base_left = _candidateLabelRects[i].left - mark_offset;
@@ -211,7 +211,7 @@ void HorizontalLayout::DoLayout() {
       }
     }
     height = mintop_of_rows[row_cnt] + height_of_rows[row_cnt] - offsetY;
-    width = MAX(width, max_width_of_rows);
+    width = max_value(width, max_width_of_rows);
   } else {
     // Only laid-out preedit or auxiliary text contributes trailing spacing.
     if ((!IsInlinePreedit() && !_context.preedit.str.empty()) ||
@@ -225,11 +225,11 @@ void HorizontalLayout::DoLayout() {
   height += real_margin_y;
 
   if (candidates_count) {
-    width = MAX(width, _style.min_width);
-    height = MAX(height, _style.min_height);
+    width = max_value(width, _style.min_width);
+    height = max_value(height, _style.min_height);
   }
   if (candidates_count) {
-    for (auto i = 0; i < candidates_count && i < MAX_CANDIDATES_COUNT; ++i) {
+    for (auto i = 0; i < candidates_count && i < max_candidate_count; ++i) {
       // make rightest candidate's rect right the same for better look
       if ((i < candidates_count - 1 &&
            row_of_candidate[i] < row_of_candidate[i + 1]) ||
@@ -254,8 +254,8 @@ void HorizontalLayout::DoLayout() {
               _prePageRect.right + _style.hilite_spacing + _pageNextSize.cx,
               _prey + _pageNextSize.cy);
     if (ShouldDisplayStatusIcon()) {
-      ::OffsetRect(&_prePageRect, -STATUS_ICON_SIZE, 0);
-      ::OffsetRect(&_nextPageRect, -STATUS_ICON_SIZE, 0);
+      ::OffsetRect(&_prePageRect, -status_icon_size, 0);
+      ::OffsetRect(&_nextPageRect, -status_icon_size, 0);
     }
   }
 
@@ -267,20 +267,19 @@ void HorizontalLayout::DoLayout() {
   // readjust for multi rows
   if (row_cnt)  // row_cnt > 0, at least 2 candidates
   {
-    _roundInfo[0].IsBottomLeftNeedToRound = !_roundInfo[0].Hemispherical;
-    _roundInfo[candidates_count - 1].IsTopRightNeedToRound =
-        !_roundInfo[candidates_count - 1].Hemispherical;
+    _roundInfo[0].bottom_left = !_roundInfo[0].hemispherical;
+    _roundInfo[candidates_count - 1].top_right =
+        !_roundInfo[candidates_count - 1].hemispherical;
     for (auto i = 1; i < candidates_count; i++) {
-      if (_roundInfo[i].Hemispherical) {
+      if (_roundInfo[i].hemispherical) {
         if (row_of_candidate[i - 1] == row_of_candidate[i] - 1) {
           if (row_of_candidate[i] == row_cnt)
-            _roundInfo[i].IsBottomLeftNeedToRound = true;
+            _roundInfo[i].bottom_left = true;
           if (row_of_candidate[i - 1] == 0)
-            _roundInfo[i - 1].IsTopRightNeedToRound =
-                _style.inline_preedit || !_roundInfo[i - 1].Hemispherical;
+            _roundInfo[i - 1].top_right =
+                _style.inline_preedit || !_roundInfo[i - 1].hemispherical;
           else
-            _roundInfo[i - 1].IsTopRightNeedToRound =
-                !_roundInfo[i - 1].Hemispherical;
+            _roundInfo[i - 1].top_right = !_roundInfo[i - 1].hemispherical;
         }
       }
     }

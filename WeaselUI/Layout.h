@@ -1,29 +1,17 @@
 #pragma once
-#include "d2d.h"
+#include "layout_metrics.h"
 #include <WeaselIPCData.h>
-#include <WeaselUI.h>
 #include <vector>
+#include <memory>
 
 namespace weasel {
-
-const int MAX_CANDIDATES_COUNT = 100;
-const int STATUS_ICON_SIZE = GetSystemMetrics(SM_CXICON);
-
-#define IS_FULLSCREENLAYOUT(style)                               \
-  (style.layout_type == UIStyle::LAYOUT_VERTICAL_FULLSCREEN ||   \
-   style.layout_type == UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN || \
-   style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN)
-#define NOT_FULLSCREENLAYOUT(style)                              \
-  (style.layout_type != UIStyle::LAYOUT_VERTICAL_FULLSCREEN &&   \
-   style.layout_type != UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN && \
-   style.layout_type != UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN)
 
 class Layout {
  public:
   Layout(const UIStyle& style,
          const Context& context,
          const Status& status,
-         an<D2D>& pD2D);
+         layout_metrics& metrics);
   virtual ~Layout() = default;
   virtual void DoLayout() = 0;
   virtual SIZE& GetContentSize() = 0;
@@ -41,8 +29,8 @@ class Layout {
   virtual const TextRange& GetPreeditRange() const = 0;
   virtual bool IsInlinePreedit() const = 0;
   virtual bool ShouldDisplayStatusIcon() const = 0;
-  virtual const IsToRoundStruct& GetRoundInfo(int id) = 0;
-  virtual const IsToRoundStruct& GetTextRoundInfo() = 0;
+  virtual const corner_rounding& GetRoundInfo(int id) = 0;
+  virtual const corner_rounding& GetTextRoundInfo() = 0;
   // Precomputed preedit sub-rectangles for optimization
   virtual RECT& GetPreeditBeforeRect() = 0;
   virtual RECT& GetPreeditHiliteRect() = 0;
@@ -59,9 +47,10 @@ class Layout {
   int real_margin_x;
   int real_margin_y;
   UIStyle _style;
-  an<D2D>& _pD2D;
+  layout_metrics& _metrics;
 
  protected:
+  const int status_icon_size;
   const Context& _context;
   const Status& _status;
   const std::vector<Text>& candidates;

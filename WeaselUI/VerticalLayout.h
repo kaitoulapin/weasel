@@ -8,8 +8,8 @@ class VerticalLayout : public StandardLayout {
   VerticalLayout(const UIStyle& style,
                  const Context& context,
                  const Status& status,
-                 an<D2D>& pD2D)
-      : StandardLayout(style, context, status, pD2D) {}
+                 layout_metrics& metrics)
+      : StandardLayout(style, context, status, metrics) {}
   virtual void DoLayout();
 };
 };  // namespace weasel

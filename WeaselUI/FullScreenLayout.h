@@ -8,11 +8,11 @@ class FullScreenLayout : public StandardLayout {
   FullScreenLayout(const UIStyle& style,
                    const Context& context,
                    const Status& status,
-                   const RECT& inputPos,
-                   the<Layout> layout,
-                   an<D2D>& pD2D)
-      : StandardLayout(style, context, status, pD2D),
-        mr_inputPos(inputPos),
+                   RECT work_area,
+                   std::unique_ptr<Layout> layout,
+                   layout_metrics& metrics)
+      : StandardLayout(style, context, status, metrics),
+        work_area_(work_area),
         m_layout(std::move(layout)) {}
 
   virtual void DoLayout();
@@ -20,7 +20,7 @@ class FullScreenLayout : public StandardLayout {
  private:
   bool AdjustFontPoint(const RECT& workArea, int& step);
 
-  const RECT& mr_inputPos;
-  the<Layout> m_layout;
+  const RECT work_area_;
+  std::unique_ptr<Layout> m_layout;
 };
 };  // namespace weasel

@@ -17,15 +17,14 @@ typedef std::function<
     void(size_t* const, size_t* const, bool* const, bool* const)>
     UICallbackFunc;
 
-enum ClientCapabilities {
-  INLINE_PREEDIT_CAPABLE = 1,
-};
-
-class UIImpl;
+class WeaselPanel;
+struct ui_model;
 class UI {
  public:
   UI();
   virtual ~UI();
+  UI(const UI&) = delete;
+  UI& operator=(const UI&) = delete;
   // 创建输入法界面
   bool Create(HWND parent, bool preview_mode = false);
   // 销毁界面
@@ -44,24 +43,18 @@ class UI {
   void UpdateInputPosition(RECT const& rc);
   // 更新界面显示内容
   void Update(Context const& ctx, Status const& status);
-  Context& ctx() { return ctx_; }
-  Status& status() { return status_; }
-  UIStyle& style() { return style_; }
-  UIStyle& ostyle() { return ostyle_; }
+  Context& ctx();
+  Status& status();
+  UIStyle& style();
+  UIStyle& ostyle();
   bool GetIsReposition();
-  UICallbackFunc& uiCallback() { return _uiCallback; }
-  // compatibility shim for existing call sites
-  void SetUICallBack(const UICallbackFunc& func) { _uiCallback = func; }
-  bool& InServer() { return in_server_; }
+  UICallbackFunc& uiCallback();
+  void SetUICallBack(const UICallbackFunc& func);
+  bool& InServer();
   HWND hwnd();
 
  private:
-  the<UIImpl> pimpl_;
-  Context ctx_;
-  Status status_;
-  UIStyle style_;
-  UIStyle ostyle_;
-  bool in_server_;
-  UICallbackFunc _uiCallback;
+  std::shared_ptr<ui_model> model_;
+  std::shared_ptr<WeaselPanel> panel_;
 };
 }  // namespace weasel

@@ -12,15 +12,7 @@ void weasel::FullScreenLayout::DoLayout() {
     return;
   }
 
-  RECT workArea{};
-  HMONITOR hMonitor = MonitorFromRect(&mr_inputPos, MONITOR_DEFAULTTONEAREST);
-  if (hMonitor) {
-    MONITORINFO info;
-    info.cbSize = sizeof(MONITORINFO);
-    if (GetMonitorInfo(hMonitor, &info)) {
-      workArea = info.rcWork;
-    }
-  }
+  const auto& workArea = work_area_;
 
   int step = 32;
   bool adjusted = false;
@@ -68,7 +60,7 @@ void weasel::FullScreenLayout::DoLayout() {
   _range = m_layout->GetPreeditRange();
 
   for (auto i = 0, n = (int)_context.cinfo.candies.size();
-       i < n && i < MAX_CANDIDATES_COUNT; ++i) {
+       i < n && i < max_candidate_count; ++i) {
     _candidateLabelRects[i] = m_layout->GetCandidateLabelRect(i);
     ::OffsetRect(&_candidateLabelRects[i], offsetx, offsety);
     _candidateTextRects[i] = m_layout->GetCandidateTextRect(i);
@@ -109,25 +101,8 @@ bool FullScreenLayout::AdjustFontPoint(const RECT& workArea, int& step) {
   if (_context.empty() || step == 0)
     return false;
   {
-    int fontPointLabel;
-    int fontPoint;
-    int fontPointComment;
-
-    if (_pD2D->pLabelFormat != NULL)
-      fontPointLabel = (int)(_pD2D->pLabelFormat->GetFontSize() /
-                             _pD2D->m_dpiScaleFontPoint);
-    else
-      fontPointLabel = 0;
-    if (_pD2D->pTextFormat != NULL)
-      fontPoint =
-          (int)(_pD2D->pTextFormat->GetFontSize() / _pD2D->m_dpiScaleFontPoint);
-    else
-      fontPoint = 0;
-    if (_pD2D->pCommentFormat != NULL)
-      fontPointComment = (int)(_pD2D->pCommentFormat->GetFontSize() /
-                               _pD2D->m_dpiScaleFontPoint);
-    else
-      fontPointComment = 0;
+    auto points = _metrics.current_font_points();
+    auto& [fontPointLabel, fontPoint, fontPointComment] = points;
     SIZE sz = m_layout->GetContentSize();
     if (sz.cx > rect_width(workArea) - offsetX * 2 ||
         sz.cy > rect_height(workArea) - offsetY * 2) {
@@ -143,9 +118,7 @@ bool FullScreenLayout::AdjustFontPoint(const RECT& workArea, int& step) {
         fontPointLabel = 1;
       if (fontPointComment < 1)
         fontPointComment = 1;
-      _pD2D->InitFontFormats(_style.label_font_face, fontPointLabel,
-                             _style.font_face, fontPoint,
-                             _style.comment_font_face, fontPointComment);
+      _metrics.resize_fonts(_style, points);
       return true;
     } else if (sz.cx <= (rect_width(workArea) - offsetX * 2) * 31 / 32 &&
                sz.cy <= (rect_height(workArea) - offsetY * 2) * 31 / 32) {
@@ -161,9 +134,7 @@ bool FullScreenLayout::AdjustFontPoint(const RECT& workArea, int& step) {
         fontPointLabel = 1;
       if (fontPointComment < 1)
         fontPointComment = 1;
-      _pD2D->InitFontFormats(_style.label_font_face, fontPointLabel,
-                             _style.font_face, fontPoint,
-                             _style.comment_font_face, fontPointComment);
+      _metrics.resize_fonts(_style, points);
       return true;
     }
 

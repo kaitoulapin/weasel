@@ -1,6 +1,5 @@
 #include "StandardLayout.h"
 
-import weasel.log;
 import weasel.geometry;
 
 using namespace weasel;
@@ -17,8 +16,7 @@ std::wstring FormatCandidateLabel(const std::wstring& label,
 }
 }  // namespace
 
-SIZE StandardLayout::_GetPreeditSize(const Text& text,
-                                     ComPtr<IDWriteTextFormat1>& pTextFormat) {
+SIZE StandardLayout::_GetPreeditSize(const Text& text) {
   const std::wstring& preedit = text.str;
   const std::vector<TextAttribute>& attrs = text.attributes;
   SIZE size(0, 0);
@@ -33,20 +31,19 @@ SIZE StandardLayout::_GetPreeditSize(const Text& text,
           preedit.substr(range.start, range.end - range.start);
       std::wstring after_str = preedit.substr(range.end);
       SIZE beforesz{}, hilitedsz{}, aftersz{};
-      _pD2D->GetTextSize(before_str, before_str.length(), pTextFormat,
-                         &beforesz);
-      _pD2D->GetTextSize(hilited_str, hilited_str.length(), pTextFormat,
-                         &hilitedsz);
-      _pD2D->GetTextSize(after_str, after_str.length(), pTextFormat, &aftersz);
+      beforesz = _metrics.measure(before_str, text_role::preedit);
+      hilitedsz = _metrics.measure(hilited_str, text_role::preedit);
+      aftersz = _metrics.measure(after_str, text_role::preedit);
       auto width_max = 0, height_max = 0;
       if (_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
           _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN) {
-        width_max = MAX(width_max, beforesz.cx, hilitedsz.cx, aftersz.cx);
+        width_max = max_value(width_max, beforesz.cx, hilitedsz.cx, aftersz.cx);
         height_max += beforesz.cy + (beforesz.cy > 0) * _style.hilite_spacing;
         height_max += hilitedsz.cy + (hilitedsz.cy > 0) * _style.hilite_spacing;
         height_max += aftersz.cy;
       } else {
-        height_max = MAX(height_max, beforesz.cy, hilitedsz.cy, aftersz.cy);
+        height_max =
+            max_value(height_max, beforesz.cy, hilitedsz.cy, aftersz.cy);
         width_max += beforesz.cx + (beforesz.cx > 0) * _style.hilite_spacing;
         width_max += hilitedsz.cx + (hilitedsz.cx > 0) * _style.hilite_spacing;
         width_max += aftersz.cx;
@@ -54,22 +51,20 @@ SIZE StandardLayout::_GetPreeditSize(const Text& text,
       size.cx = width_max;
       size.cy = height_max;
     } else
-      _pD2D->GetTextSize(preedit, preedit.length(), pTextFormat, &size);
+      size = _metrics.measure(preedit, text_role::preedit);
   }
   return size;
 }
 
 void StandardLayout::RecalculateSizes() {
-  _preeditSize = _GetPreeditSize(_context.preedit, _pD2D->pPreeditFormat);
+  _preeditSize = _GetPreeditSize(_context.preedit);
   _range = TextRange();
   for (size_t j = 0; j < _context.preedit.attributes.size(); ++j)
     if (_context.preedit.attributes[j].type == HIGHLIGHTED)
       _range = _context.preedit.attributes[j].range;
-  _auxSize = _GetPreeditSize(_context.aux, _pD2D->pPreeditFormat);
-  _pD2D->GetTextSize(_pre, _pre.length(), _pD2D->pPreeditFormat,
-                     &_pagePrevSize);
-  _pD2D->GetTextSize(_next, _next.length(), _pD2D->pPreeditFormat,
-                     &_pageNextSize);
+  _auxSize = _GetPreeditSize(_context.aux);
+  _pagePrevSize = _metrics.measure(_pre, text_role::preedit);
+  _pageNextSize = _metrics.measure(_next, text_role::preedit);
 
   // Precompute candidate sizes
   _candidateLabelSizes.clear();
@@ -79,30 +74,26 @@ void StandardLayout::RecalculateSizes() {
       _style.layout_type == UIStyle::LAYOUT_HORIZONTAL ||
       _style.layout_type == UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN;
   _candidateLabelLineMetrics = stable_horizontal && labelFontValid
-                                   ? _pD2D->GetLineMetrics(_pD2D->pLabelFormat)
-                                   : TextLineMetrics{0, 0};
+                                   ? _metrics.line_metrics(text_role::label)
+                                   : text_line_metrics{0, 0};
   _candidateTextLineMetrics = stable_horizontal && textFontValid
-                                  ? _pD2D->GetLineMetrics(_pD2D->pTextFormat)
-                                  : TextLineMetrics{0, 0};
-  _candidateCommentLineMetrics =
-      stable_horizontal && cmtFontValid
-          ? _pD2D->GetLineMetrics(_pD2D->pCommentFormat)
-          : TextLineMetrics{0, 0};
+                                  ? _metrics.line_metrics(text_role::candidate)
+                                  : text_line_metrics{0, 0};
+  _candidateCommentLineMetrics = stable_horizontal && cmtFontValid
+                                     ? _metrics.line_metrics(text_role::comment)
+                                     : text_line_metrics{0, 0};
   for (size_t i = 0; i < candidates.size(); ++i) {
     SIZE labelSize(0, 0), textSize(0, 0), commentSize(0, 0);
     if (labelFontValid) {
       const auto label = FormatCandidateLabel(labels.at(i).str,
                                               _style.label_text_format.c_str());
-      _pD2D->GetTextSize(label, label.length(), _pD2D->pLabelFormat,
-                         &labelSize);
+      labelSize = _metrics.measure(label, text_role::label);
     }
     if (textFontValid) {
-      _pD2D->GetTextSize(candidates.at(i).str, candidates.at(i).str.length(),
-                         _pD2D->pTextFormat, &textSize);
+      textSize = _metrics.measure(candidates.at(i).str, text_role::candidate);
     }
     if (cmtFontValid) {
-      _pD2D->GetTextSize(comments.at(i).str, comments.at(i).str.length(),
-                         _pD2D->pCommentFormat, &commentSize);
+      commentSize = _metrics.measure(comments.at(i).str, text_role::comment);
     }
     _candidateLabelSizes.push_back(labelSize);
     _candidateTextSizes.push_back(textSize);
@@ -111,8 +102,7 @@ void StandardLayout::RecalculateSizes() {
 
   // Recalculate mark size
   if (!_style.mark_text.empty()) {
-    _pD2D->GetTextSize(_style.mark_text, _style.mark_text.length(),
-                       _pD2D->pTextFormat, &_markTextSize);
+    _markTextSize = _metrics.measure(_style.mark_text, text_role::candidate);
   } else {
     _markTextSize = SIZE(0, 0);
   }
@@ -136,21 +126,21 @@ void StandardLayout::_UpdateStatusIconLayout(int* width, int* height) {
         middle = (_auxiliaryRect.left + _auxiliaryRect.right) / 2;
       }
       if (top && middle) {
-        int bottom_alignment = *height - real_margin_y - STATUS_ICON_SIZE;
+        int bottom_alignment = *height - real_margin_y - status_icon_size;
         if (top > bottom_alignment) {
-          *height = top + STATUS_ICON_SIZE + real_margin_y;
+          *height = top + status_icon_size + real_margin_y;
         } else {
           top = bottom_alignment;
         }
-        ::SetRect(&_statusIconRect, middle - STATUS_ICON_SIZE / 2 + 1, top,
-                  middle + STATUS_ICON_SIZE / 2 + 1,
-                  top + STATUS_ICON_SIZE + 1);
+        ::SetRect(&_statusIconRect, middle - status_icon_size / 2 + 1, top,
+                  middle + status_icon_size / 2 + 1,
+                  top + status_icon_size + 1);
       } else {
-        ::SetRect(&_statusIconRect, 0, 0, STATUS_ICON_SIZE, STATUS_ICON_SIZE);
+        ::SetRect(&_statusIconRect, 0, 0, status_icon_size, status_icon_size);
         ::OffsetRect(&_statusIconRect, offsetX, offsetY);
-        *width = STATUS_ICON_SIZE;
+        *width = status_icon_size;
         *height =
-            (_style.vertical_text_with_wrap ? offsetY : 0) + STATUS_ICON_SIZE;
+            (_style.vertical_text_with_wrap ? offsetY : 0) + status_icon_size;
       }
     } else {
       int left = 0, middle = 0;
@@ -162,22 +152,22 @@ void StandardLayout::_UpdateStatusIconLayout(int* width, int* height) {
         middle = (_auxiliaryRect.top + _auxiliaryRect.bottom) / 2;
       }
       if (left && middle) {
-        int right_alignment = *width - real_margin_x - STATUS_ICON_SIZE;
+        int right_alignment = *width - real_margin_x - status_icon_size;
         if (left > right_alignment) {
-          *width = left + STATUS_ICON_SIZE + real_margin_x;
+          *width = left + status_icon_size + real_margin_x;
         } else {
           left = right_alignment;
         }
-        ::SetRect(&_statusIconRect, left, middle - STATUS_ICON_SIZE / 2 + 1,
-                  left + STATUS_ICON_SIZE, middle + STATUS_ICON_SIZE / 2 + 1);
+        ::SetRect(&_statusIconRect, left, middle - status_icon_size / 2 + 1,
+                  left + status_icon_size, middle + status_icon_size / 2 + 1);
       } else {
-        ::SetRect(&_statusIconRect, 0, 0, STATUS_ICON_SIZE, STATUS_ICON_SIZE);
+        ::SetRect(&_statusIconRect, 0, 0, status_icon_size, status_icon_size);
         ::OffsetRect(&_statusIconRect, offsetX, offsetY);
-        *width = *height = STATUS_ICON_SIZE;
+        *width = *height = status_icon_size;
       }
     }
   }
-  if (IS_FULLSCREENLAYOUT(_style))
+  if (is_fullscreen_layout(_style.layout_type))
     ::OffsetRect(&_statusIconRect, -_style.border, -_style.border);
 }
 
@@ -186,8 +176,8 @@ void StandardLayout::_CalcPageIndicator(bool vertical_text_layout,
                                         int& pgh) {
   SIZE pgszl{}, pgszr{};
   if (!IsInlinePreedit()) {
-    _pD2D->GetTextSize(_pre, _pre.length(), _pD2D->pPreeditFormat, &pgszl);
-    _pD2D->GetTextSize(_next, _next.length(), _pD2D->pPreeditFormat, &pgszr);
+    pgszl = _metrics.measure(_pre, text_role::preedit);
+    pgszr = _metrics.measure(_next, text_role::preedit);
   }
   if (!_pageEnabled) {
     pgw = 0;
@@ -197,11 +187,11 @@ void StandardLayout::_CalcPageIndicator(bool vertical_text_layout,
   if (vertical_text_layout) {
     pgh = pgszl.cy + pgszr.cy + _style.hilite_spacing +
           _style.hilite_padding_y * 2;
-    pgw = MAX(pgszl.cx, pgszr.cx);
+    pgw = max_value(pgszl.cx, pgszr.cx);
   } else {
     pgw = pgszl.cx + pgszr.cx + _style.hilite_spacing +
           _style.hilite_padding_x * 2;
-    pgh = MAX(pgszl.cy, pgszr.cy);
+    pgh = max_value(pgszl.cy, pgszr.cy);
   }
 }
 
@@ -226,35 +216,8 @@ bool StandardLayout::ShouldDisplayStatusIcon() const {
 }
 
 bool StandardLayout::_IsHighlightOverCandidateWindow(const RECT& rc) {
-  if (!_pD2D || !_pD2D->d2Factory)
-    return false;
-  ComPtr<ID2D1PathGeometry> bgPathGeometry;
-  weasel::check_hresult(_pD2D->CreateRoundedRectanglePath(
-      _bgRect, _style.round_corner_ex, IsToRoundStruct(), bgPathGeometry));
-  // check if the center of arcs is out of _bgRect
-  auto offset = _style.round_corner * 0.414213562f;
-  D2D1_POINT_2F lt = D2D1::Point2F(rc.left + offset, rc.top + offset);
-  D2D1_POINT_2F lb = D2D1::Point2F(rc.left + offset, rc.bottom - offset);
-  D2D1_POINT_2F rb = D2D1::Point2F(rc.right - offset, rc.bottom - offset);
-  D2D1_POINT_2F rt = D2D1::Point2F(rc.right - offset, rc.top + offset);
-  static const D2D1_MATRIX_3X2_F wtf = D2D1::Matrix3x2F::Identity();
-  static const float flatteningTolerance = 1.0f;
-  BOOL inside = FALSE;
-  bgPathGeometry->FillContainsPoint(lt, &wtf, flatteningTolerance, &inside);
-  if (!inside)
-    return true;
-  bgPathGeometry->FillContainsPoint(lb, &wtf, flatteningTolerance, &inside);
-  if (!inside)
-    return true;
-  bgPathGeometry->FillContainsPoint(rb, &wtf, flatteningTolerance, &inside);
-  if (!inside)
-    return true;
-  bgPathGeometry->FillContainsPoint(rt, &wtf, flatteningTolerance, &inside);
-  if (!inside)
-    return true;
-  // check if the rc out of _bgRect
-  return (rc.left <= _bgRect.left || rc.right >= _bgRect.right ||
-          rc.top <= _bgRect.top || rc.bottom >= _bgRect.bottom);
+  return _metrics.highlight_overflow(_bgRect, rc, _style.round_corner_ex,
+                                     _style.round_corner);
 }
 
 void StandardLayout::_PrepareRoundInfo() {
@@ -287,19 +250,18 @@ void StandardLayout::_PrepareRoundInfo() {
           false},
          {true, true, true, true}}};
 
-    _textRoundInfo.IsTopLeftNeedToRound =
+    _textRoundInfo.top_left =
         hilite_rd_info[layout_type][!textHemispherical][0];
-    _textRoundInfo.IsBottomLeftNeedToRound =
+    _textRoundInfo.bottom_left =
         hilite_rd_info[layout_type][!textHemispherical][1];
-    _textRoundInfo.IsTopRightNeedToRound =
+    _textRoundInfo.top_right =
         hilite_rd_info[layout_type][!textHemispherical][2];
-    _textRoundInfo.IsBottomRightNeedToRound =
+    _textRoundInfo.bottom_right =
         hilite_rd_info[layout_type][!textHemispherical][3];
-    _textRoundInfo.Hemispherical = textHemispherical;
+    _textRoundInfo.hemispherical = textHemispherical;
     if (_style.vertical_text_left_to_right &&
         _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT) {
-      std::swap(_textRoundInfo.IsTopLeftNeedToRound,
-                _textRoundInfo.IsTopRightNeedToRound);
+      std::swap(_textRoundInfo.top_left, _textRoundInfo.top_right);
     }
   }
 
@@ -308,13 +270,13 @@ void StandardLayout::_PrepareRoundInfo() {
     ::InflateRect(&cand0Rect, _style.hilite_padding_x, _style.hilite_padding_y);
     cand0Hemispherical = _IsHighlightOverCandidateWindow(cand0Rect);
     if (textHemispherical || cand0Hemispherical) {
-      // if (current_hemispherical_dome_status) _textRoundInfo.Hemispherical =
+      // if (current_hemispherical_dome_status) _textRoundInfo.hemispherical =
       // true;
       //  level 0: m_style.layout_type == UIStyle::LAYOUT_HORIZONTAL
       //  level 1: m_style.inline_preedit
       //  level 2: BackType
-      //  level 3: IsTopLeftNeedToRound, IsBottomLeftNeedToRound,
-      //  IsTopRightNeedToRound, IsBottomRightNeedToRound
+      //  level 3: top_left, bottom_left,
+      //  top_right, bottom_right
       const static bool is_to_round_corner[3][2][5][4] = {
           // LAYOUT_VERTICAL
           {// not inline_preedit
@@ -375,15 +337,15 @@ void StandardLayout::_PrepareRoundInfo() {
           type = 1;
         else if (i == candidates_count - 1)  // LAST_CAND
           type = 2;
-        _roundInfo[i].IsTopLeftNeedToRound =
+        _roundInfo[i].top_left =
             is_to_round_corner[layout_type][_style.inline_preedit][type][0];
-        _roundInfo[i].IsBottomLeftNeedToRound =
+        _roundInfo[i].bottom_left =
             is_to_round_corner[layout_type][_style.inline_preedit][type][1];
-        _roundInfo[i].IsTopRightNeedToRound =
+        _roundInfo[i].top_right =
             is_to_round_corner[layout_type][_style.inline_preedit][type][2];
-        _roundInfo[i].IsBottomRightNeedToRound =
+        _roundInfo[i].bottom_right =
             is_to_round_corner[layout_type][_style.inline_preedit][type][3];
-        _roundInfo[i].Hemispherical = current_hemispherical_dome_status;
+        _roundInfo[i].hemispherical = current_hemispherical_dome_status;
       }
       // fix round info for vetical text layout when vertical_text_left_to_right
       // is set
@@ -391,33 +353,29 @@ void StandardLayout::_PrepareRoundInfo() {
           _style.vertical_text_left_to_right) {
         if (_style.inline_preedit) {
           if (candidates_count > 1) {
-            _roundInfo[candidates_count - 1].IsTopLeftNeedToRound =
-                !_roundInfo[candidates_count - 1].IsTopLeftNeedToRound;
-            _roundInfo[candidates_count - 1].IsTopRightNeedToRound =
-                !_roundInfo[candidates_count - 1].IsTopRightNeedToRound;
-            _roundInfo[candidates_count - 1].IsBottomLeftNeedToRound =
-                !_roundInfo[candidates_count - 1].IsBottomLeftNeedToRound;
-            _roundInfo[candidates_count - 1].IsBottomRightNeedToRound =
-                !_roundInfo[candidates_count - 1].IsBottomRightNeedToRound;
-            _roundInfo[0].IsTopLeftNeedToRound =
-                !_roundInfo[0].IsTopLeftNeedToRound;
-            _roundInfo[0].IsTopRightNeedToRound =
-                !_roundInfo[0].IsTopRightNeedToRound;
-            _roundInfo[0].IsBottomLeftNeedToRound =
-                !_roundInfo[0].IsBottomLeftNeedToRound;
-            _roundInfo[0].IsBottomRightNeedToRound =
-                !_roundInfo[0].IsBottomRightNeedToRound;
+            _roundInfo[candidates_count - 1].top_left =
+                !_roundInfo[candidates_count - 1].top_left;
+            _roundInfo[candidates_count - 1].top_right =
+                !_roundInfo[candidates_count - 1].top_right;
+            _roundInfo[candidates_count - 1].bottom_left =
+                !_roundInfo[candidates_count - 1].bottom_left;
+            _roundInfo[candidates_count - 1].bottom_right =
+                !_roundInfo[candidates_count - 1].bottom_right;
+            _roundInfo[0].top_left = !_roundInfo[0].top_left;
+            _roundInfo[0].top_right = !_roundInfo[0].top_right;
+            _roundInfo[0].bottom_left = !_roundInfo[0].bottom_left;
+            _roundInfo[0].bottom_right = !_roundInfo[0].bottom_right;
           }
         } else {
           if (candidates_count > 1) {
-            _roundInfo[candidates_count - 1].IsTopLeftNeedToRound =
-                !_roundInfo[candidates_count - 1].IsTopLeftNeedToRound;
-            _roundInfo[candidates_count - 1].IsTopRightNeedToRound =
-                !_roundInfo[candidates_count - 1].IsTopRightNeedToRound;
-            _roundInfo[candidates_count - 1].IsBottomLeftNeedToRound =
-                !_roundInfo[candidates_count - 1].IsBottomLeftNeedToRound;
-            _roundInfo[candidates_count - 1].IsBottomRightNeedToRound =
-                !_roundInfo[candidates_count - 1].IsBottomRightNeedToRound;
+            _roundInfo[candidates_count - 1].top_left =
+                !_roundInfo[candidates_count - 1].top_left;
+            _roundInfo[candidates_count - 1].top_right =
+                !_roundInfo[candidates_count - 1].top_right;
+            _roundInfo[candidates_count - 1].bottom_left =
+                !_roundInfo[candidates_count - 1].bottom_left;
+            _roundInfo[candidates_count - 1].bottom_right =
+                !_roundInfo[candidates_count - 1].bottom_right;
           }
         }
       }
@@ -444,14 +402,13 @@ void StandardLayout::_PrecomputePreeditRects(const RECT& baseRect,
     return;
 
   SIZE beforesz{}, hilitedsz{}, aftersz{};
-  auto& fmt = _pD2D->pPreeditFormat;
 
   int x = baseRect.left, y = baseRect.top;
 
   // Before part
   if (range.start > 0) {
-    _pD2D->GetTextSize(text.str.substr(0, range.start), range.start, fmt,
-                       &beforesz);
+    beforesz =
+        _metrics.measure(text.str.substr(0, range.start), text_role::preedit);
     if (beforesz.cx > 0 && beforesz.cy > 0) {
       if (_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
           _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN)
@@ -469,8 +426,9 @@ void StandardLayout::_PrecomputePreeditRects(const RECT& baseRect,
 
   // Highlighted part
   {
-    _pD2D->GetTextSize(text.str.substr(range.start, range.end - range.start),
-                       range.end - range.start, fmt, &hilitedsz);
+    hilitedsz =
+        _metrics.measure(text.str.substr(range.start, range.end - range.start),
+                         text_role::preedit);
     if (hilitedsz.cx > 0 && hilitedsz.cy > 0) {
       if (_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
           _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN)
@@ -488,8 +446,7 @@ void StandardLayout::_PrecomputePreeditRects(const RECT& baseRect,
 
   // After part
   if (range.end < static_cast<int>(text.str.length())) {
-    _pD2D->GetTextSize(text.str.substr(range.end),
-                       text.str.length() - range.end, fmt, &aftersz);
+    aftersz = _metrics.measure(text.str.substr(range.end), text_role::preedit);
     if (aftersz.cx > 0 && aftersz.cy > 0) {
       if (_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
           _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN)
@@ -509,7 +466,7 @@ int StandardLayout::_CalcMarkMetrics(bool vertical_text_layout) {
   }
   SIZE sg{};
   if (_style.mark_text.empty())
-    _pD2D->GetTextSize(L"|", 1, _pD2D->pTextFormat, &sg);
+    sg = _metrics.measure(L"|", text_role::candidate);
   else
     sg = _markTextSize;
   mark_width = sg.cx;
@@ -520,13 +477,13 @@ int StandardLayout::_CalcMarkMetrics(bool vertical_text_layout) {
       if (_style.linespacing && _style.baseline)
         mark_height =
             (int)((float)mark_height / ((float)_style.linespacing / 100.0f));
-      mark_height = MAX(mark_height, 6);
+      mark_height = max_value(mark_height, 6);
     } else {
       mark_width = mark_height / 7;
       if (_style.linespacing && _style.baseline)
         mark_width =
             (int)((float)mark_width / ((float)_style.linespacing / 100.0f));
-      mark_width = MAX(mark_width, 6);
+      mark_width = max_value(mark_width, 6);
     }
   }
   mark_gap = (_style.mark_text.empty())
@@ -541,7 +498,7 @@ int StandardLayout::_CalcMarkMetrics(bool vertical_text_layout) {
 int StandardLayout::_CalcStatusIconOffset(int extent) const {
   if (!ShouldDisplayStatusIcon())
     return 0;
-  return (STATUS_ICON_SIZE >= extent) ? (STATUS_ICON_SIZE - extent) / 2 : 0;
+  return (status_icon_size >= extent) ? (status_icon_size - extent) / 2 : 0;
 }
 
 void StandardLayout::_LayoutInlineRect(const SIZE& size,
@@ -554,24 +511,25 @@ void StandardLayout::_LayoutInlineRect(const SIZE& size,
                                        int& height,
                                        RECT& rect) {
   if (vertical_text_layout) {
-    int szx = is_preedit ? MAX(size.cx, pgw) : size.cx;
+    int szx = is_preedit ? max_value(size.cx, pgw) : size.cx;
     int szy = is_preedit ? pgh : size.cy;
     int xoffset = _CalcStatusIconOffset(szx);
     ::SetRect(&rect, width + xoffset, base_coord, width + xoffset + size.cx,
               base_coord + size.cy);
     width += size.cx + xoffset * 2 + _style.spacing;
-    height = MAX(height, offsetY + real_margin_y + size.cy + szy);
+    height = max_value(height, offsetY + real_margin_y + size.cy + szy);
     if (ShouldDisplayStatusIcon() && is_preedit)
-      height += STATUS_ICON_SIZE;
+      height += status_icon_size;
   } else {
     int szx = is_preedit ? pgw : size.cx;
-    int szy = is_preedit ? MAX(size.cy, pgh) : size.cy;
+    int szy = is_preedit ? max_value(size.cy, pgh) : size.cy;
     int yoffset = _CalcStatusIconOffset(szy);
     ::SetRect(&rect, base_coord, height + yoffset, base_coord + size.cx,
               height + yoffset + size.cy);
     height += size.cy + 2 * yoffset + _style.spacing;
-    width = MAX(width, real_margin_x * 2 + size.cx + (is_preedit ? szx : 0));
+    width =
+        max_value(width, real_margin_x * 2 + size.cx + (is_preedit ? szx : 0));
     if (ShouldDisplayStatusIcon() && is_preedit)
-      width += STATUS_ICON_SIZE;
+      width += status_icon_size;
   }
 }

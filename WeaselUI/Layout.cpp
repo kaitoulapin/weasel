@@ -4,25 +4,27 @@ using namespace weasel;
 Layout::Layout(const UIStyle& style,
                const Context& context,
                const Status& status,
-               an<D2D>& pD2D)
+               layout_metrics& metrics)
     : _style(style),
+      _metrics(metrics),
+      status_icon_size(metrics.status_icon_size()),
       _context(context),
       _status(status),
       candidates(_context.cinfo.candies),
-      comments(_context.cinfo.comments),
       labels(_context.cinfo.labels),
+      comments(_context.cinfo.comments),
       id((_context.cinfo.highlighted >= 0 &&
           _context.cinfo.highlighted <
-              MIN((int)_context.cinfo.candies.size(), MAX_CANDIDATES_COUNT))
+              min_value((int)_context.cinfo.candies.size(),
+                        max_candidate_count))
              ? _context.cinfo.highlighted
              : 0),
-      candidates_count(MIN((int)candidates.size(), MAX_CANDIDATES_COUNT)),
+      candidates_count(min_value((int)candidates.size(), max_candidate_count)),
       labelFontValid(!!(_style.label_font_point > 0)),
       textFontValid(!!(_style.font_point > 0)),
-      _pD2D(pD2D),
       cmtFontValid(!!(_style.comment_font_point > 0)) {
-  if (pD2D) {
-    float scale = pD2D->m_dpiScaleLayout;
+  {
+    const float scale = metrics.dpi_scale();
     _style.min_width = (int)(_style.min_width * scale);
     _style.min_height = (int)(_style.min_height * scale);
     _style.max_width = (int)(_style.max_width * scale);

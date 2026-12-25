@@ -20,7 +20,7 @@ thread_local D2D* deferredD2D = nullptr;
 // first installed font, the candidate's glyphs, or DirectWrite's fallback.
 // 1.2 is the default leading. 0.8 is the baseline ratio suggested by the
 // SetLineSpacing documentation. Both scale from the configured font size.
-TextLineMetrics GetAutomaticLineMetrics(float fontSize) {
+text_line_metrics GetAutomaticLineMetrics(float fontSize) {
   const int height = static_cast<int>(std::ceil(fontSize * 1.2f));
   const int baseline = static_cast<int>(std::floor(height * 0.8f + 0.5f));
   return {height, baseline};
@@ -158,7 +158,7 @@ void D2D::ReleaseWindowResources() {
   m_hWnd = nullptr;
 }
 
-D2D::D2D(UIStyle& style)
+D2D::D2D(const UIStyle& style)
     : m_style(style), m_hWnd(nullptr), m_dpiX(96.0f), m_dpiY(96.0f) {
   ReleaseDeferred();
   // Prepare shared device resources early so formats can be built before window
@@ -437,7 +437,7 @@ static std::wstring MatchWordsOutLowerCaseTrim1st(
   return res;
 }
 
-TextLineMetrics D2D::GetLineMetrics(const PtTextFormat& pTextFormat) const {
+text_line_metrics D2D::GetLineMetrics(const PtTextFormat& pTextFormat) const {
   if (!pTextFormat)
     return {0, 0};
 
@@ -988,7 +988,7 @@ HRESULT D2D::GetCachedBmpFromIcon(HICON hIcon, ComPtr<ID2D1Bitmap1>& pBitmap) {
 HRESULT
 D2D::CreateRoundedRectanglePath(const RECT& rc,
                                 float radius,
-                                const IsToRoundStruct& roundInfo,
+                                const corner_rounding& roundInfo,
                                 ComPtr<ID2D1PathGeometry>& pPathGeometry) {
 #define PT2F(x, y) D2D1::Point2F((float)x, (float)y)
   if (!d2Factory)
@@ -1014,11 +1014,11 @@ D2D::CreateRoundedRectanglePath(const RECT& rc,
   } else {
     D2D1_RECT_F rectf{(float)rc.left, (float)rc.top, (float)rc.right,
                       (float)rc.bottom};
-    radius = MIN(radius, (rc.right - rc.left) / 2.0f);
-    radius = MIN(radius, (rc.bottom - rc.top) / 2.0f);
+    radius = min_value(radius, (rc.right - rc.left) / 2.0f);
+    radius = min_value(radius, (rc.bottom - rc.top) / 2.0f);
     const float good_radius = 0.382f * radius;
     // 从左上角开始
-    if (roundInfo.IsTopLeftNeedToRound) {
+    if (roundInfo.top_left) {
       pSink->BeginFigure(PT2F(rectf.left + radius, rectf.top),
                          D2D1_FIGURE_BEGIN_FILLED);
     } else
@@ -1026,7 +1026,7 @@ D2D::CreateRoundedRectanglePath(const RECT& rc,
     // 顶边
     pSink->AddLine(PT2F(rectf.right - radius, rectf.top));
     // 右上角圆角
-    if (roundInfo.IsTopRightNeedToRound) {
+    if (roundInfo.top_right) {
       D2D1_BEZIER_SEGMENT seg{PT2F(rectf.right - good_radius, rectf.top),
                               PT2F(rectf.right, rectf.top + good_radius),
                               PT2F(rectf.right, rectf.top + radius)};
@@ -1036,7 +1036,7 @@ D2D::CreateRoundedRectanglePath(const RECT& rc,
     // 右边
     pSink->AddLine(PT2F(rectf.right, rectf.bottom - radius));
     // 右下角圆角
-    if (roundInfo.IsBottomRightNeedToRound) {
+    if (roundInfo.bottom_right) {
       D2D1_BEZIER_SEGMENT seg{PT2F(rectf.right, rectf.bottom - good_radius),
                               PT2F(rectf.right - good_radius, rectf.bottom),
                               PT2F(rectf.right - radius, rectf.bottom)};
@@ -1046,7 +1046,7 @@ D2D::CreateRoundedRectanglePath(const RECT& rc,
     // 底边
     pSink->AddLine(PT2F(rectf.left + radius, rectf.bottom));
     // 左下角圆角
-    if (roundInfo.IsBottomLeftNeedToRound) {
+    if (roundInfo.bottom_left) {
       D2D1_BEZIER_SEGMENT seg{PT2F(rectf.left + good_radius, rectf.bottom),
                               PT2F(rectf.left, rectf.bottom - good_radius),
                               PT2F(rectf.left, rectf.bottom - radius)};
@@ -1056,7 +1056,7 @@ D2D::CreateRoundedRectanglePath(const RECT& rc,
     // 左边
     pSink->AddLine(PT2F(rectf.left, rectf.top + radius));
     // 左上角圆角
-    if (roundInfo.IsTopLeftNeedToRound) {
+    if (roundInfo.top_left) {
       D2D1_BEZIER_SEGMENT seg{PT2F(rectf.left, rectf.top + good_radius),
                               PT2F(rectf.left + good_radius, rectf.top),
                               PT2F(rectf.left + radius, rectf.top)};
@@ -1075,7 +1075,7 @@ D2D::CreateRoundedRectanglePath(const RECT& rc,
 HRESULT D2D::FillGeometry(const RECT& rect,
                           uint32_t color,
                           uint32_t radius,
-                          IsToRoundStruct roundInfo,
+                          corner_rounding roundInfo,
                           bool to_blur) {
   if (!dc || !d2Factory)
     return E_POINTER;

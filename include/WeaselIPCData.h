@@ -192,6 +192,10 @@ struct Config {
   bool inline_preedit;
 };
 
+enum ClientCapabilities {
+  INLINE_PREEDIT_CAPABLE = 1,
+};
+
 struct UIStyle {
   enum AntiAliasMode {
     DEFAULT = 0,
@@ -369,7 +373,7 @@ struct UIStyle {
         linespacing(0),
         client_caps(0),
         reserve_mark_space(false) {}
-  bool operator!=(const UIStyle& st) {
+  bool operator!=(const UIStyle& st) const {
     return (
         reserve_mark_space != st.reserve_mark_space ||
         align_type != st.align_type || antialias_mode != st.antialias_mode ||

@@ -1,6 +1,8 @@
 #include <windows.h>
 #include <wil/resource.h>
 #include "../../WeaselUI/FullScreenLayout.h"
+#include "../../WeaselUI/candidate_frame.h"
+#include "../../WeaselUI/d2d_layout_metrics.h"
 #include "../../WeaselUI/HorizontalLayout.h"
 #include "../../WeaselUI/VerticalLayout.h"
 #include "../../WeaselUI/VHorizontalLayout.h"
@@ -24,12 +26,12 @@ std::uint64_t Fingerprint(Layout& layout, int count) {
     add(r.right);
     add(r.bottom);
   };
-  auto rounding = [&](const IsToRoundStruct& r) {
-    add(r.IsTopLeftNeedToRound);
-    add(r.IsTopRightNeedToRound);
-    add(r.IsBottomLeftNeedToRound);
-    add(r.IsBottomRightNeedToRound);
-    add(r.Hemispherical);
+  auto rounding = [&](const corner_rounding& r) {
+    add(r.top_left);
+    add(r.top_right);
+    add(r.bottom_left);
+    add(r.bottom_right);
+    add(r.hemispherical);
   };
   add(layout.GetContentSize().cx);
   add(layout.GetContentSize().cy);
@@ -59,6 +61,54 @@ std::uint64_t Fingerprint(Layout& layout, int count) {
   add(layout.mark_gap);
   return hash;
 }
+void ExpectSnapshotMatches(Layout& solver,
+                           const layout_result& result,
+                           int count) {
+  const auto equals = [](const RECT& a, const RECT& b) {
+    EXPECT_TRUE(EqualRect(&a, &b));
+  };
+  const auto rounding = [](const corner_rounding& a, const corner_rounding& b) {
+    EXPECT_EQ(a.top_left, b.top_left);
+    EXPECT_EQ(a.top_right, b.top_right);
+    EXPECT_EQ(a.bottom_left, b.bottom_left);
+    EXPECT_EQ(a.bottom_right, b.bottom_right);
+    EXPECT_EQ(a.hemispherical, b.hemispherical);
+  };
+  EXPECT_EQ(result.size.cx, solver.GetContentSize().cx);
+  EXPECT_EQ(result.size.cy, solver.GetContentSize().cy);
+  equals(result.content, solver.GetContentRect());
+  equals(result.highlight, solver.GetHighlightRect());
+  equals(result.status_icon, solver.GetStatusIconRect());
+  equals(result.previous_page, solver.GetPrepageRect());
+  equals(result.next_page, solver.GetNextpageRect());
+  equals(result.preedit.bounds, solver.GetPreeditRect());
+  equals(result.preedit.before, solver.GetPreeditBeforeRect());
+  equals(result.preedit.highlighted, solver.GetPreeditHiliteRect());
+  equals(result.preedit.after, solver.GetPreeditAfterRect());
+  equals(result.auxiliary.bounds, solver.GetAuxiliaryRect());
+  equals(result.auxiliary.before, solver.GetAuxBeforeRect());
+  equals(result.auxiliary.highlighted, solver.GetAuxHiliteRect());
+  equals(result.auxiliary.after, solver.GetAuxAfterRect());
+  EXPECT_TRUE(result.preedit_range == solver.GetPreeditRange());
+  rounding(result.text_rounding, solver.GetTextRoundInfo());
+  EXPECT_EQ(result.offset_x, solver.offsetX);
+  EXPECT_EQ(result.offset_y, solver.offsetY);
+  EXPECT_EQ(result.mark_width, solver.mark_width);
+  EXPECT_EQ(result.mark_height, solver.mark_height);
+  EXPECT_EQ(result.mark_gap, solver.mark_gap);
+  EXPECT_EQ(result.inline_preedit, solver.IsInlinePreedit());
+  EXPECT_EQ(result.show_status_icon, solver.ShouldDisplayStatusIcon());
+  ASSERT_EQ(result.candidates.size(), static_cast<std::size_t>(count));
+  for (int i = 0; i < count; ++i) {
+    const auto& candidate = result.candidates.at(static_cast<std::size_t>(i));
+    equals(candidate.bounds, solver.GetCandidateRect(i));
+    equals(candidate.label, solver.GetCandidateLabelRect(i));
+    equals(candidate.text, solver.GetCandidateTextRect(i));
+    equals(candidate.comment, solver.GetCandidateCommentRect(i));
+    rounding(candidate.rounding, solver.GetRoundInfo(i));
+  }
+}
+
 void RunGeometryFixture(int variant) {
   Context context;
   context.preedit.str = L"ni hao";
@@ -106,29 +156,33 @@ void RunGeometryFixture(int variant) {
   auto device = std::make_shared<D2D>(style);
   device->InitDirectWriteResources();
   ASSERT_TRUE(device->pTextFormat);
+  d2d_layout_metrics metrics(*device);
   const auto make_layout = [&]() -> std::unique_ptr<Layout> {
     switch (style.layout_type) {
       case UIStyle::LAYOUT_VERTICAL:
       case UIStyle::LAYOUT_VERTICAL_FULLSCREEN:
-        return std::make_unique<VerticalLayout>(style, context, status, device);
+        return std::make_unique<VerticalLayout>(style, context, status,
+                                                metrics);
       case UIStyle::LAYOUT_HORIZONTAL:
       case UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN:
         return std::make_unique<HorizontalLayout>(style, context, status,
-                                                  device);
+                                                  metrics);
       default:
         return std::make_unique<VHorizontalLayout>(style, context, status,
-                                                   device);
+                                                   metrics);
     }
   };
   const RECT position{100, 100, 120, 120};
   auto layout = make_layout();
   if (variant >= 3 && variant <= 5)
-    layout = std::make_unique<FullScreenLayout>(
-        style, context, status, position, std::move(layout), device);
+    layout = std::make_unique<FullScreenLayout>(style, context, status,
+                                                monitor_work_area(position),
+                                                std::move(layout), metrics);
   layout->DoLayout();
   ASSERT_GT(layout->GetContentSize().cx, 0);
   ASSERT_GT(layout->GetContentSize().cy, 0);
   const auto fingerprint = Fingerprint(*layout, 5);
+  ExpectSnapshotMatches(*layout, capture_layout(*layout, 5), 5);
   std::cout << "geometry " << variant << " " << fingerprint << '\n';
   if (variant < 3 || variant == 6) {
     constexpr int repeats = 100;
@@ -137,6 +191,9 @@ void RunGeometryFixture(int variant) {
       auto fresh = make_layout();
       fresh->DoLayout();
       ASSERT_EQ(Fingerprint(*fresh, 5), fingerprint);
+      const auto geometry = capture_layout(*fresh, 5);
+      EXPECT_EQ(geometry.size.cx, fresh->GetContentSize().cx);
+      EXPECT_EQ(geometry.size.cy, fresh->GetContentSize().cy);
     }
     const auto elapsed = std::chrono::duration<double, std::micro>(
         std::chrono::steady_clock::now() - start);

@@ -1,17 +1,22 @@
-#include <WeaselUI.h>
+#pragma once
+#include "ui_model.h"
 
-#include "Layout.h"
+#include "candidate_renderer.h"
 #include "d2d.h"
 #include <string>
 
 namespace weasel {
 
-class WeaselPanel {
+class WeaselPanel : public std::enable_shared_from_this<WeaselPanel> {
  public:
-  WeaselPanel(UI& ui);
+  explicit WeaselPanel(std::shared_ptr<ui_model> model);
   ~WeaselPanel();
   void MoveTo(RECT rc);
   void Refresh();
+  [[nodiscard]] bool NeedsRefresh() const;
+  [[nodiscard]] std::shared_ptr<const candidate_frame> current_frame() const {
+    return m_frame;
+  }
   void RepositionPreview();
 
   BOOL IsWindow() const;
@@ -29,29 +34,16 @@ class WeaselPanel {
   HWND hwnd() const;
 
  private:
-  void RedrawWindow() { InvalidateRect(m_hWnd, nullptr, true); }
-  void _CreateLayout();
-  bool _DrawPreedit(const Text& text, bool isPreedit);
-  bool _DrawCandidates();
+  void RedrawWindow() {
+    if (m_hWnd)
+      InvalidateRect(m_hWnd, nullptr, true);
+  }
   bool _ResizeWindow();
   void _Reposition(bool adj = false);
-  void _TextOut(RECT& rc,
-                const std::wstring& text,
-                size_t cch,
-                uint32_t color,
-                ComPtr<IDWriteTextFormat1>& pTextFormat);
-  void _HighlightRect(const RECT& rect,
-                      float radius,
-                      uint32_t border,
-                      uint32_t back_color,
-                      uint32_t shadow_color,
-                      uint32_t border_color,
-                      const IsToRoundStruct& roundInfo);
-  RECT _GetInflatedCandRect(int i);
+  [[nodiscard]] std::shared_ptr<const candidate_frame> interactive_frame()
+      const;
+  bool dispatch_event(candidate_event event);
   void _CaptureRect(RECT& rect);
-  void _UpdateHideCandidates();
-
-  void _UpdateOffsetY(RECT& arc, RECT& prc);
 
   void DoPaint();
   void OnDestroy();
@@ -73,21 +65,14 @@ class WeaselPanel {
   RECT m_inputPos{0, 0, 0, 0};
   POINT m_lastCursorPos = {-1, -1};
 
-  Context& m_ctx;
-  Status& m_status;
+  const std::shared_ptr<ui_model> model_;
+  const Context& m_ctx;
+  const Status& m_status;
   const bool& m_in_server;
-  UIStyle& m_style;
+  const UIStyle& m_style;
   UIStyle& m_ostyle;
 
-  int m_candidateCount;
-  int m_lastCandidateCount = 0;
   int m_hoverIndex = -1;
-  bool hide_candidates;
-
-  int m_offsetys[MAX_CANDIDATES_COUNT];  // offset y for candidates when
-                                         // vertical layout over bottom
-  int m_offsety_preedit = 0;
-  int m_offsety_aux = 0;
   bool m_istorepos = false;
   bool m_sticky = false;
   float m_bar_scale = 1.0f;
@@ -95,17 +80,13 @@ class WeaselPanel {
   bool m_redraw_by_monitor_change = false;
   // ------------------------------------------------------------
   an<D2D> m_pD2D;
-  the<Layout> m_layout;
-  HICON m_iconAlpha;
-  HICON m_iconEnabled;
-  HICON m_iconFull;
-  HICON m_iconHalf;
-  HICON m_iconDisabled;
-  std::wstring m_current_zhung_icon;
-  std::wstring m_current_ascii_icon;
-  std::wstring m_current_half_icon;
-  std::wstring m_current_full_icon;
-  UICallbackFunc& m_uiCallback;
+  std::shared_ptr<const candidate_frame> m_frame;
+  std::shared_ptr<const candidate_frame> presented_frame_;
+  bool presented_reversed_{};
+  candidate_renderer m_renderer;
+  std::shared_ptr<const candidate_frame> pressed_frame_;
+  int pressed_index_ = -1;
+  const UICallbackFunc& m_uiCallback;
   // window handle and per-instance click timer
   HWND m_hWnd;
   HINSTANCE m_windowClassInstance = nullptr;
@@ -120,8 +101,12 @@ class WeaselPanel {
   UINT_PTR m_autoHideTimer = 0;
   int m_lastWindowWidth = -1;
   int m_lastWindowHeight = -1;
-  unsigned m_layoutGeneration = 0;
+  std::uint64_t m_layoutGeneration = 0;
   bool m_refreshPending = false;
+  bool painting_ = false;
+  bool destroying_ = false;
+  bool release_window_pending_ = false;
+  bool release_all_pending_ = false;
 
  public:
   void ShowWithTimeout(size_t millisec);

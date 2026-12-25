@@ -8,8 +8,8 @@ class StandardLayout : public Layout {
   StandardLayout(const UIStyle& style,
                  const Context& context,
                  const Status& status,
-                 an<D2D>& pD2D)
-      : Layout(style, context, status, pD2D) {
+                 layout_metrics& metrics)
+      : Layout(style, context, status, metrics) {
     _pageEnabled = (_style.prevpage_color & 0xff000000) &&
                    (_style.nextpage_color & 0xff000000);
     RecalculateSizes();
@@ -38,10 +38,10 @@ class StandardLayout : public Layout {
   virtual bool IsInlinePreedit() const;
   virtual bool ShouldDisplayStatusIcon() const;
 
-  virtual const IsToRoundStruct& GetRoundInfo(int id) {
+  virtual const corner_rounding& GetRoundInfo(int id) {
     return _roundInfo[id];
   };
-  virtual const IsToRoundStruct& GetTextRoundInfo() { return _textRoundInfo; };
+  virtual const corner_rounding& GetTextRoundInfo() { return _textRoundInfo; };
   // Precomputed preedit sub-rectangles for optimization
   virtual RECT& GetPreeditBeforeRect() { return _preeditBeforeRect; };
   virtual RECT& GetPreeditHiliteRect() { return _preeditHiliteRect; };
@@ -53,8 +53,7 @@ class StandardLayout : public Layout {
  protected:
   bool _IsHighlightOverCandidateWindow(const RECT& rc);
   void _PrepareRoundInfo();
-  SIZE _GetPreeditSize(const Text& text,
-                       ComPtr<IDWriteTextFormat1>& pTextFormat);
+  SIZE _GetPreeditSize(const Text& text);
   void _UpdateStatusIconLayout(int* width, int* height);
   void _CalcPageIndicator(bool vertical_text_layout, int& pgw, int& pgh);
   void _PrecomputePreeditRects(const RECT& baseRect,
@@ -78,16 +77,16 @@ class StandardLayout : public Layout {
   TextRange _range;
   SIZE _contentSize{};
   RECT _preeditRect{}, _auxiliaryRect{}, _highlightRect{};
-  RECT _candidateRects[MAX_CANDIDATES_COUNT]{};
-  RECT _candidateLabelRects[MAX_CANDIDATES_COUNT]{};
-  RECT _candidateTextRects[MAX_CANDIDATES_COUNT]{};
-  RECT _candidateCommentRects[MAX_CANDIDATES_COUNT]{};
+  RECT _candidateRects[max_candidate_count]{};
+  RECT _candidateLabelRects[max_candidate_count]{};
+  RECT _candidateTextRects[max_candidate_count]{};
+  RECT _candidateCommentRects[max_candidate_count]{};
   RECT _statusIconRect{};
   RECT _bgRect{};
   RECT _contentRect{};
 
-  IsToRoundStruct _roundInfo[MAX_CANDIDATES_COUNT];
-  IsToRoundStruct _textRoundInfo;
+  corner_rounding _roundInfo[max_candidate_count];
+  corner_rounding _textRoundInfo;
 
   RECT _prePageRect{};
   RECT _nextPageRect{};
@@ -107,9 +106,9 @@ class StandardLayout : public Layout {
   std::vector<SIZE> _candidateCommentSizes;
 
   // Style-owned line boxes for horizontal candidates, shared by every row.
-  TextLineMetrics _candidateLabelLineMetrics{0, 0};
-  TextLineMetrics _candidateTextLineMetrics{0, 0};
-  TextLineMetrics _candidateCommentLineMetrics{0, 0};
+  text_line_metrics _candidateLabelLineMetrics{0, 0};
+  text_line_metrics _candidateTextLineMetrics{0, 0};
+  text_line_metrics _candidateCommentLineMetrics{0, 0};
 
   SIZE _markTextSize{};
 

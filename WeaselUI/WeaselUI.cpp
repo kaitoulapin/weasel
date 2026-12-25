@@ -1,126 +1,124 @@
 #include "WeaselPanel.h"
-#include <WeaselUI.h>
+#include "ui_model.h"
+
+#include <utility>
 
 namespace weasel {
-// ----------------------------------------------------------------------------
-class UIImpl {
- public:
-  WeaselPanel panel;
-  UIImpl(UI& ui) : panel(ui) {}
-  ~UIImpl() {}
-  bool IsShown() const {
-    return panel.IsWindow() && ::IsWindowVisible(panel.hwnd());
-  }
-  void Refresh() {
-    if (!panel.IsWindow())
-      return;
-    panel.Refresh();
-  }
-  void RepositionPreview() {
-    if (panel.IsWindow())
-      panel.RepositionPreview();
-  }
-  void Show() {
-    if (!panel.IsWindow())
-      return;
-    panel.ShowWindow(SW_SHOWNA);
-  }
-  void Hide() {
-    if (!panel.IsWindow())
-      return;
-    panel.ShowWindow(SW_HIDE);
-  }
-  void ShowWithTimeout(size_t millisec) { panel.ShowWithTimeout(millisec); }
-  bool IsCountingDown() const { return panel.IsCountingDown(); }
-};
-// ----------------------------------------------------------------------------
-BOOL UI::IsCountingDown() const {
-  return pimpl_ && pimpl_->panel.IsCountingDown();
-};
-
-UI::UI() : pimpl_(nullptr), in_server_(false) {}
-
+UI::UI() : model_(std::make_shared<ui_model>()) {}
 UI::~UI() {
-  if (pimpl_)
-    Destroy(true);
+  model_->callback = {};
+  Destroy(true);
 }
+
+Context& UI::ctx() {
+  return model_->context;
+}
+Status& UI::status() {
+  return model_->status;
+}
+UIStyle& UI::style() {
+  return model_->style;
+}
+UIStyle& UI::ostyle() {
+  return model_->previous_style;
+}
+UICallbackFunc& UI::uiCallback() {
+  return model_->callback;
+}
+void UI::SetUICallBack(const UICallbackFunc& func) {
+  model_->callback = func;
+}
+bool& UI::InServer() {
+  return model_->in_server;
+}
+
+BOOL UI::IsCountingDown() const {
+  return panel_ && panel_->IsCountingDown();
+}
+
 BOOL UI::IsShown() const {
-  return pimpl_ && pimpl_->IsShown();
+  const auto panel = panel_;
+  return panel && panel->IsWindow() && ::IsWindowVisible(panel->hwnd());
 }
-void UI::UpdateInputPosition(RECT const& rc) {
-  if (pimpl_ && pimpl_->panel.IsWindow()) {
-    pimpl_->panel.MoveTo(rc);
-  }
+
+void UI::UpdateInputPosition(const RECT& rc) {
+  if (const auto panel = panel_; panel && panel->IsWindow())
+    panel->MoveTo(rc);
 }
+
 void UI::Update(const Context& ctx, const Status& status) {
-  if (ctx_ == ctx && status_ == status)
+  const auto panel = panel_;
+  auto& model = *model_;
+  if (model.context == ctx && model.status == status) {
+    if (panel && panel->NeedsRefresh() && panel->IsWindow())
+      panel->Refresh();
     return;
-  ctx_ = ctx;
-  status_ = status;
-  if (style_.candidate_abbreviate_length > 0) {
-    for (auto& c : ctx_.cinfo.candies) {
-      if (c.str.length() > (size_t)style_.candidate_abbreviate_length) {
-        c.str =
-            c.str.substr(0, (size_t)style_.candidate_abbreviate_length - 1) +
-            L"..." + c.str.substr(c.str.length() - 1);
-      }
+  }
+  model.context = ctx;
+  model.status = status;
+  if (model.style.candidate_abbreviate_length > 0) {
+    const auto length =
+        static_cast<std::size_t>(model.style.candidate_abbreviate_length);
+    for (auto& candidate : model.context.cinfo.candies) {
+      if (candidate.str.length() > length)
+        candidate.str = candidate.str.substr(0, length - 1) + L"..." +
+                        candidate.str.substr(candidate.str.length() - 1);
     }
   }
-  Refresh();
+  if (panel && panel->IsWindow())
+    panel->Refresh();
 }
+
 void UI::Refresh() {
-  if (pimpl_) {
-    pimpl_->Refresh();
-  }
+  if (const auto panel = panel_; panel && panel->IsWindow())
+    panel->Refresh();
 }
+
 void UI::RepositionPreview() {
-  if (pimpl_)
-    pimpl_->RepositionPreview();
+  if (const auto panel = panel_; panel && panel->IsWindow())
+    panel->RepositionPreview();
 }
+
 void UI::ShowWithTimeout(size_t millisec) {
-  if (pimpl_) {
-    pimpl_->ShowWithTimeout(millisec);
-  }
+  if (const auto panel = panel_)
+    panel->ShowWithTimeout(millisec);
 }
+
 void UI::Show() {
-  if (pimpl_) {
-    pimpl_->Show();
-  }
+  if (const auto panel = panel_; panel && panel->IsWindow())
+    panel->ShowWindow(SW_SHOWNA);
 }
+
 void UI::Hide() {
-  if (pimpl_) {
-    pimpl_->Hide();
-  }
+  if (const auto panel = panel_; panel && panel->IsWindow())
+    panel->ShowWindow(SW_HIDE);
 }
+
 void UI::Destroy(bool full) {
-  if (pimpl_) {
-    if (pimpl_->panel.IsWindow())
-      pimpl_->panel.DestroyWindow();
-    if (full) {
-      // ensure window resources and shared devices are released
-      pimpl_->panel.ReleaseAllResources();
-      pimpl_.reset();
-    }
-  }
+  // Detach the old panel before any call that may dispatch Windows messages.
+  // A reentrant Create() must not accidentally be reset by this operation.
+  const auto panel = full ? std::exchange(panel_, {}) : panel_;
+  if (!panel)
+    return;
+  if (panel->IsWindow())
+    panel->DestroyWindow();
+  if (full)
+    panel->ReleaseAllResources();
 }
+
 bool UI::Create(HWND parent, bool preview_mode) {
-  if (pimpl_) {
-    pimpl_->panel.SetPreviewMode(preview_mode);
-    pimpl_->panel.Create(parent, preview_mode);
-    return true;
-  }
-  pimpl_ = std::make_unique<UIImpl>(*this);
-  if (!pimpl_)
-    return false;
-  return pimpl_->panel.Create(parent, preview_mode);
+  if (!panel_)
+    panel_ = std::make_shared<WeaselPanel>(model_);
+  const auto panel = panel_;
+  panel->SetPreviewMode(preview_mode);
+  return panel->Create(parent, preview_mode);
 }
+
 bool UI::GetIsReposition() {
-  return pimpl_ && pimpl_->panel.GetIsReposition();
+  return panel_ && panel_->GetIsReposition();
 }
 
 HWND UI::hwnd() {
-  if (pimpl_ && pimpl_->panel.IsWindow())
-    return pimpl_->panel.hwnd();
-  return nullptr;
+  return panel_ && panel_->IsWindow() ? panel_->hwnd() : nullptr;
 }
 }  // namespace weasel

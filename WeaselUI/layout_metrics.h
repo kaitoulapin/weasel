@@ -1,0 +1,46 @@
+#pragma once
+
+#include "layout_types.h"
+#include <windows.h>
+#include <WeaselIPCData.h>
+#include <string>
+
+namespace weasel {
+[[nodiscard]] constexpr bool is_fullscreen_layout(UIStyle::LayoutType layout) {
+  return layout == UIStyle::LAYOUT_VERTICAL_FULLSCREEN ||
+         layout == UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN ||
+         layout == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN;
+}
+
+enum class text_role { preedit, label, candidate, comment };
+
+struct font_points {
+  int label{};
+  int candidate{};
+  int comment{};
+};
+
+// Layout sees measured values and font sizing only, never COM pointers,
+// swapchains, HWNDs or renderer resources.
+class layout_metrics {
+ public:
+  layout_metrics() = default;
+  virtual ~layout_metrics() = default;
+  layout_metrics(const layout_metrics&) = delete;
+  layout_metrics& operator=(const layout_metrics&) = delete;
+  layout_metrics(layout_metrics&&) = delete;
+  layout_metrics& operator=(layout_metrics&&) = delete;
+  [[nodiscard]] virtual float dpi_scale() const noexcept = 0;
+  [[nodiscard]] virtual int status_icon_size() const noexcept = 0;
+  [[nodiscard]] virtual SIZE measure(const std::wstring& text,
+                                     text_role role) = 0;
+  [[nodiscard]] virtual text_line_metrics line_metrics(
+      text_role role) const = 0;
+  [[nodiscard]] virtual font_points current_font_points() const = 0;
+  virtual void resize_fonts(const UIStyle& style, font_points points) = 0;
+  [[nodiscard]] virtual bool highlight_overflow(const RECT& background,
+                                                const RECT& highlight,
+                                                int background_radius,
+                                                int highlight_radius) = 0;
+};
+}  // namespace weasel

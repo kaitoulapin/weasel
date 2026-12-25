@@ -2,6 +2,7 @@
 #ifndef D2D_H
 #define D2D_H
 
+#include "layout_types.h"
 #include <WeaselIPCData.h>
 #include <cstdint>
 #include <d2d1.h>
@@ -41,25 +42,6 @@ void SafeReleaseAll(Ts&&... args) {
   (SafeRelease(std::forward<Ts>(args)), ...);
 }
 
-template <typename T>
-T MAX(T a) {
-  return a;
-}
-template <typename T, typename... Args>
-T MAX(T a, Args... args) {
-  T max_rest = MAX(args...);
-  return a > max_rest ? a : max_rest;
-}
-template <typename T>
-T MIN(T a) {
-  return a;
-}
-template <typename T, typename... Args>
-T MIN(T a, Args... args) {
-  T min_rest = MIN(args...);
-  return a < min_rest ? a : min_rest;
-}
-
 // Shared device resources for Direct2D/Direct3D/DComposition/DWrite
 class DeviceResources {
  public:
@@ -83,28 +65,9 @@ class DeviceResources {
   bool initialized;
 };
 
-struct IsToRoundStruct {
-  bool IsTopLeftNeedToRound;
-  bool IsBottomLeftNeedToRound;
-  bool IsTopRightNeedToRound;
-  bool IsBottomRightNeedToRound;
-  bool Hemispherical;
-  IsToRoundStruct()
-      : IsTopLeftNeedToRound(true),
-        IsTopRightNeedToRound(true),
-        IsBottomLeftNeedToRound(true),
-        IsBottomRightNeedToRound(true),
-        Hemispherical(false) {}
-};
-
-struct TextLineMetrics {
-  int height;
-  int baseline;
-};
-
 struct D2D {
   // Construct without window; call AttachWindow when HWND is ready.
-  D2D(UIStyle& style);
+  explicit D2D(const UIStyle& style);
   // No allocation or cross-thread locking while parking under the loader lock.
   static void DeferRelease(std::shared_ptr<D2D> d2d);
   static void ReleaseDeferred();
@@ -147,7 +110,7 @@ struct D2D {
                          size_t nCount,
                          PtTextFormat& pTextFormat,
                          LPSIZE lpSize);
-  TextLineMetrics GetLineMetrics(const PtTextFormat& pTextFormat) const;
+  text_line_metrics GetLineMetrics(const PtTextFormat& pTextFormat) const;
   void SetFontFallback(PtTextFormat textFormat,
                        const std::vector<std::wstring>& fontVector);
   void ParseFontFace(const std::wstring& fontFaceStr,
@@ -159,12 +122,12 @@ struct D2D {
 
   HRESULT CreateRoundedRectanglePath(const RECT& rc,
                                      float radius,
-                                     const IsToRoundStruct& roundInfo,
+                                     const corner_rounding& roundInfo,
                                      ComPtr<ID2D1PathGeometry>& pPathGeometry);
   HRESULT FillGeometry(const RECT& rect,
                        uint32_t color,
                        uint32_t radius,
-                       IsToRoundStruct roundInfo,
+                       corner_rounding roundInfo,
                        bool to_blur = false);
   HRESULT DrawTextLayout(ComPtr<IDWriteTextLayout> pTextLayout,
                          float x,
@@ -205,12 +168,12 @@ struct D2D {
   // shared devices if keepResourcesOnHide is true, ReleaseWindowResources will
   // be a no-op
   void ReleaseWindowResources();
-  UIStyle& m_style;
+  UIStyle m_style;
   HWND m_hWnd;
   float m_dpiX;
   float m_dpiY;
-  float m_dpiScaleFontPoint;
-  float m_dpiScaleLayout;
+  float m_dpiScaleFontPoint = 96.0f / 72.0f;
+  float m_dpiScaleLayout = 1.0f;
 
  private:
   D2D* m_nextDeferred = nullptr;
