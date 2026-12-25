@@ -61,9 +61,39 @@ is still reserved so italic or fallback glyphs are not horizontally clipped.
 
 Explicit nonzero `linespacing` and `baseline` retain their existing alignment
 and measurement behavior; true vertical writing (`vertical_text`) is
-unchanged. The candidate width still follows actual text measurements.
+unchanged.
+
+## Stable East Asian candidate cells
+
+Candidate and comment blocks in the four horizontal-writing layouts reserve
+at least `ceil(1.45 * em)` per wide/fullwidth Unicode grapheme or emoji. The
+allowance is derived from the configured font size and DPI: regular Han
+advances are close to 1em, but common Windows emoji fallback reaches about
+1.4em. This keeps both the vertical list width and subsequent horizontal
+candidate positions stable when equally long candidates are replaced.
+The actual glyph positions and font shaping are not changed; the extra space
+is reserved in the candidate block, not inserted into the candidate text.
+
+Use the Windows-provided ICU (available since Windows 10 1903, already the
+minimum supported version) for East Asian Width, emoji properties and grapheme
+segmentation. DirectWrite supplies real advances, including ligatures and
+fallback, so unusual glyphs wider than a nominal cell retain their extent.
+The single-scalar and ASCII paths avoid allocating a break iterator. Latin,
+halfwidth kana, other proportional scripts, preedit, labels and marks preserve
+natural sizes. Wrapped text and candidates for which reservation would exceed
+`max_width` retain existing natural layout. Explicit line spacing and true
+vertical writing retain the legacy width behavior. Actual ink overflow can
+extend the box; missing-font sequences that shape as multiple wide glyphs
+are not clipped to one cell.
 
 The native rendering test covers mixed Chinese, Latin and color-emoji
 fallback, changing comments and highlighted candidates, fullscreen font
 fitting, wrapped candidates, ink extents and a hidden real candidate
-window.
+window. The cell-width regressions also cover Japanese kana, Hangul,
+fullwidth/halfwidth forms, decomposed accents, emoji joiner sequences,
+flags, skin tones, keycaps, mixed scripts, italic text, four DPI scales,
+both fullscreen variants, explicit constraints and actual window geometry.
+
+The opt-in `StableCellWidthBenchmark.DISABLED_MixedCandidateMeasurement`
+case compares measured six-candidate batches with and without cell reservation
+using the same DirectWrite formats; it is not a timing gate in CI.

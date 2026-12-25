@@ -103,13 +103,15 @@ struct D2D {
   void GetTextSize(const std::wstring& text,
                    size_t nCount,
                    PtTextFormat& pTextFormat,
-                   LPSIZE lpSize);
+                   LPSIZE lpSize,
+                   bool reserve_cell_width = false);
   // Horizontal candidate text uses the style's line box. Ink overhang is
   // deliberately not included in this result.
   void GetStableTextSize(const std::wstring& text,
                          size_t nCount,
                          PtTextFormat& pTextFormat,
-                         LPSIZE lpSize);
+                         LPSIZE lpSize,
+                         bool reserve_cell_width = false);
   text_line_metrics GetLineMetrics(const PtTextFormat& pTextFormat) const;
   void SetFontFallback(PtTextFormat textFormat,
                        const std::vector<std::wstring>& fontVector);

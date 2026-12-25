@@ -26,7 +26,7 @@ namespace weasel {
   }
 }
 
-enum class text_role { preedit, label, candidate, comment };
+enum class text_role { preedit, label, candidate, comment, mark };
 
 struct font_points {
   int label{};

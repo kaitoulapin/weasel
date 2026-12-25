@@ -21,6 +21,7 @@ PtTextFormat& d2d_layout_metrics::format(text_role role) const {
     case text_role::label:
       return device_.pLabelFormat;
     case text_role::candidate:
+    case text_role::mark:
       return device_.pTextFormat;
     case text_role::comment:
       return device_.pCommentFormat;
@@ -32,7 +33,10 @@ PtTextFormat& d2d_layout_metrics::format(text_role role) const {
 
 SIZE d2d_layout_metrics::measure(const std::wstring& text, text_role role) {
   SIZE size{};
-  device_.GetTextSize(text, text.length(), format(role), &size);
+  const bool reserve_cell_width =
+      role == text_role::candidate || role == text_role::comment;
+  device_.GetTextSize(text, text.length(), format(role), &size,
+                      reserve_cell_width);
   return size;
 }
 

@@ -222,9 +222,9 @@ void VHorizontalLayout::DoLayoutWithWrap() {
   if ((_style.hilited_mark_color & 0xff000000) && candidates_count) {
     SIZE sg{};
     if (_style.mark_text.empty())
-      sg = _metrics.measure(L"|", text_role::candidate);
+      sg = _metrics.measure(L"|", text_role::mark);
     else
-      sg = _metrics.measure(_style.mark_text, text_role::candidate);
+      sg = _metrics.measure(_style.mark_text, text_role::mark);
 
     mark_width = sg.cx;
     mark_height = sg.cy;

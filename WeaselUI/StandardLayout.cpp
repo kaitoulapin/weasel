@@ -100,7 +100,7 @@ void StandardLayout::RecalculateSizes() {
 
   // Recalculate mark size
   if (!_style.mark_text.empty()) {
-    _markTextSize = _metrics.measure(_style.mark_text, text_role::candidate);
+    _markTextSize = _metrics.measure(_style.mark_text, text_role::mark);
   } else {
     _markTextSize = SIZE(0, 0);
   }
@@ -464,7 +464,7 @@ int StandardLayout::_CalcMarkMetrics(bool vertical_text_layout) {
   }
   SIZE sg{};
   if (_style.mark_text.empty())
-    sg = _metrics.measure(L"|", text_role::candidate);
+    sg = _metrics.measure(L"|", text_role::mark);
   else
     sg = _markTextSize;
   mark_width = sg.cx;
