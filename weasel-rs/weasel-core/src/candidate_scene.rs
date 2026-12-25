@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 //! Ordered candidate-window drawing primitives, independent of graphics APIs.
-//! Text retains UTF-16 until the backend shapes it; labels retain the legacy
-//! format string in the immutable frame. No HWND or COM resources live here.
+//! Text retains UTF-16 until the backend shapes it; labels are expanded here
+//! with the same bounded formatter as the layout adapter. No native handles.
 
 pub use crate::ffi::layout_bridge::generated::{
     DrawCommand, DrawKind, IconRole, RenderScene, TextDirection, TextRole,
@@ -294,7 +294,17 @@ impl SceneBuilder<'_> {
                     && (role == TextRole::Label || !text.text.is_empty())
                 {
                     // An empty source label may still format to nonempty text.
-                    self.text(offset(rect, y), &text.text, color, role);
+                    if role == TextRole::Label {
+                        let label = crate::candidate_label::format_candidate_label(
+                            &text.text,
+                            &self.frame.style().label_text_format,
+                        );
+                        if !label.is_empty() {
+                            self.text(offset(rect, y), &label, color, role);
+                        }
+                    } else {
+                        self.text(offset(rect, y), &text.text, color, role);
+                    }
                 }
             }
         }
@@ -610,7 +620,7 @@ mod tests {
         assert_eq!(texts[4].text, [u16::from(b'>')]);
         assert_eq!(texts[4].color, frame.style().values.nextpage_color);
         assert_eq!(texts[5].text_role, TextRole::Label);
-        assert!(texts[5].text.is_empty());
+        assert_eq!(texts[5].text, [u16::from(b'.')]);
         assert_eq!(texts[6].text, [0xd800, 0x4e2d]);
         assert_eq!(texts.len(), 7); // transparent comment omitted
         assert_eq!(commands.last().unwrap().kind, DrawKind::Icon);

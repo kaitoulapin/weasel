@@ -13,6 +13,7 @@ use windows::{
     Win32::{Foundation::E_POINTER, Graphics::DirectWrite::*},
     core::{Error, Interface, PCWSTR, Result, w},
 };
+mod descriptor;
 const MAX_FORMATS: usize = 32;
 struct CachedFormat {
     format: IDWriteTextFormat1,
@@ -153,7 +154,25 @@ impl TextGraphics {
         self.cache.clear();
         self.clock = 0;
     }
-    pub fn cached_format(
+    pub fn get_or_create_format(
+        &mut self,
+        face: &[u16],
+        point: i32,
+        wrap: i32,
+        settings: &FontSettings,
+    ) -> usize {
+        if face.is_empty() || point <= 0 {
+            return 0;
+        }
+        let address = self.cached_format(face, point, wrap, settings);
+        if address != 0 {
+            address
+        } else {
+            let definition = descriptor::parse_font(face);
+            self.create_format(face, point, wrap, settings, &definition)
+        }
+    }
+    fn cached_format(
         &mut self,
         face: &[u16],
         point: i32,
@@ -170,7 +189,7 @@ impl TextGraphics {
             0
         }
     }
-    pub fn create_format(
+    fn create_format(
         &mut self,
         face: &[u16],
         point: i32,

@@ -325,3 +325,127 @@ impl WindowGraphics {
         })())
     }
 }
+
+use super::bridge::{RenderInputs, RenderOutcome, RenderStage};
+use weasel_core::{
+    Style,
+    candidate_scene::{DrawKind, RenderScene, TextRole},
+};
+
+struct ActiveDraw {
+    context: ID2D1DeviceContext,
+    active: bool,
+}
+impl ActiveDraw {
+    fn finish(mut self) -> i32 {
+        self.active = false;
+        // SAFETY: exactly one EndDraw on the thread which began the draw.
+        code(unsafe { self.context.EndDraw(None, None) })
+    }
+}
+impl Drop for ActiveDraw {
+    fn drop(&mut self) {
+        if self.active {
+            // SAFETY: the owned context remains valid during unwinding.
+            let _ = unsafe { self.context.EndDraw(None, None) };
+        }
+    }
+}
+impl WindowGraphics {
+    /// # Safety
+    /// Nonzero format addresses borrow live IDWriteTextFormat1 references.
+    /// The native host keeps the device, frame and formats alive, defers
+    /// reentrant graphics destruction and never calls under the loader lock.
+    pub unsafe fn draw_scene(
+        &mut self,
+        text: &TextGraphics,
+        scene: &RenderScene,
+        style: &Style,
+        inputs: &RenderInputs,
+    ) -> RenderOutcome {
+        let Some(window) = &self.resources else {
+            return RenderOutcome {
+                hr: E_POINTER.0,
+                stage: RenderStage::Begin,
+            };
+        };
+        let context = window.context.clone();
+        if !self.begin_draw() {
+            return RenderOutcome {
+                hr: E_POINTER.0,
+                stage: RenderStage::Begin,
+            };
+        }
+        let guard = ActiveDraw {
+            context,
+            active: true,
+        };
+        for command in &scene.commands {
+            match command.kind {
+                DrawKind::Shadow | DrawKind::Fill => {
+                    let settings = FillSettings {
+                        radius: command.radius as u32,
+                        shadow: command.kind == DrawKind::Shadow,
+                        shadow_x: inputs.shadow_x,
+                        shadow_y: inputs.shadow_y,
+                        blur_radius: inputs.blur_radius,
+                    };
+                    let _ =
+                        self.fill_geometry(command.rect, command.color, command.corners, &settings);
+                }
+                DrawKind::Stroke => {
+                    let _ = self.stroke_geometry(
+                        command.rect,
+                        command.color,
+                        command.radius,
+                        command.corners,
+                        command.stroke_width as f32,
+                    );
+                }
+                DrawKind::Text => {
+                    let address = match command.text_role {
+                        TextRole::Preedit => inputs.preedit,
+                        TextRole::Label => inputs.label,
+                        TextRole::Candidate => inputs.candidate,
+                        TextRole::Comment => inputs.comment,
+                        _ => inputs.candidate,
+                    };
+                    if address != 0 {
+                        // SAFETY: addresses are borrowed from live native
+                        // format projections for the duration of this frame.
+                        let _ = unsafe {
+                            self.draw_text(
+                                text,
+                                address,
+                                &command.text,
+                                command.rect,
+                                scene.direction,
+                                command.color,
+                            )
+                        };
+                    }
+                }
+                DrawKind::Icon => {
+                    let (icon, changed) = self.icons.resolve(command.icon, style);
+                    if changed && let Some(window) = &mut self.resources {
+                        window.icon_cache = None;
+                    }
+                    let _ = self.draw_icon(icon, command.rect);
+                }
+                _ => {}
+            }
+        }
+        let hr = guard.finish();
+        if hr < 0 {
+            return RenderOutcome {
+                hr,
+                stage: RenderStage::End,
+            };
+        }
+        let hr = self.present();
+        RenderOutcome {
+            hr,
+            stage: RenderStage::Present,
+        }
+    }
+}

@@ -1,9 +1,7 @@
 #include "WeaselPanel.h"
 #include "d2d_layout_metrics.h"
-#include <cassert>
 #include <memory>
 #include <utility>
-#include <mutex>
 #include <windowsx.h>
 #include <wrl/client.h>
 #include <wil/resource.h>
@@ -17,79 +15,6 @@ using namespace weasel;
 #define COLORTRANSPARENT(color) ((color & 0xff000000) == 0)
 #define COLORNOTTRANSPARENT(color) ((color & 0xff000000) != 0)
 
-namespace {
-constexpr UINT WM_WEASEL_REFRESH = WM_APP + 1;
-
-// The same static UI archive is linked into the server, Settings and TSF.
-// Register the class against the module containing the WndProc, not the host
-// executable. Keep a lease for every panel so another STA cannot unregister
-// the class between registration and CreateWindowEx.
-constexpr wchar_t kPanelClass[] = L"WeaselPanel";
-std::mutex panelClassMutex;
-size_t panelClassUsers = 0;
-
-HINSTANCE AcquirePanelClass(WNDPROC windowProc) {
-  HINSTANCE instance = nullptr;
-  if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                              GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                          reinterpret_cast<LPCWSTR>(windowProc), &instance))
-    return nullptr;
-  std::lock_guard lock(panelClassMutex);
-  if (!panelClassUsers) {
-    WNDCLASSW cls{};
-    cls.lpfnWndProc = windowProc;
-    cls.hInstance = instance;
-    cls.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    cls.lpszClassName = kPanelClass;
-    if (!RegisterClassW(&cls)) {
-      WNDCLASSW existing{};
-      if (GetLastError() != ERROR_CLASS_ALREADY_EXISTS ||
-          !GetClassInfoW(instance, kPanelClass, &existing) ||
-          existing.lpfnWndProc != windowProc)
-        return nullptr;
-    }
-  }
-  ++panelClassUsers;
-  return instance;
-}
-
-void ReleasePanelClass(HINSTANCE instance) {
-  if (!instance)
-    return;
-  std::lock_guard lock(panelClassMutex);
-  assert(panelClassUsers > 0);
-  if (--panelClassUsers == 0)
-    UnregisterClassW(kPanelClass, instance);
-}
-
-class ThreadDpiAwarenessScope {
- public:
-  ThreadDpiAwarenessScope() {
-    using SetThreadDpiAwarenessContextFunc =
-        DPI_AWARENESS_CONTEXT(WINAPI*)(DPI_AWARENESS_CONTEXT);
-    const auto pSetThreadDpiAwarenessContext =
-        reinterpret_cast<SetThreadDpiAwarenessContextFunc>(GetProcAddress(
-            GetModuleHandleW(L"user32.dll"), "SetThreadDpiAwarenessContext"));
-    if (pSetThreadDpiAwarenessContext) {
-      old_context_ = pSetThreadDpiAwarenessContext(
-          DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-      setter_ = pSetThreadDpiAwarenessContext;
-    }
-  }
-
-  ~ThreadDpiAwarenessScope() {
-    if (setter_) {
-      setter_(old_context_);
-    }
-  }
-
- private:
-  DPI_AWARENESS_CONTEXT old_context_ = nullptr;
-  DPI_AWARENESS_CONTEXT(WINAPI* setter_)(DPI_AWARENESS_CONTEXT) = nullptr;
-};
-
-}  // namespace
-
 WeaselPanel::WeaselPanel(std::shared_ptr<ui_model> model)
     : model_(std::move(model)),
       m_ctx(model_->context),
@@ -99,7 +24,7 @@ WeaselPanel::WeaselPanel(std::shared_ptr<ui_model> model)
       m_ostyle(model_->previous_style),
       interaction_(layout_data::new_interaction()),
       m_uiCallback(model_->callback),
-      m_hWnd(nullptr) {
+      native_host_(panel::new_panel_host()) {
   // Prepare shared graphics resources early to reduce first paint latency.
   m_pD2D = std::make_shared<D2D>(m_style);
 }
@@ -108,45 +33,30 @@ WeaselPanel::~WeaselPanel() {
   if (IsWindow())
     DestroyWindow();
   ReleaseAllResources();
-  ReleasePanelClass(m_windowClassInstance);
 }
 
 BOOL WeaselPanel::IsWindow() const {
-  return ::IsWindow(m_hWnd);
+  return native_host_->is_window();
 }
 
 HWND WeaselPanel::hwnd() const {
-  return m_hWnd;
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  return reinterpret_cast<HWND>(native_host_->hwnd());
 }
 
 void WeaselPanel::_ClearTimers() {
-  if (!m_hWnd)
-    return;
-  if (m_clickTimer) {
-    ::KillTimer(m_hWnd, AUTOREV_TIMER);
-    m_clickTimer = 0;
-  }
-  if (m_autoHideTimer) {
-    ::KillTimer(m_hWnd, AUTOHIDE_TIMER);
-    m_autoHideTimer = 0;
-  }
+  native_host_->clear_timers();
 }
 
 void WeaselPanel::ShowWithTimeout(size_t millisec) {
-  if (!m_hWnd)
+  if (!hwnd())
     return;
   ShowWindow(SW_SHOWNA);
-  // cancel existing auto-hide timer if any
-  if (m_autoHideTimer) {
-    ::KillTimer(m_hWnd, m_autoHideTimer);
-    m_autoHideTimer = 0;
-  }
-  m_autoHideTimer =
-      ::SetTimer(m_hWnd, AUTOHIDE_TIMER, static_cast<UINT>(millisec), NULL);
+  native_host_->arm_auto_hide(static_cast<UINT>(millisec));
 }
 
 bool WeaselPanel::IsCountingDown() const {
-  return m_autoHideTimer != 0;
+  return native_host_->counting_down();
 }
 
 void WeaselPanel::ShowWindow(int nCmdShow) {
@@ -154,18 +64,15 @@ void WeaselPanel::ShowWindow(int nCmdShow) {
     return;
   if (nCmdShow == SW_HIDE) {
     interaction_->cancel_press();
-    if (m_clickTimer) {
-      KillTimer(m_hWnd, AUTOREV_TIMER);
-      m_clickTimer = 0;
-    }
+    native_host_->cancel_click();
     m_bar_scale = 1.0f;
   }
-  ::ShowWindow(m_hWnd, nCmdShow);
+  native_host_->show(nCmdShow);
   if (m_pD2D) {
     if (nCmdShow != SW_HIDE) {
       // ensure window resources exist when showing
       if (!m_pD2D->swapChain) {
-        m_pD2D->AttachWindow(m_hWnd);
+        m_pD2D->AttachWindow(this->hwnd());
         if (!m_style.font_face.empty())
           m_pD2D->InitDirectWriteResources();
       }
@@ -190,8 +97,7 @@ void WeaselPanel::DestroyWindow() {
       m_pD2D->ReleaseWindowResources();
     }
   }
-  ::DestroyWindow(m_hWnd);
-  m_hWnd = nullptr;
+  native_host_->destroy();
 }
 
 void WeaselPanel::ReleaseAllResources() {
@@ -216,7 +122,7 @@ void WeaselPanel::ReleaseAllResources() {
 }
 
 void WeaselPanel::MoveTo(RECT rc) {
-  if (!m_hWnd || !m_frame || !m_pD2D || IsLoaderLockHeld())
+  if (!this->hwnd() || !m_frame || !m_pD2D || IsLoaderLockHeld())
     return;
   m_redraw_by_monitor_change = false;
   bool should_reset_sticky = (m_frame->native().context.empty() ||
@@ -234,9 +140,11 @@ void WeaselPanel::MoveTo(RECT rc) {
       m_frame->native().context.empty() &&
       (!m_frame->native().status.composing) &&
       m_frame->native().layout.show_status_icon) {
-    POINT p;
-    ::GetCursorPos(&p);
-    const int icon_size = GetSystemMetrics(SM_CXICON);
+    const auto cursor = panel::cursor_location();
+    if (!cursor.valid)
+      return;
+    const auto p = cursor.point;
+    const int icon_size = panel::icon_size();
     RECT irc{p.x - icon_size, p.y - icon_size, p.x, p.y};
     m_inputPos = irc;
     _Reposition(true);
@@ -264,15 +172,14 @@ bool WeaselPanel::_ResizeWindow() {
   // SetWindowPos can re-enter Refresh() and replace the owning layout.
   const SIZE size = m_frame->native().layout.size;
   const auto generation = m_layoutGeneration;
-  const HWND hwnd = m_hWnd;
+  const HWND hwnd = this->hwnd();
   // Reject invalid signed dimensions before OnResize converts them to UINT.
   if (size.cx <= 0 || size.cy <= 0) {
     weasel::debug_stream() << "Skipping invalid candidate window size: "
                            << size.cx << "x" << size.cy;
     return false;
   }
-  RECT client_rect{};
-  GetClientRect(m_hWnd, &client_rect);
+  const auto client_rect = native_host_->client_rect();
   const int client_width = client_rect.right - client_rect.left;
   const int client_height = client_rect.bottom - client_rect.top;
   if (m_lastWindowWidth == size.cx && m_lastWindowHeight == size.cy &&
@@ -280,15 +187,13 @@ bool WeaselPanel::_ResizeWindow() {
       m_pD2D->IsReady()) {
     return true;
   }
-  if (!SetWindowPos(hwnd, 0, 0, 0, size.cx, size.cy,
-                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOREDRAW))
+  if (!native_host_->resize(size.cx, size.cy))
     return false;
-  if (!m_hWnd || m_hWnd != hwnd || !m_pD2D)
+  if (!this->hwnd() || this->hwnd() != hwnd || !m_pD2D)
     return false;
   if (generation != m_layoutGeneration) {
     // The outer SetWindowPos may have overwritten the nested refresh's size.
-    if (!m_refreshPending)
-      m_refreshPending = !!PostMessage(hwnd, WM_WEASEL_REFRESH, 0, 0);
+    native_host_->request_refresh();
     return false;
   }
   if (!m_pD2D->OnResize(size.cx, size.cy))
@@ -305,18 +210,17 @@ bool WeaselPanel::NeedsRefresh() const {
 }
 
 void WeaselPanel::Refresh() {
-  if (!m_hWnd || destroying_ || IsLoaderLockHeld())
+  if (!this->hwnd() || destroying_ || IsLoaderLockHeld())
     return;
   if (painting_) {
-    if (!m_refreshPending)
-      m_refreshPending = !!PostMessage(m_hWnd, WM_WEASEL_REFRESH, 0, 0);
+    native_host_->request_refresh();
     return;
   }
   if (!m_pD2D)
     m_pD2D = std::make_shared<D2D>(m_style);
   if (m_pD2D->m_style != m_style)
     m_pD2D->m_style = m_style;
-  m_pD2D->AttachWindow(m_hWnd);
+  m_pD2D->AttachWindow(this->hwnd());
   if (!m_style.font_face.empty() &&
       (m_ostyle != m_style || !m_pD2D->pTextFormat))
     m_pD2D->InitDirectWriteResources();
@@ -348,10 +252,7 @@ void WeaselPanel::Refresh() {
     m_sticky = false;
   m_frame = std::make_shared<const candidate_frame>(std::move(*next));
   if (interaction_->publish(m_frame->model())) {
-    if (m_clickTimer) {
-      KillTimer(m_hWnd, AUTOREV_TIMER);
-      m_clickTimer = 0;
-    }
+    native_host_->cancel_click();
     m_bar_scale = 1.0f;
   }
   if (!_ResizeWindow())
@@ -366,74 +267,47 @@ void WeaselPanel::Refresh() {
 }
 
 void WeaselPanel::RepositionPreview() {
-  if (!m_hWnd || !m_preview_mode || m_preview_detached || !m_parent || !m_frame)
+  if (!this->hwnd() || !m_preview_mode || m_preview_detached || !m_parent ||
+      !m_frame)
     return;
-  RECT parent_rect{};
-  if (!GetWindowRect(m_parent, &parent_rect))
-    return;
-  const int width = m_frame->native().layout.size.cx;
-  const int height = m_frame->native().layout.size.cy;
-  int x = parent_rect.left + (parent_rect.right - parent_rect.left - width) / 2;
-  int y = parent_rect.top - height;
-  MONITORINFO monitor{sizeof(monitor)};
-  if (GetMonitorInfo(MonitorFromWindow(m_parent, MONITOR_DEFAULTTONEAREST),
-                     &monitor)) {
-    const RECT& work = monitor.rcWork;
-    if (y < work.top)
-      y = parent_rect.bottom;
-    x = std::clamp(x, static_cast<int>(work.left),
-                   (std::max)(static_cast<int>(work.left),
-                              static_cast<int>(work.right) - width));
-    y = std::clamp(y, static_cast<int>(work.top),
-                   (std::max)(static_cast<int>(work.top),
-                              static_cast<int>(work.bottom) - height));
-  }
-  SetWindowPos(m_hWnd, HWND_TOP, x, y, 0, 0,
-               SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
-  m_preview_positioned = true;
+  const auto size = m_frame->native().layout.size;
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  m_preview_positioned = native_host_->reposition_preview(
+      reinterpret_cast<std::intptr_t>(m_parent), {size.cx, size.cy});
 }
 
 BOOL WeaselPanel::Create(HWND parent, bool preview_mode) {
   if (IsLoaderLockHeld() || painting_ || destroying_)
     return FALSE;
   D2D::ReleaseDeferred();
-  if (m_hWnd)
-    return !!m_hWnd;
+  if (this->hwnd())
+    return !!this->hwnd();
   m_parent = parent;
   m_preview_mode = preview_mode;
   m_preview_positioned = false;
   m_preview_detached = false;
   interaction_->reset_hover();
-  POINT cursor_pos = {0, 0};
-  if (::GetCursorPos(&cursor_pos)) {
-    m_lastCursorPos = POINT(cursor_pos.x, cursor_pos.y);
-  } else {
-    m_lastCursorPos = POINT(-1, -1);
-  }
-  if (!m_windowClassInstance)
-    m_windowClassInstance = AcquirePanelClass(WindowProc);
-  if (!m_windowClassInstance)
+  const auto cursor = panel::cursor_location();
+  m_lastCursorPos =
+      cursor.valid ? POINT(cursor.point.x, cursor.point.y) : POINT(-1, -1);
+  auto dispatch = std::make_shared<panel::PanelDispatch>(weak_from_this());
+  // The callback is weakly owned; the Rust HWND retains just the adapter.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  if (!native_host_->create(reinterpret_cast<std::intptr_t>(parent),
+                            preview_mode, std::move(dispatch)))
     return FALSE;
-  ThreadDpiAwarenessScope dpi_scope;
-  const DWORD ex_style = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE |
-                         (m_preview_mode ? 0 : WS_EX_TOPMOST) |
-                         WS_EX_NOREDIRECTIONBITMAP;
-  m_hWnd =
-      CreateWindowEx(ex_style, kPanelClass, kPanelClass,
-                     WS_POPUP | WS_CLIPSIBLINGS, CW_USEDEFAULT, CW_USEDEFAULT,
-                     10, 10, parent, nullptr, m_windowClassInstance, this);
-  if (m_hWnd) {
+  if (this->hwnd()) {
     if (!m_pD2D) {
       weasel::debug_stream() << "m_style.font_face: " << m_style.font_face;
       m_pD2D = std::make_shared<D2D>(m_style);
     }
     m_pD2D->m_style = m_style;
-    m_pD2D->AttachWindow(m_hWnd);
+    m_pD2D->AttachWindow(this->hwnd());
     if (!m_style.font_face.empty())
       m_pD2D->InitDirectWriteResources();
     m_ostyle = m_style;
   }
-  return !!m_hWnd;
+  return !!this->hwnd();
 }
 
 void WeaselPanel::DoPaint() {
@@ -449,14 +323,14 @@ void WeaselPanel::DoPaint() {
     const bool release_window = std::exchange(release_window_pending_, false);
     if (release_all)
       ReleaseAllResources();
-    else if (release_window && m_pD2D && !m_hWnd)
+    else if (release_window && m_pD2D && !this->hwnd())
       m_pD2D->ReleaseWindowResources();
   });
-  const auto window = m_hWnd;
+  const auto window = this->hwnd();
   const bool reversed = m_istorepos;
   if (m_renderer.draw(*device, *frame, reversed, interaction_->hover_index(),
                       m_bar_scale) &&
-      window && m_hWnd == window) {
+      window && this->hwnd() == window) {
     interaction_->presented(frame->model(), reversed);
   }
 }
@@ -471,7 +345,7 @@ bool WeaselPanel::dispatch_event(candidate_event event) {
   const auto frame = m_frame;
   // The receiver may synchronously update or destroy the window. Keep the
   // callback itself alive through dispatch; never use borrowed event fields.
-  if (!m_hWnd || !frame || !interaction_->accepts(event) || !m_uiCallback)
+  if (!this->hwnd() || !frame || !interaction_->accepts(event) || !m_uiCallback)
     return false;
   const auto callback = m_uiCallback;
   auto index = event.index;
@@ -502,29 +376,21 @@ bool WeaselPanel::dispatch_event(candidate_event event) {
 }
 
 void WeaselPanel::_Reposition(bool adj) {
-  if (!m_frame || !m_hWnd || !m_pD2D || IsLoaderLockHeld())
+  if (!m_frame || !this->hwnd() || !m_pD2D || IsLoaderLockHeld())
     return;
-  RECT rcWorkArea;
-  memset(&rcWorkArea, 0, sizeof(rcWorkArea));
-  HMONITOR hMonitor = MonitorFromRect(&m_inputPos, MONITOR_DEFAULTTONEAREST);
-  if (hMonitor) {
-    MONITORINFO info;
-    info.cbSize = sizeof(MONITORINFO);
-    if (GetMonitorInfo(hMonitor, &info)) {
-      rcWorkArea = info.rcWork;
-    }
-    if (hMonitor != m_hMonitor) {
-      m_hMonitor = hMonitor;
-      m_redraw_by_monitor_change = true;
-    }
+  const auto monitor = panel::monitor_area(
+      {m_inputPos.left, m_inputPos.top, m_inputPos.right, m_inputPos.bottom});
+  if (monitor.monitor && monitor.monitor != m_monitor) {
+    m_monitor = monitor.monitor;
+    m_redraw_by_monitor_change = true;
   }
-  RECT rcWindow{};
-  GetWindowRect(m_hWnd, &rcWindow);
+  const auto rcWorkArea = monitor.work;
+  const auto rcWindow = native_host_->window_rect();
   const auto position = layout_data::position_panel(
       m_frame->model(),
       {{m_inputPos.left, m_inputPos.top, m_inputPos.right, m_inputPos.bottom},
        {rcWorkArea.left, rcWorkArea.top, rcWorkArea.right, rcWorkArea.bottom},
-       {rect_width(rcWindow), rect_height(rcWindow)},
+       {rcWindow.right - rcWindow.left, rcWindow.bottom - rcWindow.top},
        m_pD2D->m_dpiScaleLayout,
        adj,
        m_sticky,
@@ -532,65 +398,24 @@ void WeaselPanel::_Reposition(bool adj) {
   m_sticky = position.sticky;
   m_istorepos = position.reversed;
   m_inputPos.bottom = position.origin.y;
-  SetWindowPos(m_hWnd, HWND_TOPMOST, position.origin.x, position.origin.y, 0, 0,
-               SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW);
-}
-
-static HBITMAP CopyDCToBitmap(HDC hDC, LPRECT lpRect) {
-  if (!hDC || !lpRect || IsRectEmpty(lpRect))
-    return NULL;
-  int nWidth = lpRect->right - lpRect->left;
-  int nHeight = lpRect->bottom - lpRect->top;
-  HDC hMemDC = CreateCompatibleDC(hDC);
-  if (!hMemDC)
-    return NULL;
-  HBITMAP hBitmap = CreateCompatibleBitmap(hDC, nWidth, nHeight);
-  if (!hBitmap) {
-    DeleteDC(hMemDC);
-    return NULL;
-  }
-  HBITMAP hOldBitmap = (HBITMAP)SelectObject(hMemDC, hBitmap);
-  StretchBlt(hMemDC, 0, 0, nWidth, nHeight, hDC, lpRect->left, lpRect->top,
-             nWidth, nHeight, SRCCOPY);
-  SelectObject(hMemDC, hOldBitmap);
-  DeleteDC(hMemDC);
-  return hBitmap;
+  native_host_->place(position.origin.x, position.origin.y, false);
 }
 
 void WeaselPanel::_CaptureRect(RECT& rect) {
-  HDC ScreenDC = ::GetDC(NULL);
-  RECT rc_screen = rect;
-  ::MapWindowPoints(m_hWnd, HWND_DESKTOP, reinterpret_cast<LPPOINT>(&rc_screen),
-                    2);
-  // capture input window
-  if (::OpenClipboard(m_hWnd)) {
-    HBITMAP bmp = CopyDCToBitmap(ScreenDC, &rc_screen);
-    EmptyClipboard();
-    HANDLE result = SetClipboardData(CF_BITMAP, bmp);
-    CloseClipboard();
-    if (!result && bmp) {
-      DeleteObject(bmp);
-    }
-  }
-  ::ReleaseDC(NULL, ScreenDC);
+  native_host_->capture_rect({rect.left, rect.top, rect.right, rect.bottom});
 }
 
 void WeaselPanel::OnDestroy() {
   // ensure timers are cleared and then reset state
-  _ClearTimers();
-  if (GetCapture() == m_hWnd)
-    ReleaseCapture();
 
   m_bar_scale = 1.0f;
   m_frame.reset();
   interaction_->reset();
   ++m_layoutGeneration;
   // The next HWND starts with a small placeholder size.
-  m_refreshPending = false;
   m_lastWindowWidth = -1;
   m_lastWindowHeight = -1;
   m_sticky = false;
-  m_dragging = false;
 }
 
 HRESULT WeaselPanel::OnScroll(UINT uMsg, WPARAM wParam, LPARAM lParam) {
@@ -605,15 +430,7 @@ HRESULT WeaselPanel::OnScroll(UINT uMsg, WPARAM wParam, LPARAM lParam) {
 
 LRESULT WeaselPanel::OnMouseMove(UINT uMsg, WPARAM wParam, LPARAM lParam) {
   if (m_preview_mode) {
-    if (m_dragging) {
-      POINT point{};
-      GetCursorPos(&point);
-      const int dx = point.x - m_drag_start.x;
-      const int dy = point.y - m_drag_start.y;
-      SetWindowPos(m_hWnd, nullptr, m_drag_window.left + dx,
-                   m_drag_window.top + dy, 0, 0,
-                   SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
-    }
+    native_host_->move_drag();
     return 0;
   }
   const auto frame = interactive_frame();
@@ -621,8 +438,8 @@ LRESULT WeaselPanel::OnMouseMove(UINT uMsg, WPARAM wParam, LPARAM lParam) {
       frame->native().style.hover_type == UIStyle::NONE)
     return 0;
   const POINT point(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
-  POINT screen = point;
-  ClientToScreen(m_hWnd, &screen);
+  const auto position = native_host_->screen_point({point.x, point.y});
+  const POINT screen{position.x, position.y};
   if (points_equal(screen, m_lastCursorPos))
     return 0;
   m_lastCursorPos = screen;
@@ -635,34 +452,17 @@ LRESULT WeaselPanel::OnMouseMove(UINT uMsg, WPARAM wParam, LPARAM lParam) {
   return 0;
 }
 
-LRESULT WeaselPanel::OnMouseActive(UINT uMsg, WPARAM wParam, LPARAM lParam) {
-  return MA_NOACTIVATE;
-}
-
 LRESULT WeaselPanel::OnLeftClickUp(UINT uMsg, WPARAM wParam, LPARAM lParam) {
   if (m_preview_mode) {
-    if (m_dragging) {
-      m_dragging = false;
-      ReleaseCapture();
-      // A click without a drag reattaches the preview to its parent dialog.
-      POINT point{};
-      GetCursorPos(&point);
-      const int dx = point.x - m_drag_start.x;
-      const int dy = point.y - m_drag_start.y;
-      const int cx = GetSystemMetrics(SM_CXDRAG);
-      const int cy = GetSystemMetrics(SM_CYDRAG);
-      if (dx > -cx && dx < cx && dy > -cy && dy < cy) {
-        m_preview_detached = false;
-        RepositionPreview();
-      }
+    if (native_host_->end_drag()) {
+      m_preview_detached = false;
+      RepositionPreview();
     }
     return 0;
   }
   const auto frame = interactive_frame();
-  if (m_hWnd)
-    ::KillTimer(m_hWnd, AUTOREV_TIMER);
+  native_host_->cancel_click();
   m_bar_scale = 1.0f;
-  m_clickTimer = 0;
   if (!frame || !m_pD2D) {
     interaction_->cancel_press();
     RedrawWindow();
@@ -671,8 +471,8 @@ LRESULT WeaselPanel::OnLeftClickUp(UINT uMsg, WPARAM wParam, LPARAM lParam) {
   const auto event = interaction_->release(
       {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}, m_istorepos);
   if (event.action == candidate_action::Select) {
-    const HWND window = m_hWnd;
-    if (dispatch_event(event) && m_hWnd == window && window &&
+    const HWND window = this->hwnd();
+    if (dispatch_event(event) && this->hwnd() == window && window &&
         !m_status.composing)
       DestroyWindow();
   } else {
@@ -683,11 +483,8 @@ LRESULT WeaselPanel::OnLeftClickUp(UINT uMsg, WPARAM wParam, LPARAM lParam) {
 
 LRESULT WeaselPanel::OnLeftClickDown(UINT uMsg, WPARAM wParam, LPARAM lParam) {
   if (m_preview_mode) {
-    GetCursorPos(&m_drag_start);
-    GetWindowRect(m_hWnd, &m_drag_window);
-    m_dragging = true;
-    m_preview_detached = true;
-    SetCapture(m_hWnd);
+    if (native_host_->begin_drag())
+      m_preview_detached = true;
     return 0;
   }
   interaction_->cancel_press();
@@ -705,8 +502,8 @@ LRESULT WeaselPanel::OnLeftClickDown(UINT uMsg, WPARAM wParam, LPARAM lParam) {
   auto pady = DPI_SCALE(frame->native().style.hilite_padding_y);
   // capture
   if (frame->native().style.click_to_capture) {
-    RECT rcw{};
-    GetClientRect(m_hWnd, &rcw);
+    const auto client = native_host_->client_rect();
+    const RECT rcw{client.left, client.top, client.right, client.bottom};
     auto recth = highlighted >= 0
                      ? candidate_hit_rect(presentation, highlighted)
                      : RECT();
@@ -754,79 +551,69 @@ LRESULT WeaselPanel::OnLeftClickDown(UINT uMsg, WPARAM wParam, LPARAM lParam) {
   }
   if (interaction_->has_press()) {
     m_bar_scale = 0.8f;
-    const HWND window = m_hWnd;
+    const HWND window = this->hwnd();
     if (event.action == candidate_action::Highlight)
       dispatch_event(event);
     else
       RedrawWindow();
-    if (m_hWnd == window && window && interaction_->has_press())
-      m_clickTimer = ::SetTimer(window, AUTOREV_TIMER, 1000, nullptr);
+    if (this->hwnd() == window && window && interaction_->has_press())
+      native_host_->arm_click(1000);
     else
       m_bar_scale = 1.0f;
   }
   return 0;
 }
 
-LRESULT CALLBACK WeaselPanel::WindowProc(HWND hwnd,
-                                         UINT uMsg,
-                                         WPARAM wParam,
-                                         LPARAM lParam) {
-  if (uMsg == WM_NCCREATE) {
-    auto self = static_cast<WeaselPanel*>(
-        reinterpret_cast<LPCREATESTRUCT>(lParam)->lpCreateParams);
-    SetWindowLongPtr(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+void panel::PanelDispatch::dispatch(Event event,
+                                    SSIZE_T hwnd,
+                                    std::size_t wparam,
+                                    SSIZE_T lparam) const noexcept {
+  // The callback can synchronously close and release the entire UI. Retain
+  // a strong reference only for the duration of this dispatch.
+  if (const auto owner = owner_.lock()) {
+    try {
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+      owner->HandleEvent(event, reinterpret_cast<HWND>(hwnd), wparam, lparam);
+    } catch (...) {
+      // Native exceptions cannot cross the Win32 / Rust boundary.
+    }
   }
-  auto self =
-      reinterpret_cast<WeaselPanel*>(GetWindowLongPtr(hwnd, GWLP_USERDATA));
-  if (self) {
-    // The HWND reference is non-owning. Retain its panel for the entire
-    // dispatch so an engine callback can destroy/recreate its UI safely.
-    if (const auto owner = self->weak_from_this().lock())
-      return owner->MsgHandler(hwnd, uMsg, wParam, lParam);
-    if (uMsg == WM_NCDESTROY)
-      SetWindowLongPtr(hwnd, GWLP_USERDATA, 0);
-  }
-  return DefWindowProc(hwnd, uMsg, wParam, lParam);
 }
 
-LRESULT WeaselPanel::MsgHandler(HWND hwnd,
-                                UINT uMsg,
-                                WPARAM wParam,
-                                LPARAM lParam) {
-  switch (uMsg) {
-    case WM_WEASEL_REFRESH:
-      m_refreshPending = false;
+void WeaselPanel::HandleEvent(panel::Event event,
+                              HWND window,
+                              WPARAM wParam,
+                              LPARAM lParam) {
+  using panel::Event;
+  switch (event) {
+    case Event::Refresh:
       Refresh();
-      return 0;
-    case WM_PAINT:
+      return;
+    case Event::Paint:
       DoPaint();
-      break;
-    case WM_DESTROY:
+      return;
+    case Event::Destroy:
       OnDestroy();
-      return 0;
-    case WM_NCDESTROY:
-      SetWindowLongPtr(hwnd, GWLP_USERDATA, 0);
-      m_hWnd = nullptr;
-      return DefWindowProc(hwnd, uMsg, wParam, lParam);
-    case WM_MOUSEMOVE:
-      OnMouseMove(uMsg, wParam, lParam);
-      break;
-    case WM_MOUSEACTIVATE:
-      return OnMouseActive(uMsg, wParam, lParam);
-    case WM_MOUSEWHEEL:
-      return OnScroll(uMsg, wParam, lParam);
-    case WM_LBUTTONUP:
-      return OnLeftClickUp(uMsg, wParam, lParam);
-    case WM_LBUTTONDOWN:
-      return OnLeftClickDown(uMsg, wParam, lParam);
-    case WM_DPICHANGED:
+      return;
+    case Event::MouseMove:
+      OnMouseMove(WM_MOUSEMOVE, wParam, lParam);
+      return;
+    case Event::MouseWheel:
+      OnScroll(WM_MOUSEWHEEL, wParam, lParam);
+      return;
+    case Event::MouseUp:
+      OnLeftClickUp(WM_LBUTTONUP, wParam, lParam);
+      return;
+    case Event::MouseDown:
+      OnLeftClickDown(WM_LBUTTONDOWN, wParam, lParam);
+      return;
+    case Event::DpiChanged:
       if (IsLoaderLockHeld())
-        return 0;
+        return;
       if (lParam) {
         const auto* rc = reinterpret_cast<const RECT*>(lParam);
-        ::SetWindowPos(hwnd, nullptr, rc->left, rc->top, rc->right - rc->left,
-                       rc->bottom - rc->top,
-                       SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
+        native_host_->apply_dpi_rect(
+            {rc->left, rc->top, rc->right, rc->bottom});
       }
       if (m_pD2D && !painting_) {
         m_pD2D->m_style = m_style;
@@ -835,21 +622,13 @@ LRESULT WeaselPanel::MsgHandler(HWND hwnd,
           m_pD2D->InitDirectWriteResources();
       }
       Refresh();
-      return 0;
-    case WM_TIMER:
-      if (wParam == AUTOREV_TIMER) {
-        ::KillTimer(m_hWnd, AUTOREV_TIMER);
-        m_clickTimer = 0;
-        m_bar_scale = 1.0f;
-        InvalidateRect(m_hWnd, nullptr, TRUE);
-        return 0;
-      } else if (wParam == AUTOHIDE_TIMER) {
-        ::KillTimer(m_hWnd, AUTOHIDE_TIMER);
-        m_autoHideTimer = 0;
-        // hide the panel on auto-hide
-        ShowWindow(SW_HIDE);
-        return 0;
-      }
+      return;
+    case Event::ClickTimer:
+      m_bar_scale = 1.0f;
+      RedrawWindow();
+      return;
+    case Event::AutoHideTimer:
+      ShowWindow(SW_HIDE);
+      return;
   }
-  return DefWindowProc(hwnd, uMsg, wParam, lParam);
 }

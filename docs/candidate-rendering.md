@@ -12,8 +12,8 @@ flowchart TD
     metrics["layout_metrics<br/>DWrite + shape measurement"] --> build
     build --> frame["Immutable candidate_frame<br/>Revision · content · style · geometry · DPI"]
     frame --> scene["Rust render scene<br/>Ordered shapes · text · icons"]
-    scene --> renderer["D2D / DWrite adapter"]
-    frame --> window["WeaselPanel<br/>HWND · timers"]
+    scene --> renderer["Rust D2D / DWrite backend"]
+    frame --> window["Rust PanelHost<br/>HWND · timers"]
     frame --> position["Rust position / interaction"]
     position --> window
     renderer --> presented["Last presented frame"]
@@ -349,3 +349,59 @@ new resource-lifecycle regressions. Core (35 tests) and platform graphics
 Server, Settings UI and both TSF architectures link successfully; native
 ThemePreview, SystemTheme, RustStyle and ConfigMenu tests pass. No ARM64
 execution or end-to-end performance claim is made for this batch.
+
+
+## Rust window host and scene execution
+
+```mermaid
+flowchart TD
+    client["Server / TSF / Settings"] --> adapter["C++ facade and compatibility projection"]
+    adapter --> metrics["Native measurement orchestration"]
+    metrics --> frame["Rust candidate frame / layout / interaction"]
+    frame --> scene["RenderScene · ordered immutable commands"]
+    adapter --> host["Rust PanelHost · HWND and message lifetime"]
+    scene --> backend["Rust WindowGraphics · one scene call"]
+    host --> backend
+    backend --> d2d["D2D / DWrite / DComp / WIC"]
+    host --> events["Typed window events"]
+    events --> adapter
+    scene -. "future optional backend" .-> vello["Vello experiment (not implemented)"]
+```
+
+`PanelHost` owns the HWND, module-scoped class lease, timer and refresh
+state, preview drag and coordinate operations. The window owns a strong
+state reference from successful `WM_NCCREATE` to `WM_NCDESTROY`; dispatch
+retains a separate reference across synchronous callbacks. The CXX callback
+adapter references the C++ facade weakly, avoiding strong ownership cycles.
+The existing graphics deferral and loader-lock protections remain in place.
+No second thread, process or protocol has been introduced.
+
+The renderer now receives the complete Rust scene in a single call. Rust
+executes ordered drawing, resolves and owns custom status icons, and scopes
+BeginDraw/EndDraw. Font descriptor parsing and the bounded single-wide-string
+label formatter are Rust code, including the legacy valid format behavior;
+invalid variadic formats produce no label rather than accessing missing
+arguments. The Win32 clip-capture path scopes the DCs, selected bitmap and
+clipboard ownership instead of relying on manual paired cleanup.
+
+The C++ facade still exposes the existing public TSF/UI model, orchestrates
+legacy measurement and device recovery, keeps COM format projections alive,
+and translates candidate events to the original callbacks. This is not an
+independent native painter. The platform-neutral scene is the architectural
+boundary for an alternative backend; the Vello experiment must still solve
+text shaping/glyph presentation and Windows surface integration explicitly.
+
+The native host integration tests are linked through Xmake (including the
+actual CXX callback), while Cargo graphics unit tests remain independent of
+the native C++ library. No real user clipboard contents or installed IME are
+changed by the tests.
+
+Validation for this batch, on Windows 11, MSVC 14.44.35207, Rust 1.100.1
+and Xmake-managed LLVM 23.1.4: core 37 tests, graphics/platform 13 tests;
+strict Clippy and formatting pass. x64 and x86 each pass 45 native render
+tests and match all 56 existing reference dimensions and BGRA fingerprints.
+The added native tests verify timer cancellation after HWND recreation and
+compare supported label formats directly with MSVC's wide formatter.
+Server, Settings UI and x64/x86 TSF are built; ThemePreview, SystemTheme,
+RustStyle and ConfigMenu native tests pass. ARM64 and actual third-party TSF
+host injection/unload remain CI or manual validation work.

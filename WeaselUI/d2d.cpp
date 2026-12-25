@@ -1,5 +1,6 @@
 #include "d2d.h"
 #include "weasel_layout_bridge.h"
+#include "weasel_panel_bridge.h"
 #include <array>
 #include "layout_metrics.h"
 #include <Dwmapi.h>
@@ -8,8 +9,6 @@
 #include <winternl.h>
 #include <algorithm>
 #include <cmath>
-#include <regex>
-#include <map>
 
 import weasel.log;
 
@@ -248,35 +247,6 @@ bool D2D::OnResize(UINT width, UINT height) {
   return IsReady();
 }
 
-std::vector<std::wstring> ws_split(const std::wstring& in,
-                                   const std::wstring& delim) {
-  std::basic_regex<wchar_t> re{delim};
-  return std::vector<std::wstring>{
-      std::regex_token_iterator<std::wstring::const_iterator>(in.begin(),
-                                                              in.end(), re, -1),
-      std::regex_token_iterator<std::wstring::const_iterator>()};
-}
-
-static std::wstring MatchWordsOutLowerCaseTrim1st(
-    const std::wstring& wstr,
-    const std::basic_regex<wchar_t>& pattern) {
-  std::wstring mat = L"";
-  std::match_results<std::wstring::const_iterator> mc;
-  std::wstring::const_iterator iter = wstr.cbegin();
-  std::wstring::const_iterator end = wstr.cend();
-  while (std::regex_search(iter, end, mc, pattern)) {
-    for (const auto& m : mc) {
-      mat = m;
-      mat = mat.substr(1);
-      break;
-    }
-    iter = mc.suffix().first;
-  }
-  std::wstring res;
-  std::transform(mat.begin(), mat.end(), std::back_inserter(res), ::tolower);
-  return res;
-}
-
 namespace {
 rust::Slice<const std::uint16_t> utf16_view(const std::wstring& text,
                                             std::size_t count) {
@@ -286,51 +256,6 @@ rust::Slice<const std::uint16_t> utf16_view(const std::wstring& text,
           (std::min)(text.size(), count)};
 }
 
-rust::Vec<graphics::FontMapping> font_mappings(
-    const std::vector<std::wstring>& fontVector) {
-  rust::Vec<graphics::FontMapping> mappings;
-  std::vector<std::wstring> fallbackFontsVector;
-  for (UINT32 i = 0; i < fontVector.size(); i++) {
-    fallbackFontsVector = ws_split(fontVector[i], L":");
-    std::wstring _fontFaceWstr, firstWstr, lastWstr;
-    if (fallbackFontsVector.size() == 3) {
-      _fontFaceWstr = fallbackFontsVector[0];
-      firstWstr = fallbackFontsVector[1];
-      lastWstr = fallbackFontsVector[2];
-      if (lastWstr.empty())
-        lastWstr = L"10ffff";
-      if (firstWstr.empty())
-        firstWstr = L"0";
-    } else if (fallbackFontsVector.size() == 2)  // fontName : codepoint
-    {
-      _fontFaceWstr = fallbackFontsVector[0];
-      firstWstr = fallbackFontsVector[1];
-      if (firstWstr.empty())
-        firstWstr = L"0";
-      lastWstr = L"10ffff";
-    } else if (fallbackFontsVector.size() ==
-               1)  // if only font defined, use all range
-    {
-      _fontFaceWstr = fallbackFontsVector[0];
-      firstWstr = L"0";
-      lastWstr = L"10ffff";
-    }
-    const auto func = [](std::wstring wstr, UINT fallback) -> UINT {
-      try {
-        return std::stoul(wstr.c_str(), 0, 16);
-      } catch (...) {
-        return fallback;
-      }
-    };
-    UINT first = func(firstWstr, 0), last = func(lastWstr, 0x10ffff);
-    rust::Vec<std::uint16_t> family;
-    family.reserve(_fontFaceWstr.size());
-    for (const auto unit : _fontFaceWstr)
-      family.push_back(static_cast<std::uint16_t>(unit));
-    mappings.push_back({std::move(family), first, last});
-  }
-  return mappings;
-}
 }  // namespace
 
 text_line_metrics D2D::GetLineMetrics(const PtTextFormat& format) const {
@@ -355,23 +280,8 @@ PtTextFormat D2D::GetOrCreateTextFormat(const std::wstring& face,
                                         vertical,
                                         m_style.vertical_text_left_to_right,
                                         uses_automatic_line_box(m_style)};
-  auto address = native_text_->cached_format(utf16_view(face, face.size()),
-                                             point, wrap, settings);
-  if (!address) {
-    DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_NORMAL;
-    DWRITE_FONT_STYLE style = DWRITE_FONT_STYLE_NORMAL;
-    DWRITE_FONT_STRETCH stretch = DWRITE_FONT_STRETCH_NORMAL;
-    ParseFontFace(face, weight, style, stretch);
-    auto fonts = ws_split(face, L",");
-    static const std::basic_regex<wchar_t> styleorweight(
-        (L":[^:]*[^a-f0-9:]+[^:]*"), std::basic_regex<wchar_t>::icase);
-    if (!fonts.empty())
-      fonts.front() = std::regex_replace(fonts.front(), styleorweight, L"");
-    graphics::FontDefinition definition{weight, style, stretch,
-                                        font_mappings(fonts)};
-    address = native_text_->create_format(utf16_view(face, face.size()), point,
-                                          wrap, settings, definition);
-  }
+  const auto address = native_text_->get_or_create_format(
+      utf16_view(face, face.size()), point, wrap, settings);
   PtTextFormat format;
   project_interface(format, address);
   return format;
@@ -437,23 +347,10 @@ HRESULT D2D::Present() {
 void D2D::InitDpiInfo() {
   const auto oldDpiScaleFontPoint = m_dpiScaleFontPoint;
   const auto oldDpiScaleLayout = m_dpiScaleLayout;
-  if (m_hWnd) {
-    const UINT dpi = GetDpiForWindow(m_hWnd);
-    if (dpi > 0) {
-      m_dpiX = static_cast<float>(dpi);
-      m_dpiY = static_cast<float>(dpi);
-    } else {
-      HMONITOR const mon = MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST);
-      UINT x = 0, y = 0;
-      weasel::check_hresult(GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &x, &y));
-      m_dpiX = static_cast<float>(x);
-      m_dpiY = static_cast<float>(y);
-      if (m_dpiY == 0)
-        m_dpiX = m_dpiY = 96.0f;
-    }
-  } else {
-    m_dpiY = m_dpiX = 96.0f;
-  }
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  const auto dpi = panel::window_dpi(reinterpret_cast<std::intptr_t>(m_hWnd));
+  m_dpiX = dpi.x;
+  m_dpiY = dpi.y;
   m_dpiScaleFontPoint = m_dpiY / 72.0f;
   m_dpiScaleLayout = m_dpiY / 96.0;
   if (m_dpiScaleFontPoint != oldDpiScaleFontPoint ||
@@ -464,77 +361,6 @@ void D2D::InitDpiInfo() {
     pLabelFormat.Reset();
     pCommentFormat.Reset();
   }
-}
-
-void D2D::ParseFontFace(const std::wstring& fontFaceStr,
-                        DWRITE_FONT_WEIGHT& fontWeight,
-                        DWRITE_FONT_STYLE& fontStyle,
-                        DWRITE_FONT_STRETCH& fontStretch) {
-  static const std::basic_regex<wchar_t> patWeight(
-      L"(:thin|:extra_light|:ultra_light|:light|:semi_light|:medium|:demi_bold|"
-      L":semi_bold|:bold|:extra_bold|:ultra_bold|:black|:heavy|:extra_black|:"
-      L"ultra_black)",
-      std::basic_regex<wchar_t>::icase);
-  static const std::map<std::wstring, DWRITE_FONT_WEIGHT> _mapWeight = {
-      {L"thin", DWRITE_FONT_WEIGHT_THIN},
-      {L"extra_light", DWRITE_FONT_WEIGHT_EXTRA_LIGHT},
-      {L"ultra_light", DWRITE_FONT_WEIGHT_ULTRA_LIGHT},
-      {L"light", DWRITE_FONT_WEIGHT_LIGHT},
-      {L"semi_light", DWRITE_FONT_WEIGHT_SEMI_LIGHT},
-      {L"medium", DWRITE_FONT_WEIGHT_MEDIUM},
-      {L"demi_bold", DWRITE_FONT_WEIGHT_DEMI_BOLD},
-      {L"semi_bold", DWRITE_FONT_WEIGHT_SEMI_BOLD},
-      {L"bold", DWRITE_FONT_WEIGHT_BOLD},
-      {L"extra_bold", DWRITE_FONT_WEIGHT_EXTRA_BOLD},
-      {L"ultra_bold", DWRITE_FONT_WEIGHT_ULTRA_BOLD},
-      {L"black", DWRITE_FONT_WEIGHT_BLACK},
-      {L"heavy", DWRITE_FONT_WEIGHT_HEAVY},
-      {L"extra_black", DWRITE_FONT_WEIGHT_EXTRA_BLACK},
-      {L"normal", DWRITE_FONT_WEIGHT_NORMAL},
-      {L"ultra_black", DWRITE_FONT_WEIGHT_ULTRA_BLACK}};
-  const std::wstring weight =
-      MatchWordsOutLowerCaseTrim1st(fontFaceStr, patWeight);
-  const auto it = _mapWeight.find(weight);
-  fontWeight =
-      (it != _mapWeight.end()) ? it->second : DWRITE_FONT_WEIGHT_NORMAL;
-
-  static const std::basic_regex<wchar_t> patStyle(
-      L"(:italic|:oblique|:normal)", std::basic_regex<wchar_t>::icase);
-  static const std::map<std::wstring, DWRITE_FONT_STYLE> _mapStyle = {
-      {L"italic", DWRITE_FONT_STYLE_ITALIC},
-      {L"oblique", DWRITE_FONT_STYLE_OBLIQUE},
-      {L"normal", DWRITE_FONT_STYLE_NORMAL},
-  };
-  const std::wstring style =
-      MatchWordsOutLowerCaseTrim1st(fontFaceStr, patStyle);
-  const auto it2 = _mapStyle.find(style);
-  fontStyle = (it2 != _mapStyle.end()) ? it2->second : DWRITE_FONT_STYLE_NORMAL;
-
-  static const std::basic_regex<wchar_t> patStretch(
-      L"(:undefined|:ultra_condensed|:extra_condensed|"
-      L":condensed|:semi_condensed|"
-      L":normal_stretch|:medium_stretch|:semi_expanded|"
-      L":expanded|:extra_expanded|:ultra_expanded)",
-      std::basic_regex<wchar_t>::icase);
-  const std::map<std::wstring, DWRITE_FONT_STRETCH> _mapStretch = {
-      {L"undefined", DWRITE_FONT_STRETCH_UNDEFINED},
-      {L"ultra_condensed", DWRITE_FONT_STRETCH_ULTRA_CONDENSED},
-      {L"extra_condensed", DWRITE_FONT_STRETCH_EXTRA_CONDENSED},
-      {L"condensed", DWRITE_FONT_STRETCH_CONDENSED},
-      {L"semi_condensed", DWRITE_FONT_STRETCH_SEMI_CONDENSED},
-      {L"normal_stretch", DWRITE_FONT_STRETCH_NORMAL},
-      {L"medium_stretch", DWRITE_FONT_STRETCH_MEDIUM},
-      {L"semi_expanded", DWRITE_FONT_STRETCH_SEMI_EXPANDED},
-      {L"expanded", DWRITE_FONT_STRETCH_EXPANDED},
-      {L"extra_expanded", DWRITE_FONT_STRETCH_EXTRA_EXPANDED},
-      {L"ultra_expanded", DWRITE_FONT_STRETCH_ULTRA_EXPANDED}};
-  const std::wstring stretch =
-      MatchWordsOutLowerCaseTrim1st(fontFaceStr, patStretch);
-  const auto it3 = _mapStretch.find(stretch);
-  fontStretch =
-      (it3 != _mapStretch.end()) ? it3->second : DWRITE_FONT_STRETCH_NORMAL;
-  if (fontStretch == DWRITE_FONT_STRETCH_UNDEFINED)
-    fontStretch = DWRITE_FONT_STRETCH_NORMAL;
 }
 
 HRESULT D2D::CreateTextLayout(const std::wstring& text,
@@ -640,38 +466,25 @@ HRESULT D2D::CreateRoundedRectanglePath(const RECT& rect,
   return static_cast<HRESULT>(result.hr);
 }
 
-HRESULT D2D::FillGeometry(const RECT& rect,
-                          uint32_t color,
-                          uint32_t radius,
-                          corner_rounding corners,
-                          bool shadow) {
-  const graphics::FillSettings settings{
-      radius, shadow,
+graphics::RenderOutcome D2D::DrawFrame(const layout_data::CandidateFrame& frame,
+                                       bool reversed,
+                                       int hover_index,
+                                       float bar_scale) {
+  // All four COM format projections remain alive throughout the single
+  // synchronous draw call. Rust owns the frame execution and EndDraw scope.
+  // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast)
+  const graphics::RenderInputs inputs{
+      reinterpret_cast<std::size_t>(pPreeditFormat.Get()),
+      reinterpret_cast<std::size_t>(pTextFormat.Get()),
+      reinterpret_cast<std::size_t>(pLabelFormat.Get()),
+      reinterpret_cast<std::size_t>(pCommentFormat.Get()),
       static_cast<int>(m_dpiScaleLayout * m_style.shadow_offset_x),
       static_cast<int>(m_dpiScaleLayout * m_style.shadow_offset_y),
       m_dpiScaleLayout * m_style.shadow_radius};
-  return static_cast<HRESULT>(native_window_->fill_geometry(
-      graphics_rect(rect), color, graphics_corners(corners), settings));
-}
-
-HRESULT D2D::DrawStroke(const RECT& rect,
-                        uint32_t color,
-                        float radius,
-                        const corner_rounding& corners,
-                        float width) {
-  return static_cast<HRESULT>(native_window_->stroke_geometry(
-      graphics_rect(rect), color, radius, graphics_corners(corners), width));
-}
-
-HRESULT D2D::DrawCandidateText(const RECT& rect,
-                               const std::wstring& text,
-                               const PtTextFormat& format,
-                               layout_data::TextDirection direction,
-                               uint32_t color) {
-  // The font remains owned by the caller for this synchronous draw.
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-  return static_cast<HRESULT>(native_window_->draw_text(
-      *native_text_, reinterpret_cast<std::size_t>(format.Get()),
-      utf16_view(text, text.size()), graphics_rect(rect), direction, color));
+  // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
+  const auto scene =
+      layout_data::build_render_scene(frame, reversed, hover_index, bar_scale);
+  return native_window_->draw_scene(*native_text_, scene, frame.style(),
+                                    inputs);
 }
 }  // namespace weasel

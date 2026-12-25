@@ -408,6 +408,8 @@ pub mod generated {
         fn same_hit_geometry(self: &CandidateFrame, other: &CandidateFrame) -> bool;
         fn accepts_event(self: &CandidateFrame, event: CandidateEvent) -> bool;
 
+        fn format_candidate_label(label: &[u16], format: &[u16]) -> Vec<u16>;
+
         fn build_render_scene(
             frame: &CandidateFrame,
             reversed: bool,
@@ -536,3 +538,5 @@ use crate::candidate_scene::build_render_scene;
 use crate::candidate_position::position_panel;
 
 use crate::candidate_path::rounded_path;
+
+use crate::candidate_label::format_candidate_label;

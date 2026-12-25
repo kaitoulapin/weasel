@@ -10,10 +10,14 @@ const std::wstring StandardLayout::_next = L">";
 
 namespace {
 std::wstring FormatCandidateLabel(const std::wstring& label,
-                                  const wchar_t* format) {
-  wchar_t buffer[128];
-  swprintf_s<128>(buffer, format, label.c_str());
-  return std::wstring(buffer);
+                                  const std::wstring& format) {
+  static_assert(sizeof(wchar_t) == sizeof(std::uint16_t));
+  // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast)
+  auto result = layout_data::format_candidate_label(
+      {reinterpret_cast<const std::uint16_t*>(label.data()), label.size()},
+      {reinterpret_cast<const std::uint16_t*>(format.data()), format.size()});
+  // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
+  return {result.begin(), result.end()};
 }
 }  // namespace
 
@@ -199,8 +203,8 @@ void StandardLayout::RecalculateSizes() {
   for (size_t i = 0; i < candidates.size(); ++i) {
     SIZE labelSize(0, 0), textSize(0, 0), commentSize(0, 0);
     if (labelFontValid) {
-      const auto label = FormatCandidateLabel(labels.at(i).str,
-                                              _style.label_text_format.c_str());
+      const auto label =
+          FormatCandidateLabel(labels.at(i).str, _style.label_text_format);
       labelSize = _metrics.measure(label, text_role::label);
     }
     if (textFontValid) {

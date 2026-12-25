@@ -114,31 +114,16 @@ struct D2D {
   // Horizontal candidate text uses the style's line box. Ink overhang is
   // deliberately not included in this result.
   text_line_metrics GetLineMetrics(const PtTextFormat& pTextFormat) const;
-  void ParseFontFace(const std::wstring& fontFaceStr,
-                     DWRITE_FONT_WEIGHT& fontWeight,
-                     DWRITE_FONT_STYLE& fontStyle,
-                     DWRITE_FONT_STRETCH& fontStretch);
   HRESULT DrawIcon(HICON icon, const RECT& rect);
 
   HRESULT CreateRoundedRectanglePath(const RECT& rc,
                                      float radius,
                                      const corner_rounding& roundInfo,
                                      ComPtr<ID2D1PathGeometry>& pPathGeometry);
-  HRESULT FillGeometry(const RECT& rect,
-                       uint32_t color,
-                       uint32_t radius,
-                       corner_rounding roundInfo,
-                       bool to_blur = false);
-  HRESULT DrawStroke(const RECT& rect,
-                     uint32_t color,
-                     float radius,
-                     const corner_rounding& corners,
-                     float width);
-  HRESULT DrawCandidateText(const RECT& rect,
-                            const std::wstring& text,
-                            const PtTextFormat& format,
-                            layout_data::TextDirection direction,
-                            uint32_t color);
+  graphics::RenderOutcome DrawFrame(const layout_data::CandidateFrame& frame,
+                                    bool reversed,
+                                    int hover_index,
+                                    float bar_scale);
   ComPtr<ID3D11Device> direct3dDevice;
   ComPtr<IDXGIDevice> dxgiDevice;
   ComPtr<IDXGIFactory2> dxFactory;

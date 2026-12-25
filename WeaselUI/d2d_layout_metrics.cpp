@@ -1,11 +1,12 @@
 #include "d2d_layout_metrics.h"
+#include "weasel_panel_bridge.h"
 
 import weasel.log;
 
 namespace weasel {
 namespace {
 // Preserve the existing system icon size used by the layout algorithms.
-const int icon_size = GetSystemMetrics(SM_CXICON);
+
 }  // namespace
 
 float d2d_layout_metrics::dpi_scale() const noexcept {
@@ -13,6 +14,7 @@ float d2d_layout_metrics::dpi_scale() const noexcept {
 }
 
 int d2d_layout_metrics::status_icon_size() const noexcept {
+  static const int icon_size = panel::icon_size();
   return icon_size;
 }
 
@@ -64,12 +66,9 @@ void d2d_layout_metrics::resize_fonts(const UIStyle& style,
 }
 
 RECT monitor_work_area(const RECT& position) {
-  RECT result{};
-  const auto monitor = MonitorFromRect(&position, MONITOR_DEFAULTTONEAREST);
-  MONITORINFO info{sizeof(info)};
-  if (monitor && GetMonitorInfo(monitor, &info))
-    result = info.rcWork;
-  return result;
+  const auto area = panel::monitor_area(
+      {position.left, position.top, position.right, position.bottom});
+  return {area.work.left, area.work.top, area.work.right, area.work.bottom};
 }
 
 bool d2d_layout_metrics::highlight_overflow(const RECT& background,

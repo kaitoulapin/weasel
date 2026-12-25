@@ -41,7 +41,8 @@ function generate_for(target, rule_name)
     server = {"weasel-server", "ffi/startup.rs"},
     desktop = {"weasel-server", "desktop/bridge.rs"},
     preview = {"weasel-platform", "preview.rs"},
-    graphics = {"weasel-platform", "graphics.rs"}
+    graphics = {"weasel-platform", "graphics.rs"},
+    panel = {"weasel-platform", "panel.rs"}
   }
   local outputs, files = {}, {}
   for _, name in ipairs(type(bridge) == "table" and bridge or {bridge}) do

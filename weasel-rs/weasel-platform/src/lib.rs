@@ -37,3 +37,12 @@ pub mod tray;
 pub mod updates;
 #[allow(unsafe_code, reason = "Win32 wait with synchronous message dispatch")]
 pub mod window;
+
+// The host imports the native PanelDispatch implementation; its integration
+// tests run via Xmake test-render, which links the generated CXX bridge.
+#[cfg(all(feature = "graphics", not(test)))]
+#[allow(
+    unsafe_code,
+    reason = "Win32 candidate window ownership and CXX callback boundary"
+)]
+pub mod panel;

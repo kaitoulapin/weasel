@@ -113,3 +113,106 @@ impl WindowGraphics {
         )
     }
 }
+
+// Status icon file/library selection lives beside the WIC cache. Resource IDs
+// are generated from the same manifest as the native executable resources.
+use std::{ffi::OsString, os::windows::ffi::OsStringExt, path::PathBuf};
+use weasel_core::{Style, candidate_scene::IconRole, icon_ids};
+use windows_sys::Win32::{
+    System::LibraryLoader::GetModuleHandleW,
+    UI::WindowsAndMessaging::{
+        DestroyIcon, GetSystemMetrics, IMAGE_ICON, LR_LOADFROMFILE, LR_SHARED, LoadImageW,
+        SM_CXICON,
+    },
+};
+struct IconLease {
+    handle: isize,
+    owned: bool,
+}
+impl Drop for IconLease {
+    fn drop(&mut self) {
+        if self.owned && self.handle != 0 {
+            // SAFETY: LR_LOADFROMFILE created a private HICON. Shared
+            // resource icons never reach DestroyIcon.
+            unsafe {
+                DestroyIcon(self.handle as _);
+            }
+        }
+    }
+}
+#[derive(Default)]
+struct IconSlot {
+    path: Vec<u16>,
+    icon: Option<IconLease>,
+}
+impl IconSlot {
+    fn resolve(&mut self, file: &[u16], fallback: u16) -> (isize, bool) {
+        let changed = self.path != file || self.icon.is_none();
+        if changed {
+            self.path = file.to_vec();
+            self.icon = None;
+            let exists = !file.is_empty() && PathBuf::from(OsString::from_wide(file)).exists();
+            let mut terminated = file.to_vec();
+            terminated.push(0);
+            // SAFETY: file name is terminated and live; MAKEINTRESOURCE
+            // is a numeric resource identifier in the process image, as
+            // in the legacy renderer. LoadImage validates the handle.
+            let handle = unsafe {
+                let instance = GetModuleHandleW(std::ptr::null());
+                let size = GetSystemMetrics(SM_CXICON);
+                if exists {
+                    LoadImageW(
+                        instance,
+                        terminated.as_ptr(),
+                        IMAGE_ICON,
+                        size,
+                        size,
+                        LR_LOADFROMFILE,
+                    )
+                } else {
+                    LoadImageW(
+                        instance,
+                        fallback as usize as *const u16,
+                        IMAGE_ICON,
+                        size,
+                        size,
+                        LR_SHARED,
+                    )
+                }
+            } as isize;
+            if handle != 0 {
+                self.icon = Some(IconLease {
+                    handle,
+                    owned: exists,
+                });
+            }
+        }
+        (self.icon.as_ref().map_or(0, |i| i.handle), changed)
+    }
+}
+#[derive(Default)]
+pub(super) struct StatusIcons {
+    ascii: IconSlot,
+    chinese: IconSlot,
+    full: IconSlot,
+    half: IconSlot,
+    disabled: IconSlot,
+}
+impl StatusIcons {
+    pub(super) fn resolve(&mut self, role: IconRole, style: &Style) -> (isize, bool) {
+        match role {
+            IconRole::Ascii => self.ascii.resolve(&style.current_ascii_icon, icon_ids::EN),
+            IconRole::Chinese => self
+                .chinese
+                .resolve(&style.current_zhung_icon, icon_ids::ZH),
+            IconRole::Full => self
+                .full
+                .resolve(&style.current_full_icon, icon_ids::FULL_SHAPE),
+            IconRole::Half => self
+                .half
+                .resolve(&style.current_half_icon, icon_ids::HALF_SHAPE),
+            IconRole::Disabled => self.disabled.resolve(&[], icon_ids::RELOAD),
+            _ => (0, false),
+        }
+    }
+}

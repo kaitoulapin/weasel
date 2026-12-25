@@ -1,6 +1,7 @@
 pub mod archive;
 pub mod candidate_chrome;
 pub mod candidate_frame;
+pub mod candidate_label;
 pub mod candidate_layout;
 pub mod candidate_path;
 pub mod candidate_position;

@@ -47,6 +47,26 @@ pub mod bridge {
         pub brush: usize,
     }
 
+    pub struct RenderInputs {
+        pub preedit: usize,
+        pub candidate: usize,
+        pub label: usize,
+        pub comment: usize,
+        pub shadow_x: i32,
+        pub shadow_y: i32,
+        pub blur_radius: f32,
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum RenderStage {
+        Begin,
+        End,
+        Present,
+    }
+    pub struct RenderOutcome {
+        pub hr: i32,
+        pub stage: RenderStage,
+    }
+
     pub struct FillSettings {
         pub radius: u32,
         pub shadow: bool,
@@ -104,6 +124,10 @@ pub mod bridge {
         type Corners = weasel_core::candidate_path::Corners;
         #[namespace = "weasel::layout_data"]
         type TextDirection = weasel_core::candidate_scene::TextDirection;
+        #[namespace = "weasel::layout_data"]
+        type RenderScene = weasel_core::candidate_scene::RenderScene;
+        #[namespace = "weasel::style_data"]
+        type Style = weasel_core::Style;
     }
 
     extern "Rust" {
@@ -116,50 +140,24 @@ pub mod bridge {
         fn begin_draw(self: &WindowGraphics) -> bool;
         fn end_draw(self: &WindowGraphics) -> i32;
         fn present(self: &WindowGraphics) -> i32;
-        fn fill_geometry(
-            self: &WindowGraphics,
-            rect: Rect,
-            value: u32,
-            corners: Corners,
-            settings: &FillSettings,
-        ) -> i32;
-        fn stroke_geometry(
-            self: &WindowGraphics,
-            rect: Rect,
-            value: u32,
-            radius: f32,
-            corners: Corners,
-            width: f32,
-        ) -> i32;
-        unsafe fn draw_text(
-            self: &WindowGraphics,
-            text_owner: &TextGraphics,
-            address: usize,
-            text: &[u16],
-            rect: Rect,
-            direction: TextDirection,
-            value: u32,
-        ) -> i32;
-
+        unsafe fn draw_scene(
+            self: &mut WindowGraphics,
+            text: &TextGraphics,
+            scene: &RenderScene,
+            style: &Style,
+            inputs: &RenderInputs,
+        ) -> RenderOutcome;
         fn draw_icon(self: &mut WindowGraphics, icon: isize, rect: Rect) -> i32;
         type TextGraphics;
         fn new_text_graphics() -> Box<TextGraphics>;
         fn set_factory(self: &mut TextGraphics, shared: &SharedGraphics);
         fn clear_cache(self: &mut TextGraphics);
-        fn cached_format(
+        fn get_or_create_format(
             self: &mut TextGraphics,
             face: &[u16],
             point: i32,
             wrap: i32,
             settings: &FontSettings,
-        ) -> usize;
-        fn create_format(
-            self: &mut TextGraphics,
-            face: &[u16],
-            point: i32,
-            wrap: i32,
-            settings: &FontSettings,
-            definition: &FontDefinition,
         ) -> usize;
         unsafe fn layout(
             self: &TextGraphics,
@@ -489,11 +487,13 @@ impl Drop for WindowResources {
 
 pub struct WindowGraphics {
     resources: Option<WindowResources>,
+    icons: icon::StatusIcons,
     _thread: PhantomData<Rc<()>>,
 }
 pub fn new_window_graphics() -> Box<WindowGraphics> {
     Box::new(WindowGraphics {
         resources: None,
+        icons: icon::StatusIcons::default(),
         _thread: PhantomData,
     })
 }

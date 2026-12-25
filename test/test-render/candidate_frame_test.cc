@@ -2,6 +2,9 @@
 #include "../../WeaselUI/WeaselPanel.h"
 #include "../../WeaselUI/layout_metrics.h"
 #include <WeaselUI.h>
+#include <array>
+#include <cwchar>
+#include <string_view>
 #include <gtest/gtest.h>
 #include <wil/resource.h>
 
@@ -237,6 +240,48 @@ TEST(CandidateFrame, CallbackMayReleaseLastExternalPanelOwner) {
   EXPECT_TRUE(selected);
   EXPECT_TRUE(observed.expired());
   EXPECT_FALSE(IsWindow(hwnd));
+}
+
+TEST(CandidateFrame, HostCancelsTimersOnDestroyAndRecreate) {
+  const auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
+  auto model = std::make_shared<ui_model>();
+  model->style.font_face = L"Segoe UI";
+  model->style.font_point = 14;
+  auto panel = std::make_shared<WeaselPanel>(model);
+  ASSERT_TRUE(panel->Create(nullptr));
+  const auto first = panel->hwnd();
+  constexpr WPARAM auto_hide_timer = 20241107;
+  panel->ShowWithTimeout(60000);
+  ASSERT_TRUE(panel->IsCountingDown());
+  SendMessageW(first, WM_TIMER, auto_hide_timer, 0);
+  EXPECT_FALSE(panel->IsCountingDown());
+  panel->ShowWithTimeout(60000);
+  ASSERT_TRUE(panel->IsCountingDown());
+  panel->DestroyWindow();
+  EXPECT_FALSE(IsWindow(first));
+  ASSERT_TRUE(panel->Create(nullptr));
+  EXPECT_FALSE(panel->IsCountingDown());
+  panel->ShowWindow(SW_SHOWNA);
+  SendMessageW(panel->hwnd(), WM_TIMER, auto_hide_timer, 0);
+  EXPECT_TRUE(IsWindowVisible(panel->hwnd()));
+  panel->DestroyWindow();
+}
+
+TEST(CandidateFrame, LabelFormatMatchesLegacyWideStringSyntax) {
+  constexpr std::wstring_view label = L"abc";
+  for (const auto format : {L"%s.", L"[%s] %%", L"%-5.2s", L"%05s", L"%ls",
+                            L"%ws", L"%lS", L"%wS", L"literal"}) {
+    std::array<wchar_t, 128> expected{};
+    ASSERT_GE(
+        swprintf_s(expected.data(), expected.size(), format, label.data()), 0);
+    const std::wstring_view fmt(format);
+    // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast)
+    const auto actual = layout_data::format_candidate_label(
+        {reinterpret_cast<const std::uint16_t*>(label.data()), label.size()},
+        {reinterpret_cast<const std::uint16_t*>(fmt.data()), fmt.size()});
+    // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
+    EXPECT_EQ(std::wstring(actual.begin(), actual.end()), expected.data());
+  }
 }
 
 TEST(CandidateFrame, WindowRoutesPageHoverAndWheelThroughRust) {
