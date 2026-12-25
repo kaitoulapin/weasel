@@ -43,7 +43,15 @@ impl<'a> WeaselConfig<'a> {
         .then_some(config)
     }
 
-    pub(super) fn independent_render_mode(&self) -> u8 {
+    // A normal release must not advertise independent rendering to a TIP,
+    // even when an experimental user patch survives a downgrade.
+    #[cfg(not(feature = "independent-rendering"))]
+    pub(crate) fn independent_render_mode(&self) -> u8 {
+        0
+    }
+
+    #[cfg(feature = "independent-rendering")]
+    pub(crate) fn independent_render_mode(&self) -> u8 {
         use weasel_core::render_backend::{
             D2dDevicePreference, DISABLE_RENDER_FALLBACK_KEY, INDEPENDENT_RENDERING_KEY,
             RenderBackend, VelloGpuBackend, independent_render_mode, independent_rendering,
