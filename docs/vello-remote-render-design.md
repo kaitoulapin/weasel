@@ -711,3 +711,22 @@ composition visual and swap chain; only growth beyond capacity stages a new
 chain. Legacy rendering retains the exact-size path. This tests swap-chain churn
 with the original HWND positioning order unchanged; real-session comparison
 is still required before declaring the reported flicker resolved.
+
+The real DX12 candidate fixture was extended with an opt-in A/B stress mode
+(`WEASEL_TEST_FLICKER_STRESS=1`, `WEASEL_TEST_EXACT_CHAIN=1` for the old exact-size
+path, `WEASEL_TEST_FLICKER_COUNT` for trial length). It uses the same
+non-activating HWND, actual renderer and resize-before-present order in both
+variants. A separate sampler reads a known opaque green pixel against a white
+reference window; a white sample proves the candidate layer is absent at that
+point. It does not synthesize a missing frame or rely on IPC status alone.
+
+* 120 resizes: old chain recreated 120 times, 411 samples, one white gap
+  (11.23 ms after resizing); retained capacity created one chain, 416 samples,
+  zero white gaps.
+* 300 resizes: old chain recreated 300 times, 1079 samples, two white gaps
+  (11.96 and 10.95 ms after resizing); retained capacity created one chain,
+  1071 samples, zero white gaps. There were no other pixel colors in either run.
+* The subsequent real Vulkan session recorded 41 HWND resize operations
+  including growth to 2734 pixels, but only one staged surface at startup.
+  The user reported improved perceived behavior. These finite trials do not
+  exclude every possible window/monitor/driver transition.

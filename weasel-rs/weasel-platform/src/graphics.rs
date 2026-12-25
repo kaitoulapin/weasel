@@ -663,7 +663,12 @@ impl WindowResources {
         // Resizing the candidate HWND need not replace the composition surface.
         // Clear and redraw the retained backing buffer; transparent unused
         // space stays transparent. Rebind the target released by C++ OnResize.
-        if let Some((w, h)) = self.remote_capacity
+        #[cfg(test)]
+        let exact = std::env::var_os("WEASEL_TEST_EXACT_CHAIN").is_some();
+        #[cfg(not(test))]
+        let exact = false;
+        if !exact
+            && let Some((w, h)) = self.remote_capacity
             && width <= w
             && height <= h
             && let Some(buffer) = &self.buffer
@@ -675,7 +680,11 @@ impl WindowResources {
             return Ok(());
         }
         // Only growth beyond the retained capacity creates a staged chain.
-        let (w, h) = independent_surface_capacity(width, height, work);
+        let (w, h) = if exact {
+            (width, height)
+        } else {
+            independent_surface_capacity(width, height, work)
+        };
         let chain = create_composition_swap_chain(&self.dxgi_factory, &self.dxgi_device, w, h)?;
         let buffer = BackBuffer::attach(&self.context, &chain)?;
         self.swap_chain = chain;

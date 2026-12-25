@@ -843,6 +843,10 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool) {
                 "white reference after idle",
             );
         }
+        let stress = std::env::var_os("WEASEL_TEST_FLICKER_STRESS").is_some();
+        if stress && gpu.ends_with("reconnected") {
+            continue;
+        }
         let mode = if strict {
             if base_mode == 9 { 10 } else { base_mode + 4 }
         } else {
@@ -980,6 +984,157 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool) {
             },
             "actual presented-copy diagnostic",
         );
+        if stress {
+            use std::sync::atomic::{AtomicBool, Ordering};
+            let hit = &prepared.metadata.candidate_hits[0];
+            // Find a green interior point, not antialiased text or an edge.
+            let marker = (hit.top.max(0) + 2..hit.bottom - 2)
+                .find_map(|y| {
+                    (hit.left.max(0) + 2..hit.right - 2).find_map(|x| {
+                        let (x, y) = (40 + x, 40 + y);
+                        [(x, y), (x - 2, y), (x + 2, y), (x, y - 2), (x, y + 2)]
+                            .into_iter()
+                            .all(|(a, b)| similar(pixel(a, b), 0x00ff00))
+                            .then_some((x, y))
+                    })
+                })
+                .expect("opaque interior highlight");
+            struct StopSampling<'a>(&'a AtomicBool);
+            impl Drop for StopSampling<'_> {
+                fn drop(&mut self) {
+                    self.0.store(false, Ordering::Release);
+                }
+            }
+            let active = AtomicBool::new(true);
+            let begin = Instant::now();
+            let count = std::env::var("WEASEL_TEST_FLICKER_COUNT")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(120)
+                .clamp(1, 1000);
+            thread::scope(|scope| {
+                let _guard = StopSampling(&active);
+                let sampler = scope.spawn(|| {
+                    let mut samples = Vec::new();
+                    // SAFETY: desktop DC belongs to this sampling thread and remains live until release.
+                    unsafe {
+                        let dc = GetDC(std::ptr::null_mut());
+                        assert!(!dc.is_null());
+                        while active.load(Ordering::Acquire) {
+                            let color = GetPixel(dc, marker.0, marker.1);
+                            samples.push((begin.elapsed().as_secs_f64(), color));
+                            thread::sleep(Duration::from_millis(2));
+                        }
+                        ReleaseDC(std::ptr::null_mut(), dc);
+                    }
+                    samples
+                });
+                let mut last_chain = window.handles().swap_chain;
+                let mut changed = 0;
+                let mut events = Vec::new();
+                for revision in 2..2 + count {
+                    let mut layout = prepared.frame.layout().clone();
+                    layout.size.width =
+                        layout.size.width.max(400) + ((revision * 37) % 1200) as i32;
+                    let frame = weasel_core::candidate::frame::make_candidate_frame(
+                        prepared.frame.content().clone(),
+                        prepared.frame.status().clone(),
+                        prepared.frame.style().clone(),
+                        layout,
+                        revision,
+                        1.0,
+                        false,
+                    );
+                    let size = frame.layout().size;
+                    until(
+                        || {
+                            window.prepare_remote_frame(&frame, request())
+                                == crate::graphics::bridge::RemoteFrameState::Ready
+                        },
+                        "stress frame ready",
+                    );
+                    events.push((begin.elapsed().as_secs_f64(), revision));
+                    // SAFETY: only the owned fixture HWND and its own graphics context are changed.
+                    unsafe {
+                        assert_ne!(
+                            SetWindowPos(
+                                host.0,
+                                std::ptr::null_mut(),
+                                0,
+                                0,
+                                size.width,
+                                size.height,
+                                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW
+                            ),
+                            0
+                        );
+                        window
+                            .resources
+                            .as_ref()
+                            .unwrap()
+                            .context
+                            .SetTarget(None::<&windows::Win32::Graphics::Direct2D::ID2D1Image>);
+                    }
+                    assert_eq!(window.resize(size.width as u32, size.height as u32), 0);
+                    let chain = window.handles().swap_chain;
+                    if chain != last_chain {
+                        changed += 1;
+                    }
+                    last_chain = chain;
+                    assert!(window.remote_frame(&frame, request()));
+                    // SAFETY: fixture owns this non-activating HWND.
+                    unsafe {
+                        assert_ne!(
+                            SetWindowPos(
+                                host.0,
+                                HWND_TOPMOST,
+                                40,
+                                40,
+                                0,
+                                0,
+                                SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW
+                            ),
+                            0
+                        );
+                    }
+                    thread::sleep(Duration::from_millis(9 + (revision % 27)));
+                }
+                active.store(false, Ordering::Release);
+                let samples = sampler.join().unwrap();
+                let white = samples
+                    .iter()
+                    .filter(|(_, c)| similar(*c, 0xffffff))
+                    .count();
+                let other = samples
+                    .iter()
+                    .filter(|(_, c)| !similar(*c, 0xffffff) && !similar(*c, 0x00ff00))
+                    .count();
+                let mut gaps = 0;
+                let mut last = false;
+                for (t, c) in &samples {
+                    let blank = similar(*c, 0xffffff);
+                    if blank && !last {
+                        gaps += 1;
+                        let closest = events
+                            .iter()
+                            .min_by(|a, b| (a.0 - t).abs().total_cmp(&(b.0 - t).abs()))
+                            .unwrap();
+                        println!(
+                            "white gap {:.4}s near rev {} delta {:.2}ms",
+                            t,
+                            closest.1,
+                            (t - closest.0) * 1000.0
+                        );
+                    }
+                    last = blank;
+                }
+                println!(
+                    "{gpu}: stress {count} resizes, chain changes {changed}, samples {}, white {white}, gaps {gaps}, other {other}",
+                    samples.len()
+                );
+            });
+            continue;
+        }
         // A new revision cannot accidentally reuse the previous frame; two
         // successive copies release their shared mappings to the renderer.
         prepared = measurements
