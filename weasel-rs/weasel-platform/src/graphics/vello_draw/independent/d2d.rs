@@ -1,18 +1,23 @@
-//! HWND-free Direct2D executor, using the same Direct3D device policy and
-//! drawing primitives as the legacy candidate window. Both independent
-//! backends publish an owned premultiplied BGRA image through the same IPC.
+//! HWND-free Direct2D executor, using a hardware-first Direct3D device and
+//! the same drawing primitives as the legacy candidate window. Supports both
+//! premultiplied BGRA copy output and an experimental direct composition slot.
 use crate::graphics::{
-    D2dDrawing, TextGraphics, bridge::FillSettings, create_direct3d_device, icon::StatusIcons,
+    BackBuffer, D2dDrawing, TextGraphics, bridge::FillSettings, create_independent_direct3d_device,
+    icon::StatusIcons,
 };
 use weasel_core::{
     Style,
     candidate::scene::{DrawKind, RenderScene, TextRole},
 };
 use windows::{
-    Win32::Graphics::{
-        Direct2D::{Common::*, *},
-        Dxgi::{Common::*, IDXGIDevice},
-        Imaging::IWICImagingFactory,
+    Win32::{
+        Foundation::HANDLE,
+        Graphics::{
+            Direct2D::{Common::*, *},
+            Direct3D11::ID3D11Device,
+            Dxgi::{Common::*, *},
+            Imaging::IWICImagingFactory,
+        },
     },
     core::Interface,
 };
@@ -23,8 +28,14 @@ struct Surfaces {
     target: ID2D1Bitmap1,
     staging: ID2D1Bitmap1,
 }
+pub(super) struct CompositionTarget {
+    chain: IDXGISwapChain1,
+    buffer: Option<BackBuffer>,
+    extent: (u32, u32),
+}
 pub(super) struct OffscreenD2d {
     drawing: D2dDrawing,
+    device: ID3D11Device,
     surfaces: Option<Surfaces>,
 }
 struct Mapped<'a>(&'a ID2D1Bitmap1, D2D1_MAPPED_RECT);
@@ -39,7 +50,7 @@ impl OffscreenD2d {
         factory: &ID2D1Factory2,
         imaging: &IWICImagingFactory,
     ) -> Result<Self, String> {
-        let device = create_direct3d_device().map_err(|e| e.to_string())?;
+        let device = create_independent_direct3d_device().map_err(|e| e.to_string())?;
         let dxgi = device.cast::<IDXGIDevice>().map_err(|e| e.to_string())?;
         // SAFETY: all resources are created and live on the initialized renderer STA.
         let (context, brush) = unsafe {
@@ -70,6 +81,7 @@ impl OffscreenD2d {
                 imaging_factory: imaging.clone(),
                 icon_cache: None,
             },
+            device,
             surfaces: None,
         })
     }
@@ -135,17 +147,14 @@ impl OffscreenD2d {
         Ok(())
     }
 
-    pub(super) fn render(
+    fn draw_scene(
         &mut self,
         text: &TextGraphics,
         icons: &mut StatusIcons,
         scene: &RenderScene,
         style: &Style,
         scale: f32,
-        extent: (u32, u32),
-    ) -> Result<Vec<u8>, String> {
-        let (w, h) = extent;
-        self.ensure(w, h).map_err(|e| e.to_string())?;
+    ) -> Result<(), String> {
         let factory = text.factory_ref().ok_or("missing DirectWrite factory")?;
         let drawing = &mut self.drawing;
         // SAFETY: the offscreen target belongs to this thread, and EndDraw
@@ -214,6 +223,116 @@ impl OffscreenD2d {
         // SAFETY: the paired draw scope is on the same owning thread.
         let end = unsafe { drawing.context.EndDraw(None, None) };
         result.and(end).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    /// # Safety
+    /// A renderer-owned live composition handle must outlive the returned target.
+    pub(super) unsafe fn open_composition(
+        &self,
+        handle: *mut std::ffi::c_void,
+        width: u32,
+        height: u32,
+    ) -> Result<CompositionTarget, String> {
+        let description = DXGI_SWAP_CHAIN_DESC1 {
+            Width: width,
+            Height: height,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+            SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+            BufferCount: 2,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
+            ..Default::default()
+        };
+        // SAFETY: authenticated live handle, D3D11 device owned by this STA.
+        let chain = unsafe {
+            let factory = CreateDXGIFactory2::<IDXGIFactory2>(DXGI_CREATE_FACTORY_FLAGS(0))
+                .and_then(|f| f.cast::<IDXGIFactoryMedia>())
+                .map_err(|e| e.to_string())?;
+            factory.CreateSwapChainForCompositionSurfaceHandle(
+                &self.device,
+                Some(HANDLE(handle)),
+                &description,
+                None::<&IDXGIOutput>,
+            )
+        }
+        .map_err(|e| e.to_string())?;
+        let buffer =
+            BackBuffer::attach(&self.drawing.context, &chain).map_err(|e| e.to_string())?;
+        Ok(CompositionTarget {
+            chain,
+            buffer: Some(buffer),
+            extent: (width, height),
+        })
+    }
+
+    pub(super) fn present_composition(
+        &mut self,
+        target: &mut CompositionTarget,
+        text: &TextGraphics,
+        icons: &mut StatusIcons,
+        frame: &super::PreparedFrame,
+    ) -> Result<(), String> {
+        let super::PreparedScene::Direct2d(scene) = &frame.scene else {
+            return Err("composition requires Direct2D scene".into());
+        };
+        let extent = (frame.metadata.width, frame.metadata.height);
+        let (width, height) = extent;
+        if target.extent != extent {
+            // SAFETY: this target is exclusively leased to the producer.
+            // Detach its bitmap and release before resizing.
+            unsafe {
+                self.drawing.context.SetTarget(None::<&ID2D1Image>);
+            }
+            target.buffer = None;
+            // SAFETY: prior target is detached and all backbuffer references were released.
+            unsafe {
+                target
+                    .chain
+                    .ResizeBuffers(
+                        2,
+                        width,
+                        height,
+                        DXGI_FORMAT_B8G8R8A8_UNORM,
+                        DXGI_SWAP_CHAIN_FLAG(0),
+                    )
+                    .map_err(|e| e.to_string())?;
+            }
+            target.buffer = Some(
+                BackBuffer::attach(&self.drawing.context, &target.chain)
+                    .map_err(|e| e.to_string())?,
+            );
+            target.extent = extent;
+        }
+        let buffer = target
+            .buffer
+            .as_ref()
+            .ok_or("missing composition backbuffer")?;
+        // SAFETY: the target is a live bitmap on the same D2D device and STA.
+        unsafe {
+            self.drawing.context.SetTarget(&buffer.bitmap);
+        }
+        self.draw_scene(text, icons, scene, frame.frame.style(), frame.scale)?;
+        // SAFETY: EndDraw successfully completed, DXGI owns swap chain buffer synchronization.
+        unsafe { target.chain.Present(0, DXGI_PRESENT(0)).ok() }.map_err(|e| e.to_string())
+    }
+
+    pub(super) fn render(
+        &mut self,
+        text: &TextGraphics,
+        icons: &mut StatusIcons,
+        scene: &RenderScene,
+        style: &Style,
+        scale: f32,
+        extent: (u32, u32),
+    ) -> Result<Vec<u8>, String> {
+        let (w, h) = extent;
+        self.ensure(w, h).map_err(|e| e.to_string())?;
+        self.draw_scene(text, icons, scene, style, scale)?;
         let surfaces = self.surfaces.as_ref().ok_or("missing offscreen surfaces")?;
         // SAFETY: drawing is complete, and the staging bitmap is CPU_READ.
         let mapped = unsafe {

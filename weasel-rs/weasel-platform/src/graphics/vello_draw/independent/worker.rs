@@ -54,6 +54,10 @@ enum Destination {
         presenter: Option<GpuPresenter>,
         handle: OwnedHandle,
     },
+    Direct2d {
+        presenter: Option<super::d2d::CompositionTarget>,
+        handle: OwnedHandle,
+    },
     Bgra(Mapping),
 }
 pub struct RemoteWorker {
@@ -91,10 +95,17 @@ impl RemoteWorker {
         {
             return Err("DX12 composition cannot use Vulkan".into());
         }
+        if kind == TransportKind::D2dSurface && backend != RendererBackend::Direct2d {
+            return Err("D2D surface requires Direct2D renderer".into());
+        }
         let mut slots = Vec::with_capacity(SLOT_COUNT);
         for (handle, slot) in handles.into_iter().zip(&offer.slots) {
             slots.push(match kind {
                 TransportKind::Dx12Surface => Destination::Dx12 {
+                    presenter: None,
+                    handle,
+                },
+                TransportKind::D2dSurface => Destination::Direct2d {
                     presenter: None,
                     handle,
                 },
@@ -108,6 +119,10 @@ impl RemoteWorker {
         let slots = slots.try_into().map_err(|_| "incorrect slot count")?;
         let renderer = if kind == TransportKind::Dx12Surface {
             Some(IndependentRenderer::new(VelloGpuBackend::Dx12)?)
+        } else if kind == TransportKind::D2dSurface {
+            Some(IndependentRenderer::new_selected(
+                RendererBackend::Direct2d,
+            )?)
         } else {
             None
         };
@@ -152,6 +167,31 @@ impl RemoteWorker {
                 }
                 renderer.present(presenter.as_mut().ok_or("missing presenter")?, &frame)?;
                 renderer.wait_for_gpu(Duration::from_secs(10))?;
+                Ok(Some(frame.metadata))
+            }
+            Destination::Direct2d { presenter, handle } => {
+                let renderer = self.renderer.as_mut().ok_or("missing Direct2D renderer")?;
+                let Some(mut frame) = renderer.prepare(snapshot, lease)? else {
+                    return Ok(None);
+                };
+                frame.metadata.stride = 0;
+                if !self.offer.supports_frame(&frame.metadata) {
+                    return Err("invalid D2D composition frame dimensions".into());
+                }
+                if presenter.is_none() {
+                    // SAFETY: authenticated surface handle outlives this slot's swap chain.
+                    *presenter = Some(unsafe {
+                        renderer.open_d2d_surface(
+                            handle.as_raw_handle(),
+                            frame.metadata.width,
+                            frame.metadata.height,
+                        )
+                    }?);
+                }
+                renderer.present_d2d(
+                    presenter.as_mut().ok_or("missing Direct2D presenter")?,
+                    &frame,
+                )?;
                 Ok(Some(frame.metadata))
             }
             Destination::Bgra(mapping) => {

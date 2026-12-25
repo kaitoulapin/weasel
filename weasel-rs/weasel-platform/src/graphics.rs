@@ -333,7 +333,7 @@ struct SharedResources {
     imaging_factory: IWICImagingFactory,
 }
 
-fn create_direct3d_device() -> Result<ID3D11Device> {
+fn create_direct3d_device_for(kind: D3D_DRIVER_TYPE) -> Result<ID3D11Device> {
     const LEVELS: [D3D_FEATURE_LEVEL; 7] = [
         D3D_FEATURE_LEVEL_11_1,
         D3D_FEATURE_LEVEL_11_0,
@@ -344,27 +344,34 @@ fn create_direct3d_device() -> Result<ID3D11Device> {
         D3D_FEATURE_LEVEL_9_1,
     ];
     let mut device = None;
-    let mut create_device = |kind| {
-        // SAFETY: SDK calls a live out-pointer; the COM interface owns its returned reference.
-        unsafe {
-            D3D11CreateDevice(
-                None::<&IDXGIAdapter>,
-                kind,
-                HMODULE::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                Some(&LEVELS),
-                D3D11_SDK_VERSION,
-                Some(&mut device),
-                None,
-                None,
-            )
-        }
-    };
-    // Preserve WARP preference, then the hardware fallback.
-    if create_device(D3D_DRIVER_TYPE_WARP).is_err() {
-        create_device(D3D_DRIVER_TYPE_HARDWARE)?;
+    // SAFETY: SDK calls a live out-pointer; the COM interface owns its returned reference.
+    unsafe {
+        D3D11CreateDevice(
+            None::<&IDXGIAdapter>,
+            kind,
+            HMODULE::default(),
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            Some(&LEVELS),
+            D3D11_SDK_VERSION,
+            Some(&mut device),
+            None,
+            None,
+        )?;
     }
     device.ok_or_else(|| Error::from_hresult(E_POINTER))
+}
+
+// Preserve WARP preference only in legacy/in-process rendering.
+fn create_direct3d_device() -> Result<ID3D11Device> {
+    create_direct3d_device_for(D3D_DRIVER_TYPE_WARP)
+        .or_else(|_| create_direct3d_device_for(D3D_DRIVER_TYPE_HARDWARE))
+}
+
+#[cfg(feature = "independent-renderer")]
+fn create_independent_direct3d_device() -> Result<ID3D11Device> {
+    // The standalone worker does not load vendor drivers in the TSF host.
+    create_direct3d_device_for(D3D_DRIVER_TYPE_HARDWARE)
+        .or_else(|_| create_direct3d_device_for(D3D_DRIVER_TYPE_WARP))
 }
 impl SharedResources {
     fn create() -> Result<Self> {

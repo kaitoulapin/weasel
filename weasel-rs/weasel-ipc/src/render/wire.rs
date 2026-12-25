@@ -109,7 +109,9 @@ impl SurfaceOffer {
             && self.slots.iter().all(|s| {
                 s.recipient_handle != 0
                     && match TransportKind::try_from(self.kind) {
-                        Ok(TransportKind::Dx12Surface) => s.byte_capacity == 0,
+                        Ok(TransportKind::Dx12Surface | TransportKind::D2dSurface) => {
+                            s.byte_capacity == 0
+                        }
                         Ok(TransportKind::SharedBgra) => {
                             (4..=MAX_SURFACE_BYTES).contains(&s.byte_capacity)
                         }
@@ -129,6 +131,9 @@ impl SurfaceOffer {
         match TransportKind::try_from(self.kind) {
             Ok(TransportKind::Dx12Surface) => {
                 frame.stride == 0 && frame.actual_renderer == RendererKind::Vello as i32
+            }
+            Ok(TransportKind::D2dSurface) => {
+                frame.stride == 0 && frame.actual_renderer == RendererKind::Direct2d as i32
             }
             Ok(TransportKind::SharedBgra) => {
                 frame.stride != 0
@@ -154,6 +159,9 @@ impl Connect {
                     Ok(GpuApi::Auto | GpuApi::Dx12),
                     Ok(RendererKind::Vello),
                 ) => self.byte_capacity == 0,
+                (Ok(TransportKind::D2dSurface), Ok(GpuApi::Auto), Ok(RendererKind::Direct2d)) => {
+                    self.byte_capacity == 0
+                }
                 (Ok(TransportKind::SharedBgra), Ok(_), Ok(RendererKind::Vello))
                 | (Ok(TransportKind::SharedBgra), Ok(GpuApi::Auto), Ok(RendererKind::Direct2d)) => {
                     (4..=MAX_SURFACE_BYTES).contains(&self.byte_capacity)
@@ -183,9 +191,7 @@ impl FrameReady {
         self.lease.is_some_and(Lease::valid)
             && match RendererKind::try_from(self.actual_renderer) {
                 Ok(RendererKind::Vello) => GpuApi::try_from(self.actual_gpu).is_ok(),
-                Ok(RendererKind::Direct2d) => {
-                    self.actual_gpu == GpuApi::Auto as i32 && self.stride != 0
-                }
+                Ok(RendererKind::Direct2d) => self.actual_gpu == GpuApi::Auto as i32,
                 _ => false,
             }
             && (self.stride == 0 || u64::from(self.stride) >= min_stride)

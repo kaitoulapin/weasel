@@ -618,7 +618,7 @@ fn transport_layout_and_mapping_capacity_are_checked_before_publication() {
 }
 
 #[test]
-fn direct2d_can_only_negotiate_shared_pixels_and_declares_actual_renderer() {
+fn direct2d_negotiates_only_its_own_transports_and_declares_actual_renderer() {
     let mut connect = Connect {
         stream: Some(stream()),
         transport: TransportKind::SharedBgra as i32,
@@ -639,8 +639,17 @@ fn direct2d_can_only_negotiate_shared_pixels_and_declares_actual_renderer() {
         slot: 0,
     });
     frame.actual_renderer = RendererKind::Direct2d as i32;
-    assert!(!frame.valid());
+    assert!(frame.valid());
+    assert!(!offer().supports_frame(&frame));
+    let mut d2d_offer = offer();
+    d2d_offer.kind = TransportKind::D2dSurface as i32;
+    assert!(d2d_offer.supports_frame(&frame));
+    roundtrip(Payload::Ready(frame.clone()));
+    connect.transport = TransportKind::D2dSurface as i32;
+    assert!(connect.valid());
+    roundtrip(Payload::Connect(connect));
     frame.stride = frame.width * 4;
+    assert!(!d2d_offer.supports_frame(&frame));
     assert!(frame.valid());
     assert!(!offer().supports_frame(&frame));
     roundtrip(Payload::Ready(frame.clone()));

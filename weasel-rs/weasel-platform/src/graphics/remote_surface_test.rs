@@ -144,6 +144,10 @@ fn renderer_child() {
     assert_ne!(token, 0);
     // SAFETY: parent duplicated this handle into this child process exactly once.
     let handle = unsafe { OwnedHandle::from_raw_handle(token as _) };
+    if let Ok(driver) = std::env::var("WEASEL_REMOTE_D2D_DRIVER") {
+        d2d_child(root, &handle, &driver);
+        return;
+    }
     let mut gpu = VelloGpu::new(VelloGpuBackend::Dx12).unwrap();
     // SAFETY: handle is a valid DirectComposition surface, and outlives the surface.
     let surface = unsafe {
@@ -163,14 +167,16 @@ fn renderer_child() {
     }
     read(root, "stop");
 }
-fn spawn_worker(root: &Path, handle: &OwnedHandle) -> Worker {
-    let worker = Worker(
-        Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", CHILD_TEST, "--ignored", "--nocapture"])
-            .env("WEASEL_REMOTE_SURFACE_TEST", root)
-            .spawn()
-            .unwrap(),
-    );
+fn spawn_worker(root: &Path, handle: &OwnedHandle, driver: Option<&str>) -> Worker {
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
+        .args(["--exact", CHILD_TEST, "--ignored", "--nocapture"])
+        .env("WEASEL_REMOTE_SURFACE_TEST", root)
+        .env_remove("WEASEL_REMOTE_D2D_DRIVER");
+    if let Some(driver) = driver {
+        command.env("WEASEL_REMOTE_D2D_DRIVER", driver);
+    }
+    let worker = Worker(command.spawn().unwrap());
     let mut duplicate = std::ptr::null_mut();
     // SAFETY: source belongs to this process, child is live, output is writable.
     let ok = unsafe {
@@ -215,6 +221,21 @@ fn similar(actual: u32, expected: u32) -> bool {
 #[test]
 #[ignore = "interactive desktop GPU; briefly displays a non-activating test window"]
 fn dx12_cross_process_surface_actual_pixels_resize_and_restart() {
+    assert!(cross_process_surface_actual_pixels_resize_and_restart(None));
+}
+
+#[test]
+#[ignore = "interactive desktop; tests forced hardware and WARP D3D11 composition"]
+fn d2d_cross_process_surface_actual_pixels_resize_and_restart() {
+    for driver in ["hardware", "warp"] {
+        let capable = cross_process_surface_actual_pixels_resize_and_restart(Some(driver));
+        println!("D2D {driver}: surface capability {capable}");
+        if driver == "hardware" {
+            assert!(capable, "hardware composition unavailable");
+        }
+    }
+}
+fn cross_process_surface_actual_pixels_resize_and_restart(driver: Option<&str>) -> bool {
     let _sta = crate::process::Sta::new().unwrap();
     struct DpiScope(DPI_AWARENESS_CONTEXT);
     impl Drop for DpiScope {
@@ -273,7 +294,15 @@ fn dx12_cross_process_surface_actual_pixels_resize_and_restart() {
             .unwrap();
             OwnedHandle::from_raw_handle(raw.0)
         };
-        let mut worker = spawn_worker(&work, &handle);
+        let mut worker = spawn_worker(&work, &handle, driver);
+        if let Some(driver) = driver {
+            let result = read(&work, "capability");
+            println!("D2D {driver} generation {generation}: {result}");
+            if result != "ready" {
+                assert!(worker.0.wait().unwrap().success());
+                return false;
+            }
+        }
         // SAFETY: the surface and handle live for this generation and are retained across commits.
         let surface = unsafe {
             let surface = composition
@@ -354,7 +383,153 @@ fn dx12_cross_process_surface_actual_pixels_resize_and_restart() {
         );
     }
     drop(target);
+    true
 }
 
 #[cfg(feature = "independent-renderer")]
 mod candidate;
+
+/// Forced-driver capability experiment. No staging bitmap, CPU Map, pixel
+/// sharing, or Vello initialization occurs in the producer.
+fn d2d_child(root: &Path, handle: &OwnedHandle, driver: &str) {
+    let _sta = crate::process::Sta::new().unwrap();
+    let kind = match driver {
+        "hardware" => D3D_DRIVER_TYPE_HARDWARE,
+        "warp" => D3D_DRIVER_TYPE_WARP,
+        _ => panic!("invalid driver"),
+    };
+    let initialized = (|| -> windows::core::Result<_> {
+        let device = create_direct3d_device_for(kind)?;
+        let dxgi = device.cast::<IDXGIDevice>()?;
+        // SAFETY: producer owns the duplicated handle, device and native interfaces.
+        unsafe {
+            let adapter = dxgi.GetAdapter()?;
+            let desc = adapter.GetDesc()?;
+            println!(
+                "forced {driver}: {}",
+                String::from_utf16_lossy(&desc.Description).trim_end_matches('\0')
+            );
+            let factory = CreateDXGIFactory2::<IDXGIFactory2>(DXGI_CREATE_FACTORY_FLAGS(0))?
+                .cast::<IDXGIFactoryMedia>()?;
+            let description = DXGI_SWAP_CHAIN_DESC1 {
+                Width: 128,
+                Height: 64,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+                SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+                BufferCount: 2,
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
+                ..Default::default()
+            };
+            let chain = factory.CreateSwapChainForCompositionSurfaceHandle(
+                &device,
+                Some(HANDLE(handle.as_raw_handle())),
+                &description,
+                None::<&IDXGIOutput>,
+            )?;
+            let d2d_factory =
+                D2D1CreateFactory::<ID2D1Factory2>(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+            let d2d = d2d_factory.CreateDevice(&dxgi)?;
+            let base: &ID2D1Device = &d2d;
+            let context = base.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
+            let brush = context.CreateSolidColorBrush(
+                &D2D1_COLOR_F {
+                    r: 0.,
+                    g: 0.,
+                    b: 0.,
+                    a: 1.,
+                },
+                None,
+            )?;
+            Ok((chain, context, brush))
+        }
+    })();
+    let (chain, context, brush) = match initialized {
+        Ok(value) => value,
+        Err(error) => {
+            publish(
+                root,
+                "capability",
+                &format!("unavailable HRESULT {:#x}: {error}", error.code().0),
+            );
+            return;
+        }
+    };
+    publish(root, "capability", "ready");
+    let mut extent = (128, 64);
+    // No GPU readback; bitmap directly points at the swap chain backbuffer.
+    let mut buffer = BackBuffer::attach(&context, &chain).unwrap();
+    for (phase, width, height) in [(1, 128, 64), (2, 192, 96), (3, 96, 48)] {
+        read(root, &format!("draw-{phase}"));
+        if extent != (width, height) {
+            // SAFETY: drawing has ended, and the buffer ref is dropped before resize.
+            unsafe {
+                context.SetTarget(None::<&ID2D1Image>);
+            }
+            drop(buffer);
+            // SAFETY: no active drawing or backbuffer reference remains.
+            unsafe {
+                chain
+                    .ResizeBuffers(
+                        2,
+                        width,
+                        height,
+                        DXGI_FORMAT_B8G8R8A8_UNORM,
+                        DXGI_SWAP_CHAIN_FLAG(0),
+                    )
+                    .unwrap();
+            }
+            buffer = BackBuffer::attach(&context, &chain).unwrap();
+            extent = (width, height);
+        }
+        // SAFETY: all D2D resources are owned by this STA, and the drawing pair
+        // ends before the actual composition Present.
+        unsafe {
+            context.BeginDraw();
+            context.Clear(None);
+            brush.SetColor(&D2D1_COLOR_F {
+                r: if phase % 2 == 1 { 1. } else { 0. },
+                g: 0.,
+                b: if phase % 2 == 1 { 0. } else { 1. },
+                a: 1.,
+            });
+            context.FillRectangle(
+                &D2D_RECT_F {
+                    left: 8.,
+                    top: 8.,
+                    right: width as f32 / 2.,
+                    bottom: height as f32 - 8.,
+                },
+                &brush,
+            );
+            brush.SetColor(&D2D1_COLOR_F {
+                r: 0.,
+                g: 1.,
+                b: 0.,
+                a: 0.5,
+            });
+            context.FillRectangle(
+                &D2D_RECT_F {
+                    left: width as f32 / 2.,
+                    top: 8.,
+                    right: width as f32 - 8.,
+                    bottom: height as f32 - 8.,
+                },
+                &brush,
+            );
+            context.EndDraw(None, None).unwrap();
+            chain.Present(0, DXGI_PRESENT(0)).ok().unwrap();
+        }
+        publish(root, &format!("ready-{phase}"), "present submitted");
+    }
+    read(root, "stop");
+    // SAFETY: detach last buffer on the creating thread before destruction.
+    unsafe {
+        context.SetTarget(None::<&ID2D1Image>);
+    }
+    drop(buffer);
+}

@@ -429,8 +429,17 @@ fn actual_renderer_binary_bootstrap() {
     use weasel_ipc::render::wire::{Connect, GpuApi};
     use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
     let binary = std::env::var_os("WEASEL_RENDERER_TEST_EXE").expect("set path to staged renderer");
-    let worker = Worker(Command::new(binary).spawn().unwrap());
-    let name = endpoint_name().unwrap();
+    let diagnostic_root = tempfile::tempdir().unwrap();
+    let nonce = u64::from(std::process::id());
+    let worker = Worker(
+        Command::new(binary)
+            .arg("--fixture")
+            .arg(nonce.to_string())
+            .env("TEMP", diagnostic_root.path())
+            .spawn()
+            .unwrap(),
+    );
+    let name = format!("{}-fixture-{nonce}", endpoint_name().unwrap());
     let _sta = crate::process::Sta::new().unwrap();
     // SAFETY: test window and samples use physical screen coordinates.
     let previous =
@@ -463,10 +472,27 @@ fn actual_renderer_binary_bootstrap() {
         .enable_all()
         .build()
         .unwrap();
-    for (kind, gpu) in [
-        (TransportKind::Dx12Surface, GpuApi::Dx12),
-        (TransportKind::SharedBgra, GpuApi::Vulkan),
+    let only_d2d = std::env::var("WEASEL_TEST_COMPOSITION_KIND").as_deref() == Ok("d2d");
+    for (kind, gpu, backend) in [
+        (
+            TransportKind::D2dSurface,
+            GpuApi::Auto,
+            wire::RendererKind::Direct2d,
+        ),
+        (
+            TransportKind::Dx12Surface,
+            GpuApi::Dx12,
+            wire::RendererKind::Vello,
+        ),
+        (
+            TransportKind::SharedBgra,
+            GpuApi::Vulkan,
+            wire::RendererKind::Vello,
+        ),
     ] {
+        if only_d2d && kind != TransportKind::D2dSurface {
+            continue;
+        }
         runtime.block_on(async {
             let deadline = Instant::now() + TIMEOUT;
             let client = loop {
@@ -496,7 +522,7 @@ fn actual_renderer_binary_bootstrap() {
                         stream: Some(stream()),
                         transport: kind as i32,
                         gpu: gpu as i32,
-                        renderer: wire::RendererKind::Vello as i32,
+                        renderer: backend as i32,
                         byte_capacity: if kind == TransportKind::SharedBgra {
                             4 * 1024 * 1024
                         } else {
@@ -518,6 +544,7 @@ fn actual_renderer_binary_bootstrap() {
             });
             let mut state = PresenterState::new(offer).unwrap();
             state.request(id(1)).unwrap();
+            let first_started = Instant::now();
             writer
                 .send(
                     &Envelope::new(Payload::Snapshot(Box::new(snapshot(1, 1, 96)))),
@@ -528,9 +555,11 @@ fn actual_renderer_binary_bootstrap() {
             let Some(Payload::Ready(frame)) = reader.receive(TIMEOUT).await.unwrap().payload else {
                 panic!("missing frame")
             };
+            let first_ready = first_started.elapsed();
             assert!(state.can_apply(&frame).unwrap());
+            assert_eq!(frame.actual_renderer, backend as i32);
             let slot = frame.lease.unwrap().slot as usize;
-            if kind == TransportKind::Dx12Surface {
+            if kind != TransportKind::SharedBgra {
                 // SAFETY: this is the actual read-only composition surface issued
                 // by the renderer; the test owns its window and visual.
                 unsafe {
@@ -552,7 +581,7 @@ fn actual_renderer_binary_bootstrap() {
                 }
                 until(
                     || desktop_contains_green_and_dark(&frame),
-                    "renderer-owned DX12 pixels",
+                    "renderer-owned composition pixels",
                 );
             } else {
                 mapped_pixels(&handles[slot], &frame);
@@ -571,12 +600,84 @@ fn actual_renderer_binary_bootstrap() {
                     "renderer must not give client writable pixel slots"
                 );
             }
+            println!(
+                "{kind:?} first frame ready {:?}; actual pixel verification {:?}",
+                first_ready,
+                first_started.elapsed()
+            );
+            let first = frame.clone();
             let lease = state.applied(frame).unwrap();
             writer
                 .send(&Envelope::new(Payload::Applied(lease)), TIMEOUT)
                 .await
                 .unwrap();
-            if kind == TransportKind::Dx12Surface {
+            if kind == TransportKind::D2dSurface {
+                // Present a new candidate at 192 DPI into the other slot,
+                // retaining the old displayed slot without retiring/reusing it.
+                assert_eq!(first.stride, 0);
+                let next_id = id(2);
+                state.request(next_id).unwrap();
+                let begin = Instant::now();
+                writer
+                    .send(
+                        &Envelope::new(Payload::Snapshot(Box::new(snapshot(2, 1, 192)))),
+                        TIMEOUT,
+                    )
+                    .await
+                    .unwrap();
+                let Some(Payload::Ready(second)) = reader.receive(TIMEOUT).await.unwrap().payload
+                else {
+                    panic!("missing 192 DPI D2D frame");
+                };
+                let ready_time = begin.elapsed();
+                assert_eq!(second.stride, 0);
+                assert_eq!(second.actual_renderer, wire::RendererKind::Direct2d as i32);
+                assert!(second.width > first.width);
+                assert!(second.height > first.height);
+                assert_ne!(second.lease.unwrap().slot, lease.slot);
+                assert!(state.can_apply(&second).unwrap());
+                assert!(
+                    desktop_contains_green_and_dark(&first),
+                    "staging second composition frame disturbed displayed first frame"
+                );
+                // SAFETY: the second read-only handle is a fresh exclusive
+                // surface. The first one remains leased until close; no
+                // speculative compositor-retirement acknowledgement.
+                unsafe {
+                    let surface = composition
+                        .CreateSurfaceFromHandle(HANDLE(
+                            handles[second.lease.unwrap().slot as usize].as_raw_handle(),
+                        ))
+                        .unwrap();
+                    visual.SetContent(&surface).unwrap();
+                    composition.Commit().unwrap();
+                    SetWindowPos(
+                        host.0,
+                        std::ptr::null_mut(),
+                        0,
+                        0,
+                        second.width as i32,
+                        second.height as i32,
+                        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                }
+                until(
+                    || desktop_contains_green_and_dark(&second),
+                    "192 DPI actual D2D candidate pixels",
+                );
+                println!(
+                    "D2D shared surface 192 DPI ready {:?}, actual pixel verification {:?}",
+                    ready_time,
+                    begin.elapsed()
+                );
+                let second_lease = state.applied(second).unwrap();
+                writer
+                    .send(&Envelope::new(Payload::Applied(second_lease)), TIMEOUT)
+                    .await
+                    .unwrap();
+                assert_eq!(state.retiring().count(), 1);
+            }
+            if kind != TransportKind::SharedBgra {
                 // SAFETY: detach the verified test visual before closing generation.
                 unsafe {
                     visual.SetContent(None::<&windows::core::IUnknown>).unwrap();

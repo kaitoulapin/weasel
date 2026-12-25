@@ -139,7 +139,7 @@ fn authenticated_peer(
 }
 fn resource(connect: &Connect) -> io::Result<OwnedHandle> {
     match TransportKind::try_from(connect.transport) {
-        Ok(TransportKind::Dx12Surface) => {
+        Ok(TransportKind::Dx12Surface | TransportKind::D2dSurface) => {
             // SAFETY: creates a new process-owned non-inheritable surface handle.
             let raw = unsafe {
                 DCompositionCreateSurfaceHandle(
@@ -266,7 +266,8 @@ async fn accept_candidate(pipe: NamedPipeServer, sid: String, session: u32) -> R
     let mut remote_slots = Vec::with_capacity(SLOT_COUNT);
     let mut local_slots = Vec::with_capacity(SLOT_COUNT);
     for (i, h) in handles.iter().enumerate() {
-        let read_access = if kind == TransportKind::Dx12Surface {
+        let read_access = if matches!(kind, TransportKind::Dx12Surface | TransportKind::D2dSurface)
+        {
             COMPOSITIONOBJECT_READ as u32
         } else {
             FILE_MAP_READ

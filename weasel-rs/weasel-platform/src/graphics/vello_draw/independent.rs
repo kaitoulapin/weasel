@@ -380,6 +380,31 @@ impl IndependentRenderer {
         Ok(pixels)
     }
     /// # Safety
+    /// The composition handle is an authenticated live kernel handle and
+    /// remains alive for the exclusive target lifetime.
+    unsafe fn open_d2d_surface(
+        &self,
+        handle: *mut std::ffi::c_void,
+        width: u32,
+        height: u32,
+    ) -> Result<d2d::CompositionTarget, String> {
+        let RenderDevice::Direct2d(device) = &self.device else {
+            return Err("D2D surface requires Direct2D renderer".into());
+        };
+        // SAFETY: forwarded authenticated handle with the same lifetime contract.
+        unsafe { device.open_composition(handle, width, height) }
+    }
+    fn present_d2d(
+        &mut self,
+        target: &mut d2d::CompositionTarget,
+        frame: &PreparedFrame,
+    ) -> Result<(), String> {
+        let RenderDevice::Direct2d(device) = &mut self.device else {
+            return Err("composition requires Direct2D device".into());
+        };
+        device.present_composition(target, &self.text, &mut self.icons, frame)
+    }
+    /// # Safety
     /// The handle is an authenticated duplicated DirectComposition kernel
     /// surface valid in this process and must outlive the returned presenter.
     pub unsafe fn open_surface(

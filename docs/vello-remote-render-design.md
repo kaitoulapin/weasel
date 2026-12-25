@@ -608,3 +608,59 @@ visible content survived staging a replacement swap chain before its
 presentation. All six connections passed. This validates the real
 presenter and DComp surfaces in isolation; full installed TIP behavior
 should additionally be checked in the original typing workflow.
+
+
+### Native D2D shared composition experiment (no application CPU readback)
+
+The original local TSF path deliberately prefers WARP so it does not load
+hardware graphics drivers in injected application processes. That policy
+is unchanged. The independent D2D worker now prefers hardware D3D11 and
+tries WARP if device creation fails. The earlier WARP-first measurements
+above remain historical; they are not the new hardware-worker measurements.
+
+A forced-driver two-process fixture used
+`DCompositionCreateSurfaceHandle`, D3D11
+`IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle` with
+premultiplied BGRA, D2D drawing directly to the swap-chain bitmap, and
+`IDCompositionDevice::CreateSurfaceFromHandle` on the consumer. On Windows
+11 build 26300, Intel Arc 32.0.101.8331 **both** forced hardware (Intel Arc)
+and WARP (Microsoft Basic Render Driver) worked. Each passed three extents
+(128 × 64, 192 × 96, 96 × 48) in two process generations, including
+producer termination/restart. Desktop samples matched opaque, 50%-alpha
+and transparent reference colors exactly.
+
+The renderer-owned endpoint now accepts the additive experimental
+`D2dSurface` transport, requiring Direct2D + Auto API, zero BGRA capacity,
+and read-only Composition Surface handles in the consumer. The worker
+draws the exact same native candidate scene as its BGRA path directly onto
+the D3D11 swap chain. The receiver rejects mismatched transport, renderer
+or stride. An isolated actual renderer binary presented candidate glyphs
+and highlights at 96 and 192 DPI through the authenticated pipe; the
+first surface remained visible while the second was prepared. No GPU
+readback, CPU pixel buffer, mapping, or consumer texture upload was needed
+in this experiment. Software WARP can still execute graphics on CPU; this
+does not prove the driver/DWM internally performs no copies.
+
+Single isolated runs on the same machine showed:
+
+| Hardware D2D worker | Peak working set | Peak sampled private bytes |
+| --- | ---: | ---: |
+| DirectComposition surface prototype | 78.59 MiB | 61.55 MiB |
+| Existing BGRA compatibility path | 81.68 MiB | 57.61 MiB |
+
+The direct experiment sent two frames (96 and 192 DPI); BGRA included
+multiple revisions, reconnect and resize. These process peak counters
+are approximate and not VRAM or a controlled memory A/B. The direct
+producer's first ready notification was 90.68 ms; the second (new 192-DPI
+surface) was 16.62 ms. Desktop pixel scanning verifies correctness, but
+its duration is not presentation latency. On the hardware BGRA route,
+cold end-to-end presentation was 109.60 ms and warm reconnect 3.33 ms;
+the strict no-blank resize and pending tests passed.
+
+The direct transport is not yet selected by the installed TIP; the
+compatibility path remains the production experimental configuration.
+The direct fixture deliberately never reuses a previously displayed
+surface or claims premature compositor retirement. Connecting this
+transport to the live presenter requires safe resource/lifetime reuse
+across revisions and retaining the persistent D2D device, without
+regressing the no-flash presentation guarantee.
