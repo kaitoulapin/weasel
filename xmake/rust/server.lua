@@ -6,7 +6,7 @@ target("weasel_server")
   add_packages("weasel-librime-sdk")
   on_build(function(target)
     import("rust-native", {alias = "rust_native", rootdir = path.join(os.projectdir(), "xmake", "rust")})
-    rust_native.build(target, "weasel-server", "native-engine,desktop-host")
+    rust_native.build(target, "weasel-server", has_config("vello") and "native-engine,desktop-host,vello" or "native-engine,desktop-host")
   end)
 target_end()
 

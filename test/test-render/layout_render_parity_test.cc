@@ -6,6 +6,9 @@
 #include <wil/resource.h>
 #include <span>
 #include <iostream>
+#include <filesystem>
+#include <fstream>
+#include <cstdlib>
 
 namespace {
 using namespace weasel;
@@ -24,8 +27,9 @@ TEST(LayoutRenderParity, MixedScriptsAndComments) {
                       nullptr, nullptr, GetModuleHandleW(nullptr), nullptr));
   ASSERT_TRUE(host);
 
-  for (int variant = 0; variant != 4; ++variant) {
-    for (int mode = 0; mode != 7; ++mode) {
+  const auto* dump_dir = std::getenv("WEASEL_RENDER_DUMP_DIR");
+  for (int variant = 0; variant != (dump_dir ? 2 : 4); ++variant) {
+    for (int mode = 0; mode != (dump_dir ? 2 : 7); ++mode) {
       for (const bool dark : {false, true}) {
         SCOPED_TRACE(variant);
         SCOPED_TRACE(mode);
@@ -146,9 +150,22 @@ TEST(LayoutRenderParity, MixedScriptsAndComments) {
         // Row pitch is deliberately excluded from the fingerprint.
         const std::span bytes{
             mapped.bits, static_cast<std::size_t>(mapped.pitch) * size.height};
+        std::ofstream capture;
+        if (dump_dir) {
+          const auto name = std::to_string(variant) + "-" +
+                            std::to_string(mode) + "-" + std::to_string(dark) +
+                            "-" + std::to_string(size.width) + "x" +
+                            std::to_string(size.height) + ".bgra";
+          capture.open(std::filesystem::path(dump_dir) / name,
+                       std::ios::binary);
+          ASSERT_TRUE(capture);
+        }
         for (std::size_t y = 0; y < size.height; ++y) {
           const auto row = bytes.subspan(
               y * mapped.pitch, static_cast<std::size_t>(size.width) * 4);
+          if (capture.is_open())
+            capture.write(reinterpret_cast<const char*>(row.data()),
+                          static_cast<std::streamsize>(row.size()));
           for (std::size_t x = 0; x < row.size(); ++x) {
             hash = (hash ^ row[x]) * 1099511628211ULL;
             if (x % 4 == 3 && row[x] != 0)

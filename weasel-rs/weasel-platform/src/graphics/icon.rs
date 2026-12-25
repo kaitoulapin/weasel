@@ -41,7 +41,7 @@ impl OwnedIconInfo {
 }
 
 impl WindowResources {
-    fn icon_bitmap(&self, icon: HICON) -> Result<ID2D1Bitmap1> {
+    fn icon_source(&self, icon: HICON) -> Result<IWICFormatConverter> {
         let mut info = OwnedIconInfo(ICONINFO::default());
         // SAFETY: HICON is borrowed from a live native icon slot, and
         // the two returned HBITMAPs are destroyed by the local guard.
@@ -65,7 +65,24 @@ impl WindowResources {
                 0.0,
                 WICBitmapPaletteTypeMedianCut,
             )?;
-            self.context.CreateBitmapFromWicBitmap(&converted, None)
+            Ok(converted)
+        }
+    }
+    fn icon_bitmap(&self, icon: HICON) -> Result<ID2D1Bitmap1> {
+        let converted = self.icon_source(icon)?;
+        // SAFETY: the WIC source is alive through creation.
+        unsafe { self.context.CreateBitmapFromWicBitmap(&converted, None) }
+    }
+    #[cfg(feature = "vello")]
+    pub(super) fn icon_pixels(&self, icon: isize) -> Result<(u32, u32, Vec<u8>)> {
+        let source = self.icon_source(HICON(icon as *mut _))?;
+        let (mut width, mut height) = (0, 0);
+        // SAFETY: the converter is valid and the destination buffer is sized to the image.
+        unsafe {
+            source.GetSize(&mut width, &mut height)?;
+            let mut pixels = vec![0; (width as usize) * (height as usize) * 4];
+            source.CopyPixels(std::ptr::null(), width * 4, &mut pixels)?;
+            Ok((width, height, pixels))
         }
     }
     fn draw_icon(&mut self, address: isize, rect: Rect) -> Result<()> {

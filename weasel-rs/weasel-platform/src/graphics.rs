@@ -263,6 +263,8 @@ mod draw;
 mod icon;
 mod recovery;
 mod text;
+#[cfg(feature = "vello")]
+mod vello_draw;
 use draw::create_path;
 use recovery::{recovery_plan, removed_reason};
 use text::highlight_overflow;
@@ -554,12 +556,16 @@ impl Drop for WindowResources {
 pub struct WindowGraphics {
     resources: Option<WindowResources>,
     icons: icon::StatusIcons,
+    #[cfg(feature = "vello")]
+    vello: Option<vello_draw::VelloState>,
     _thread: PhantomData<Rc<()>>,
 }
 pub fn new_window_graphics() -> Box<WindowGraphics> {
     Box::new(WindowGraphics {
         resources: None,
         icons: icon::StatusIcons::default(),
+        #[cfg(feature = "vello")]
+        vello: None,
         _thread: PhantomData,
     })
 }

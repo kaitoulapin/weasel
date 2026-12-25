@@ -4,7 +4,7 @@ target("weasel_native")
   set_default(false)
   on_build(function(target)
     import("rust-native", {alias = "rust_native", rootdir = path.join(os.projectdir(), "xmake", "rust")})
-    rust_native.build(target, "weasel-platform", "graphics")
+    rust_native.build(target, "weasel-platform", has_config("vello") and "graphics,vello" or "graphics")
   end)
 target_end()
 

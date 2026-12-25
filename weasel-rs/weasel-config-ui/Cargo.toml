@@ -4,6 +4,9 @@ version.workspace = true
 edition = "2024"
 publish = false
 
+[features]
+vello = ["weasel-platform/vello"]
+
 [target.'cfg(windows)'.dependencies]
 async-channel = "2.5.0"
 gpui = "0.3.0"

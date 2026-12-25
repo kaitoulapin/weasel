@@ -29,6 +29,7 @@ native-host = ["dep:cxx", "dep:weasel-platform", "weasel-ipc/native-server", "we
 # Engine dispatch and archive tests do not link the native candidate window.
 native-engine = ["native-host", "dep:weasel-engine"]
 desktop-host = ["native-host", "dep:tray-icon", "dep:uuid", "dep:weasel-core", "weasel-platform/desktop", "weasel-platform/updates", "weasel-platform/graphics"]
+vello = ["desktop-host", "weasel-platform/vello"]
 test-archive = ["native-engine", "weasel-engine/test-archive"]
 test-transport = ["native-host", "weasel-ipc/test-transport"]
 

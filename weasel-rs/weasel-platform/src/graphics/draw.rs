@@ -363,6 +363,11 @@ impl WindowGraphics {
         style: &Style,
         inputs: &RenderInputs,
     ) -> RenderOutcome {
+        #[cfg(feature = "vello")]
+        if std::env::var_os("WEASEL_RENDER_BACKEND").is_some_and(|v| v == "vello") {
+            // SAFETY: the native format borrows have the same lifetime as the D2D path.
+            return unsafe { self.draw_scene_vello(text, scene, style, inputs) };
+        }
         let Some(window) = &self.resources else {
             return RenderOutcome {
                 hr: E_POINTER.0,

@@ -54,6 +54,9 @@ rule("weasel.config-ui")
       path.join(os.projectdir(), "weasel-rs", "weasel-config-ui", "Cargo.toml"),
       "--target", triple, "--target-dir", cargo_dir, "--profile", profile
     }
+    if has_config("vello") then
+      table.join2(args, {"--features", "weasel-config-ui/vello"})
+    end
     if testing then
       -- Shared catalog tests belong to the core crate, not the GPUI adapter.
       table.join2(args, {"-p", "weasel-config-ui", "-p", "weasel-core", "-p", "weasel-platform",
