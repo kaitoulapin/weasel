@@ -210,8 +210,9 @@ impl Config {
         self.run(|profile| crate::experimental::set_render_backend(profile, backend))
     }
 
+    /// Read deployed theme metadata without suspending the input engine.
     pub fn themes(self) -> Result<Themes> {
-        self.run(read_themes)
+        self.read_profile(read_themes)
     }
 
     /// Read a preset and current merged YAML without pausing the server.
