@@ -266,3 +266,13 @@ behavior-global-schema = グローバル入力方式
 behavior-global-schema-description = 各ウィンドウで最後に選択した入力方式を使用します。未確定の入力は確定または取消後に切り替えます。
 behavior-saved = 入力動作を保存しました。
 behavior-not-loaded = 未読み込み
+
+page-experimental = 実験的機能
+section-experimental = 実験的機能
+detail-experimental = 正式対応前のオプション機能を試せます。
+experimental-render-backend = 候補ウィンドウの描画バックエンド
+experimental-render-description = 既定は Direct2D です。Vello が対応していない描画は Direct2D にフォールバックします。
+experimental-d2d = Direct2D（既定）
+experimental-vello = Vello
+experimental-vello-unavailable = このビルドには Vello が含まれていません。
+experimental-saved = 描画バックエンドを保存しました。

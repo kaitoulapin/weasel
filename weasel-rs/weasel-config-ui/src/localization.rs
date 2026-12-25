@@ -181,6 +181,15 @@ mod tests {
                 "behavior-saved",
                 "behavior-not-loaded",
                 "rabbit-unavailable",
+                "page-experimental",
+                "section-experimental",
+                "detail-experimental",
+                "experimental-render-backend",
+                "experimental-render-description",
+                "experimental-d2d",
+                "experimental-vello",
+                "experimental-vello-unavailable",
+                "experimental-saved",
             ] {
                 assert!(
                     !localizer.lookup_selected(id, None).unwrap().is_empty(),

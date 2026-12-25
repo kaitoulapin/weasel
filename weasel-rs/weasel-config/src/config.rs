@@ -122,6 +122,14 @@ impl Config {
         self.run(|profile| crate::behavior::set(profile, option, enabled))
     }
 
+    pub fn render_backend(self) -> Result<crate::RenderBackend> {
+        self.read_profile(crate::experimental::render_backend)
+    }
+
+    pub fn set_render_backend(self, backend: crate::RenderBackend) -> Result<()> {
+        self.run(|profile| crate::experimental::set_render_backend(profile, backend))
+    }
+
     pub fn themes(self) -> Result<Themes> {
         self.run(read_themes)
     }

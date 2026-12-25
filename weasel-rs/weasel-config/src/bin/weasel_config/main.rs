@@ -3,6 +3,7 @@
 
 mod bundle;
 mod dictionary;
+mod experimental;
 mod folders;
 mod maintenance;
 mod output;
@@ -20,6 +21,7 @@ use clap::{Parser, Subcommand};
 use weasel_config::{Config, maintenance_cli::version};
 
 use dictionary::Dictionary;
+use experimental::Experimental;
 use folders::FolderCommand;
 use maintenance::MaintenanceAction;
 use output::ListFormat;
@@ -62,6 +64,11 @@ enum Action {
     Style {
         #[command(subcommand)]
         command: Style,
+    },
+    /// Inspect or configure Rabbit-only experimental features.
+    Experimental {
+        #[command(subcommand)]
+        command: Experimental,
     },
     /// Resolve or open Weasel's user, program and log directories.
     Folder {
@@ -153,6 +160,7 @@ fn execute(action: Action) -> Result<i32> {
         Action::Schema { command } => command.execute(config, &mut out, format)?,
         Action::Theme { command } => command.execute(config, &mut out, format)?,
         Action::Style { command } => command.execute(config, &mut out, format)?,
+        Action::Experimental { command } => command.execute(config, &mut out)?,
         Action::Folder { command } => command.execute(config, &mut out)?,
         Action::UserDir { command } => command.execute(&mut out)?,
         Action::Language { command } => command.execute(&mut out)?,

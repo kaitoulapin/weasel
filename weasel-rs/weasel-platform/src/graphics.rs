@@ -170,6 +170,7 @@ pub mod bridge {
     }
 
     extern "Rust" {
+        fn set_vello_requested(enabled: bool);
         fn recovery_plan(stage: RecoveryStage, hr: i32, attached: bool) -> RecoveryPlan;
         unsafe fn removed_reason(address: usize) -> i32;
         unsafe fn highlight_overflow(
@@ -609,6 +610,21 @@ impl WindowGraphics {
             .as_ref()
             .map_or_else(WindowHandles::default, WindowResources::handles)
     }
+}
+
+#[cfg(feature = "vello")]
+static VELLO_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_vello_requested(enabled: bool) {
+    #[cfg(feature = "vello")]
+    VELLO_REQUESTED.store(enabled, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(not(feature = "vello"))]
+    let _ = enabled;
+}
+
+#[cfg(feature = "vello")]
+fn vello_requested() -> bool {
+    VELLO_REQUESTED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 #[cfg(test)]

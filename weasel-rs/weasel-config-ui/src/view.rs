@@ -15,6 +15,7 @@ use weasel_config::{Config, Error, Folder, SwitcherDetails, ThemeSlot, Themes};
 use weasel_core::localization::FluentArgs;
 
 mod behavior;
+mod experimental;
 mod preferences;
 use preferences::{PreferenceSnapshot, PreferenceState};
 
@@ -34,6 +35,7 @@ pub(crate) enum Page {
     Themes,
     Dictionaries,
     Behavior,
+    Experimental,
 }
 
 impl Page {
@@ -45,6 +47,7 @@ impl Page {
                 Some("themes") => Some(Self::Themes),
                 Some("dictionaries") => Some(Self::Dictionaries),
                 Some("behavior") => Some(Self::Behavior),
+                Some("experimental") => Some(Self::Experimental),
                 _ => None,
             },
             _ => None,
@@ -58,6 +61,7 @@ impl Page {
             Self::Themes => "page-themes",
             Self::Dictionaries => "page-dictionaries",
             Self::Behavior => "page-behavior",
+            Self::Experimental => "page-experimental",
         })
     }
 
@@ -68,6 +72,7 @@ impl Page {
             Self::Themes => "\u{e771}",
             Self::Dictionaries => "\u{e7bc}",
             Self::Behavior => "\u{e92e}",
+            Self::Experimental => "\u{e9ca}",
         }
     }
 
@@ -81,6 +86,7 @@ impl Page {
         static THEMES: OnceLock<Arc<Image>> = OnceLock::new();
         static DICTIONARIES: OnceLock<Arc<Image>> = OnceLock::new();
         static BEHAVIOR: OnceLock<Arc<Image>> = OnceLock::new();
+        static EXPERIMENTAL: OnceLock<Arc<Image>> = OnceLock::new();
         let (cache, svg): (&OnceLock<Arc<Image>>, &[u8]) = match self {
             Self::Maintenance => (
                 &MAINTENANCE,
@@ -94,6 +100,10 @@ impl Page {
             Self::Behavior => (
                 &BEHAVIOR,
                 include_bytes!("../assets/fluent/input-behavior.svg"),
+            ),
+            Self::Experimental => (
+                &EXPERIMENTAL,
+                include_bytes!("../assets/fluent/experiment.svg"),
             ),
             Self::Dictionaries => (
                 &DICTIONARIES,
@@ -136,6 +146,7 @@ impl Page {
             Self::Themes => "section-themes",
             Self::Dictionaries => "section-dictionaries",
             Self::Behavior => "section-behavior",
+            Self::Experimental => "section-experimental",
         })
     }
 
@@ -146,6 +157,7 @@ impl Page {
             Self::Themes => "detail-themes",
             Self::Dictionaries => "detail-dictionaries",
             Self::Behavior => "detail-behavior",
+            Self::Experimental => "detail-experimental",
         })
     }
 }
@@ -217,6 +229,8 @@ enum Update {
     Preferences(PreferenceSnapshot),
     Behavior(weasel_config::InputBehavior),
     BehaviorSaved(weasel_config::InputBehavior),
+    Experimental(weasel_config::RenderBackend),
+    ExperimentalSaved(weasel_config::RenderBackend),
     UserDirectory(PathBuf),
     DisplayLanguage {
         preference: Option<weasel_config::UiLanguage>,
@@ -329,6 +343,7 @@ pub struct Settings {
     folder_launch: FolderLaunch,
     preferences: PreferenceState,
     behavior: Option<weasel_config::InputBehavior>,
+    render_backend: Option<weasel_config::RenderBackend>,
     output_path: Option<PathBuf>,
 }
 
@@ -383,6 +398,7 @@ impl Settings {
             folder_launch: FolderLaunch::default(),
             preferences: PreferenceState::default(),
             behavior: None,
+            render_backend: None,
             output_path: None,
         };
         settings.refresh(cx);
@@ -464,6 +480,8 @@ impl Settings {
                     }
                     Ok(Update::Behavior(behavior)) => state.behavior = Some(behavior),
                     Ok(Update::BehaviorSaved(behavior)) => { state.behavior = Some(behavior); state.report = Some(Ok(tr("behavior-saved"))); },
+                    Ok(Update::Experimental(backend)) => state.render_backend = Some(backend),
+                    Ok(Update::ExperimentalSaved(backend)) => { state.render_backend = Some(backend); state.report = Some(Ok(tr("experimental-saved"))); },
                     Ok(Update::UserDirectory(path)) => state.directory_changed(path),
                     Ok(Update::DisplayLanguage { preference, effective }) => state.language_changed(preference, effective, cx),
                     Ok(Update::AutomaticUpdateChecks(enabled)) => state.update_checks_changed(enabled),
@@ -529,7 +547,7 @@ impl Settings {
         self.report = None;
         self.output_path = None;
         match page {
-            Page::Maintenance | Page::Behavior => self.refresh(cx),
+            Page::Maintenance | Page::Behavior | Page::Experimental => self.refresh(cx),
             Page::Schemes if self.schemes.is_none() => self.refresh(cx),
             Page::Themes if self.themes.is_none() => self.refresh(cx),
             Page::Dictionaries => self.refresh(cx),
@@ -543,6 +561,9 @@ impl Settings {
                 self.run(cx, |_| PreferenceSnapshot::read().map(Update::Preferences))
             }
             Page::Behavior => self.run(cx, |config| config.input_behavior().map(Update::Behavior)),
+            Page::Experimental => self.run(cx, |config| {
+                config.render_backend().map(Update::Experimental)
+            }),
             Page::Schemes => self.run(cx, |config| config.switcher_details().map(Update::Schemes)),
             Page::Themes => self.run(cx, |config| config.themes().map(Update::Themes)),
             Page::Dictionaries => {
@@ -1506,6 +1527,7 @@ impl Render for Settings {
             Page::Maintenance,
             Page::Schemes,
             Page::Behavior,
+            Page::Experimental,
             Page::Themes,
             Page::Dictionaries,
         ]
@@ -1735,6 +1757,7 @@ impl Render for Settings {
             Page::Themes => self.theme_page(&p, cx),
             Page::Dictionaries => self.dictionary_page(&p, cx),
             Page::Behavior => self.behavior_page(&p, cx).into_any_element(),
+            Page::Experimental => self.experimental_page(&p, cx).into_any_element(),
         };
         let page_name = match self.page {
             Page::Maintenance => "maintenance-list",
@@ -1742,6 +1765,7 @@ impl Render for Settings {
             Page::Themes => "theme-list",
             Page::Dictionaries => "dictionary-list",
             Page::Behavior => "behavior-list",
+            Page::Experimental => "experimental-list",
         };
         div()
             .size_full()
@@ -1884,6 +1908,7 @@ mod icon_tests {
             Page::Maintenance,
             Page::Schemes,
             Page::Behavior,
+            Page::Experimental,
             Page::Themes,
             Page::Dictionaries,
         ] {
@@ -1914,6 +1939,7 @@ fn launch_links_select_all_settings_pages() {
         ("themes", Page::Themes),
         ("dictionaries", Page::Dictionaries),
         ("behavior", Page::Behavior),
+        ("experimental", Page::Experimental),
     ] {
         assert_eq!(page(&["--page", name]), Some(expected));
     }

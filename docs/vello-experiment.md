@@ -1,9 +1,7 @@
 # Experimental Vello candidate renderer
 
 Vello is an opt-in **visual prototype**. Direct2D remains the default.
-The runtime selects Vello only when built with the optional Cargo feature
-and launched with `WEASEL_RENDER_BACKEND=vello`. No user configuration,
-IPC protocol or installation registration is changed.
+The runtime selects Vello when built with the optional Cargo feature and the Rabbit preference requests it. The strict `WEASEL_RENDER_BACKEND=vello` override remains available for visual fixtures. No IPC protocol or installation registration is changed.
 
 ```mermaid
 flowchart LR
@@ -28,7 +26,7 @@ flowchart LR
   Do not treat the fixture's wall time as a rendering benchmark.
 - True vertical writing (rotated/stacked glyph orientation), arbitrary
   text decorations and multi-file font faces are not implemented in this
-  prototype. A requested unsupported Vello operation fails explicitly;
+  prototype. A strict test override of an unsupported Vello operation fails explicitly;
   it does not silently return a Direct2D screenshot. Vertical candidate
   **lists with horizontal text** work.
 - Analytical rounded-rectangle shadows and glyph antialiasing are not
@@ -65,3 +63,21 @@ The experimental GPU unit test verifies transparent and premultiplied
 pixels; all 7 render-crate tests and all 46 default D2D native tests pass
 (two pre-existing disabled native tests). Strict Clippy passes for the
 render and platform crates with Vello enabled.
+
+## Settings and CLI
+
+Choose the renderer from **Experimental features** in Settings, or use
+`weasel-config experimental render-backend get` and
+`weasel-config experimental render-backend set d2d|vello`. Both use
+`experimental/render_backend` in the Rabbit user patch, never the upstream
+custom file. Unavailable Vello builds cannot select it. Unsupported vertical
+writing falls back to D2D for normal user requests; GPU initialization failures
+disable the experimental backend until configuration reload. The strict
+environment override remains intentionally failure-reporting for tests.
+The settings integration adds a five-language Experimental features page,
+a typed CLI get/set command, and a separate experimental configuration module.
+The isolated profile test switches D2D -> Vello -> D2D without changing
+weasel.custom.yaml. Eight user-selected Vello captures matched the strict Vello
+captures byte-for-byte. All 24 vertical-writing frames matched D2D exactly.
+The 46 default native rendering tests, 38 UI tests, 28 configuration tests,
+20 CLI tests and workspace Clippy passed on Windows x64.

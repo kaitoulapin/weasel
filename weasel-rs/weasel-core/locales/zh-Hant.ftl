@@ -266,3 +266,13 @@ behavior-global-schema = 全域輸入方案
 behavior-global-schema-description = 在不同視窗使用最近選擇的輸入方案。未上屏的組合文字會在結束後再切換。
 behavior-saved = 輸入行為已儲存。
 behavior-not-loaded = 未載入
+
+page-experimental = 實驗功能
+section-experimental = 實驗功能
+detail-experimental = 試用尚未達到正式使用標準的選用功能。
+experimental-render-backend = 候選視窗渲染後端
+experimental-render-description = Direct2D 為預設後端。Vello 尚處於實驗階段，不支援的繪製將回退至 Direct2D。
+experimental-d2d = Direct2D（預設）
+experimental-vello = Vello
+experimental-vello-unavailable = 目前安裝套件未包含 Vello。
+experimental-saved = 渲染後端已儲存。

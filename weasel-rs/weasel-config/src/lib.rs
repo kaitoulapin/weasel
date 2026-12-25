@@ -18,9 +18,13 @@ pub mod preferences;
 #[cfg(all(windows, feature = "config-api"))]
 mod behavior;
 #[cfg(all(windows, feature = "config-api"))]
+mod experimental;
+#[cfg(all(windows, feature = "config-api"))]
 mod style;
 #[cfg(all(windows, feature = "config-api"))]
 pub use behavior::{BehaviorOption, InputBehavior};
+#[cfg(all(windows, feature = "config-api"))]
+pub use weasel_core::render_backend::RenderBackend;
 #[cfg(all(windows, feature = "config-api"))]
 mod theme;
 

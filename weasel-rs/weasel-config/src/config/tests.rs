@@ -1059,3 +1059,60 @@ fn missing_rabbit_source_uses_stock_settings_and_preserves_inactive_patch() {
     assert!(crate::behavior::read(&profile).unwrap().global_schema);
     assert_eq!(fs::read_to_string(&rabbit_path).unwrap(), rabbit);
 }
+
+#[test]
+fn experimental_backend_is_a_rabbit_only_patch() {
+    use crate::RenderBackend;
+    let _runtime = RUNTIME_TEST.lock().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let shared = root.path().join("shared");
+    let user = root.path().join("user");
+    fs::create_dir(&shared).unwrap();
+    fs::create_dir(&user).unwrap();
+    fs::write(
+        shared.join("weasel.yaml"),
+        "config_version: '1.0'\nglobal_ascii: false\n",
+    )
+    .unwrap();
+    fs::write(shared.join("rabbit.yaml"), "__include: build/.rabbit/weasel-base.custom:/\nrabbit_config_version: '1'\n__patch:\n  - weasel.custom:/patch?\n  - rabbit.custom:/patch?\nexperimental:\n  render_backend: d2d\n").unwrap();
+    let original = "patch:\n  global_ascii: true\n";
+    fs::write(user.join("weasel.custom.yaml"), original).unwrap();
+    let profile = Profile::new(
+        &shared,
+        &user,
+        &root.path().join("log"),
+        "Weasel experimental backend test",
+    )
+    .unwrap();
+    {
+        let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
+        assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+    }
+    assert_eq!(
+        crate::experimental::render_backend(&profile).unwrap(),
+        RenderBackend::D2d
+    );
+    crate::experimental::set_render_backend(&profile, RenderBackend::Vello).unwrap();
+    assert_eq!(
+        crate::experimental::render_backend(&profile).unwrap(),
+        RenderBackend::Vello
+    );
+    assert!(
+        fs::read_to_string(user.join("rabbit.custom.yaml"))
+            .unwrap()
+            .contains("experimental/render_backend")
+    );
+    assert_eq!(
+        fs::read_to_string(user.join("weasel.custom.yaml")).unwrap(),
+        original
+    );
+    crate::experimental::set_render_backend(&profile, RenderBackend::D2d).unwrap();
+    assert_eq!(
+        crate::experimental::render_backend(&profile).unwrap(),
+        RenderBackend::D2d
+    );
+    assert_eq!(
+        fs::read_to_string(user.join("weasel.custom.yaml")).unwrap(),
+        original
+    );
+}

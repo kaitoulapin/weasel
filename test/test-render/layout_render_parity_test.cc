@@ -28,6 +28,11 @@ TEST(LayoutRenderParity, MixedScriptsAndComments) {
   ASSERT_TRUE(host);
 
   const auto* dump_dir = std::getenv("WEASEL_RENDER_DUMP_DIR");
+  const bool configured_vello =
+      std::getenv("WEASEL_RENDER_TEST_CONFIGURED") != nullptr;
+  graphics::set_vello_requested(configured_vello);
+  const auto reset_backend =
+      wil::scope_exit([] { graphics::set_vello_requested(false); });
   for (int variant = 0; variant != (dump_dir ? 2 : 4); ++variant) {
     for (int mode = 0; mode != (dump_dir ? 2 : 7); ++mode) {
       for (const bool dark : {false, true}) {

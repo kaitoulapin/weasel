@@ -275,3 +275,13 @@ behavior-global-schema = Global input scheme
 behavior-global-schema-description = Use the most recently selected input scheme in each window. Uncommitted text is preserved until composition ends.
 behavior-saved = Input behavior saved.
 behavior-not-loaded = Not loaded
+
+page-experimental = Experimental
+section-experimental = Experimental features
+detail-experimental = Try optional features that may not be production-ready.
+experimental-render-backend = Candidate rendering backend
+experimental-render-description = Direct2D is the default. Vello is experimental; unsupported rendering falls back to Direct2D.
+experimental-d2d = Direct2D (default)
+experimental-vello = Vello
+experimental-vello-unavailable = Vello is not included in this build.
+experimental-saved = Rendering backend saved.

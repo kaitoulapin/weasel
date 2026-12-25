@@ -266,3 +266,13 @@ behavior-global-schema = 전역 입력 방식
 behavior-global-schema-description = 각 창에서 마지막으로 선택한 입력 방식을 사용합니다. 미확정 입력은 조합 종료 후 전환됩니다.
 behavior-saved = 입력 동작을 저장했습니다.
 behavior-not-loaded = 로드되지 않음
+
+page-experimental = 실험 기능
+section-experimental = 실험 기능
+detail-experimental = 정식 지원 전의 선택 기능을 사용해 볼 수 있습니다.
+experimental-render-backend = 후보 창 렌더링 백엔드
+experimental-render-description = Direct2D가 기본값입니다. Vello에서 지원하지 않는 렌더링은 Direct2D로 대체됩니다.
+experimental-d2d = Direct2D(기본값)
+experimental-vello = Vello
+experimental-vello-unavailable = 이 빌드에는 Vello가 포함되지 않았습니다.
+experimental-saved = 렌더링 백엔드를 저장했습니다.

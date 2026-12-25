@@ -364,9 +364,26 @@ impl WindowGraphics {
         inputs: &RenderInputs,
     ) -> RenderOutcome {
         #[cfg(feature = "vello")]
-        if std::env::var_os("WEASEL_RENDER_BACKEND").is_some_and(|v| v == "vello") {
-            // SAFETY: the native format borrows have the same lifetime as the D2D path.
-            return unsafe { self.draw_scene_vello(text, scene, style, inputs) };
+        {
+            let override_backend = std::env::var_os("WEASEL_RENDER_BACKEND");
+            let strict = override_backend.as_ref().is_some_and(|v| v == "vello");
+            if strict
+                || (override_backend.is_none()
+                    && super::vello_requested()
+                    && !matches!(
+                        scene.direction,
+                        TextDirection::VerticalLtr | TextDirection::VerticalRtl
+                    ))
+            {
+                // SAFETY: same native format lifetime as the D2D path.
+                let outcome = unsafe { self.draw_scene_vello(text, scene, style, inputs) };
+                if strict || outcome.hr >= 0 || outcome.stage != RenderStage::Begin {
+                    return outcome;
+                }
+                // A user-selected experimental renderer must never break typing.
+                // Disable a failed GPU backend until the preference is reloaded.
+                super::set_vello_requested(false);
+            }
         }
         let Some(window) = &self.resources else {
             return RenderOutcome {

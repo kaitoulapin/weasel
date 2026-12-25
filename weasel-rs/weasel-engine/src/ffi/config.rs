@@ -30,6 +30,14 @@ impl<'a> WeaselConfig<'a> {
         self.get().is_some()
     }
 
+    pub(super) fn vello_requested(&self) -> bool {
+        use weasel_core::render_backend::RenderBackend;
+        let value = self
+            .get()
+            .and_then(|config| config.string(RenderBackend::KEY).ok().flatten());
+        RenderBackend::from_config(value.as_deref()) == RenderBackend::Vello
+    }
+
     pub(super) fn integer(&self, key: &[u8]) -> generated::ConfigNumber {
         number(self.get().and_then(|config| {
             config

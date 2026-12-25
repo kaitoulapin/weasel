@@ -37,6 +37,7 @@ class UI {
   BOOL IsShown() const;
   // 重绘界面
   void Refresh();
+  void set_vello_requested(bool enabled);
   // Reattach an undragged preview window to its parent dialog.
   void RepositionPreview();
   // 置输入焦点位置（光标跟随时移动候选窗）但不重绘

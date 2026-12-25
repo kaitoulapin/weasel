@@ -187,6 +187,15 @@ class preview_owner::implementation {
     if (!api->config_load_string(&config, yaml))
       return false;
 
+    // The isolated compiled Rabbit snapshot also carries the global renderer
+    // choice.
+    std::array<char, color_format_buffer_size> backend{};
+    api->config_get_string(&config, "experimental/render_backend",
+                           backend.data(), backend.size());
+    ui_.set_vello_requested(
+        std::string_view(backend.begin(), std::ranges::find(backend, '\0')) ==
+        "vello");
+
     const std::string prefix =
         std::string("preset_color_schemes/") + preset + "/";
     std::array<char, color_format_buffer_size> format_buffer{};

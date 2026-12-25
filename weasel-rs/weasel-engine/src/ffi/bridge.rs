@@ -69,6 +69,7 @@ pub(super) mod generated {
         unsafe fn engine_service_state(engine: &WeaselEngine) -> WeaselServiceState;
 
         fn exists(self: &WeaselConfig) -> bool;
+        fn vello_requested(self: &WeaselConfig) -> bool;
         fn integer(self: &WeaselConfig, key: &[u8]) -> ConfigNumber;
         fn boolean(self: &WeaselConfig, key: &[u8]) -> ConfigNumber;
         fn string(self: &WeaselConfig, key: &[u8], buffer: &mut [u8]) -> bool;

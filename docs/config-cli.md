@@ -38,6 +38,8 @@ weasel-config theme color set <id> <key> <value>
 weasel-config style list
 weasel-config style get <key>
 weasel-config style set <key> <value>
+weasel-config experimental render-backend get
+weasel-config experimental render-backend set <d2d|vello>
 weasel-config folder path <user|program|log>
 weasel-config folder open <user|program|log>
 weasel-config user-dir get
@@ -214,3 +216,10 @@ shared style logic; building that crate alone does not link librime.
 Run the workspace tests (with a matching librime SDK available to Cargo):
 
     cargo test --manifest-path weasel-rs/Cargo.toml --locked --workspace --features weasel-config/deploy-cli
+
+The Rabbit experimental renderer preference is the same setting as the
+Experimental features page. The default is `d2d`. A Vello-enabled build
+accepts `weasel-config experimental render-backend set vello`; other builds
+reject this selection. Both CLI and UI write only
+`experimental/render_backend` in `rabbit.custom.yaml` and redeploy the
+frontend, leaving upstream custom settings unchanged.
