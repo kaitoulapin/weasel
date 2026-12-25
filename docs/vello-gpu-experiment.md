@@ -31,6 +31,8 @@ readback. D2D and the original TSF presentation path are unchanged.
 Build explicitly with
 `xmake f -p windows -a x64 -m release --vello=y --independent-rendering=y --vello-gpu=y`
 or `xmake installer --vello=y --independent-rendering=y --vello-gpu=y`.
+Sparse installer and portable filenames use the distinct suffix
+`-independent-vello-gpu`, avoiding overwrite of Classic artifacts from the same commit.
 The installed runtime default is still Direct2D; selecting Vello uses Sparse
 Strips in that experimental package. The actual renderer status includes
 the algorithm name. Set `WEASEL_VELLO_ALGORITHM=classic` in a test process

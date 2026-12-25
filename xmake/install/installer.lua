@@ -28,7 +28,7 @@ task("installer")
     os.mkdir(dest)
     os.mkdir(archives)
     local independent = option.get("independent-rendering")
-    local variant = (independent == "y" or independent == true) and "-independent" or ""
+    local variant = payload.variant_suffix(independent, option.get("vello-gpu"))
     local stem = "weasel-" .. arch .. "-" .. version.artifact_version(root) .. variant
     local symbols = stem .. "-symbols.7z"
 

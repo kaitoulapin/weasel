@@ -18,7 +18,7 @@ task("portable")
       function()
         for _, flavor in ipairs(flavors) do
           local independent = option.get("independent-rendering")
-          local variant = (independent == "y" or independent == true) and "-independent" or ""
+          local variant = payload.variant_suffix(independent, option.get("vello-gpu"))
           local stem = "weasel-" .. arch .. "-" .. version.artifact_version(root) .. variant .. "-" .. flavor .. "-portable"
           local dest = path.join(staging, stem)
           local archive = path.join(staging, stem .. ".7z")

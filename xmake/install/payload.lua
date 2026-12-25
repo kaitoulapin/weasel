@@ -5,6 +5,12 @@ function tsf_files(arch)
   return {"weasel.dll", "weaselx64.dll", "weaselARM64.dll", "weaselARM64X.dll"}
 end
 
+-- Distinguish opt-in renderer artifacts from Classic builds of the same commit.
+function variant_suffix(independent, sparse)
+  if sparse == "y" or sparse == true then return "-independent-vello-gpu" end
+  return (independent == "y" or independent == true) and "-independent" or ""
+end
+
 function build(root, arch, vello, independent, sparse)
   tsf_files(arch)
   -- Xmake normalizes y/n task option values to booleans.
