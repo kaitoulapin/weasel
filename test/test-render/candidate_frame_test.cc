@@ -8,8 +8,8 @@
 namespace {
 using namespace weasel;
 
-candidate_frame fixture() {
-  candidate_frame frame;
+frame_projection fixture() {
+  frame_projection frame;
   frame.revision = 7;
   frame.context.preedit.str = L"abc";
   frame.status.schema_id = L"fixture";
@@ -28,58 +28,109 @@ candidate_frame fixture() {
 }
 
 TEST(CandidateFrame, RevisionAndPageValidation) {
-  const auto first = fixture();
-  EXPECT_FALSE(accepts_event(first, {first.revision, candidate_action::none}));
-  EXPECT_TRUE(accepts_event(first, {7, candidate_action::select, 0}));
-  EXPECT_FALSE(accepts_event(first, {6, candidate_action::select, 0}));
-  EXPECT_FALSE(accepts_event(first, {7, candidate_action::highlight, 2}));
-  EXPECT_FALSE(accepts_event(first, {7, candidate_action::previous_page}));
-  EXPECT_TRUE(accepts_event(first, {7, candidate_action::next_page}));
-  auto next = first;
+  const auto source = fixture();
+  const candidate_frame first(source);
+  EXPECT_FALSE(first.model().accepts_event(
+      {source.revision, candidate_action::None, 0}));
+  EXPECT_TRUE(first.model().accepts_event({7, candidate_action::Select, 0}));
+  EXPECT_FALSE(first.model().accepts_event({6, candidate_action::Select, 0}));
+  EXPECT_FALSE(
+      first.model().accepts_event({7, candidate_action::Highlight, 2}));
+  EXPECT_FALSE(
+      first.model().accepts_event({7, candidate_action::PreviousPage, 0}));
+  EXPECT_TRUE(first.model().accepts_event({7, candidate_action::NextPage, 0}));
+
+  auto next = source;
   ++next.revision;
   next.context.cinfo.highlighted = 1;
-  EXPECT_TRUE(same_candidate_page(first, next));
-  EXPECT_TRUE(same_hit_geometry(first, next));
+  const candidate_frame highlighted(next);
+  EXPECT_TRUE(first.model().same_candidate_page(highlighted.model()));
+  EXPECT_TRUE(first.model().same_hit_geometry(highlighted.model()));
   next.layout.candidates.at(1).bounds.right++;
-  EXPECT_FALSE(same_hit_geometry(first, next));
-  next.layout = first.layout;
-  EXPECT_FALSE(accepts_event(next, {7, candidate_action::select, 1}));
-  EXPECT_TRUE(accepts_event(next, {8, candidate_action::select, 1}));
+  EXPECT_FALSE(first.model().same_hit_geometry(candidate_frame(next).model()));
+  next.layout = source.layout;
+  EXPECT_FALSE(
+      highlighted.model().accepts_event({7, candidate_action::Select, 1}));
+  EXPECT_TRUE(
+      highlighted.model().accepts_event({8, candidate_action::Select, 1}));
   next.context.cinfo.candies[1].str = L"changed";
-  EXPECT_FALSE(same_candidate_page(first, next));
-  next = first;
+  EXPECT_FALSE(
+      first.model().same_candidate_page(candidate_frame(next).model()));
+  next = source;
   next.context.cinfo.currentPage++;
-  EXPECT_FALSE(same_candidate_page(first, next));
-  next = first;
+  EXPECT_FALSE(
+      first.model().same_candidate_page(candidate_frame(next).model()));
+  next = source;
   next.status.schema_id = L"another";
-  EXPECT_FALSE(same_candidate_page(first, next));
-  next = first;
-  next.hidden = true;
-  EXPECT_FALSE(accepts_event(next, {7, candidate_action::select, 0}));
+  EXPECT_FALSE(
+      first.model().same_candidate_page(candidate_frame(next).model()));
+  next = source;
+  next.style.margin_x = -5;
+  EXPECT_TRUE(candidate_frame(next).model().hidden());
+  EXPECT_FALSE(candidate_frame(next).model().accepts_event(
+      {7, candidate_action::Select, 0}));
 }
 
 TEST(CandidateFrame, ReversePlacementAndHitTestUseSameGeometry) {
-  const auto frame = fixture();
-  const auto regular = calculate_offsets(frame, 1, false);
-  const auto normal = candidate_hit_rect(frame, regular, 1, 0);
+  const candidate_frame frame(fixture());
+  const auto& regular = frame.model().presentation(false);
+  const auto normal = candidate_hit_rect(regular, 0);
   const RECT expected_normal{8, 18, 62, 30};
   EXPECT_TRUE(EqualRect(&normal, &expected_normal));
-  const auto reverse = calculate_offsets(frame, 1, true);
+  const auto& reverse = frame.model().presentation(true);
   EXPECT_EQ(reverse.preedit, 27);
   EXPECT_EQ(reverse.auxiliary, 0);
   EXPECT_EQ(reverse.candidates.at(0), -1);
   EXPECT_EQ(reverse.candidates.at(1), -27);
-  const auto first = candidate_hit_rect(frame, reverse, 1, 0);
-  const auto second = candidate_hit_rect(frame, reverse, 1, 1);
+  const auto first = candidate_hit_rect(reverse, 0);
+  const auto second = candidate_hit_rect(reverse, 1);
   const RECT expected_first{8, 17, 62, 29};
   const RECT expected_second{8, 4, 62, 16};
   EXPECT_TRUE(EqualRect(&first, &expected_first));
   EXPECT_TRUE(EqualRect(&second, &expected_second));
-  const auto invalid = candidate_hit_rect(frame, reverse, 1, -1);
+  const auto invalid = candidate_hit_rect(reverse, -1);
   EXPECT_TRUE(IsRectEmpty(&invalid));
-  auto empty = frame;
+  auto empty = fixture();
   empty.layout.candidates.clear();
-  EXPECT_EQ(calculate_offsets(empty, 1, true).preedit, 0);
+  EXPECT_EQ(candidate_frame(empty).model().presentation(true).preedit, 0);
+}
+
+TEST(CandidateFrame, NativeProjectionAndRustSnapshotPreserveUtf16AndStyle) {
+  auto input = fixture();
+  input.context.preedit.str = L"\U0001f4da\u4e2d";
+  input.context.preedit.attributes.emplace_back(0, 2, HIGHLIGHTED);
+  input.status.schema_name = L"\u4e2d\u6587";
+  input.style.label_text_format = L"%s.";
+  input.style.reserve_mark_space = true;
+  input.layout.candidates[0].label = {10, 19, 20, 29};
+  const candidate_frame frame(std::move(input));
+  const auto& rust = frame.model();
+  EXPECT_EQ(rust.revision(), frame.native().revision);
+  ASSERT_EQ(rust.content().preedit.text.size(), 3u);
+  EXPECT_EQ(rust.content().preedit.text.at(0), 0xd83du);
+  EXPECT_EQ(rust.content().preedit.text.at(1), 0xdcdaU);
+  EXPECT_EQ(rust.content().preedit.text.at(2), 0x4e2du);
+  ASSERT_EQ(rust.content().preedit.attributes.size(), 1u);
+  EXPECT_EQ(rust.content().preedit.attributes.at(0).range.end, 2);
+  EXPECT_TRUE(rust.style().values.reserve_mark_space);
+  EXPECT_EQ(rust.layout().candidates.at(0).label.right, 20);
+}
+
+TEST(CandidateFrame, UnchangedStyleSharesRustOwnerAndNewStyleInvalidatesIt) {
+  auto input = fixture();
+  const candidate_frame original(input);
+  ++input.revision;
+  input.context.cinfo.highlighted = 1;
+  const candidate_frame updated(input, false, &original);
+  EXPECT_EQ(&original.model().style(), &updated.model().style());
+  EXPECT_TRUE(original.model().same_hit_geometry(updated.model()));
+  ++input.revision;
+  input.style.hilite_padding_x += 1;
+  const candidate_frame changed(input, false, &updated);
+  EXPECT_NE(&updated.model().style(), &changed.model().style());
+  EXPECT_EQ(changed.model().style().values.hilite_padding_x,
+            input.style.hilite_padding_x);
+  EXPECT_FALSE(updated.model().same_hit_geometry(changed.model()));
 }
 
 TEST(CandidateFrame, WindowRejectsReleaseAfterCandidateReplacement) {
@@ -123,9 +174,8 @@ TEST(CandidateFrame, WindowRejectsReleaseAfterCandidateReplacement) {
   ASSERT_TRUE(frame);
   ASSERT_EQ(frame->count(), 1);
   const auto click_point = [&]() {
-    const auto offsets =
-        calculate_offsets(*frame, frame->dpi_scale, panel->GetIsReposition());
-    const auto rect = candidate_hit_rect(*frame, offsets, frame->dpi_scale, 0);
+    const auto& offsets = frame->model().presentation(panel->GetIsReposition());
+    const auto rect = candidate_hit_rect(offsets, 0);
     EXPECT_FALSE(IsRectEmpty(&rect));
     return MAKELPARAM((rect.left + rect.right) / 2,
                       (rect.top + rect.bottom) / 2);
@@ -178,9 +228,8 @@ TEST(CandidateFrame, CallbackMayReleaseLastExternalPanelOwner) {
     panel.reset();
     EXPECT_FALSE(observed.expired());
   };
-  const auto offsets =
-      calculate_offsets(*frame, frame->dpi_scale, panel->GetIsReposition());
-  const auto rect = candidate_hit_rect(*frame, offsets, frame->dpi_scale, 0);
+  const auto& offsets = frame->model().presentation(panel->GetIsReposition());
+  const auto rect = candidate_hit_rect(offsets, 0);
   const auto point =
       MAKELPARAM((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
   SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, point);
@@ -188,6 +237,63 @@ TEST(CandidateFrame, CallbackMayReleaseLastExternalPanelOwner) {
   EXPECT_TRUE(selected);
   EXPECT_TRUE(observed.expired());
   EXPECT_FALSE(IsWindow(hwnd));
+}
+
+TEST(CandidateFrame, WindowRoutesPageHoverAndWheelThroughRust) {
+  const auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
+  auto model = std::make_shared<ui_model>();
+  model->style.font_face = model->style.label_font_face = L"Segoe UI";
+  model->style.font_point = 14;
+  model->style.label_font_point = 12;
+  model->style.margin_x = model->style.margin_y = 8;
+  model->style.hilite_padding_x = model->style.hilite_padding_y = 2;
+  model->style.prevpage_color = model->style.nextpage_color = 0xff112233;
+  model->style.hover_type = UIStyle::HILITE;
+  model->context.preedit.str = L"abc";
+  model->context.cinfo.candies = {Text(L"one"), Text(L"two")};
+  model->context.cinfo.labels = {Text(L"1"), Text(L"2")};
+  model->context.cinfo.comments = {Text(), Text()};
+  model->context.cinfo.currentPage = 1;
+  model->status.composing = true;
+  auto panel = std::make_shared<WeaselPanel>(model);
+  std::vector<bool> pages, wheels;
+  std::vector<size_t> highlights;
+  model->callback = [&](size_t*, size_t* highlight, bool* page, bool* wheel) {
+    if (highlight) {
+      highlights.push_back(*highlight);
+      model->context.cinfo.highlighted = static_cast<int>(*highlight);
+      panel->Refresh();
+    }
+    if (page)
+      pages.push_back(*page);
+    if (wheel)
+      wheels.push_back(*wheel);
+  };
+  ASSERT_TRUE(panel->Create(nullptr));
+  panel->Refresh();
+  SendMessageW(panel->hwnd(), WM_PAINT, 0, 0);
+  const auto frame = panel->current_frame();
+  ASSERT_TRUE(frame);
+  const auto& geometry = frame->model().presentation(panel->GetIsReposition());
+  const auto center = [](const layout_data::Rect& rect) {
+    return MAKELPARAM((rect.left + rect.right) / 2,
+                      (rect.top + rect.bottom) / 2);
+  };
+  ASSERT_GT(geometry.previous_page.right, geometry.previous_page.left);
+  ASSERT_GT(geometry.next_page.right, geometry.next_page.left);
+  SendMessageW(panel->hwnd(), WM_LBUTTONDOWN, MK_LBUTTON,
+               center(geometry.previous_page));
+  SendMessageW(panel->hwnd(), WM_LBUTTONDOWN, MK_LBUTTON,
+               center(geometry.next_page));
+  EXPECT_EQ(pages, (std::vector<bool>{false, true}));
+  SendMessageW(panel->hwnd(), WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), 0);
+  SendMessageW(panel->hwnd(), WM_MOUSEWHEEL, MAKEWPARAM(0, -WHEEL_DELTA), 0);
+  EXPECT_EQ(wheels, (std::vector<bool>{false, true}));
+  ASSERT_EQ(geometry.hits.size(), 2u);
+  SendMessageW(panel->hwnd(), WM_MOUSEMOVE, 0, center(geometry.hits.at(0)));
+  SendMessageW(panel->hwnd(), WM_MOUSEMOVE, 0, center(geometry.hits.at(1)));
+  EXPECT_EQ(highlights, (std::vector<size_t>{1}));
+  panel->DestroyWindow();
 }
 
 class fake_metrics final : public layout_metrics {
@@ -221,10 +327,10 @@ TEST(CandidateFrame, LayoutFactoryNeedsOnlyMeasuredValues) {
     const auto result = build_candidate_frame(input.context, input.status,
                                               style, false, {}, metrics, 9);
     ASSERT_TRUE(result);
-    EXPECT_EQ(result->revision, 9u);
+    EXPECT_EQ(result->native().revision, 9u);
     EXPECT_EQ(result->count(), 2);
-    EXPECT_GT(result->layout.size.cx, 0);
-    EXPECT_GT(result->layout.size.cy, 0);
+    EXPECT_GT(result->native().layout.size.cx, 0);
+    EXPECT_GT(result->native().layout.size.cy, 0);
   }
 }
 }  // namespace

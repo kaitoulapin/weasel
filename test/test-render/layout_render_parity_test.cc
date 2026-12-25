@@ -83,10 +83,11 @@ TEST(LayoutRenderParity, MixedScriptsAndComments) {
       const auto frame = build_candidate_frame(context, status, style, false,
                                                {0, 0, 960, 540}, metrics, 1);
       ASSERT_TRUE(frame);
-      ASSERT_GT(frame->layout.size.cx, 0);
-      ASSERT_GT(frame->layout.size.cy, 0);
-      const auto size = D2D1::SizeU(static_cast<UINT32>(frame->layout.size.cx),
-                                    static_cast<UINT32>(frame->layout.size.cy));
+      ASSERT_GT(frame->native().layout.size.cx, 0);
+      ASSERT_GT(frame->native().layout.size.cy, 0);
+      const auto size =
+          D2D1::SizeU(static_cast<UINT32>(frame->native().layout.size.cx),
+                      static_cast<UINT32>(frame->native().layout.size.cy));
       const auto pixel_format = D2D1::PixelFormat(
           DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
       const auto target_properties =

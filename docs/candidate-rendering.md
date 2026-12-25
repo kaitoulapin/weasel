@@ -156,3 +156,70 @@ The sample ranges overlapped; the wrapped case had a higher median, not a
 verified statistically significant regression. These measurements are not
 end-to-end keystroke latency. No TSF protocol, renderer or installed user
 configuration was changed.
+
+
+## Rust-owned candidate frames and interaction
+
+Each published frame is now an immutable Rust snapshot (`candidate_frame`
+in `weasel-core`) containing the original UTF-16 text and attributes,
+status, the existing typed style snapshot, complete measured geometry,
+revision, DPI, visibility, and both normal and reversed presentation
+geometry. A CXX box is the native ownership boundary, with `Arc` references
+shared by the interaction controller. Unchanged style values share the same
+Rust owner across frame revisions.
+
+The native `frame_projection` is retained as a read-only adapter for the
+legacy D2D painter and HWND host; both observe the same published revision.
+It is not an independent interaction model. The painter borrows the hit
+rectangles and offsets directly from Rust. A future Rust renderer can borrow
+content, style, layout and presentation geometry directly from the Rust
+frame, removing the C++ projection. No native handles or callbacks are stored
+in the Rust model.
+
+```mermaid
+sequenceDiagram
+    participant H as HWND / native source
+    participant M as Rust CandidateFrame
+    participant R as D2D renderer (current)
+    participant I as Rust InteractionState
+    participant E as Engine / TSF callback
+    H->>M: freeze measured frame + revision
+    H->>I: publish frame
+    H->>R: draw read-only projection + Rust hit geometry
+    R-->>H: successful present
+    H->>I: presented(frame, reversed)
+    H->>I: pointer / wheel
+    I-->>H: revision-tagged action
+    H->>I: validate current revision
+    H->>E: legacy synchronous callback
+    Note over I,E: No Rust mutable borrow survives into the callback.
+    E-->>H: may re-enter refresh or destroy window
+```
+
+The controller rejects input before first paint, after reversal or geometry
+changes until presentation, on stale revisions, on candidate page replacement
+during a press, and after reset/cancel. Highlight-only revisions on the same
+page remain selectable; paging has priority over candidate hit rectangles.
+Mouse movement, preview dragging, timers, clipboard capture and HWND lifetime
+remain native platform concerns. No protocol change, new process, new crate
+dependency or handwritten unsafe operation is involved.
+
+On the same Windows x64 Release environment as the first-stage report, seven
+alternating pairs (one warm-up pair excluded) compared full frame construction
+against `d467947`. Fake metrics isolate the snapshot cost; the DirectWrite case
+includes native font measurement. All figures are medians in microseconds.
+
+| Layout | Metrics | Candidates | Before | Rust frame |
+| --- | --- | ---: | ---: | ---: |
+| Vertical | fake | 6 | 2.54 | 5.08 |
+| Horizontal | fake | 6 | 2.57 | 4.66 |
+| Vertical | fake | 100 | 15.52 | 42.04 |
+| Horizontal | fake | 100 | 15.09 | 37.77 |
+| Vertical | DirectWrite | 6 | 501.51 | 514.38 |
+| Horizontal | DirectWrite | 6 | 274.33 | 264.14 |
+
+The remaining microsecond-scale cost is principally the transition from
+the native source model to the Rust-owned snapshot, plus precomputed hit
+geometry. Real DirectWrite measurements have overlapping sample ranges and
+do not establish a stable performance regression. The benchmark is opt-in,
+not a timing gate. It measures construction, not end-to-end typing or paint.

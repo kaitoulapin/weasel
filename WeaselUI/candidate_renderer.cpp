@@ -71,9 +71,9 @@ class candidate_renderer::paint_pass {
              float bar_scale)
       : renderer_(renderer),
         device_(device),
-        frame_(frame),
-        layout_(frame.layout),
-        offsets_(calculate_offsets(frame, frame.dpi_scale, reversed)),
+        frame_(frame.native()),
+        layout_(frame_.layout),
+        offsets_(frame.model().presentation(reversed)),
         reversed_(reversed),
         hover_index_(hover_index),
         bar_scale_(bar_scale) {}
@@ -112,16 +112,14 @@ class candidate_renderer::paint_pass {
   [[nodiscard]] static std::uint32_t half_alpha(std::uint32_t color) noexcept {
     return (((color & alpha_mask) >> 1) & alpha_mask) | (color & rgb_mask);
   }
-  RECT hit_rect(int index) const {
-    return candidate_hit_rect(frame_, offsets_, frame_.dpi_scale, index);
-  }
+  RECT hit_rect(int index) const { return candidate_hit_rect(offsets_, index); }
   // Scoped, non-movable borrow of one frame and its rendering device.
   // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
   candidate_renderer& renderer_;
   D2D& device_;
-  const candidate_frame& frame_;
+  const frame_projection& frame_;
   const layout_result& layout_;
-  const frame_offsets offsets_;
+  const layout_data::FramePresentation& offsets_;
   const bool reversed_;
   const int hover_index_;
   const float bar_scale_;

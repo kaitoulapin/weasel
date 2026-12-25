@@ -10,29 +10,138 @@
 #include <memory>
 #include <utility>
 
-import weasel.geometry;
+import weasel.style.snapshot;
 
 namespace weasel {
+
 namespace {
-[[nodiscard]] bool should_hide(const Context& context,
-                               const Status& status,
-                               const UIStyle& style,
-                               bool in_server,
-                               float scale) {
-  const bool show_icon =
-      status.ascii_mode || !status.composing || !context.aux.empty();
-  const bool show_tips =
-      in_server && ((!context.aux.empty() && context.cinfo.empty() &&
-                     context.preedit.empty()) ||
-                    (context.empty() && show_icon));
-  const bool schema_menu = status.schema_id == L".default";
-  const bool negative_margin =
-      static_cast<int>(static_cast<float>(style.margin_x) * scale) < 0 ||
-      static_cast<int>(static_cast<float>(style.margin_y) * scale) < 0;
-  return (style.inline_preedit && context.cinfo.empty() && !show_tips) ||
-         (negative_margin && !show_tips && !schema_menu);
+layout_data::Rect frame_rect(RECT value) {
+  return {value.left, value.top, value.right, value.bottom};
+}
+
+layout_data::Corners frame_corners(corner_rounding value) {
+  return {value.top_left, value.bottom_left, value.top_right,
+          value.bottom_right, value.hemispherical};
+}
+
+layout_data::FrameRange frame_range(const TextRange& range) {
+  return {range.start, range.end, range.cursor};
+}
+
+layout_data::FrameText frame_text(const Text& text) {
+  layout_data::FrameText owned{.text = style_data::utf16_text(text.str)};
+  owned.attributes.reserve(text.attributes.size());
+  for (const auto& attribute : text.attributes)
+    owned.attributes.push_back(
+        {frame_range(attribute.range), static_cast<int>(attribute.type)});
+  return owned;
+}
+
+rust::Vec<layout_data::FrameText> frame_texts(const std::vector<Text>& texts) {
+  rust::Vec<layout_data::FrameText> owned;
+  owned.reserve(texts.size());
+  for (const auto& text : texts)
+    owned.push_back(frame_text(text));
+  return owned;
+}
+
+layout_data::FrameContent frame_content(const Context& context) {
+  const auto& page = context.cinfo;
+  return {
+      .preedit = frame_text(context.preedit),
+      .auxiliary = frame_text(context.aux),
+      .current_page = page.currentPage,
+      .total_pages = page.totalPages,
+      .highlighted = page.highlighted,
+      .last_page = page.is_last_page,
+      .candidates = frame_texts(page.candies),
+      .labels = frame_texts(page.labels),
+      .comments = frame_texts(page.comments),
+  };
+}
+
+layout_data::FrameStatus frame_status(const Status& status) {
+  return {
+      .schema_id = style_data::utf16_text(status.schema_id),
+      .schema_name = style_data::utf16_text(status.schema_name),
+      .ascii_mode = status.ascii_mode,
+      .composing = status.composing,
+      .disabled = status.disabled,
+      .full_shape = status.full_shape,
+      .icon_type = static_cast<int>(status.type),
+  };
+}
+
+layout_data::FrameTextGeometry frame_text_geometry(
+    const text_geometry& geometry) {
+  return {frame_rect(geometry.bounds), frame_rect(geometry.before),
+          frame_rect(geometry.highlighted), frame_rect(geometry.after)};
+}
+
+layout_data::FrameLayout frame_layout(const layout_result& layout) {
+  layout_data::FrameLayout result{
+      .size = {layout.size.cx, layout.size.cy},
+      .content = frame_rect(layout.content),
+      .highlight = frame_rect(layout.highlight),
+      .status_icon = frame_rect(layout.status_icon),
+      .previous_page = frame_rect(layout.previous_page),
+      .next_page = frame_rect(layout.next_page),
+      .preedit = frame_text_geometry(layout.preedit),
+      .auxiliary = frame_text_geometry(layout.auxiliary),
+      .preedit_range = frame_range(layout.preedit_range),
+      .text_rounding = frame_corners(layout.text_rounding),
+      .offset_x = layout.offset_x,
+      .offset_y = layout.offset_y,
+      .mark_width = layout.mark_width,
+      .mark_height = layout.mark_height,
+      .mark_gap = layout.mark_gap,
+      .inline_preedit = layout.inline_preedit,
+      .show_status_icon = layout.show_status_icon,
+  };
+  result.candidates.reserve(layout.candidates.size());
+  for (const auto& candidate : layout.candidates)
+    result.candidates.push_back(
+        {frame_rect(candidate.bounds), frame_rect(candidate.label),
+         frame_rect(candidate.text), frame_rect(candidate.comment),
+         frame_corners(candidate.rounding)});
+  return result;
 }
 }  // namespace
+
+namespace {
+rust::Box<layout_data::CandidateFrame> snapshot(
+    const frame_projection& native,
+    bool in_server,
+    const candidate_frame* previous) {
+  auto content = frame_content(native.context);
+  auto status = frame_status(native.status);
+  auto layout = frame_layout(native.layout);
+  if (previous && !(previous->native().style != native.style))
+    return layout_data::make_candidate_frame_reusing_style(
+        std::move(content), std::move(status), previous->model(),
+        std::move(layout), native.revision, native.dpi_scale, in_server);
+  return layout_data::make_candidate_frame(
+      std::move(content), std::move(status),
+      style_data::capture_style(native.style), std::move(layout),
+      native.revision, native.dpi_scale, in_server);
+}
+}  // namespace
+
+candidate_frame::candidate_frame(frame_projection projection,
+                                 bool in_server,
+                                 const candidate_frame* previous)
+    : native_(std::move(projection)),
+      model_(snapshot(native_, in_server, previous)) {
+  native_.hidden = model_->hidden();
+}
+
+RECT candidate_hit_rect(const layout_data::FramePresentation& presentation,
+                        int index) noexcept {
+  if (index < 0 || static_cast<std::size_t>(index) >= presentation.hits.size())
+    return {};
+  const auto& rect = presentation.hits.at(static_cast<std::size_t>(index));
+  return {rect.left, rect.top, rect.right, rect.bottom};
+}
 
 layout_result capture_layout(Layout& layout, std::size_t count) {
   layout_result result{
@@ -68,13 +177,15 @@ layout_result capture_layout(Layout& layout, std::size_t count) {
   return result;
 }
 
-std::optional<candidate_frame> build_candidate_frame(Context context,
-                                                     Status status,
-                                                     UIStyle style,
-                                                     bool in_server,
-                                                     const RECT& work_area,
-                                                     layout_metrics& metrics,
-                                                     std::uint64_t revision) {
+std::optional<candidate_frame> build_candidate_frame(
+    Context context,
+    Status status,
+    UIStyle style,
+    bool in_server,
+    const RECT& work_area,
+    layout_metrics& metrics,
+    std::uint64_t revision,
+    const candidate_frame* previous) {
   std::unique_ptr<Layout> algorithm;
   switch (style.layout_type) {
     case UIStyle::LAYOUT_VERTICAL:
@@ -102,116 +213,9 @@ std::optional<candidate_frame> build_candidate_frame(Context context,
   algorithm->DoLayout();
   auto geometry = capture_layout(*algorithm, context.cinfo.candies.size());
   algorithm.reset();
-  const bool hidden =
-      should_hide(context, status, style, in_server, metrics.dpi_scale());
-  return candidate_frame{std::move(context), std::move(status),
-                         std::move(style),   std::move(geometry),
-                         revision,           hidden,
-                         metrics.dpi_scale()};
-}
-
-frame_offsets calculate_offsets(const candidate_frame& frame,
-                                float scale,
-                                bool reversed) {
-  frame_offsets result{};
-  const auto& layout = frame.layout;
-  if (!reversed || layout.candidates.empty())
-    return result;
-  const auto last_bottom = layout.candidates.back().bounds.bottom;
-  const bool has_preedit =
-      !layout.inline_preedit && !frame.context.preedit.empty();
-  const bool has_aux = !frame.context.aux.empty();
-  result.preedit = has_preedit ? last_bottom - layout.preedit.bounds.bottom : 0;
-  result.auxiliary = has_aux ? last_bottom - layout.auxiliary.bounds.bottom : 0;
-  const int spacing =
-      static_cast<int>(static_cast<float>(frame.style.spacing) * scale);
-  const int base_gap = has_aux ? rect_height(layout.auxiliary.bounds) + spacing
-                       : has_preedit
-                           ? rect_height(layout.preedit.bounds) + spacing
-                           : 0;
-  const int candidate_spacing = static_cast<int>(
-      static_cast<float>(frame.style.candidate_spacing) * scale);
-  for (std::size_t i = 0; i < layout.candidates.size(); ++i) {
-    const auto bottom = layout.candidates.at(i).bounds.bottom;
-    result.candidates.at(i) = i == 0 ? last_bottom - base_gap - bottom
-                                     : layout.candidates.at(i - 1).bounds.top +
-                                           result.candidates.at(i - 1) -
-                                           candidate_spacing - bottom;
-  }
-  return result;
-}
-
-RECT candidate_hit_rect(const candidate_frame& frame,
-                        const frame_offsets& offsets,
-                        float scale,
-                        int index) {
-  if (index < 0 || index >= frame.count())
-    return {};
-  const auto i = static_cast<std::size_t>(index);
-  auto rect = frame.layout.candidates.at(i).bounds;
-  ::OffsetRect(&rect, 0, offsets.candidates.at(i));
-  ::InflateRect(&rect,
-                static_cast<int>(
-                    static_cast<float>(frame.style.hilite_padding_x) * scale),
-                static_cast<int>(
-                    static_cast<float>(frame.style.hilite_padding_y) * scale));
-  return rect;
-}
-
-bool same_candidate_page(const candidate_frame& first,
-                         const candidate_frame& second) {
-  const auto& a = first.context;
-  const auto& b = second.context;
-  return first.status.schema_id == second.status.schema_id &&
-         a.preedit == b.preedit && a.aux == b.aux &&
-         a.cinfo.currentPage == b.cinfo.currentPage &&
-         a.cinfo.totalPages == b.cinfo.totalPages &&
-         a.cinfo.is_last_page == b.cinfo.is_last_page &&
-         first.status.composing == second.status.composing &&
-         first.status.ascii_mode == second.status.ascii_mode &&
-         first.status.disabled == second.status.disabled &&
-         a.cinfo.candies == b.cinfo.candies &&
-         a.cinfo.labels == b.cinfo.labels &&
-         a.cinfo.comments == b.cinfo.comments;
-}
-bool same_hit_geometry(const candidate_frame& first,
-                       const candidate_frame& second) {
-  const auto& a = first.layout;
-  const auto& b = second.layout;
-  if (first.hidden || second.hidden || !same_candidate_page(first, second) ||
-      first.dpi_scale != second.dpi_scale || first.style != second.style ||
-      a.inline_preedit != b.inline_preedit || a.size.cx != b.size.cx ||
-      a.size.cy != b.size.cy ||
-      !EqualRect(&a.preedit.bounds, &b.preedit.bounds) ||
-      !EqualRect(&a.auxiliary.bounds, &b.auxiliary.bounds) ||
-      !EqualRect(&a.previous_page, &b.previous_page) ||
-      !EqualRect(&a.next_page, &b.next_page) ||
-      a.candidates.size() != b.candidates.size())
-    return false;
-  for (std::size_t i = 0; i < a.candidates.size(); ++i)
-    if (!EqualRect(&a.candidates.at(i).bounds, &b.candidates.at(i).bounds))
-      return false;
-  return true;
-}
-
-bool accepts_event(const candidate_frame& frame,
-                   const candidate_event& event) noexcept {
-  if (frame.hidden || event.revision != frame.revision)
-    return false;
-  switch (event.action) {
-    case candidate_action::none:
-      return false;
-    case candidate_action::select:
-    case candidate_action::highlight:
-      return event.index < frame.layout.candidates.size();
-    case candidate_action::previous_page:
-      return frame.context.cinfo.currentPage != 0;
-    case candidate_action::next_page:
-      return !frame.context.cinfo.is_last_page;
-    case candidate_action::scroll_up:
-    case candidate_action::scroll_down:
-      return true;
-  }
-  return false;
+  return candidate_frame{frame_projection{std::move(context), std::move(status),
+                                          std::move(style), std::move(geometry),
+                                          revision, false, metrics.dpi_scale()},
+                         in_server, previous};
 }
 }  // namespace weasel

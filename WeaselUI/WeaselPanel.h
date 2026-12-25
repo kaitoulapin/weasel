@@ -72,7 +72,6 @@ class WeaselPanel : public std::enable_shared_from_this<WeaselPanel> {
   const UIStyle& m_style;
   UIStyle& m_ostyle;
 
-  int m_hoverIndex = -1;
   bool m_istorepos = false;
   bool m_sticky = false;
   float m_bar_scale = 1.0f;
@@ -81,11 +80,8 @@ class WeaselPanel : public std::enable_shared_from_this<WeaselPanel> {
   // ------------------------------------------------------------
   an<D2D> m_pD2D;
   std::shared_ptr<const candidate_frame> m_frame;
-  std::shared_ptr<const candidate_frame> presented_frame_;
-  bool presented_reversed_{};
+  rust::Box<layout_data::InteractionState> interaction_;
   candidate_renderer m_renderer;
-  std::shared_ptr<const candidate_frame> pressed_frame_;
-  int pressed_index_ = -1;
   const UICallbackFunc& m_uiCallback;
   // window handle and per-instance click timer
   HWND m_hWnd;

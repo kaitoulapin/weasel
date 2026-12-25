@@ -139,19 +139,20 @@ TEST_P(StableCellWidth, ReplacementKeepsWindowAndCandidateHitGeometry) {
                                            {0, 0, 900, 600}, metrics, 2);
   ASSERT_TRUE(before);
   ASSERT_TRUE(after);
-  EXPECT_EQ(before->layout.size.cx, after->layout.size.cx);
-  EXPECT_EQ(before->layout.size.cy, after->layout.size.cy);
-  ASSERT_EQ(before->layout.candidates.size(), after->layout.candidates.size());
-  for (std::size_t i = 0; i < before->layout.candidates.size(); ++i) {
-    EXPECT_TRUE(EqualRect(&before->layout.candidates.at(i).bounds,
-                          &after->layout.candidates.at(i).bounds));
-    const auto& old_text = before->layout.candidates.at(i).text;
-    const auto& new_text = after->layout.candidates.at(i).text;
+  EXPECT_EQ(before->native().layout.size.cx, after->native().layout.size.cx);
+  EXPECT_EQ(before->native().layout.size.cy, after->native().layout.size.cy);
+  ASSERT_EQ(before->native().layout.candidates.size(),
+            after->native().layout.candidates.size());
+  for (std::size_t i = 0; i < before->native().layout.candidates.size(); ++i) {
+    EXPECT_TRUE(EqualRect(&before->native().layout.candidates.at(i).bounds,
+                          &after->native().layout.candidates.at(i).bounds));
+    const auto& old_text = before->native().layout.candidates.at(i).text;
+    const auto& new_text = after->native().layout.candidates.at(i).text;
     EXPECT_EQ(old_text.left, new_text.left);
     EXPECT_EQ(old_text.top, new_text.top);
     EXPECT_EQ(rect_height(old_text), rect_height(new_text));
-    const auto natural = metrics.measure(after->context.cinfo.candies.at(i).str,
-                                         text_role::candidate);
+    const auto natural = metrics.measure(
+        after->native().context.cinfo.candies.at(i).str, text_role::candidate);
     EXPECT_EQ(rect_width(new_text), natural.cx);
   }
 }
@@ -180,8 +181,10 @@ TEST(StableCellWidthCompatibility, LongVerticalCandidateGrowsNaturally) {
       metrics.measure(context.cinfo.candies.at(0).str, text_role::candidate).cx;
   const auto floor = metrics.minimum_column_width(text_role::candidate);
   ASSERT_GT(native_width, floor);
-  EXPECT_EQ(rect_width(long_frame->layout.candidates.at(0).text), native_width);
-  EXPECT_EQ(long_frame->layout.size.cx - short_frame->layout.size.cx,
+  EXPECT_EQ(rect_width(long_frame->native().layout.candidates.at(0).text),
+            native_width);
+  EXPECT_EQ(long_frame->native().layout.size.cx -
+                short_frame->native().layout.size.cx,
             native_width - floor);
 }
 
@@ -285,14 +288,18 @@ void expect_candidate_window_and_comments_stable(UIStyle::LayoutType type) {
   ASSERT_TRUE(GetClientRect(panel->hwnd(), &after));
   EXPECT_EQ(rect_width(before), rect_width(after));
   EXPECT_EQ(rect_height(before), rect_height(after));
-  ASSERT_EQ(before_frame->layout.candidates.size(),
-            after_frame->layout.candidates.size());
-  for (std::size_t i = 0; i < before_frame->layout.candidates.size(); ++i) {
-    EXPECT_TRUE(EqualRect(&before_frame->layout.candidates.at(i).bounds,
-                          &after_frame->layout.candidates.at(i).bounds));
-    if (!before_frame->context.cinfo.comments.at(i).str.empty()) {
-      const auto& old_comment = before_frame->layout.candidates.at(i).comment;
-      const auto& new_comment = after_frame->layout.candidates.at(i).comment;
+  ASSERT_EQ(before_frame->native().layout.candidates.size(),
+            after_frame->native().layout.candidates.size());
+  for (std::size_t i = 0; i < before_frame->native().layout.candidates.size();
+       ++i) {
+    EXPECT_TRUE(
+        EqualRect(&before_frame->native().layout.candidates.at(i).bounds,
+                  &after_frame->native().layout.candidates.at(i).bounds));
+    if (!before_frame->native().context.cinfo.comments.at(i).str.empty()) {
+      const auto& old_comment =
+          before_frame->native().layout.candidates.at(i).comment;
+      const auto& new_comment =
+          after_frame->native().layout.candidates.at(i).comment;
       EXPECT_EQ(old_comment.left, new_comment.left);
       EXPECT_EQ(old_comment.top, new_comment.top);
       EXPECT_EQ(rect_height(old_comment), rect_height(new_comment));
@@ -331,7 +338,7 @@ TEST_P(StableCellWidth, ItalicAndMixedScriptsNeverLoseNaturalExtent) {
   const auto frame = build_candidate_frame(cells(true), status, style, false,
                                            {0, 0, 900, 600}, metrics, 1);
   ASSERT_TRUE(frame);
-  EXPECT_GE(frame->layout.size.cx, style.min_width);
+  EXPECT_GE(frame->native().layout.size.cx, style.min_width);
 }
 
 TEST(StableCellWidthBenchmark, DISABLED_MixedCandidateMeasurement) {

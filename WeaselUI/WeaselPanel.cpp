@@ -97,6 +97,7 @@ WeaselPanel::WeaselPanel(std::shared_ptr<ui_model> model)
       m_in_server(model_->in_server),
       m_style(model_->style),
       m_ostyle(model_->previous_style),
+      interaction_(layout_data::new_interaction()),
       m_uiCallback(model_->callback),
       m_hWnd(nullptr) {
   // Prepare shared graphics resources early to reduce first paint latency.
@@ -152,8 +153,7 @@ void WeaselPanel::ShowWindow(int nCmdShow) {
   if (IsLoaderLockHeld())
     return;
   if (nCmdShow == SW_HIDE) {
-    pressed_frame_.reset();
-    pressed_index_ = -1;
+    interaction_->cancel_press();
     if (m_clickTimer) {
       KillTimer(m_hWnd, AUTOREV_TIMER);
       m_clickTimer = 0;
@@ -219,9 +219,9 @@ void WeaselPanel::MoveTo(RECT rc) {
   if (!m_hWnd || !m_frame || !m_pD2D || IsLoaderLockHeld())
     return;
   m_redraw_by_monitor_change = false;
-  bool should_reset_sticky =
-      (m_frame->context.empty() || (abs(rc.left - m_inputPos.left) > 50) ||
-       (abs(rc.top - m_inputPos.top) > 50));
+  bool should_reset_sticky = (m_frame->native().context.empty() ||
+                              (abs(rc.left - m_inputPos.left) > 50) ||
+                              (abs(rc.top - m_inputPos.top) > 50));
   if (should_reset_sticky && m_sticky) {
     m_sticky = false;
     m_inputPos = rc;
@@ -230,8 +230,10 @@ void WeaselPanel::MoveTo(RECT rc) {
     RedrawWindow();
     return;
   }
-  if (m_frame->style.ascii_tip_follow_cursor && m_frame->context.empty() &&
-      (!m_frame->status.composing) && m_frame->layout.show_status_icon) {
+  if (m_frame->native().style.ascii_tip_follow_cursor &&
+      m_frame->native().context.empty() &&
+      (!m_frame->native().status.composing) &&
+      m_frame->native().layout.show_status_icon) {
     POINT p;
     ::GetCursorPos(&p);
     const int icon_size = GetSystemMetrics(SM_CXICON);
@@ -241,7 +243,7 @@ void WeaselPanel::MoveTo(RECT rc) {
     RedrawWindow();
   } else if (!(rc.left == m_inputPos.left && rc.bottom != m_inputPos.bottom &&
                abs(rc.bottom - m_inputPos.bottom) < 6) ||
-             m_frame->layout.show_status_icon) {
+             m_frame->native().layout.show_status_icon) {
     m_inputPos = rc;
     m_inputPos.bottom += 6;
     bool m_istorepos_buf = m_istorepos;
@@ -250,9 +252,9 @@ void WeaselPanel::MoveTo(RECT rc) {
       Refresh();
       return;
     }
-    if (m_frame &&
-        (m_istorepos != m_istorepos_buf || !m_frame->context.aux.empty() ||
-         m_frame->layout.show_status_icon)) {
+    if (m_frame && (m_istorepos != m_istorepos_buf ||
+                    !m_frame->native().context.aux.empty() ||
+                    m_frame->native().layout.show_status_icon)) {
       RedrawWindow();
     }
   }
@@ -260,7 +262,7 @@ void WeaselPanel::MoveTo(RECT rc) {
 
 bool WeaselPanel::_ResizeWindow() {
   // SetWindowPos can re-enter Refresh() and replace the owning layout.
-  const SIZE size = m_frame->layout.size;
+  const SIZE size = m_frame->native().layout.size;
   const auto generation = m_layoutGeneration;
   const HWND hwnd = m_hWnd;
   // Reject invalid signed dimensions before OnResize converts them to UINT.
@@ -297,8 +299,9 @@ bool WeaselPanel::_ResizeWindow() {
 }
 
 bool WeaselPanel::NeedsRefresh() const {
-  return !m_frame || m_frame->context != m_ctx ||
-         !(m_frame->status == m_status) || m_frame->style != m_style;
+  return !m_frame || m_frame->native().context != m_ctx ||
+         !(m_frame->native().status == m_status) ||
+         m_frame->native().style != m_style;
 }
 
 void WeaselPanel::Refresh() {
@@ -332,18 +335,19 @@ void WeaselPanel::Refresh() {
   const RECT area = is_fullscreen_layout(m_style.layout_type)
                         ? monitor_work_area(m_inputPos)
                         : RECT{};
-  auto next = build_candidate_frame(m_ctx, m_status, m_style, m_in_server, area,
-                                    metrics, ++m_layoutGeneration);
+  const auto previous = m_frame;
+  auto next =
+      build_candidate_frame(m_ctx, m_status, m_style, m_in_server, area,
+                            metrics, ++m_layoutGeneration, previous.get());
   if (!next) {
     m_frame.reset();
+    interaction_->clear_current();
     return;
   }
   if (m_frame && m_frame->count() > 0 && next->count() == 0)
     m_sticky = false;
   m_frame = std::make_shared<const candidate_frame>(std::move(*next));
-  if (pressed_frame_ && !same_candidate_page(*pressed_frame_, *m_frame)) {
-    pressed_frame_.reset();
-    pressed_index_ = -1;
+  if (interaction_->publish(m_frame->model())) {
     if (m_clickTimer) {
       KillTimer(m_hWnd, AUTOREV_TIMER);
       m_clickTimer = 0;
@@ -367,8 +371,8 @@ void WeaselPanel::RepositionPreview() {
   RECT parent_rect{};
   if (!GetWindowRect(m_parent, &parent_rect))
     return;
-  const int width = m_frame->layout.size.cx;
-  const int height = m_frame->layout.size.cy;
+  const int width = m_frame->native().layout.size.cx;
+  const int height = m_frame->native().layout.size.cy;
   int x = parent_rect.left + (parent_rect.right - parent_rect.left - width) / 2;
   int y = parent_rect.top - height;
   MONITORINFO monitor{sizeof(monitor)};
@@ -399,7 +403,7 @@ BOOL WeaselPanel::Create(HWND parent, bool preview_mode) {
   m_preview_mode = preview_mode;
   m_preview_positioned = false;
   m_preview_detached = false;
-  m_hoverIndex = -1;
+  interaction_->reset_hover();
   POINT cursor_pos = {0, 0};
   if (::GetCursorPos(&cursor_pos)) {
     m_lastCursorPos = POINT(cursor_pos.x, cursor_pos.y);
@@ -450,50 +454,46 @@ void WeaselPanel::DoPaint() {
   });
   const auto window = m_hWnd;
   const bool reversed = m_istorepos;
-  if (m_renderer.draw(*device, *frame, reversed, m_hoverIndex, m_bar_scale) &&
+  if (m_renderer.draw(*device, *frame, reversed, interaction_->hover_index(),
+                      m_bar_scale) &&
       window && m_hWnd == window) {
-    presented_frame_ = frame;
-    presented_reversed_ = reversed;
+    interaction_->presented(frame->model(), reversed);
   }
 }
 
 std::shared_ptr<const candidate_frame> WeaselPanel::interactive_frame() const {
-  const auto frame = m_frame;
-  if (destroying_ || !frame || !presented_frame_ || frame->hidden ||
-      m_istorepos != presented_reversed_)
+  if (destroying_ || !m_frame || !interaction_->can_interact(m_istorepos))
     return {};
-  if (frame != presented_frame_ &&
-      !same_hit_geometry(*presented_frame_, *frame))
-    return {};
-  return frame;
+  return m_frame;
 }
 
 bool WeaselPanel::dispatch_event(candidate_event event) {
   const auto frame = m_frame;
   // The receiver may synchronously update or destroy the window. Keep the
   // callback itself alive through dispatch; never use borrowed event fields.
-  if (!m_hWnd || !frame || !accepts_event(*frame, event) || !m_uiCallback)
+  if (!m_hWnd || !frame || !interaction_->accepts(event) || !m_uiCallback)
     return false;
   const auto callback = m_uiCallback;
   auto index = event.index;
   switch (event.action) {
-    case candidate_action::none:
+    case candidate_action::None:
+    default:
       return false;
-    case candidate_action::select:
+    case candidate_action::Select:
       callback(&index, nullptr, nullptr, nullptr);
       break;
-    case candidate_action::highlight:
+    case candidate_action::Highlight:
       callback(nullptr, &index, nullptr, nullptr);
       break;
-    case candidate_action::previous_page:
-    case candidate_action::next_page: {
-      bool next = event.action == candidate_action::next_page;
+    case candidate_action::PreviousPage:
+    case candidate_action::NextPage: {
+      bool next = event.action == candidate_action::NextPage;
       callback(nullptr, nullptr, &next, nullptr);
       break;
     }
-    case candidate_action::scroll_up:
-    case candidate_action::scroll_down: {
-      bool down = event.action == candidate_action::scroll_down;
+    case candidate_action::ScrollUp:
+    case candidate_action::ScrollDown: {
+      bool down = event.action == candidate_action::ScrollDown;
       callback(nullptr, nullptr, nullptr, &down);
       break;
     }
@@ -526,22 +526,22 @@ void WeaselPanel::_Reposition(bool adj) {
   rcWorkArea.bottom -= height;
   int x = m_inputPos.left;
   int y = m_inputPos.bottom;
-  if (DPI_SCALE(m_frame->style.shadow_radius)) {
-    x -= (DPI_SCALE(m_frame->style.shadow_offset_x) >= 0 ||
-          COLORTRANSPARENT(m_frame->style.shadow_color))
-             ? m_frame->layout.offset_x
-             : (m_frame->layout.offset_x / 2);
+  if (DPI_SCALE(m_frame->native().style.shadow_radius)) {
+    x -= (DPI_SCALE(m_frame->native().style.shadow_offset_x) >= 0 ||
+          COLORTRANSPARENT(m_frame->native().style.shadow_color))
+             ? m_frame->native().layout.offset_x
+             : (m_frame->native().layout.offset_x / 2);
     if (adj)
-      y -= (DPI_SCALE(m_frame->style.shadow_offset_y) > 0 ||
-            COLORTRANSPARENT(m_frame->style.shadow_color))
-               ? m_frame->layout.offset_y
-               : (m_frame->layout.offset_y / 2);
+      y -= (DPI_SCALE(m_frame->native().style.shadow_offset_y) > 0 ||
+            COLORTRANSPARENT(m_frame->native().style.shadow_color))
+               ? m_frame->native().layout.offset_y
+               : (m_frame->native().layout.offset_y / 2);
   }
-  if (m_frame->style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT &&
-      !m_frame->style.vertical_text_left_to_right) {
-    x += m_frame->layout.offset_x - width;
-    if (DPI_SCALE(m_frame->style.shadow_offset_x) < 0)
-      x += m_frame->layout.offset_x;
+  if (m_frame->native().style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT &&
+      !m_frame->native().style.vertical_text_left_to_right) {
+    x += m_frame->native().layout.offset_x - width;
+    if (DPI_SCALE(m_frame->native().style.shadow_offset_x) < 0)
+      x += m_frame->native().layout.offset_x;
   }
   if (adj)
     m_istorepos = false;
@@ -553,16 +553,17 @@ void WeaselPanel::_Reposition(bool adj) {
     if (!m_sticky)
       m_sticky = true;
     y = m_inputPos.top - height - 6;
-    if (DPI_SCALE(m_frame->style.shadow_radius) &&
-        DPI_SCALE(m_frame->style.shadow_offset_y) > 0)
-      y -= DPI_SCALE(m_frame->style.shadow_offset_y);
-    m_istorepos = (m_frame->style.vertical_auto_reverse &&
-                   m_frame->style.layout_type == UIStyle::LAYOUT_VERTICAL);
-    if (DPI_SCALE(m_frame->style.shadow_radius) > 0)
-      y += (DPI_SCALE(m_frame->style.shadow_offset_y) < 0 ||
-            COLORTRANSPARENT(m_frame->style.shadow_color))
-               ? m_frame->layout.offset_y
-               : (m_frame->layout.offset_y / 2);
+    if (DPI_SCALE(m_frame->native().style.shadow_radius) &&
+        DPI_SCALE(m_frame->native().style.shadow_offset_y) > 0)
+      y -= DPI_SCALE(m_frame->native().style.shadow_offset_y);
+    m_istorepos =
+        (m_frame->native().style.vertical_auto_reverse &&
+         m_frame->native().style.layout_type == UIStyle::LAYOUT_VERTICAL);
+    if (DPI_SCALE(m_frame->native().style.shadow_radius) > 0)
+      y += (DPI_SCALE(m_frame->native().style.shadow_offset_y) < 0 ||
+            COLORTRANSPARENT(m_frame->native().style.shadow_color))
+               ? m_frame->native().layout.offset_y
+               : (m_frame->native().layout.offset_y / 2);
   }
   if (y < rcWorkArea.top)
     y = rcWorkArea.top;
@@ -616,12 +617,9 @@ void WeaselPanel::OnDestroy() {
   if (GetCapture() == m_hWnd)
     ReleaseCapture();
 
-  m_hoverIndex = -1;
   m_bar_scale = 1.0f;
   m_frame.reset();
-  presented_frame_.reset();
-  pressed_frame_.reset();
-  pressed_index_ = -1;
+  interaction_->reset();
   ++m_layoutGeneration;
   // The next HWND starts with a small placeholder size.
   m_refreshPending = false;
@@ -632,12 +630,11 @@ void WeaselPanel::OnDestroy() {
 }
 
 HRESULT WeaselPanel::OnScroll(UINT uMsg, WPARAM wParam, LPARAM lParam) {
-  if (m_preview_mode)
-    return 0;
-  const int delta = GET_WHEEL_DELTA_WPARAM(wParam);
-  if (const auto frame = interactive_frame(); frame && delta != 0) {
-    dispatch_event({frame->revision, delta < 0 ? candidate_action::scroll_down
-                                               : candidate_action::scroll_up});
+  if (!m_preview_mode && interactive_frame()) {
+    const auto event =
+        interaction_->scroll(GET_WHEEL_DELTA_WPARAM(wParam), m_istorepos);
+    if (event.action != candidate_action::None)
+      dispatch_event(event);
   }
   return 0;
 }
@@ -656,44 +653,20 @@ LRESULT WeaselPanel::OnMouseMove(UINT uMsg, WPARAM wParam, LPARAM lParam) {
     return 0;
   }
   const auto frame = interactive_frame();
-  if (!frame || !m_pD2D || frame->hidden ||
-      frame->style.hover_type == UIStyle::NONE)
+  if (!frame || !m_pD2D || frame->native().hidden ||
+      frame->native().style.hover_type == UIStyle::NONE)
     return 0;
   const POINT point(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
-  bool hovered = false;
-  bool hover_index_change = false;
   POINT screen = point;
   ClientToScreen(m_hWnd, &screen);
   if (points_equal(screen, m_lastCursorPos))
     return 0;
   m_lastCursorPos = screen;
-  const auto scale = frame->dpi_scale;
-  const auto offsets = calculate_offsets(*frame, scale, m_istorepos);
-  for (int i = 0; i < frame->count(); ++i) {
-    const auto rect = candidate_hit_rect(*frame, offsets, scale, i);
-    if (!::PtInRect(&rect, point))
-      continue;
-    hovered = true;
-    if (i != frame->context.cinfo.highlighted) {
-      if (frame->style.hover_type == UIStyle::HILITE) {
-        if (dispatch_event({frame->revision, candidate_action::highlight,
-                            static_cast<std::size_t>(i)}))
-          return 0;  // callback may publish another frame or close the HWND
-      } else if (m_hoverIndex != i) {
-        m_hoverIndex = i;
-        hover_index_change = true;
-      }
-    } else if (frame->style.hover_type == UIStyle::SEMI_HILITE &&
-               m_hoverIndex != -1) {
-      m_hoverIndex = -1;
-      hover_index_change = true;
-    }
-  }
-  if (!hovered && m_hoverIndex >= 0) {
-    m_hoverIndex = -1;
-    hover_index_change = true;
-  }
-  if (hover_index_change)
+  const auto decision = interaction_->hover({point.x, point.y}, m_istorepos);
+  if (decision.event.action != candidate_action::None &&
+      dispatch_event(decision.event))
+    return 0;  // callback may publish another frame or close the HWND
+  if (decision.redraw)
     RedrawWindow();
   return 0;
 }
@@ -722,27 +695,21 @@ LRESULT WeaselPanel::OnLeftClickUp(UINT uMsg, WPARAM wParam, LPARAM lParam) {
     return 0;
   }
   const auto frame = interactive_frame();
-  const auto pressed = std::exchange(pressed_frame_, {});
-  const int index = std::exchange(pressed_index_, -1);
   if (m_hWnd)
     ::KillTimer(m_hWnd, AUTOREV_TIMER);
   m_bar_scale = 1.0f;
   m_clickTimer = 0;
-  if (!frame || !m_pD2D || frame->hidden || !pressed ||
-      index != frame->context.cinfo.highlighted ||
-      !same_candidate_page(*pressed, *frame)) {
+  if (!frame || !m_pD2D) {
+    interaction_->cancel_press();
     RedrawWindow();
     return 0;
   }
-  const POINT point(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
-  const auto scale = frame->dpi_scale;
-  const auto offsets = calculate_offsets(*frame, scale, m_istorepos);
-  const auto rect = candidate_hit_rect(*frame, offsets, scale, index);
-  if (::PtInRect(&rect, point)) {
+  const auto event = interaction_->release(
+      {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}, m_istorepos);
+  if (event.action == candidate_action::Select) {
     const HWND window = m_hWnd;
-    if (dispatch_event({frame->revision, candidate_action::select,
-                        static_cast<std::size_t>(index)}) &&
-        m_hWnd == window && window && !m_status.composing)
+    if (dispatch_event(event) && m_hWnd == window && window &&
+        !m_status.composing)
       DestroyWindow();
   } else {
     RedrawWindow();
@@ -759,104 +726,79 @@ LRESULT WeaselPanel::OnLeftClickDown(UINT uMsg, WPARAM wParam, LPARAM lParam) {
     SetCapture(m_hWnd);
     return 0;
   }
-  pressed_frame_.reset();
-  pressed_index_ = -1;
+  interaction_->cancel_press();
   const auto frame = interactive_frame();
-  if (!frame || !m_pD2D || frame->hidden || frame->count() <= 0)
+  if (!frame || !m_pD2D || frame->native().hidden || frame->count() <= 0)
     return 0;
-  const auto scale = frame->dpi_scale;
-  const auto offsets = calculate_offsets(*frame, scale, m_istorepos);
-  const int highlighted = (frame->context.cinfo.highlighted >= 0 &&
-                           frame->context.cinfo.highlighted < frame->count())
-                              ? frame->context.cinfo.highlighted
-                              : -1;
+  const auto& presentation = frame->model().presentation(m_istorepos);
+  const int highlighted =
+      (frame->native().context.cinfo.highlighted >= 0 &&
+       frame->native().context.cinfo.highlighted < frame->count())
+          ? frame->native().context.cinfo.highlighted
+          : -1;
   POINT point(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
-  auto padx = DPI_SCALE(frame->style.hilite_padding_x);
-  auto pady = DPI_SCALE(frame->style.hilite_padding_y);
+  auto padx = DPI_SCALE(frame->native().style.hilite_padding_x);
+  auto pady = DPI_SCALE(frame->native().style.hilite_padding_y);
   // capture
-  if (frame->style.click_to_capture) {
+  if (frame->native().style.click_to_capture) {
     RECT rcw{};
     GetClientRect(m_hWnd, &rcw);
     auto recth = highlighted >= 0
-                     ? candidate_hit_rect(*frame, offsets, scale, highlighted)
+                     ? candidate_hit_rect(presentation, highlighted)
                      : RECT();
     if (::PtInRect(&recth, point))
       _CaptureRect(recth);
     else {
       RECT crc(rcw);
       // if shadow_color transparent, decrease the capture rectangle size
-      if (COLORTRANSPARENT(frame->style.shadow_color) &&
-          DPI_SCALE(frame->style.shadow_radius) != 0) {
-        int shadow_gap = (frame->style.shadow_offset_x == 0 &&
-                          frame->style.shadow_offset_y == 0)
-                             ? 2 * DPI_SCALE(frame->style.shadow_radius)
-                             : DPI_SCALE(frame->style.shadow_radius) +
-                                   DPI_SCALE(frame->style.shadow_radius) / 2;
+      if (COLORTRANSPARENT(frame->native().style.shadow_color) &&
+          DPI_SCALE(frame->native().style.shadow_radius) != 0) {
+        int shadow_gap =
+            (frame->native().style.shadow_offset_x == 0 &&
+             frame->native().style.shadow_offset_y == 0)
+                ? 2 * DPI_SCALE(frame->native().style.shadow_radius)
+                : DPI_SCALE(frame->native().style.shadow_radius) +
+                      DPI_SCALE(frame->native().style.shadow_radius) / 2;
         int ofx =
-            padx + abs(DPI_SCALE(frame->style.shadow_offset_x)) + shadow_gap >
-                    abs(DPI_SCALE(frame->style.margin_x))
-                ? padx + abs(DPI_SCALE(frame->style.shadow_offset_x)) +
-                      shadow_gap - abs(DPI_SCALE(frame->style.margin_x))
+            padx + abs(DPI_SCALE(frame->native().style.shadow_offset_x)) +
+                        shadow_gap >
+                    abs(DPI_SCALE(frame->native().style.margin_x))
+                ? padx + abs(DPI_SCALE(frame->native().style.shadow_offset_x)) +
+                      shadow_gap -
+                      abs(DPI_SCALE(frame->native().style.margin_x))
                 : 0;
         int ofy =
-            pady + abs(DPI_SCALE(frame->style.shadow_offset_y)) + shadow_gap >
-                    abs(DPI_SCALE(frame->style.margin_y))
-                ? pady + abs(DPI_SCALE(frame->style.shadow_offset_y)) +
-                      shadow_gap - abs(DPI_SCALE(frame->style.margin_y))
+            pady + abs(DPI_SCALE(frame->native().style.shadow_offset_y)) +
+                        shadow_gap >
+                    abs(DPI_SCALE(frame->native().style.margin_y))
+                ? pady + abs(DPI_SCALE(frame->native().style.shadow_offset_y)) +
+                      shadow_gap -
+                      abs(DPI_SCALE(frame->native().style.margin_y))
                 : 0;
-        deflate_rect(crc, frame->layout.offset_x - ofx,
-                     frame->layout.offset_y - ofy);
+        deflate_rect(crc, frame->native().layout.offset_x - ofx,
+                     frame->native().layout.offset_y - ofy);
       }
       _CaptureRect(crc);
     }
   }
-  // page buttons, and click to select
-  {
-    if (!frame->style.inline_preedit && frame->count() != 0 &&
-        COLORNOTTRANSPARENT(frame->style.prevpage_color) &&
-        COLORNOTTRANSPARENT(frame->style.nextpage_color)) {
-      // click prepage
-      if (frame->context.cinfo.currentPage != 0) {
-        RECT prc = frame->layout.previous_page;
-        if (m_istorepos)
-          ::OffsetRect(&prc, 0, offsets.preedit);
-        if (::PtInRect(&prc, point)) {
-          dispatch_event({frame->revision, candidate_action::previous_page});
-          return 0;
-        }
-      }
-      // click nextpage
-      if (!frame->context.cinfo.is_last_page) {
-        RECT prc = frame->layout.next_page;
-        if (m_istorepos)
-          ::OffsetRect(&prc, 0, offsets.preedit);
-        if (::PtInRect(&prc, point)) {
-          dispatch_event({frame->revision, candidate_action::next_page});
-          return 0;
-        }
-      }
-    }
-    // select by click relative actions
-    for (int i = 0; i < frame->count(); ++i) {
-      auto rect = candidate_hit_rect(*frame, offsets, scale, i);
-      if (::PtInRect(&rect, point)) {
-        pressed_frame_ = frame;
-        pressed_index_ = i;
-        m_bar_scale = 0.8f;
-        const HWND window = m_hWnd;
-        if (i != frame->context.cinfo.highlighted) {
-          dispatch_event({frame->revision, candidate_action::highlight,
-                          static_cast<std::size_t>(i)});
-        } else {
-          RedrawWindow();
-        }
-        if (m_hWnd == window && window && pressed_frame_)
-          m_clickTimer = ::SetTimer(window, AUTOREV_TIMER, 1000, nullptr);
-        else
-          m_bar_scale = 1.0f;
-        return 0;
-      }
-    }
+  const auto event = interaction_->press(frame->native().revision,
+                                         {point.x, point.y}, m_istorepos);
+  if (event.action == candidate_action::PreviousPage ||
+      event.action == candidate_action::NextPage) {
+    dispatch_event(event);
+    return 0;
+  }
+  if (interaction_->has_press()) {
+    m_bar_scale = 0.8f;
+    const HWND window = m_hWnd;
+    if (event.action == candidate_action::Highlight)
+      dispatch_event(event);
+    else
+      RedrawWindow();
+    if (m_hWnd == window && window && interaction_->has_press())
+      m_clickTimer = ::SetTimer(window, AUTOREV_TIMER, 1000, nullptr);
+    else
+      m_bar_scale = 1.0f;
   }
   return 0;
 }

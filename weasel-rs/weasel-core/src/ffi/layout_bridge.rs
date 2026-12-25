@@ -174,7 +174,182 @@ pub mod generated {
         pub offset_y: i32,
     }
 
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct FrameRange {
+        pub start: i32,
+        pub end: i32,
+        pub cursor: i32,
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct FrameAttribute {
+        pub range: FrameRange,
+        pub kind: i32,
+    }
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct FrameText {
+        pub text: Vec<u16>,
+        pub attributes: Vec<FrameAttribute>,
+    }
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct FrameContent {
+        pub preedit: FrameText,
+        pub auxiliary: FrameText,
+        pub current_page: i32,
+        pub total_pages: i32,
+        pub highlighted: i32,
+        pub last_page: bool,
+        pub candidates: Vec<FrameText>,
+        pub labels: Vec<FrameText>,
+        pub comments: Vec<FrameText>,
+    }
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct FrameStatus {
+        pub schema_id: Vec<u16>,
+        pub schema_name: Vec<u16>,
+        pub ascii_mode: bool,
+        pub composing: bool,
+        pub disabled: bool,
+        pub full_shape: bool,
+        pub icon_type: i32,
+    }
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FrameCandidateGeometry {
+        pub bounds: Rect,
+        pub label: Rect,
+        pub text: Rect,
+        pub comment: Rect,
+        pub rounding: Corners,
+    }
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FrameTextGeometry {
+        pub bounds: Rect,
+        pub before: Rect,
+        pub highlighted: Rect,
+        pub after: Rect,
+    }
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct FrameLayout {
+        pub size: Extent,
+        pub content: Rect,
+        pub highlight: Rect,
+        pub status_icon: Rect,
+        pub previous_page: Rect,
+        pub next_page: Rect,
+        pub preedit: FrameTextGeometry,
+        pub auxiliary: FrameTextGeometry,
+        pub preedit_range: FrameRange,
+        pub text_rounding: Corners,
+        pub candidates: Vec<FrameCandidateGeometry>,
+        pub offset_x: i32,
+        pub offset_y: i32,
+        pub mark_width: i32,
+        pub mark_height: i32,
+        pub mark_gap: i32,
+        pub inline_preedit: bool,
+        pub show_status_icon: bool,
+    }
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct FramePresentation {
+        pub preedit: i32,
+        pub auxiliary: i32,
+        pub candidates: Vec<i32>,
+        pub hits: Vec<Rect>,
+        pub previous_page: Rect,
+        pub next_page: Rect,
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum CandidateAction {
+        None,
+        Select,
+        Highlight,
+        PreviousPage,
+        NextPage,
+        ScrollUp,
+        ScrollDown,
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct CandidateEvent {
+        pub revision: u64,
+        pub action: CandidateAction,
+        pub index: usize,
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct HoverDecision {
+        pub event: CandidateEvent,
+        pub redraw: bool,
+    }
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PointerPoint {
+        pub x: i32,
+        pub y: i32,
+    }
+
+    // Reuse the existing Rust style snapshot; do not define another style schema.
+    unsafe extern "C++" {
+        include!("weasel_style_bridge.h");
+        #[namespace = "weasel::style_data"]
+        type Style = crate::ffi::style_bridge::generated::Style;
+    }
+
     extern "Rust" {
+        type CandidateFrame;
+        type InteractionState;
+        fn make_candidate_frame(
+            content: FrameContent,
+            status: FrameStatus,
+            style: Style,
+            layout: FrameLayout,
+            revision: u64,
+            scale: f32,
+            in_server: bool,
+        ) -> Box<CandidateFrame>;
+        fn make_candidate_frame_reusing_style(
+            content: FrameContent,
+            status: FrameStatus,
+            previous: &CandidateFrame,
+            layout: FrameLayout,
+            revision: u64,
+            scale: f32,
+            in_server: bool,
+        ) -> Box<CandidateFrame>;
+        fn content(self: &CandidateFrame) -> &FrameContent;
+        fn status(self: &CandidateFrame) -> &FrameStatus;
+        fn style(self: &CandidateFrame) -> &Style;
+        fn layout(self: &CandidateFrame) -> &FrameLayout;
+        fn revision(self: &CandidateFrame) -> u64;
+        fn hidden(self: &CandidateFrame) -> bool;
+        fn dpi_scale(self: &CandidateFrame) -> f32;
+        fn presentation(self: &CandidateFrame, reversed: bool) -> &FramePresentation;
+        fn same_candidate_page(self: &CandidateFrame, other: &CandidateFrame) -> bool;
+        fn same_hit_geometry(self: &CandidateFrame, other: &CandidateFrame) -> bool;
+        fn accepts_event(self: &CandidateFrame, event: CandidateEvent) -> bool;
+
+        fn new_interaction() -> Box<InteractionState>;
+        fn publish(self: &mut InteractionState, frame: &CandidateFrame) -> bool;
+        fn clear_current(self: &mut InteractionState);
+        fn presented(self: &mut InteractionState, frame: &CandidateFrame, reversed: bool);
+        fn can_interact(self: &InteractionState, reversed: bool) -> bool;
+        fn cancel_press(self: &mut InteractionState);
+        fn reset(self: &mut InteractionState);
+        fn reset_hover(self: &mut InteractionState);
+        fn hover_index(self: &InteractionState) -> i32;
+        fn has_press(self: &InteractionState) -> bool;
+        fn accepts(self: &InteractionState, event: CandidateEvent) -> bool;
+        fn press(
+            self: &mut InteractionState,
+            revision: u64,
+            point: PointerPoint,
+            reversed: bool,
+        ) -> CandidateEvent;
+        fn release(
+            self: &mut InteractionState,
+            point: PointerPoint,
+            reversed: bool,
+        ) -> CandidateEvent;
+        fn hover(self: &mut InteractionState, point: PointerPoint, reversed: bool)
+        -> HoverDecision;
+        fn scroll(self: &InteractionState, delta: i32, reversed: bool) -> CandidateEvent;
+
         fn corner_policy(
             options: &RoundingOptions,
             text: Corners,
@@ -255,3 +430,8 @@ use crate::candidate_chrome::{
 };
 
 use crate::candidate_chrome::{corner_policy, fit_fonts, panel_insets};
+
+use crate::candidate_frame::{
+    CandidateFrame, InteractionState, make_candidate_frame, make_candidate_frame_reusing_style,
+    new_interaction,
+};
