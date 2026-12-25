@@ -5,6 +5,9 @@ edition = "2024"
 publish = false
 
 [features]
+vello-settings = []
+# Enable only when the independent presenter is included in the distribution.
+independent-rendering-settings = ["vello-settings"]
 frontend-deploy = ["dep:rime-api", "dep:tempfile"]
 config-api = ["dep:weasel-platform", "dep:rime-api", "dep:weasel-ipc", "weasel-ipc/native-client", "dep:windows-sys", "dep:thiserror", "dep:weasel-core", "frontend-deploy"]
 deploy-cli = ["config-api", "weasel-platform/setup", "dep:clap", "dep:unicode-width", "dep:winresource", "dep:weasel-resource-build", "dep:sha2"]

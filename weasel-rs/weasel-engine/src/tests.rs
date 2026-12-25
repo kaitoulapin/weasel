@@ -496,7 +496,7 @@ style:
     .unwrap();
     fs::write(
         user.join("rabbit.custom.yaml"),
-        "patch:\n  style/font_point: 23\n",
+        "patch:\n  style/font_point: 23\n  experimental/independent_rendering: true\n  experimental/disable_render_fallback: true\n  experimental/render_backend: vello\n  experimental/vello_gpu_backend: vulkan\n",
     )
     .unwrap();
     fs::remove_file(user.join("build/rabbit.yaml")).unwrap();
@@ -513,6 +513,14 @@ style:
         .unwrap()
         .unwrap();
         assert_eq!(config.integer("style/label_font_point").unwrap(), Some(12));
+        assert_eq!(
+            crate::WeaselConfig::borrowed(&config).independent_render_mode(),
+            if cfg!(feature = "independent-rendering") {
+                8
+            } else {
+                0
+            }
+        );
     }
     // The native workspace is now current. Missing frontend outputs must
     // also recover when the incremental maintenance check has nothing to do.

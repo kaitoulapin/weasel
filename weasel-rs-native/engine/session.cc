@@ -17,8 +17,10 @@ void native_engine_handler::apply_engine_effects(DWORD ipc_id,
                                                  EatLine eat) {
   if (engine::has_effect(effects, engine::dispatch_effect::reload_style)) {
     refresh_session_style(ipc_id, false);
-    if (ui_)
+    if (ui_) {
       ui_->style() = style_data::render_style(get_session_style(ipc_id));
+      ui_->style().independent_render_mode = independent_render_mode_;
+    }
   }
   if (engine::has_effect(effects, engine::dispatch_effect::respond))
     respond(ipc_id, eat);
@@ -40,6 +42,7 @@ bool native_engine_handler::prepare_session_style(DWORD ipc_id) {
 void native_engine_handler::finish_session_style(DWORD ipc_id, EatLine eat) {
   refresh_session_style(ipc_id, true);
   ui_->style() = style_data::render_style(get_session_style(ipc_id));
+  ui_->style().independent_render_mode = independent_render_mode_;
   if (eat)
     respond(ipc_id, eat);
   update_ui(ipc_id, true);

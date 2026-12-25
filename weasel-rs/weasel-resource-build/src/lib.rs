@@ -16,6 +16,7 @@ pub enum Target {
     Tsf,
     ConfigCli,
     ConfigUi,
+    Renderer,
 }
 
 #[derive(Debug, Deserialize)]
@@ -243,6 +244,7 @@ mod tests {
         assert_eq!(ids(Target::Tsf), [100, 101, 102, 103]);
         assert_eq!(ids(Target::ConfigCli), [1]);
         assert_eq!(ids(Target::ConfigUi), [1, 101, 102, 103, 106, 107]);
+        assert_eq!(ids(Target::Renderer), [100, 101, 102, 103, 106, 107]);
         let header = catalog.native_header();
         let begin = header.find("// NOLINTBEGIN(").unwrap();
         let first_id = header.find("#define IDI_").unwrap();

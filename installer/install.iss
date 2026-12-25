@@ -245,6 +245,7 @@ Name: "addpath"; Description: "{cm:AddPath}"; Flags: unchecked
 Source: "WeaselServer.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "weasel-config.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "weasel-config-ui.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "weasel-renderer.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "rime-install.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "weasel.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "weaselx64.dll"; DestDir: "{app}"; Flags: ignoreversion

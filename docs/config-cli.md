@@ -38,6 +38,15 @@ weasel-config theme color set <id> <key> <value>
 weasel-config style list
 weasel-config style get <key>
 weasel-config style set <key> <value>
+weasel-config experimental independent-rendering get
+weasel-config experimental independent-rendering set <true|false>
+weasel-config experimental disable-render-fallback get
+weasel-config experimental disable-render-fallback set <true|false>
+weasel-config experimental status
+weasel-config experimental render-backend get
+weasel-config experimental render-backend set <d2d|vello>
+weasel-config experimental vello-gpu-backend get
+weasel-config experimental vello-gpu-backend set <auto|dx12|vulkan>
 weasel-config folder path <user|program|log>
 weasel-config folder open <user|program|log>
 weasel-config user-dir get
@@ -214,3 +223,22 @@ shared style logic; building that crate alone does not link librime.
 Run the workspace tests (with a matching librime SDK available to Cargo):
 
     cargo test --manifest-path weasel-rs/Cargo.toml --locked --workspace --features weasel-config/deploy-cli
+
+The Rabbit experimental renderer preference is the same setting as the
+Experimental features page. The default is `d2d`. A Vello-enabled build
+accepts `weasel-config experimental render-backend set vello`; other builds
+do not expose the Experimental page or CLI subcommand. Both CLI and UI write only
+`experimental/render_backend` in `rabbit.custom.yaml` and redeploy the
+frontend, leaving upstream custom settings unchanged. Vello GPU API selection
+uses `experimental/vello_gpu_backend` in the same patch; the default is `auto`.
+Selecting `dx12` or `vulkan` restricts the Vello device to that API. A build
+without Vello rejects the experimental subcommand at argument parsing. The GPU preference is preserved when
+Direct2D is selected. Independent Direct2D provides its own device preference:
+`weasel-config experimental d2d-device-preference set gpu-first` (default) or
+`cpu-first` (WARP first); either may try the other device if initialization fails.
+The setting is stored separately as `experimental/d2d_device_preference` and
+never changes the legacy in-process WARP-first path.
+Independent-rendering builds expose both toggles. Enable independent rendering
+first, then select `d2d` or `vello`. Disable render fallback is optional and
+off by default; it suppresses candidate drawing if an independent frame is
+not available. The `status` command reports the actual last presented backend.

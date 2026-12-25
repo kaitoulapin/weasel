@@ -4,30 +4,30 @@
 [icons.weasel]
 id = 100
 file = "weasel.ico"
-targets = ["server", "tsf", "config_cli", "config_ui"]
+targets = ["server", "tsf", "config_cli", "config_ui", "renderer"]
 target_ids = { config_cli = 1, config_ui = 1 }
 
 [icons.en]
 id = 101
 file = "en.ico"
-targets = ["server", "tsf", "config_ui"]
+targets = ["server", "tsf", "config_ui", "renderer"]
 
 [icons.zh]
 id = 102
 file = "zh.ico"
-targets = ["server", "tsf", "config_ui"]
+targets = ["server", "tsf", "config_ui", "renderer"]
 
 [icons.reload]
 id = 103
 file = "reload.ico"
-targets = ["server", "tsf", "config_ui"]
+targets = ["server", "tsf", "config_ui", "renderer"]
 
 [icons.full_shape]
 id = 106
 file = "full.ico"
-targets = ["server", "config_ui"]
+targets = ["server", "config_ui", "renderer"]
 
 [icons.half_shape]
 id = 107
 file = "half.ico"
-targets = ["server", "config_ui"]
+targets = ["server", "config_ui", "renderer"]

@@ -6,6 +6,9 @@
 #include <wil/resource.h>
 #include <span>
 #include <iostream>
+#include <filesystem>
+#include <fstream>
+#include <cstdlib>
 
 namespace {
 using namespace weasel;
@@ -24,8 +27,24 @@ TEST(LayoutRenderParity, MixedScriptsAndComments) {
                       nullptr, nullptr, GetModuleHandleW(nullptr), nullptr));
   ASSERT_TRUE(host);
 
-  for (int variant = 0; variant != 4; ++variant) {
-    for (int mode = 0; mode != 7; ++mode) {
+  const auto* dump_dir = std::getenv("WEASEL_RENDER_DUMP_DIR");
+  const bool dump_all = std::getenv("WEASEL_RENDER_DUMP_ALL") != nullptr;
+  const bool vertical_only =
+      std::getenv("WEASEL_RENDER_TEST_VERTICAL_ONLY") != nullptr;
+  const bool extended_text =
+      std::getenv("WEASEL_RENDER_TEST_EXTENDED_TEXT") != nullptr;
+  const bool configured_vello =
+      std::getenv("WEASEL_RENDER_TEST_CONFIGURED") != nullptr;
+  const auto* gpu_backend = std::getenv("WEASEL_RENDER_TEST_GPU_BACKEND");
+  graphics::set_vello_requested(configured_vello,
+                                gpu_backend ? gpu_backend : "auto");
+  const auto reset_backend =
+      wil::scope_exit([] { graphics::set_vello_requested(false, "auto"); });
+  for (int variant = 0; variant != (dump_dir && !dump_all ? 2 : 4); ++variant) {
+    for (int mode = 0;
+         mode != (dump_dir && !dump_all && !vertical_only ? 2 : 7); ++mode) {
+      if (vertical_only && mode != 2 && mode != 5 && mode != 6)
+        continue;
       for (const bool dark : {false, true}) {
         SCOPED_TRACE(variant);
         SCOPED_TRACE(mode);
@@ -39,6 +58,14 @@ TEST(LayoutRenderParity, MixedScriptsAndComments) {
             L"Microsoft YaHei UI, Yu Gothic UI, Malgun Gothic, Segoe UI Emoji";
         style.label_font_face = L"Segoe UI";
         style.comment_font_face = style.font_face;
+        if (std::getenv("WEASEL_RENDER_TEST_FONT_STYLES")) {
+          // KaiTi requires native synthetic styles; Bahnschrift is a
+          // variable font with weight/width axes. Include emoji fallback.
+          style.font_face =
+              L"KaiTi:bold:italic, Microsoft YaHei UI, Segoe UI Emoji";
+          style.label_font_face = L"Bahnschrift:light:condensed";
+          style.comment_font_face = L"Bahnschrift:bold";
+        }
         style.font_point = 16;
         style.label_font_point = 12;
         style.comment_font_point = 12;
@@ -73,6 +100,17 @@ TEST(LayoutRenderParity, MixedScriptsAndComments) {
               std::to_wstring(context.cinfo.candies.size()));
           context.cinfo.comments.emplace_back(
               context.cinfo.candies.size() % 2 ? L"" : L"note");
+        }
+        if (extended_text) {
+          // Vertical punctuation and mixed glyph orientation, ZWJ emoji,
+          // combining marks and right-to-left snippets in one candidate.
+          context.cinfo.candies.clear();
+          for (const auto* word :
+               {L"\u300c\u4e2d\u6587\u300d", L"ABC\u65e5\u672c\u8a9e",
+                L"\u304b\u3099\u3002", L"\ud55c\uae00\uff01",
+                L"\u05e9\u05dc\u05d5\u05dd ABC",
+                L"\U0001f469\u200d\U0001f4bb\u3001\U0001f4da"})
+            context.cinfo.candies.emplace_back(word);
         }
         context.cinfo.highlighted = 1;
         if (variant == 1) {
@@ -115,6 +153,27 @@ TEST(LayoutRenderParity, MixedScriptsAndComments) {
         const auto size =
             D2D1::SizeU(static_cast<UINT32>(frame->native().layout.size.cx),
                         static_cast<UINT32>(frame->native().layout.size.cy));
+        if (std::getenv("WEASEL_RENDER_TEST_DIRECT_PRESENT")) {
+          // Exercise the actual composition swapchain, not the offscreen
+          // target used for pixel fingerprints. Switching restores the
+          // original native root before the next backend presents.
+          ASSERT_TRUE(device.OnResize(size.width, size.height));
+          candidate_renderer renderer;
+          graphics::set_vello_requested(true, "dx12");
+          ASSERT_TRUE(renderer.draw(device, *frame, false, -1, 1.0f));
+          ASSERT_TRUE(renderer.draw(device, *frame, false, -1, 1.0f));
+          ASSERT_TRUE(device.OnResize(size.width + 2, size.height + 2));
+          ASSERT_TRUE(renderer.draw(device, *frame, false, -1, 1.0f));
+          ASSERT_TRUE(device.OnResize(size.width, size.height));
+          ASSERT_TRUE(renderer.draw(device, *frame, false, -1, 1.0f));
+          graphics::set_vello_requested(true, "vulkan");
+          ASSERT_TRUE(renderer.draw(device, *frame, false, -1, 1.0f));
+          graphics::set_vello_requested(false, "auto");
+          ASSERT_TRUE(renderer.draw(device, *frame, false, -1, 1.0f));
+          graphics::set_vello_requested(true, "dx12");
+          ASSERT_TRUE(renderer.draw(device, *frame, false, -1, 1.0f));
+          continue;
+        }
         const auto pixel_format = D2D1::PixelFormat(
             DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
         const auto target_properties =
@@ -134,6 +193,18 @@ TEST(LayoutRenderParity, MixedScriptsAndComments) {
         ASSERT_TRUE(renderer.draw(device, *frame, variant == 3 && mode == 0,
                                   variant == 1 ? 2 : -1,
                                   variant == 3 ? 0.7f : 1.0f));
+        // Optional real-GPU smoke test: recreate the Vello GPU owner on the
+        // very same candidate window, without changing the native host.
+        if (variant == 0 && mode == 0 && !dark &&
+            std::getenv("WEASEL_RENDER_TEST_GPU_SWITCH")) {
+          for (const auto* api : {"dx12", "vulkan", "dx12"}) {
+            graphics::set_vello_requested(true, api);
+            ASSERT_TRUE(renderer.draw(device, *frame, false, -1, 1.0f));
+          }
+          graphics::set_vello_requested(configured_vello,
+                                        gpu_backend ? gpu_backend : "auto");
+          ASSERT_TRUE(renderer.draw(device, *frame, false, -1, 1.0f));
+        }
         device.dc->SetTarget(nullptr);
         ASSERT_TRUE(SUCCEEDED(
             readback->CopyFromBitmap(nullptr, target.Get(), nullptr)));
@@ -146,9 +217,22 @@ TEST(LayoutRenderParity, MixedScriptsAndComments) {
         // Row pitch is deliberately excluded from the fingerprint.
         const std::span bytes{
             mapped.bits, static_cast<std::size_t>(mapped.pitch) * size.height};
+        std::ofstream capture;
+        if (dump_dir) {
+          const auto name = std::to_string(variant) + "-" +
+                            std::to_string(mode) + "-" + std::to_string(dark) +
+                            "-" + std::to_string(size.width) + "x" +
+                            std::to_string(size.height) + ".bgra";
+          capture.open(std::filesystem::path(dump_dir) / name,
+                       std::ios::binary);
+          ASSERT_TRUE(capture);
+        }
         for (std::size_t y = 0; y < size.height; ++y) {
           const auto row = bytes.subspan(
               y * mapped.pitch, static_cast<std::size_t>(size.width) * 4);
+          if (capture.is_open())
+            capture.write(reinterpret_cast<const char*>(row.data()),
+                          static_cast<std::streamsize>(row.size()));
           for (std::size_t x = 0; x < row.size(); ++x) {
             hash = (hash ^ row[x]) * 1099511628211ULL;
             if (x % 4 == 3 && row[x] != 0)

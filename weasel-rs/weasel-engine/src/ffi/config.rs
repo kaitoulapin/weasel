@@ -30,6 +30,81 @@ impl<'a> WeaselConfig<'a> {
         self.get().is_some()
     }
 
+    fn rabbit_config(&self) -> Option<&Config<'a>> {
+        let config = self.get()?;
+        weasel_config::frontend_deploy::rabbit_version_valid(
+            config
+                .string("rabbit_config_version")
+                .ok()
+                .flatten()
+                .as_deref(),
+            config.string("config_version").ok().flatten().as_deref(),
+        )
+        .then_some(config)
+    }
+
+    // A normal release must not advertise independent rendering to a TIP,
+    // even when an experimental user patch survives a downgrade.
+    #[cfg(not(feature = "independent-rendering"))]
+    pub(crate) fn independent_render_mode(&self) -> u8 {
+        0
+    }
+
+    #[cfg(feature = "independent-rendering")]
+    pub(crate) fn independent_render_mode(&self) -> u8 {
+        use weasel_core::render_backend::{
+            D2dDevicePreference, DISABLE_RENDER_FALLBACK_KEY, INDEPENDENT_RENDERING_KEY,
+            RenderBackend, VelloGpuBackend, independent_render_mode, independent_rendering,
+        };
+        let Some(config) = self.rabbit_config() else {
+            return 0;
+        };
+        if !independent_rendering(
+            config
+                .string(INDEPENDENT_RENDERING_KEY)
+                .ok()
+                .flatten()
+                .as_deref(),
+        ) {
+            return 0;
+        }
+        independent_render_mode(
+            RenderBackend::from_config(config.string(RenderBackend::KEY).ok().flatten().as_deref()),
+            VelloGpuBackend::from_config(Some(&self.vello_gpu_backend())),
+            D2dDevicePreference::from_config(
+                config
+                    .string(D2dDevicePreference::KEY)
+                    .ok()
+                    .flatten()
+                    .as_deref(),
+            ),
+            independent_rendering(
+                config
+                    .string(DISABLE_RENDER_FALLBACK_KEY)
+                    .ok()
+                    .flatten()
+                    .as_deref(),
+            ),
+        )
+    }
+    pub(super) fn vello_requested(&self) -> bool {
+        use weasel_core::render_backend::RenderBackend;
+        let value = self
+            .rabbit_config()
+            .and_then(|config| config.string(RenderBackend::KEY).ok().flatten());
+        RenderBackend::from_config(value.as_deref()) == RenderBackend::Vello
+    }
+
+    pub(super) fn vello_gpu_backend(&self) -> String {
+        use weasel_core::render_backend::VelloGpuBackend;
+        let value = self
+            .rabbit_config()
+            .and_then(|config| config.string(VelloGpuBackend::KEY).ok().flatten());
+        VelloGpuBackend::from_config(value.as_deref())
+            .as_config()
+            .into()
+    }
+
     pub(super) fn integer(&self, key: &[u8]) -> generated::ConfigNumber {
         number(self.get().and_then(|config| {
             config

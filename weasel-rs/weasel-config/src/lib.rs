@@ -18,9 +18,15 @@ pub mod preferences;
 #[cfg(all(windows, feature = "config-api"))]
 mod behavior;
 #[cfg(all(windows, feature = "config-api"))]
+mod experimental;
+#[cfg(all(windows, feature = "config-api"))]
 mod style;
 #[cfg(all(windows, feature = "config-api"))]
 pub use behavior::{BehaviorOption, InputBehavior};
+#[cfg(all(windows, feature = "config-api"))]
+pub use experimental::RenderPreferences;
+#[cfg(all(windows, feature = "config-api"))]
+pub use weasel_core::render_backend::{D2dDevicePreference, RenderBackend, VelloGpuBackend};
 #[cfg(all(windows, feature = "config-api"))]
 mod theme;
 
@@ -47,3 +53,6 @@ pub mod maintenance_cli {
     pub use crate::deployer::profile::version;
     pub use weasel_ipc::client::current_user_pipe_name as pipe_name;
 }
+
+#[cfg(all(windows, feature = "config-api"))]
+pub use weasel_platform::render_diagnostics::{RenderStatus, RenderStatusKind};

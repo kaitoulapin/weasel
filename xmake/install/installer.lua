@@ -14,7 +14,7 @@ task("installer")
     import("install_data", {rootdir = path.join(root, "xmake", "install")})
     local arch = option.get("arch")
     local flavors = install_data.flavors(option.get("flavor"))
-    payload.build(root, arch)
+    payload.build(root, arch, option.get("vello"), option.get("independent-rendering"))
 
     local vars = {}
     for _, define in ipairs(version.defines(root)) do
@@ -27,7 +27,9 @@ task("installer")
     local dest = path.join(staging, "payload")
     os.mkdir(dest)
     os.mkdir(archives)
-    local stem = "weasel-" .. arch .. "-" .. version.artifact_version(root)
+    local independent = option.get("independent-rendering")
+    local variant = (independent == "y" or independent == true) and "-independent" or ""
+    local stem = "weasel-" .. arch .. "-" .. version.artifact_version(root) .. variant
     local symbols = stem .. "-symbols.7z"
 
     -- Stage explicit inputs instead of packaging old contents of output/data.
@@ -39,7 +41,7 @@ task("installer")
           local name = stem .. "-" .. flavor .. "-installer"
           local installer = name .. ".exe"
           print("Staging installer files: " .. flavor)
-          payload.stage(root, dest, sevenzip, arch, flavor)
+          payload.stage(root, dest, sevenzip, arch, flavor, option.get("independent-rendering"))
           local installer_source = path.join(root, "installer")
           payload.copy(installer_source, dest, "install.iss")
           payload.copy(installer_source, dest, "install-path.iss")
@@ -66,7 +68,7 @@ task("installer")
           print("Installer: " .. path.join(archives, installer))
         end
 
-        local pdbs = payload.symbols(root, dest, arch)
+        local pdbs = payload.symbols(root, dest, arch, option.get("independent-rendering"))
         print("Compressing debug symbols")
         os.execv(sevenzip, table.join({"a", "-t7z", path.join(staging, symbols)}, pdbs),
           {curdir = dest})
@@ -85,6 +87,8 @@ task("installer")
     options = {
       {nil, "arch", "kv", "x64", "Target architecture: x64, arm64."},
       {nil, "flavor", "kv", "ice", "Input scheme bundle: origin, ice, all."},
+      {nil, "vello", "kv", "n", "Include the experimental Vello renderer: y, n."},
+      {nil, "independent-rendering", "kv", "n", "Include the independent candidate renderer: y, n."},
       {nil, "iscc", "kv", nil, "Path to ISCC.exe or the Inno Setup 7 directory."},
       {nil, "sevenzip", "kv", nil, "Path to 7z.exe or the 7-Zip installation directory."},
     }

@@ -1,0 +1,172 @@
+//! Rabbit's global renderer preference; independent of IPC and UIStyle.
+pub const INDEPENDENT_RENDERING_KEY: &str = "experimental/independent_rendering";
+pub const DISABLE_RENDER_FALLBACK_KEY: &str = "experimental/disable_render_fallback";
+
+/// Compact optional IPC extension: 0 legacy, 1 independent D2D,
+/// 2/3/4 independent Vello Auto/DX12/Vulkan; 5–8 disable fallback.
+/// 9/10 independent D2D CPU-first, with 10 disabling fallback.
+pub fn independent_render_mode(
+    renderer: RenderBackend,
+    gpu: VelloGpuBackend,
+    d2d: D2dDevicePreference,
+    strict: bool,
+) -> u8 {
+    if renderer == RenderBackend::D2d && d2d == D2dDevicePreference::CpuFirst {
+        return if strict { 10 } else { 9 };
+    }
+    let base = match (renderer, gpu) {
+        (RenderBackend::D2d, _) => 1,
+        (RenderBackend::Vello, VelloGpuBackend::Auto) => 2,
+        (RenderBackend::Vello, VelloGpuBackend::Dx12) => 3,
+        (RenderBackend::Vello, VelloGpuBackend::Vulkan) => 4,
+    };
+    base + if strict { 4 } else { 0 }
+}
+pub fn decode_independent_mode(mode: u8) -> Option<(u8, bool)> {
+    match mode {
+        1..=4 => Some((mode, false)),
+        5..=8 => Some((mode - 4, true)),
+        9 => Some((9, false)),
+        10 => Some((9, true)),
+        _ => None,
+    }
+}
+pub fn independent_rendering(value: Option<&str>) -> bool {
+    value.is_some_and(|value| value.eq_ignore_ascii_case("true"))
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RenderBackend {
+    #[default]
+    D2d,
+    Vello,
+}
+impl RenderBackend {
+    pub const KEY: &str = "experimental/render_backend";
+    pub fn from_config(value: Option<&str>) -> Self {
+        if value == Some("vello") {
+            Self::Vello
+        } else {
+            Self::D2d
+        }
+    }
+    pub const fn as_config(self) -> &'static str {
+        match self {
+            Self::D2d => "d2d",
+            Self::Vello => "vello",
+        }
+    }
+}
+/// Device initialization order for the independent Direct2D renderer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum D2dDevicePreference {
+    #[default]
+    GpuFirst,
+    CpuFirst,
+}
+impl D2dDevicePreference {
+    pub const KEY: &str = "experimental/d2d_device_preference";
+    pub fn from_config(value: Option<&str>) -> Self {
+        if value == Some("cpu_first") {
+            Self::CpuFirst
+        } else {
+            Self::GpuFirst
+        }
+    }
+    pub const fn as_config(self) -> &'static str {
+        match self {
+            Self::GpuFirst => "gpu_first",
+            Self::CpuFirst => "cpu_first",
+        }
+    }
+}
+/// GPU API used by Vello, not a separate candidate renderer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum VelloGpuBackend {
+    #[default]
+    Auto,
+    Dx12,
+    Vulkan,
+}
+impl VelloGpuBackend {
+    pub const KEY: &str = "experimental/vello_gpu_backend";
+    pub fn from_config(value: Option<&str>) -> Self {
+        match value {
+            Some("dx12") => Self::Dx12,
+            Some("vulkan") => Self::Vulkan,
+            _ => Self::Auto,
+        }
+    }
+    pub const fn as_config(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Dx12 => "dx12",
+            Self::Vulkan => "vulkan",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn gpu_backend_round_trips_and_defaults_to_auto() {
+        for backend in [
+            VelloGpuBackend::Auto,
+            VelloGpuBackend::Dx12,
+            VelloGpuBackend::Vulkan,
+        ] {
+            assert_eq!(
+                VelloGpuBackend::from_config(Some(backend.as_config())),
+                backend
+            );
+        }
+        for value in [None, Some(""), Some("other")] {
+            assert_eq!(VelloGpuBackend::from_config(value), VelloGpuBackend::Auto);
+        }
+        assert_eq!(RenderBackend::default(), RenderBackend::D2d);
+    }
+    #[test]
+    fn strict_modes_preserve_renderer_selection() {
+        for (renderer, gpu, expected) in [
+            (RenderBackend::D2d, VelloGpuBackend::Vulkan, 1),
+            (RenderBackend::Vello, VelloGpuBackend::Auto, 2),
+            (RenderBackend::Vello, VelloGpuBackend::Dx12, 3),
+            (RenderBackend::Vello, VelloGpuBackend::Vulkan, 4),
+        ] {
+            for strict in [false, true] {
+                assert_eq!(
+                    decode_independent_mode(independent_render_mode(
+                        renderer,
+                        gpu,
+                        D2dDevicePreference::GpuFirst,
+                        strict
+                    )),
+                    Some((expected, strict))
+                );
+            }
+        }
+        assert_eq!(decode_independent_mode(0), None);
+        assert_eq!(decode_independent_mode(11), None);
+        for strict in [false, true] {
+            assert_eq!(
+                decode_independent_mode(independent_render_mode(
+                    RenderBackend::D2d,
+                    VelloGpuBackend::Auto,
+                    D2dDevicePreference::CpuFirst,
+                    strict
+                )),
+                Some((9, strict))
+            );
+        }
+    }
+    #[test]
+    fn missing_or_unknown_backend_keeps_d2d() {
+        for value in [None, Some("d2d"), Some("unknown"), Some("")] {
+            assert_eq!(RenderBackend::from_config(value), RenderBackend::D2d);
+        }
+        assert_eq!(
+            RenderBackend::from_config(Some("vello")),
+            RenderBackend::Vello
+        );
+    }
+}

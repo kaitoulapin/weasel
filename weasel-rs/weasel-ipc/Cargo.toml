@@ -16,6 +16,16 @@ test-transport = ["native-server"]
 native-server = ["dep:windows-sys"]
 native-client = ["dep:windows-sys", "windows-sys/Win32_System_WindowsProgramming"]
 ui-activation = ["dep:async-channel", "dep:windows-sys", "windows-sys/Win32_System_RemoteDesktop", "windows-sys/Win32_UI_WindowsAndMessaging"]
+render-protocol = ["dep:prost", "dep:prost-build", "dep:protox"]
+render-transport = ["render-protocol", "dep:tokio"]
 
 [lints]
 workspace = true
+
+[dependencies]
+prost = { version = "0.14.6", optional = true }
+tokio = { version = "1.55.0", default-features = false, features = ["net", "io-util", "rt", "sync", "time", "macros"], optional = true }
+
+[build-dependencies]
+prost-build = { version = "0.14.6", optional = true }
+protox = { version = "0.10.0", optional = true }

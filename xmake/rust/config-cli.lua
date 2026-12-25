@@ -19,7 +19,7 @@ rule("weasel.config-cli")
       testing and "test" or "build", "--locked", "--manifest-path",
       path.join(os.projectdir(), "weasel-rs", "weasel-config", "Cargo.toml"),
       "--target", triple, "--target-dir", cargo_dir, "--profile", profile,
-      "--features", "deploy-cli", "--bin", "weasel-config"
+      "--features", has_config("independent-rendering") and "deploy-cli,independent-rendering-settings" or (has_config("vello") and "deploy-cli,vello-settings" or "deploy-cli"), "--bin", "weasel-config"
     }
     if testing then
       table.join2(args, {"--lib", "-p", "weasel-config", "-p", "weasel-platform", "-p", "weasel-render"})

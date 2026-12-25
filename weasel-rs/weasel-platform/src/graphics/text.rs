@@ -9,10 +9,12 @@ use super::{
     raw,
 };
 use std::{collections::BTreeMap, marker::PhantomData, rc::Rc};
+use weasel_core::candidate::{layout::Rect, scene::TextDirection};
 use windows::{
     Win32::{Foundation::E_POINTER, Graphics::DirectWrite::*},
     core::{Error, Interface, PCWSTR, Result, w},
 };
+use windows_numerics::Vector2;
 mod descriptor;
 mod layout_backend;
 use layout_backend::ColumnCache;
@@ -150,10 +152,14 @@ impl TextGraphics {
     pub(super) fn factory_ref(&self) -> Option<&IDWriteFactory2> {
         self.factory.as_ref()
     }
+    #[cfg(feature = "independent-renderer")]
+    pub(super) fn active_format(&self, index: usize) -> Option<&IDWriteTextFormat1> {
+        self.active.get(index).and_then(Option::as_ref)
+    }
     pub fn set_factory(&mut self, shared: &SharedGraphics) {
         self.replace_factory(shared.resources.as_ref().map(|s| s.write_factory.clone()));
     }
-    fn replace_factory(&mut self, next: Option<IDWriteFactory2>) {
+    pub(super) fn replace_factory(&mut self, next: Option<IDWriteFactory2>) {
         if self.factory.as_ref().map(raw) != next.as_ref().map(raw) {
             // A graphics reset can change the factory without a style or DPI
             // change. Active formats have independent COM references; keep
@@ -317,6 +323,56 @@ pub(super) fn create_layout(
     // SAFETY: text slice is alive for the SDK call; DirectWrite retains its
     // own layout/text/format references.
     unsafe { base.CreateTextLayout(text, format, width, height) }
+}
+
+/// Use the same layout and overhang origin for both drawing backends.
+pub(super) fn prepare_draw_layout(
+    factory: &IDWriteFactory2,
+    format: &IDWriteTextFormat1,
+    text: &[u16],
+    rect: Rect,
+    direction: TextDirection,
+) -> Result<(IDWriteTextLayout, Vector2)> {
+    let layout = create_layout(
+        factory,
+        format,
+        text,
+        (rect.right - rect.left) as f32,
+        (rect.bottom - rect.top) as f32,
+    )?;
+    let vertical = matches!(
+        direction,
+        TextDirection::VerticalLtr | TextDirection::VerticalRtl
+    );
+    let mut origin = Vector2 {
+        x: rect.left as f32,
+        y: rect.top as f32,
+    };
+    // SAFETY: the layout is owned by this call, on the creating UI thread.
+    // Preserve the original D2D setter order and overhang policy.
+    unsafe {
+        if vertical {
+            let _ = layout.SetReadingDirection(DWRITE_READING_DIRECTION_TOP_TO_BOTTOM);
+            let _ = layout.SetFlowDirection(if direction == TextDirection::VerticalLtr {
+                DWRITE_FLOW_DIRECTION_LEFT_TO_RIGHT
+            } else {
+                DWRITE_FLOW_DIRECTION_RIGHT_TO_LEFT
+            });
+        } else {
+            let _ = layout.SetReadingDirection(DWRITE_READING_DIRECTION_LEFT_TO_RIGHT);
+            let _ = layout.SetFlowDirection(DWRITE_FLOW_DIRECTION_TOP_TO_BOTTOM);
+        }
+        if direction != TextDirection::Horizontal {
+            let overhang = layout.GetOverhangMetrics().unwrap_or_default();
+            if !vertical && overhang.left > 0.0 {
+                origin.x += overhang.left;
+            }
+            if vertical && overhang.top > 0.0 {
+                origin.y += overhang.top;
+            }
+        }
+    }
+    Ok((layout, origin))
 }
 
 fn measure(

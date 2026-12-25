@@ -389,6 +389,11 @@ impl InteractionState {
         self.current = None;
     }
 
+    pub fn unpresented(&mut self) {
+        self.shown = None;
+        self.cancel_press();
+    }
+
     pub fn presented(&mut self, frame: &CandidateFrame, reversed: bool) {
         self.shown = Some(Presented {
             frame: Arc::clone(&frame.0),

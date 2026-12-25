@@ -424,6 +424,7 @@ pub mod generated {
         fn new_interaction() -> Box<InteractionState>;
         fn publish(self: &mut InteractionState, frame: &CandidateFrame) -> bool;
         fn clear_current(self: &mut InteractionState);
+        fn unpresented(self: &mut InteractionState);
         fn presented(self: &mut InteractionState, frame: &CandidateFrame, reversed: bool);
         fn can_interact(self: &InteractionState, reversed: bool) -> bool;
         fn cancel_press(self: &mut InteractionState);
@@ -540,3 +541,10 @@ use crate::candidate::position::position_panel;
 use crate::candidate::path::rounded_path;
 
 use crate::candidate::label::format_candidate_label;
+
+// SAFETY: the generated layout bridge owns the exact opaque Rust type with
+// this qualified C++ name. Other CXX bridges only borrow it by reference.
+unsafe impl cxx::ExternType for crate::candidate::frame::CandidateFrame {
+    type Id = cxx::type_id!("weasel::layout_data::CandidateFrame");
+    type Kind = cxx::kind::Opaque;
+}

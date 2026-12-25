@@ -3,6 +3,14 @@ option("tests")
   set_default(true)
   set_description("Enable GoogleTest suites")
 option_end()
+option("independent-rendering")
+  set_default(false)
+  set_description("Build the experimental independent renderer and TIP presenter")
+option_end()
+option("vello")
+  set_default(false)
+  set_description("Build the experimental Vello renderer (D2D remains runtime default)")
+option_end()
 set_xmakever("3.1.3")
 set_languages("c++23")
 set_runtimes("MT")
@@ -61,7 +69,7 @@ if is_arch("x64", "x86", "arm64") then
 end
 
 if is_arch("x64", "arm64") then
-  includes("xmake/rust/config-ui.lua")
+  includes("xmake/rust/config-ui.lua", "xmake/rust/renderer.lua")
   if has_config("tests") then
     includes("test/TestThemePreview")
   end

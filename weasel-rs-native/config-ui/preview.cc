@@ -187,6 +187,31 @@ class preview_owner::implementation {
     if (!api->config_load_string(&config, yaml))
       return false;
 
+    // The isolated compiled Rabbit snapshot also carries the global renderer
+    // choice. A stock Weasel fallback must keep the default renderer, even
+    // when a legacy customization contains old experimental keys.
+    std::array<char, color_format_buffer_size> rabbit_version{};
+    std::array<char, color_format_buffer_size> config_version{};
+    const bool rabbit_available =
+        api->config_get_string(&config, "rabbit_config_version",
+                               rabbit_version.data(), rabbit_version.size()) &&
+        rabbit_version[0] == '1' && rabbit_version[1] == '\0' &&
+        api->config_get_string(&config, "config_version", config_version.data(),
+                               config_version.size()) &&
+        config_version.front() != '\0';
+    std::array<char, color_format_buffer_size> backend{};
+    api->config_get_string(&config, "experimental/render_backend",
+                           backend.data(), backend.size());
+    std::array<char, color_format_buffer_size> gpu_backend{};
+    api->config_get_string(&config, "experimental/vello_gpu_backend",
+                           gpu_backend.data(), gpu_backend.size());
+    ui_.set_vello_requested(
+        rabbit_available &&
+            std::string_view(backend.begin(),
+                             std::ranges::find(backend, '\0')) == "vello",
+        std::string_view(gpu_backend.begin(),
+                         std::ranges::find(gpu_backend, '\0')));
+
     const std::string prefix =
         std::string("preset_color_schemes/") + preset + "/";
     std::array<char, color_format_buffer_size> format_buffer{};

@@ -100,6 +100,11 @@ fn overlaps_manual_key(other: &str, key: &str) -> bool {
 
 fn is_extension(key: &str, value: &str) -> bool {
     key == "global_schema"
+        || key == weasel_core::render_backend::DISABLE_RENDER_FALLBACK_KEY
+        || key == weasel_core::render_backend::INDEPENDENT_RENDERING_KEY
+        || key == weasel_core::render_backend::RenderBackend::KEY
+        || key == weasel_core::render_backend::VelloGpuBackend::KEY
+        || key == weasel_core::render_backend::D2dDevicePreference::KEY
         || crate::style::style_fields().any(|field| field.key == key && field.rabbit_extension())
         || (preset_id(key).is_some() && crate::theme::SYSTEM_COLORS.contains(&value))
 }

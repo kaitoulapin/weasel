@@ -62,3 +62,7 @@ mod tests {
         assert_eq!(pipe_name_for_user(&username), expected);
     }
 }
+
+#[cfg(feature = "render-protocol")]
+#[forbid(unsafe_code)]
+pub mod render;

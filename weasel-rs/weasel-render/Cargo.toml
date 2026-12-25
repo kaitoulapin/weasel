@@ -7,5 +7,14 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+vello = ["dep:vello", "dep:wgpu", "dep:pollster", "dep:skrifa"]
+
 [dependencies]
 weasel-core = { path = "../weasel-core" }
+vello = { version = "=0.12.1", default-features = false, features = ["wgpu"], optional = true }
+# Match Vello's public wgpu types; update both together.
+wgpu = { version = "30.0.2", default-features = false, features = ["std", "dx12", "vulkan", "wgsl"], optional = true }
+pollster = { version = "1.0.3", optional = true }
+# Reuse the font reader version selected by Vello.
+skrifa = { version = "0.50.0", default-features = false, features = ["std"], optional = true }

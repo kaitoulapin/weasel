@@ -1,7 +1,7 @@
 //! Direct2D executes the portable geometry and text scene on the existing
 //! UI thread. Every temporary path, bitmap and effect is a COM RAII value.
 use super::bridge::{FillSettings, LayoutHandle};
-use super::{TextGraphics, WindowGraphics, WindowResources, code};
+use super::{D2dDrawing, TextGraphics, WindowGraphics, code};
 use weasel_core::{
     candidate::layout::Rect,
     candidate::path::{Corners, rounded_path},
@@ -13,7 +13,6 @@ use windows::{
         Graphics::{
             Direct2D::{Common::*, *},
             DirectWrite::*,
-            Dxgi::DXGI_PRESENT,
         },
     },
     core::{Error, Interface, Result},
@@ -96,8 +95,8 @@ pub unsafe fn create_path(
     }
 }
 
-impl WindowResources {
-    fn fill(
+impl D2dDrawing {
+    pub(super) fn fill(
         &self,
         rect: Rect,
         value: u32,
@@ -172,7 +171,7 @@ impl WindowResources {
         }
         Ok(())
     }
-    fn stroke(
+    pub(super) fn stroke(
         &self,
         rect: Rect,
         value: u32,
@@ -219,7 +218,19 @@ impl WindowGraphics {
             return E_POINTER.0;
         };
         // SAFETY: the draw has ended; the swap chain is owned on this thread.
-        unsafe { window.swap_chain.Present(1, DXGI_PRESENT(0)).0 }
+        #[cfg(feature = "independent-presenter")]
+        {
+            code(window.present_composition(1))
+        }
+        #[cfg(not(feature = "independent-presenter"))]
+        {
+            unsafe {
+                window
+                    .swap_chain
+                    .Present(1, windows::Win32::Graphics::Dxgi::DXGI_PRESENT(0))
+                    .0
+            }
+        }
     }
     pub fn fill_geometry(
         &self,
@@ -273,56 +284,34 @@ impl WindowGraphics {
         let Some(factory) = text_owner.factory_ref() else {
             return E_POINTER.0;
         };
-        code((|| {
-            let layout = super::text::create_layout(
-                factory,
-                format,
-                text,
-                (rect.right - rect.left) as f32,
-                (rect.bottom - rect.top) as f32,
-            )?;
-            let vertical = matches!(
-                direction,
-                TextDirection::VerticalLtr | TextDirection::VerticalRtl
+        code(window.draw_text_layout(factory, format, text, rect, direction, value))
+    }
+}
+
+impl D2dDrawing {
+    pub(super) fn draw_text_layout(
+        &self,
+        factory: &IDWriteFactory2,
+        format: &IDWriteTextFormat1,
+        text: &[u16],
+        rect: Rect,
+        direction: TextDirection,
+        value: u32,
+    ) -> Result<()> {
+        let (layout, origin) =
+            super::text::prepare_draw_layout(factory, format, text, rect, direction)?;
+        // SAFETY: drawing and text resources belong to the same owner thread.
+        unsafe {
+            self.brush.SetColor(&color(value));
+            let target: &ID2D1RenderTarget = &self.context;
+            target.DrawTextLayout(
+                origin,
+                &layout,
+                &self.brush,
+                D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
             );
-            // SAFETY: all graphics and text resources are live on the
-            // original UI thread and no mutable callback is carried across.
-            unsafe {
-                if vertical {
-                    let _ = layout.SetReadingDirection(DWRITE_READING_DIRECTION_TOP_TO_BOTTOM);
-                    let _ = layout.SetFlowDirection(if direction == TextDirection::VerticalLtr {
-                        DWRITE_FLOW_DIRECTION_LEFT_TO_RIGHT
-                    } else {
-                        DWRITE_FLOW_DIRECTION_RIGHT_TO_LEFT
-                    });
-                } else {
-                    let _ = layout.SetReadingDirection(DWRITE_READING_DIRECTION_LEFT_TO_RIGHT);
-                    let _ = layout.SetFlowDirection(DWRITE_FLOW_DIRECTION_TOP_TO_BOTTOM);
-                }
-                let mut origin = Vector2 {
-                    x: rect.left as f32,
-                    y: rect.top as f32,
-                };
-                if direction != TextDirection::Horizontal {
-                    let overhang = layout.GetOverhangMetrics().unwrap_or_default();
-                    if !vertical && overhang.left > 0.0 {
-                        origin.x += overhang.left;
-                    }
-                    if vertical && overhang.top > 0.0 {
-                        origin.y += overhang.top;
-                    }
-                }
-                window.brush.SetColor(&color(value));
-                let target: &ID2D1RenderTarget = &window.context;
-                target.DrawTextLayout(
-                    origin,
-                    &layout,
-                    &window.brush,
-                    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
-                );
-            }
-            Ok(())
-        })())
+        }
+        Ok(())
     }
 }
 
@@ -363,6 +352,49 @@ impl WindowGraphics {
         style: &Style,
         inputs: &RenderInputs,
     ) -> RenderOutcome {
+        #[cfg(feature = "vello-base")]
+        {
+            let override_backend = std::env::var_os("WEASEL_RENDER_BACKEND");
+            let strict = override_backend.as_ref().is_some_and(|v| v == "vello");
+            let requested = super::vello_requested();
+            let backend = if strict {
+                Some(requested.unwrap_or_default())
+            } else if override_backend.is_none() {
+                requested
+            } else {
+                None
+            };
+            if backend.is_none() {
+                if let Err(error) = self.restore_native_presentation() {
+                    return RenderOutcome {
+                        hr: error.code().0,
+                        stage: RenderStage::Begin,
+                    };
+                }
+                self.vello = None;
+            }
+            if let Some(backend) = backend {
+                // SAFETY: same native format lifetime as the D2D path.
+                let outcome = unsafe { self.draw_scene_vello(text, scene, style, inputs, backend) };
+                if strict
+                    || std::env::var_os("WEASEL_RENDER_TEST_DIRECT_PRESENT").is_some()
+                    || outcome.hr >= 0
+                    || outcome.stage != RenderStage::Begin
+                {
+                    return outcome;
+                }
+                // Release the failed GPU owner and disable only this preference
+                // until frontend configuration is reloaded.
+                if let Err(error) = self.restore_native_presentation() {
+                    return RenderOutcome {
+                        hr: error.code().0,
+                        stage: RenderStage::Begin,
+                    };
+                }
+                self.vello = None;
+                super::disable_failed_vello(backend);
+            }
+        }
         let Some(window) = &self.resources else {
             return RenderOutcome {
                 hr: E_POINTER.0,
@@ -370,6 +402,8 @@ impl WindowGraphics {
             };
         };
         let context = window.context.clone();
+        #[cfg(feature = "independent-presenter")]
+        self.remote.mark_local();
         if !self.begin_draw() {
             return RenderOutcome {
                 hr: E_POINTER.0,
@@ -443,6 +477,12 @@ impl WindowGraphics {
             };
         }
         let hr = self.present();
+        #[cfg(feature = "vello-base")]
+        if hr >= 0 {
+            crate::render_diagnostics::direct2d();
+        } else {
+            crate::render_diagnostics::failed(&format!("Direct2D Present HRESULT {hr:#x}"));
+        }
         RenderOutcome {
             hr,
             stage: RenderStage::Present,

@@ -188,6 +188,18 @@ impl TextGraphics {
         let ptr = settings.factory as *mut std::ffi::c_void;
         // SAFETY: the synchronous native caller keeps the factory alive.
         let factory = unsafe { ID2D1Factory2::from_raw_borrowed(&ptr) };
+        self.build_layout_owned(content, status, style, device_style, settings, factory)
+    }
+
+    pub(in crate::graphics) fn build_layout_owned(
+        &mut self,
+        content: &FrameContent,
+        status: &FrameStatus,
+        style: &Style,
+        device_style: &Style,
+        settings: &LayoutSettings,
+        factory: Option<&ID2D1Factory2>,
+    ) -> FrameLayout {
         let mut backend = DirectWriteMetrics {
             text: self,
             factory,

@@ -3,6 +3,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <windows.h>
 #include <wrl.h>
 
@@ -37,6 +38,7 @@ class UI {
   BOOL IsShown() const;
   // 重绘界面
   void Refresh();
+  void set_vello_requested(bool enabled, std::string_view gpu_backend);
   // Reattach an undragged preview window to its parent dialog.
   void RepositionPreview();
   // 置输入焦点位置（光标跟随时移动候选窗）但不重绘

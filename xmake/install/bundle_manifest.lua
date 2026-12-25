@@ -12,6 +12,8 @@ function write(dest)
   for _, source in ipairs(os.files(path.join(dest, "data", "**"))) do
     record(source, path.relative(source, dest))
   end
+  local renderer = path.join(dest, "weasel-renderer.exe")
+  if os.isfile(renderer) then record(renderer, "weasel-renderer.exe") end
   local ice_license = path.join(dest, "COPYING-rime-ice.txt")
   if os.isfile(ice_license) then
     record(ice_license, "docs/COPYING-rime-ice.txt")

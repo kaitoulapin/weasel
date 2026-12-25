@@ -12,3 +12,4 @@ paint-brush.svg | assets/Paint Brush/SVG/ic_fluent_paint_brush_32_color.svg
 book-database.svg | assets/Book Database/SVG/ic_fluent_book_database_32_color.svg
 
 The `input-behavior.svg` keyboard/toggle icon is an original project asset.
+`experiment.svg` is an original project beaker icon.

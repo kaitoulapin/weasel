@@ -60,9 +60,17 @@ void WeaselPanel::ShowWindow(int nCmdShow) {
   if (IsLoaderLockHeld())
     return;
   if (nCmdShow == SW_HIDE) {
-    interaction_->cancel_press();
+    if (!m_preview_mode &&
+        graphics::independent_remote_mode(m_style.independent_render_mode))
+      interaction_->unpresented();
+    else
+      interaction_->cancel_press();
     native_host_->cancel_click();
     state_->reset_bar();
+    native_host_->show(SW_HIDE);
+    if (m_pD2D)
+      m_pD2D->HideRemoteFrame();
+    return;
   }
   native_host_->show(nCmdShow);
   if (m_pD2D) {
@@ -137,6 +145,18 @@ void WeaselPanel::MoveTo(RECT rc) {
   const auto decision = render::move_input(*state_, request);
   if (decision == render::MoveDecision::Ignore)
     return;
+  if (!m_preview_mode &&
+      graphics::independent_remote_mode(m_style.independent_render_mode)) {
+    remote_adjust_position_ = true;
+    const auto monitor = panel::monitor_area(state_->input_rect());
+    if (monitor.monitor && monitor.monitor != m_monitor) {
+      m_monitor = monitor.monitor;
+      Refresh();
+    } else {
+      RedrawWindow();
+    }
+    return;
+  }
   const bool reversed = state_->reversed();
   _Reposition(true);
   if (decision == render::MoveDecision::RepositionAndRedraw) {
@@ -233,6 +253,14 @@ void WeaselPanel::Refresh() {
     native_host_->cancel_click();
     state_->reset_bar();
   }
+  if (!m_preview_mode &&
+      graphics::independent_remote_mode(m_style.independent_render_mode)) {
+    // Keep the old HWND extent, position and surface while the producer
+    // prepares the exact new revision. DoPaint commits only a ready image.
+    interaction_->unpresented();
+    RedrawWindow();
+    return;
+  }
   if (!_ResizeWindow())
     return;
   if (m_preview_mode) {
@@ -305,10 +333,60 @@ void WeaselPanel::DoPaint() {
       m_pD2D->ReleaseWindowResources();
   });
   const auto window = this->hwnd();
+  const auto mode = m_style.independent_render_mode;
+  if (!m_preview_mode && graphics::independent_remote_mode(mode)) {
+    const auto input = state_->input_rect();
+    const auto monitor = panel::monitor_area(input);
+    const auto size = frame->native().layout.size;
+    const auto position =
+        layout_data::position_panel(frame->model(), {input,
+                                                     monitor.work,
+                                                     {size.cx, size.cy},
+                                                     device->m_dpiScaleLayout,
+                                                     remote_adjust_position_,
+                                                     state_->sticky(),
+                                                     state_->reversed()});
+    const auto hover = interaction_->hover_index();
+    const auto bar = state_->bar_scale();
+    const auto remote =
+        device->PrepareRemoteFrame(frame->model(), input, monitor.work, mode,
+                                   position.reversed, hover, bar);
+    if (remote == graphics::RemoteFrameState::Pending) {
+      // The previous remote frame remains visible, but its hit targets must
+      // not act on the newly published input revision.
+      interaction_->unpresented();
+      return;
+    }
+    if (remote == graphics::RemoteFrameState::Ready) {
+      if (!_ResizeWindow() || m_frame != frame || this->hwnd() != window)
+        return;
+      if (device->DrawRemoteFrame(frame->model(), input, monitor.work, mode,
+                                  position.reversed, hover, bar)) {
+        remote_adjust_position_ = false;
+        state_->positioned(position.sticky, position.reversed,
+                           position.origin.y);
+        m_monitor = monitor.monitor;
+        native_host_->place(position.origin.x, position.origin.y, false);
+        if (window && this->hwnd() == window && m_frame == frame)
+          interaction_->presented(frame->model(), position.reversed);
+        return;
+      }
+    }
+    if (graphics::strict_remote_mode(mode)) {
+      device->ClearRemoteFrame();
+      interaction_->unpresented();
+      return;
+    }
+    // Actual failure only: legacy presentation remains the recovery path.
+    if (!_ResizeWindow() || m_frame != frame || this->hwnd() != window)
+      return;
+    _Reposition(remote_adjust_position_);
+    remote_adjust_position_ = false;
+  }
   const bool reversed = state_->reversed();
   if (m_renderer.draw(*device, *frame, reversed, interaction_->hover_index(),
                       state_->bar_scale()) &&
-      window && this->hwnd() == window) {
+      window && this->hwnd() == window && m_frame == frame) {
     interaction_->presented(frame->model(), reversed);
   }
 }
@@ -378,6 +456,7 @@ void WeaselPanel::_Reposition(bool adj) {
 }
 
 void WeaselPanel::OnDestroy() {
+  remote_adjust_position_ = false;
   m_frame.reset();
   interaction_->reset();
   state_->reset_window();
@@ -522,6 +601,10 @@ void WeaselPanel::HandleEvent(panel::Event event,
       return;
     case Event::Paint:
       DoPaint();
+      return;
+    case Event::RemoteFrame:
+      if (window == hwnd() && ::IsWindowVisible(window))
+        DoPaint();
       return;
     case Event::Destroy:
       OnDestroy();

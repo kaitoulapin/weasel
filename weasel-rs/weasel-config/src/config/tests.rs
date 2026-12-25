@@ -1059,3 +1059,195 @@ fn missing_rabbit_source_uses_stock_settings_and_preserves_inactive_patch() {
     assert!(crate::behavior::read(&profile).unwrap().global_schema);
     assert_eq!(fs::read_to_string(&rabbit_path).unwrap(), rabbit);
 }
+
+#[test]
+fn experimental_backend_is_a_rabbit_only_patch() {
+    use crate::{RenderBackend, VelloGpuBackend};
+    let _runtime = RUNTIME_TEST.lock().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let shared = root.path().join("shared");
+    let user = root.path().join("user");
+    fs::create_dir(&shared).unwrap();
+    fs::create_dir(&user).unwrap();
+    fs::write(
+        shared.join("weasel.yaml"),
+        "config_version: '1.0'\nglobal_ascii: false\n",
+    )
+    .unwrap();
+    fs::write(shared.join("rabbit.yaml"), "__include: build/.rabbit/weasel-base.custom:/\nrabbit_config_version: '1'\n__patch:\n  - weasel.custom:/patch?\n  - rabbit.custom:/patch?\nexperimental:\n  render_backend: d2d\n").unwrap();
+    let original = "patch:\n  global_ascii: true\n";
+    fs::write(user.join("weasel.custom.yaml"), original).unwrap();
+    let profile = Profile::new(
+        &shared,
+        &user,
+        &root.path().join("log"),
+        "Weasel experimental backend test",
+    )
+    .unwrap();
+    {
+        let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
+        assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+    }
+    assert_eq!(
+        crate::experimental::read(&profile).unwrap().renderer,
+        RenderBackend::D2d
+    );
+    assert!(
+        !crate::experimental::read(&profile)
+            .unwrap()
+            .independent_rendering
+    );
+    crate::experimental::set_independent_rendering(&profile, true).unwrap();
+    assert!(
+        !crate::experimental::read(&profile)
+            .unwrap()
+            .disable_render_fallback
+    );
+    crate::experimental::set_disable_render_fallback(&profile, true).unwrap();
+    assert!(
+        crate::experimental::read(&profile)
+            .unwrap()
+            .disable_render_fallback
+    );
+    crate::experimental::set_disable_render_fallback(&profile, false).unwrap();
+    assert!(
+        !crate::experimental::read(&profile)
+            .unwrap()
+            .disable_render_fallback
+    );
+
+    assert!(
+        crate::experimental::read(&profile)
+            .unwrap()
+            .independent_rendering
+    );
+    crate::experimental::set_render_backend(&profile, RenderBackend::Vello).unwrap();
+    assert_eq!(
+        crate::experimental::read(&profile).unwrap().renderer,
+        RenderBackend::Vello
+    );
+    assert!(
+        fs::read_to_string(user.join("rabbit.custom.yaml"))
+            .unwrap()
+            .contains("experimental/render_backend")
+    );
+    assert_eq!(
+        fs::read_to_string(user.join("weasel.custom.yaml")).unwrap(),
+        original
+    );
+    assert_eq!(
+        crate::experimental::read(&profile).unwrap().gpu,
+        VelloGpuBackend::Auto
+    );
+    for gpu in [
+        VelloGpuBackend::Dx12,
+        VelloGpuBackend::Vulkan,
+        VelloGpuBackend::Auto,
+    ] {
+        crate::experimental::set_vello_gpu_backend(&profile, gpu).unwrap();
+        let preferences = crate::experimental::read(&profile).unwrap();
+        assert_eq!(preferences.gpu, gpu);
+        assert_eq!(preferences.renderer, RenderBackend::Vello);
+    }
+    assert!(
+        fs::read_to_string(user.join("rabbit.custom.yaml"))
+            .unwrap()
+            .contains("experimental/vello_gpu_backend")
+    );
+    crate::experimental::set_vello_gpu_backend(&profile, VelloGpuBackend::Vulkan).unwrap();
+    use crate::D2dDevicePreference;
+    assert_eq!(
+        crate::experimental::read(&profile).unwrap().d2d_device,
+        D2dDevicePreference::GpuFirst
+    );
+    crate::experimental::set_d2d_device_preference(&profile, D2dDevicePreference::CpuFirst)
+        .unwrap();
+    crate::experimental::set_render_backend(&profile, RenderBackend::D2d).unwrap();
+    let prefs = crate::experimental::read(&profile).unwrap();
+    assert_eq!(prefs.d2d_device, D2dDevicePreference::CpuFirst);
+    assert_eq!(prefs.gpu, VelloGpuBackend::Vulkan);
+    crate::experimental::set_render_backend(&profile, RenderBackend::Vello).unwrap();
+    assert_eq!(
+        crate::experimental::read(&profile).unwrap().d2d_device,
+        D2dDevicePreference::CpuFirst
+    );
+    assert!(
+        crate::experimental::read(&profile)
+            .unwrap()
+            .rabbit_available
+    );
+    crate::experimental::set_independent_rendering(&profile, false).unwrap();
+    let preferences = crate::experimental::read(&profile).unwrap();
+    assert!(!preferences.independent_rendering);
+    assert_eq!(preferences.renderer, RenderBackend::Vello);
+    let rabbit_patch = fs::read(user.join("rabbit.custom.yaml")).unwrap();
+    let source = shared.join("rabbit.yaml");
+    let source_bytes = fs::read(&source).unwrap();
+    fs::remove_file(&source).unwrap();
+    // An orphaned compiled overlay must not activate experimental settings.
+    let unavailable = crate::experimental::read(&profile).unwrap();
+    assert_eq!(unavailable, crate::RenderPreferences::default());
+    assert!(matches!(
+        crate::experimental::set_independent_rendering(&profile, true),
+        Err(Error::RabbitUnavailable)
+    ));
+    assert!(matches!(
+        crate::experimental::set_disable_render_fallback(&profile, true),
+        Err(Error::RabbitUnavailable)
+    ));
+    for renderer in [RenderBackend::D2d, RenderBackend::Vello] {
+        assert!(matches!(
+            crate::experimental::set_render_backend(&profile, renderer),
+            Err(Error::RabbitUnavailable)
+        ));
+    }
+    for gpu in [
+        VelloGpuBackend::Auto,
+        VelloGpuBackend::Dx12,
+        VelloGpuBackend::Vulkan,
+    ] {
+        assert!(matches!(
+            crate::experimental::set_vello_gpu_backend(&profile, gpu),
+            Err(Error::RabbitUnavailable)
+        ));
+    }
+    assert!(matches!(
+        crate::experimental::set_d2d_device_preference(&profile, D2dDevicePreference::GpuFirst),
+        Err(Error::RabbitUnavailable)
+    ));
+    assert_eq!(
+        fs::read(user.join("rabbit.custom.yaml")).unwrap(),
+        rabbit_patch
+    );
+    assert_eq!(
+        fs::read_to_string(user.join("weasel.custom.yaml")).unwrap(),
+        original
+    );
+    fs::write(source, source_bytes).unwrap();
+    {
+        let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
+        assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+    }
+    assert!(
+        crate::experimental::read(&profile)
+            .unwrap()
+            .rabbit_available
+    );
+    assert_eq!(
+        crate::experimental::read(&profile).unwrap().renderer,
+        RenderBackend::Vello
+    );
+    crate::experimental::set_render_backend(&profile, RenderBackend::D2d).unwrap();
+    assert_eq!(
+        crate::experimental::read(&profile).unwrap().gpu,
+        VelloGpuBackend::Vulkan
+    );
+    assert_eq!(
+        crate::experimental::read(&profile).unwrap().renderer,
+        RenderBackend::D2d
+    );
+    assert_eq!(
+        fs::read_to_string(user.join("weasel.custom.yaml")).unwrap(),
+        original
+    );
+}

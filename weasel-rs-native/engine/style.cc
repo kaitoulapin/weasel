@@ -30,6 +30,7 @@ void native_engine_handler::UpdateColorTheme(BOOL dark_mode) {
   const auto active = session_styles_.find(active_session());
   ui_->style() = render_style(active == session_styles_.end() ? base_style_
                                                               : active->second);
+  ui_->style().independent_render_mode = independent_render_mode_;
   if (ui_->IsShown())
     ui_->Refresh();
 }
@@ -54,11 +55,18 @@ void native_engine_handler::apply_base_layer(const WeaselConfig* config,
                                              WeaselStyleLayer layer,
                                              const char* name) {
   const bool base = layer == WeaselStyleLayer::Base;
-  if (base)
+  if (base) {
+    independent_render_mode_ = config->independent_render_mode();
+    const auto gpu_backend = config->vello_gpu_backend();
+    ui_->set_vello_requested(
+        config->vello_requested(),
+        std::string_view(gpu_backend.data(), gpu_backend.size()));
     base_style_ = capture_style(ui_->style());
+  }
   resolve_snapshot(engine::style_reader(config), base_style_, base, name,
                    !base);
   ui_->style() = render_style(base_style_);
+  ui_->style().independent_render_mode = independent_render_mode_;
 }
 
 void native_engine_handler::load_base_style(const WeaselConfig* config,
@@ -85,6 +93,7 @@ void native_engine_handler::load_schema_specific_settings(
           resolve_snapshot(engine::style_reader(config), resolved, false, {},
                            false);
           ui_->style() = render_style(resolved);
+          ui_->style().independent_render_mode = independent_render_mode_;
           get_session_style(ipc_id) = std::move(resolved);
         } else {
           resolve_snapshot(engine::style_reader(config),

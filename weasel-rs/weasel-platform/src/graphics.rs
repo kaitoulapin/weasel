@@ -2,6 +2,8 @@
 //! the creating UI thread. Native callers must drain these owners outside
 //! the loader lock. CXX exposes temporary borrowed interface addresses for
 //! the remaining C++ draw adapter; it never transfers raw ownership.
+#[cfg(feature = "independent-presenter")]
+use std::cell::Cell;
 use std::{marker::PhantomData, rc::Rc};
 // The native static archive includes the shared rendering/model exports.
 pub use weasel_core as render_core;
@@ -98,6 +100,24 @@ pub mod bridge {
         pub stage: RenderStage,
     }
 
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum RemoteFrameState {
+        Inactive,
+        Pending,
+        Ready,
+        Failed,
+    }
+
+    pub struct RemoteDrawRequest {
+        pub hwnd: isize,
+        pub anchor: Rect,
+        pub work: Rect,
+        pub dpi: u32,
+        pub mode: u8,
+        pub reversed: bool,
+        pub hover: i32,
+        pub bar_scale: f32,
+    }
     pub struct FillSettings {
         pub radius: u32,
         pub shadow: bool,
@@ -162,6 +182,8 @@ pub mod bridge {
         #[namespace = "weasel::layout_data"]
         type FrameContent = weasel_core::candidate::frame::FrameContent;
         #[namespace = "weasel::layout_data"]
+        type CandidateFrame = weasel_core::candidate::frame::CandidateFrame;
+        #[namespace = "weasel::layout_data"]
         type FrameStatus = weasel_core::candidate::frame::FrameStatus;
         #[namespace = "weasel::layout_data"]
         type FrameLayout = weasel_core::candidate::frame::FrameLayout;
@@ -170,6 +192,7 @@ pub mod bridge {
     }
 
     extern "Rust" {
+        fn set_vello_requested(enabled: bool, gpu_backend: &str);
         fn recovery_plan(stage: RecoveryStage, hr: i32, attached: bool) -> RecoveryPlan;
         unsafe fn removed_reason(address: usize) -> i32;
         unsafe fn highlight_overflow(
@@ -237,6 +260,20 @@ pub mod bridge {
         ) -> TextMeasure;
         fn line_metrics(font_size: f32, linespacing: i32, baseline: i32) -> LineMetrics;
 
+        fn prepare_remote_frame(
+            self: &mut WindowGraphics,
+            frame: &CandidateFrame,
+            request: RemoteDrawRequest,
+        ) -> RemoteFrameState;
+        fn remote_frame(
+            self: &mut WindowGraphics,
+            frame: &CandidateFrame,
+            request: RemoteDrawRequest,
+        ) -> bool;
+        fn remote_hide(self: &mut WindowGraphics);
+        fn strict_remote_mode(mode: u8) -> bool;
+        fn independent_remote_mode(mode: u8) -> bool;
+        fn remote_clear(self: &mut WindowGraphics);
         type SharedGraphics;
         type WindowGraphics;
         fn new_shared_graphics() -> Box<SharedGraphics>;
@@ -262,11 +299,21 @@ use bridge::{SharedHandles, WindowHandles};
 mod draw;
 mod icon;
 mod recovery;
+#[cfg(feature = "independent-presenter")]
+mod remote_client;
+#[cfg(feature = "remote-transport")]
+mod remote_identity;
+#[cfg(feature = "remote-transport")]
+mod remote_model;
 mod text;
+#[cfg(feature = "vello-base")]
+mod vello_draw;
 use draw::create_path;
 use recovery::{recovery_plan, removed_reason};
 use text::highlight_overflow;
 use text::{TextGraphics, line_metrics, new_text_graphics};
+#[cfg(feature = "independent-renderer")]
+pub use vello_draw::independent;
 
 fn code(result: Result<()>) -> i32 {
     result.map_or_else(|e| e.code().0, |_| 0)
@@ -286,39 +333,54 @@ struct SharedResources {
     imaging_factory: IWICImagingFactory,
 }
 
+fn create_direct3d_device_for(kind: D3D_DRIVER_TYPE) -> Result<ID3D11Device> {
+    const LEVELS: [D3D_FEATURE_LEVEL; 7] = [
+        D3D_FEATURE_LEVEL_11_1,
+        D3D_FEATURE_LEVEL_11_0,
+        D3D_FEATURE_LEVEL_10_1,
+        D3D_FEATURE_LEVEL_10_0,
+        D3D_FEATURE_LEVEL_9_3,
+        D3D_FEATURE_LEVEL_9_2,
+        D3D_FEATURE_LEVEL_9_1,
+    ];
+    let mut device = None;
+    // SAFETY: SDK calls a live out-pointer; the COM interface owns its returned reference.
+    unsafe {
+        D3D11CreateDevice(
+            None::<&IDXGIAdapter>,
+            kind,
+            HMODULE::default(),
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            Some(&LEVELS),
+            D3D11_SDK_VERSION,
+            Some(&mut device),
+            None,
+            None,
+        )?;
+    }
+    device.ok_or_else(|| Error::from_hresult(E_POINTER))
+}
+
+// Preserve WARP preference only in legacy/in-process rendering.
+fn create_direct3d_device() -> Result<ID3D11Device> {
+    create_direct3d_device_for(D3D_DRIVER_TYPE_WARP)
+        .or_else(|_| create_direct3d_device_for(D3D_DRIVER_TYPE_HARDWARE))
+}
+
+#[cfg(feature = "independent-renderer")]
+fn create_independent_direct3d_device(
+    preference: weasel_core::render_backend::D2dDevicePreference,
+) -> Result<ID3D11Device> {
+    if preference == weasel_core::render_backend::D2dDevicePreference::CpuFirst {
+        return create_direct3d_device();
+    }
+    // The standalone worker does not load vendor drivers in the TSF host.
+    create_direct3d_device_for(D3D_DRIVER_TYPE_HARDWARE)
+        .or_else(|_| create_direct3d_device_for(D3D_DRIVER_TYPE_WARP))
+}
 impl SharedResources {
     fn create() -> Result<Self> {
-        const LEVELS: [D3D_FEATURE_LEVEL; 7] = [
-            D3D_FEATURE_LEVEL_11_1,
-            D3D_FEATURE_LEVEL_11_0,
-            D3D_FEATURE_LEVEL_10_1,
-            D3D_FEATURE_LEVEL_10_0,
-            D3D_FEATURE_LEVEL_9_3,
-            D3D_FEATURE_LEVEL_9_2,
-            D3D_FEATURE_LEVEL_9_1,
-        ];
-        let mut device = None;
-        let mut create_device = |kind| {
-            // SAFETY: SDK calls a live out-pointer; the COM interface owns its returned reference.
-            unsafe {
-                D3D11CreateDevice(
-                    None::<&IDXGIAdapter>,
-                    kind,
-                    HMODULE::default(),
-                    D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                    Some(&LEVELS),
-                    D3D11_SDK_VERSION,
-                    Some(&mut device),
-                    None,
-                    None,
-                )
-            }
-        };
-        // Preserve WARP preference, then the hardware fallback.
-        if create_device(D3D_DRIVER_TYPE_WARP).is_err() {
-            create_device(D3D_DRIVER_TYPE_HARDWARE)?;
-        }
-        let direct3d = device.ok_or_else(|| Error::from_hresult(E_POINTER))?;
+        let direct3d = create_direct3d_device()?;
         let dxgi_device = direct3d.cast::<IDXGIDevice>()?;
         // SAFETY: factory creation needs no borrowed resources; the current
         // UI thread owns this factory and has initialized COM.
@@ -429,17 +491,63 @@ impl BackBuffer {
     }
 }
 
-struct WindowResources {
+struct D2dDrawing {
     imaging_factory: IWICImagingFactory,
     icon_cache: Option<(isize, ID2D1Bitmap1)>,
     d2d_factory: ID2D1Factory2,
     context: ID2D1DeviceContext,
+    brush: ID2D1SolidColorBrush,
+}
+
+struct WindowResources {
+    drawing: D2dDrawing,
+    #[cfg(feature = "independent-presenter")]
+    dxgi_factory: IDXGIFactory2,
+    #[cfg(feature = "independent-presenter")]
+    dxgi_device: IDXGIDevice,
+    #[cfg(feature = "independent-presenter")]
+    staged: Cell<bool>,
     swap_chain: IDXGISwapChain1,
     buffer: Option<BackBuffer>,
     composition: IDCompositionDevice,
     target: IDCompositionTarget,
     visual: IDCompositionVisual,
-    brush: ID2D1SolidColorBrush,
+    #[cfg(feature = "vello-base")]
+    vello_root: bool,
+}
+impl std::ops::Deref for WindowResources {
+    type Target = D2dDrawing;
+    fn deref(&self) -> &Self::Target {
+        &self.drawing
+    }
+}
+impl std::ops::DerefMut for WindowResources {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.drawing
+    }
+}
+fn create_composition_swap_chain(
+    factory: &IDXGIFactory2,
+    device: &IDXGIDevice,
+    width: u32,
+    height: u32,
+) -> Result<IDXGISwapChain1> {
+    let description = DXGI_SWAP_CHAIN_DESC1 {
+        Width: width,
+        Height: height,
+        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+        BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+        SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+        BufferCount: 2,
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
+        AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
+        ..Default::default()
+    };
+    // SAFETY: factory and device are live on the owning UI thread.
+    unsafe { factory.CreateSwapChainForComposition(device, &description, None::<&IDXGIOutput>) }
 }
 impl WindowResources {
     fn create(
@@ -449,20 +557,6 @@ impl WindowResources {
         height: u32,
         antialias: i32,
     ) -> Result<Self> {
-        let description = DXGI_SWAP_CHAIN_DESC1 {
-            Width: width,
-            Height: height,
-            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-            BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
-            SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
-            BufferCount: 2,
-            SampleDesc: DXGI_SAMPLE_DESC {
-                Count: 1,
-                Quality: 0,
-            },
-            AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
-            ..Default::default()
-        };
         // SAFETY: the HWND was validated on this thread; shared resources
         // are borrowed from the same apartment. SDK operations own their COM output.
         unsafe {
@@ -470,10 +564,11 @@ impl WindowResources {
             let context = base.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
             context.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             context.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE(antialias));
-            let swap_chain = shared.dxgi_factory.CreateSwapChainForComposition(
+            let swap_chain = create_composition_swap_chain(
+                &shared.dxgi_factory,
                 &shared.dxgi_device,
-                &description,
-                None::<&IDXGIOutput>,
+                width,
+                height,
             )?;
             let buffer = BackBuffer::attach(&context, &swap_chain)?;
             let target = shared.composition.CreateTargetForHwnd(hwnd, true)?;
@@ -491,16 +586,26 @@ impl WindowResources {
                 None,
             )?;
             Ok(Self {
-                imaging_factory: shared.imaging_factory.clone(),
-                icon_cache: None,
-                d2d_factory: shared.d2d_factory.clone(),
-                context,
+                drawing: D2dDrawing {
+                    imaging_factory: shared.imaging_factory.clone(),
+                    icon_cache: None,
+                    d2d_factory: shared.d2d_factory.clone(),
+                    context,
+                    brush,
+                },
+                #[cfg(feature = "independent-presenter")]
+                dxgi_factory: shared.dxgi_factory.clone(),
+                #[cfg(feature = "independent-presenter")]
+                dxgi_device: shared.dxgi_device.clone(),
+                #[cfg(feature = "independent-presenter")]
+                staged: Cell::new(false),
                 swap_chain,
                 buffer: Some(buffer),
                 composition: shared.composition.clone(),
                 target,
                 visual,
-                brush,
+                #[cfg(feature = "vello-base")]
+                vello_root: false,
             })
         }
     }
@@ -514,6 +619,32 @@ impl WindowResources {
         self.buffer = None;
     }
 
+    #[cfg(feature = "independent-presenter")]
+    fn stage_resize(&mut self, width: u32, height: u32) -> Result<()> {
+        // Do not resize a swap chain which is still visible in DComp. Prepare
+        // a replacement target; the previous visual retains its old content.
+        let chain =
+            create_composition_swap_chain(&self.dxgi_factory, &self.dxgi_device, width, height)?;
+        let buffer = BackBuffer::attach(&self.context, &chain)?;
+        self.swap_chain = chain;
+        self.buffer = Some(buffer);
+        self.staged.set(true);
+        Ok(())
+    }
+    #[cfg(feature = "independent-presenter")]
+    fn present_composition(&self, interval: u32) -> Result<()> {
+        // SAFETY: EndDraw completed; stage the new content only after a
+        // successful submission. Existing visual owns the previous surface.
+        unsafe {
+            self.swap_chain.Present(interval, DXGI_PRESENT(0)).ok()?;
+            if self.staged.get() {
+                self.visual.SetContent(&self.swap_chain)?;
+                self.composition.Commit()?;
+                self.staged.set(false);
+            }
+        }
+        Ok(())
+    }
     fn resize(&mut self, width: u32, height: u32) -> Result<()> {
         self.detach_buffer();
         // SAFETY: C++ has released its bitmap/surface projections before
@@ -528,6 +659,12 @@ impl WindowResources {
             )?;
             self.buffer = Some(BackBuffer::attach(&self.context, &self.swap_chain)?);
             self.visual.SetContent(&self.swap_chain)?;
+            #[cfg(feature = "independent-presenter")]
+            self.staged.set(false);
+            #[cfg(feature = "vello-base")]
+            if self.vello_root {
+                return Ok(());
+            }
             self.target.SetRoot(&self.visual)?;
             self.composition.Commit()
         }
@@ -554,16 +691,157 @@ impl Drop for WindowResources {
 pub struct WindowGraphics {
     resources: Option<WindowResources>,
     icons: icon::StatusIcons,
+    #[cfg(feature = "independent-presenter")]
+    remote: remote_client::RemotePresenter,
+    #[cfg(feature = "independent-presenter")]
+    remote_trace: Option<(u8, u64, isize)>,
+    #[cfg(feature = "vello-base")]
+    vello: Option<vello_draw::VelloState>,
     _thread: PhantomData<Rc<()>>,
 }
 pub fn new_window_graphics() -> Box<WindowGraphics> {
     Box::new(WindowGraphics {
         resources: None,
         icons: icon::StatusIcons::default(),
+        #[cfg(feature = "independent-presenter")]
+        remote: Default::default(),
+        #[cfg(feature = "independent-presenter")]
+        remote_trace: None,
+        #[cfg(feature = "vello-base")]
+        vello: None,
         _thread: PhantomData,
     })
 }
+pub fn independent_remote_mode(mode: u8) -> bool {
+    cfg!(feature = "independent-presenter")
+        && weasel_core::render_backend::decode_independent_mode(mode).is_some()
+}
+pub fn strict_remote_mode(mode: u8) -> bool {
+    independent_remote_mode(mode)
+        && weasel_core::render_backend::decode_independent_mode(mode)
+            .is_some_and(|(_, strict)| strict)
+}
 impl WindowGraphics {
+    #[cfg(feature = "independent-presenter")]
+    fn trace_remote(&self, event: impl std::fmt::Display) {
+        Self::trace_remote_context(self.remote_trace, event);
+    }
+    #[cfg(feature = "independent-presenter")]
+    fn trace_remote_context(context: Option<(u8, u64, isize)>, event: impl std::fmt::Display) {
+        if let Some((mode, revision, hwnd)) = context {
+            remote_client::client_trace(
+                mode,
+                &format!("trace hwnd={hwnd:x} revision={revision} {event}"),
+            );
+        }
+    }
+    pub fn prepare_remote_frame(
+        &mut self,
+        frame: &weasel_core::candidate::frame::CandidateFrame,
+        request: bridge::RemoteDrawRequest,
+    ) -> bridge::RemoteFrameState {
+        #[cfg(feature = "independent-presenter")]
+        {
+            let strict = strict_remote_mode(request.mode);
+            self.remote_trace = strict.then_some((request.mode, frame.revision(), request.hwnd));
+            #[cfg(test)]
+            if self.remote.endpoint.is_some() {
+                self.remote_trace = None;
+            }
+            let was_shown = self.remote.shown();
+            let state = self.remote.prepare(frame, request);
+            if was_shown && state == bridge::RemoteFrameState::Inactive {
+                self.trace_remote(format_args!(
+                    "inactive hidden={} composing={} candidates={}",
+                    frame.hidden(),
+                    frame.status().composing,
+                    frame.content().candidates.len()
+                ));
+            }
+            if strict
+                && (state == bridge::RemoteFrameState::Failed
+                    || (state == bridge::RemoteFrameState::Pending && !self.remote.shown()))
+            {
+                if self.remote.needs_blank() {
+                    self.trace_remote(if state == bridge::RemoteFrameState::Failed {
+                        "request failed; clearing"
+                    } else {
+                        "first frame pending; clearing"
+                    });
+                }
+                self.remote_clear();
+            }
+            state
+        }
+        #[cfg(not(feature = "independent-presenter"))]
+        {
+            let _ = (frame, request);
+            bridge::RemoteFrameState::Inactive
+        }
+    }
+    pub fn remote_frame(
+        &mut self,
+        frame: &weasel_core::candidate::frame::CandidateFrame,
+        request: bridge::RemoteDrawRequest,
+    ) -> bool {
+        #[cfg(feature = "independent-presenter")]
+        {
+            let strict = strict_remote_mode(request.mode);
+            if self.prepare_remote_frame(frame, request) != bridge::RemoteFrameState::Ready {
+                return false;
+            }
+            let was_shown = self.remote.shown();
+            let staged = self.resources.as_ref().is_some_and(|w| w.staged.get());
+            if let Some(window) = &mut self.resources
+                && self.remote.present(window)
+            {
+                if staged || !was_shown {
+                    self.trace_remote(format_args!(
+                        "presented staged={staged} previous_visible={was_shown}"
+                    ));
+                }
+                return true;
+            }
+            if strict {
+                self.trace_remote("presentation failed; clearing");
+                self.remote_clear();
+            }
+        }
+        #[cfg(not(feature = "independent-presenter"))]
+        let _ = (frame, request);
+        false
+    }
+    pub fn remote_clear(&mut self) {
+        #[cfg(feature = "independent-presenter")]
+        if self.remote.needs_blank()
+            && let Some(window) = &mut self.resources
+        {
+            Self::trace_remote_context(self.remote_trace, "explicit transparent clear");
+            // SAFETY: owner thread, no active native draw. Blank only on
+            // first/policy transition, explicit failure or hide, not each
+            // pending candidate revision.
+            unsafe {
+                window.context.BeginDraw();
+                window.context.Clear(None);
+                if window.context.EndDraw(None, None).is_ok()
+                    && window.present_composition(0).is_ok()
+                {
+                    self.remote.mark_blank();
+                }
+            }
+        }
+    }
+    pub fn remote_hide(&mut self) {
+        #[cfg(feature = "independent-presenter")]
+        {
+            self.trace_remote(format_args!("hide shown={}", self.remote.shown()));
+            if self.remote.shown() {
+                self.remote_clear();
+            }
+            self.remote = Default::default();
+            self.remote_trace = None;
+        }
+    }
     pub fn rebuild(
         &mut self,
         shared: &SharedGraphics,
@@ -588,14 +866,36 @@ impl WindowGraphics {
         if width == 0 || height == 0 {
             return E_INVALIDARG.0;
         }
+        #[cfg(feature = "independent-presenter")]
+        self.trace_remote(format_args!("resize {width}x{height}"));
         code(
             self.resources
                 .as_mut()
                 .ok_or_else(|| Error::from_hresult(E_POINTER))
-                .and_then(|resource| resource.resize(width, height)),
+                .and_then(|resource| {
+                    #[cfg(feature = "independent-presenter")]
+                    if self.remote.ready() {
+                        return resource.stage_resize(width, height);
+                    }
+                    resource.resize(width, height)
+                }),
         )
     }
     pub fn clear(&mut self) {
+        #[cfg(feature = "independent-presenter")]
+        {
+            self.trace_remote(format_args!(
+                "release window resources shown={}",
+                self.remote.shown()
+            ));
+            self.remote = Default::default();
+            self.remote_trace = None;
+        }
+        #[cfg(feature = "vello-base")]
+        {
+            let _ = self.restore_native_presentation();
+            self.vello = None;
+        }
         self.resources = None;
     }
     pub fn handles(&self) -> WindowHandles {
@@ -605,9 +905,175 @@ impl WindowGraphics {
     }
 }
 
+impl Drop for WindowGraphics {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
+#[cfg(feature = "vello-base")]
+use weasel_core::render_backend::VelloGpuBackend;
+
+#[cfg(feature = "vello-base")]
+static VELLO_REQUESTED: std::sync::Mutex<Option<VelloGpuBackend>> = std::sync::Mutex::new(None);
+
+pub fn set_vello_requested(enabled: bool, gpu_backend: &str) {
+    #[cfg(feature = "vello-base")]
+    {
+        *VELLO_REQUESTED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            enabled.then(|| VelloGpuBackend::from_config(Some(gpu_backend)));
+        crate::render_diagnostics::request(enabled, gpu_backend);
+    }
+    #[cfg(not(feature = "vello-base"))]
+    let _ = (enabled, gpu_backend);
+}
+
+#[cfg(feature = "vello-base")]
+fn vello_requested() -> Option<VelloGpuBackend> {
+    *VELLO_REQUESTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[cfg(feature = "vello-base")]
+fn disable_failed_vello(backend: VelloGpuBackend) {
+    let mut requested = VELLO_REQUESTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if *requested == Some(backend) {
+        *requested = None;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "vello-base")]
+    #[test]
+    #[ignore = "requires an interactive Windows GPU with DX12 and Vulkan; run separately"]
+    fn actual_presentations_report_the_selected_api_and_fallback() {
+        use super::bridge::{Rect, RenderInputs};
+        use crate::render_diagnostics::{self, RenderStatusKind};
+        use std::{
+            thread,
+            time::{Duration, Instant},
+        };
+        use weasel_core::{
+            Style,
+            candidate::scene::{DrawCommand, DrawKind, RenderScene, TextDirection},
+        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, WS_POPUP,
+        };
+
+        let _sta = crate::process::Sta::new().expect("COM STA");
+        let root = tempfile::tempdir().unwrap();
+        let session = crate::process::session_id().unwrap();
+        let _diagnostics = render_diagnostics::start(root.path(), session).unwrap();
+        let class: Vec<u16> = "STATIC".encode_utf16().chain([0]).collect();
+        // SAFETY: this test creates a hidden, thread-owned system-class window.
+        let hwnd = unsafe {
+            CreateWindowExW(
+                0,
+                class.as_ptr(),
+                std::ptr::null(),
+                WS_POPUP,
+                0,
+                0,
+                128,
+                64,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        };
+        assert!(!hwnd.is_null());
+        struct TestWindow(windows_sys::Win32::Foundation::HWND);
+        impl Drop for TestWindow {
+            fn drop(&mut self) {
+                // SAFETY: the test owns the live HWND on its creating thread.
+                unsafe { DestroyWindow(self.0) };
+            }
+        }
+        let _host = TestWindow(hwnd);
+        let mut shared = new_shared_graphics();
+        assert_eq!(shared.ensure(), 0);
+        let mut window = new_window_graphics();
+        assert_eq!(window.rebuild(&shared, hwnd as isize, 128, 64, 0), 0);
+        let mut text = new_text_graphics();
+        text.set_factory(&shared);
+        let scene = RenderScene {
+            direction: TextDirection::Horizontal,
+            commands: vec![DrawCommand {
+                kind: DrawKind::Fill,
+                color: 0xff_336699,
+                rect: Rect {
+                    left: 0,
+                    top: 0,
+                    right: 128,
+                    bottom: 64,
+                },
+                ..Default::default()
+            }],
+        };
+        let style = Style::default();
+        let inputs = RenderInputs {
+            preedit: 0,
+            label: 0,
+            candidate: 0,
+            comment: 0,
+            shadow_x: 0,
+            shadow_y: 0,
+            blur_radius: 0.0,
+        };
+        let draw = |window: &mut WindowGraphics, text: &TextGraphics| {
+            // SAFETY: the scene has no borrowed native text formats, and the
+            // test retains its graphics resources on the owning thread.
+            let outcome = unsafe { window.draw_scene(text, &scene, &style, &inputs) };
+            assert!(outcome.hr >= 0, "present failed: {:#x}", outcome.hr);
+        };
+        let wait = |expected: &[RenderStatusKind]| {
+            let deadline = Instant::now() + Duration::from_secs(4);
+            loop {
+                if let Some(status) = render_diagnostics::read(root.path(), session).unwrap()
+                    && expected.contains(&status.kind)
+                {
+                    println!("verified {}", status.kind.as_str());
+                    return status;
+                }
+                assert!(Instant::now() < deadline, "expected {expected:?}");
+                thread::sleep(Duration::from_millis(10));
+            }
+        };
+
+        set_vello_requested(false, "auto");
+        draw(&mut window, &text);
+        wait(&[RenderStatusKind::Direct2d]);
+
+        set_vello_requested(true, "dx12");
+        draw(&mut window, &text);
+        wait(&[
+            RenderStatusKind::VelloDx12Composition,
+            RenderStatusKind::VelloDx12Readback,
+        ]);
+
+        set_vello_requested(true, "vulkan");
+        draw(&mut window, &text);
+        wait(&[RenderStatusKind::VelloVulkanReadback]);
+
+        // An absent DirectWrite factory cannot render via Vello. The same
+        // geometry-only frame succeeds with D2D and reports the actual fallback.
+        set_vello_requested(true, "vulkan");
+        draw(&mut window, &new_text_graphics());
+        let fallback = wait(&[RenderStatusKind::Direct2dFallback]);
+        assert!(fallback.detail.contains("Missing DirectWrite factory"));
+        set_vello_requested(false, "auto");
+        draw(&mut window, &text);
+        wait(&[RenderStatusKind::Direct2d]);
+    }
     #[test]
     fn empty_owners_are_idempotent_and_reject_invalid_window() {
         let mut shared = new_shared_graphics();
@@ -623,3 +1089,6 @@ mod tests {
         assert!(!window.begin_draw());
     }
 }
+
+#[cfg(all(test, feature = "vello-base"))]
+mod remote_surface_test;

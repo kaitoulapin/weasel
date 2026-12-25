@@ -190,6 +190,16 @@ pub(super) fn run(command_line: &[u16]) -> Result<i32, Box<dyn std::error::Error
         Next::RunWithUpdate => true,
     };
     create_user_dir()?;
+    #[cfg(feature = "vello")]
+    let _renderer_diagnostics = desktop::log_dir()
+        .and_then(|directory| {
+            weasel_platform::render_diagnostics::start(
+                &directory,
+                weasel_platform::process::session_id()?,
+            )
+        })
+        .map_err(|error| log(&format!("renderer diagnostics: {error}")))
+        .ok();
     let mut host = native::create_native_host()?;
     desktop::register_restart();
     let hwnd = host.pin_mut().start_window()?;
@@ -199,6 +209,13 @@ pub(super) fn run(command_line: &[u16]) -> Result<i32, Box<dyn std::error::Error
     let channel = UpdateChannel::startup(check_updates, selected_channel());
     let updates = Updates::new(language_id(), channel.feed())?;
     host.pin_mut().initialize_renderer()?;
+    #[cfg(feature = "independent-rendering")]
+    let _independent_renderer = weasel_platform::process::RendererProcess::start(
+        &desktop::program_dir()?,
+        host.independent_render_mode(),
+    )
+    .map_err(|error| log(&format!("independent renderer startup: {error}")))
+    .ok();
     let tray = match TrayUi::new(hwnd, host.tray_visible()) {
         Ok(tray) => Some(tray),
         Err(error) => {

@@ -1,5 +1,6 @@
 #include "WeaselPanel.h"
 #include "ui_model.h"
+#include "weasel_graphics_bridge.h"
 
 #include <utility>
 
@@ -67,6 +68,11 @@ void UI::Update(const Context& ctx, const Status& status) {
   }
   if (panel && panel->IsWindow())
     panel->Refresh();
+}
+
+void UI::set_vello_requested(bool enabled, std::string_view gpu_backend) {
+  graphics::set_vello_requested(
+      enabled, rust::Str(gpu_backend.data(), gpu_backend.size()));
 }
 
 void UI::Refresh() {

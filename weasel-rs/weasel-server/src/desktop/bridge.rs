@@ -43,6 +43,8 @@ pub(super) mod native {
         fn start_window(self: Pin<&mut NativeHost>) -> Result<isize>;
         fn initialize_renderer(self: Pin<&mut NativeHost>) -> Result<()>;
         fn tray_visible(self: &NativeHost) -> bool;
+        #[allow(dead_code)]
+        fn independent_render_mode(self: &NativeHost) -> u8;
         fn run(self: Pin<&mut NativeHost>, desktop: &Desktop) -> Result<i32>;
         fn shutdown(self: Pin<&mut NativeHost>) -> Result<()>;
     }

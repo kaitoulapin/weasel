@@ -9,7 +9,7 @@ pub mod desktop;
 #[cfg(feature = "desktop-picker")]
 #[allow(unsafe_code, reason = "Win32 GDI snapshot and picker message handling")]
 pub mod desktop_picker;
-#[cfg(feature = "graphics")]
+#[cfg(feature = "graphics-base")]
 #[allow(
     unsafe_code,
     reason = "DirectX COM resource ownership and generated CXX boundary"
@@ -20,6 +20,7 @@ pub mod preview;
 #[allow(unsafe_code, reason = "Win32 COM and synchronization ownership")]
 pub mod process;
 pub mod registry;
+pub mod render_diagnostics;
 #[cfg(feature = "setup")]
 pub mod setup;
 #[allow(unsafe_code, reason = "Win32 shell execution")]
