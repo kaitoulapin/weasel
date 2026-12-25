@@ -269,10 +269,7 @@ void expect_candidate_window_and_comments_stable(UIStyle::LayoutType type) {
 
 TEST(StableCellWidthCompatibility, CandidateWindowAndCommentsStayStable) {
   const auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
-  for (auto type : {UIStyle::LAYOUT_HORIZONTAL, UIStyle::LAYOUT_VERTICAL}) {
-    SCOPED_TRACE(type);
-    expect_candidate_window_and_comments_stable(type);
-  }
+  expect_candidate_window_and_comments_stable(UIStyle::LAYOUT_VERTICAL);
 }
 
 TEST_P(StableCellWidth, ItalicAndMixedScriptsNeverLoseNaturalExtent) {
@@ -376,10 +373,55 @@ TEST(StableCellWidthCompatibility,
   }
 }
 
-INSTANTIATE_TEST_SUITE_P(HorizontalWriting,
+INSTANTIATE_TEST_SUITE_P(VerticalList,
                          StableCellWidth,
-                         testing::Values(UIStyle::LAYOUT_HORIZONTAL,
-                                         UIStyle::LAYOUT_VERTICAL,
-                                         UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN,
+                         testing::Values(UIStyle::LAYOUT_VERTICAL,
                                          UIStyle::LAYOUT_VERTICAL_FULLSCREEN));
+
+TEST(StableCellWidthCompatibility, HorizontalTextUsesNaturalAdvance) {
+  const auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
+  const auto cleanup = wil::scope_exit([] {
+    D2D::ReleaseDeferred();
+    DeviceResources::Get().Reset();
+  });
+  for (const auto type :
+       {UIStyle::LAYOUT_HORIZONTAL, UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN}) {
+    SCOPED_TRACE(type);
+    for (const auto dpi : {96.0f, 120.0f, 144.0f, 192.0f}) {
+      SCOPED_TRACE(dpi);
+      D2D device(cell_style(type));
+      device.m_dpiScaleFontPoint = dpi / 72.0f;
+      device.m_dpiScaleLayout = dpi / 96.0f;
+      device.InitDirectWriteResources();
+      d2d_layout_metrics metrics(device);
+      for (const auto role : {text_role::candidate, text_role::comment}) {
+        auto& format = role == text_role::candidate ? device.pTextFormat
+                                                    : device.pCommentFormat;
+        ASSERT_TRUE(format);
+        for (const auto* value :
+             {L"\u8f93\u5165\u6cd5", L"\u8f93\u5165", L"\u4e66",
+              L"\u304b\u3099", L"\ud55c", L"\uff21", L"\U0001f4d6",
+              L"\U0001f4da", L"\U0001f469\u200d\U0001f4bb",
+              L"\U0001f44d\U0001f3fb", L"A\u6570z", L"WWW",
+              L"\u0031\ufe0f\u20e3", L"\U0001f1ef\U0001f1f5",
+              L"\u0645\u0631\u062d\u0628\u0627", L"\uff76\uff85"}) {
+          const std::wstring text(value);
+          SCOPED_TRACE(testing::PrintToString(text));
+          SIZE natural{};
+          device.GetTextSize(text, text.size(), format, &natural, false);
+          const auto measured = metrics.measure(text, role);
+          EXPECT_EQ(measured.cx, natural.cx);
+          EXPECT_EQ(measured.cy, natural.cy);
+          ComPtr<IDWriteTextLayout> rendered;
+          ASSERT_TRUE(SUCCEEDED(device.CreateTextLayout(
+              text, text.size(), format, static_cast<float>(measured.cx),
+              static_cast<float>(measured.cy), rendered)));
+          float actual_size{};
+          ASSERT_TRUE(SUCCEEDED(rendered->GetFontSize(0, &actual_size)));
+          EXPECT_FLOAT_EQ(actual_size, format->GetFontSize());
+        }
+      }
+    }
+  }
+}
 }  // namespace

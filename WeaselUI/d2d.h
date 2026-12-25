@@ -110,8 +110,7 @@ struct D2D {
   void GetStableTextSize(const std::wstring& text,
                          size_t nCount,
                          PtTextFormat& pTextFormat,
-                         LPSIZE lpSize,
-                         bool reserve_cell_width = false);
+                         LPSIZE lpSize);
   text_line_metrics GetLineMetrics(const PtTextFormat& pTextFormat) const;
   void SetFontFallback(PtTextFormat textFormat,
                        const std::vector<std::wstring>& fontVector);

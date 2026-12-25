@@ -65,12 +65,14 @@ unchanged.
 
 ## Stable East Asian candidate cells
 
-Candidate and comment blocks in the four horizontal-writing layouts reserve
-at least `ceil(1.45 * em)` per wide/fullwidth Unicode grapheme or emoji. The
-allowance is derived from the configured font size and DPI: regular Han
+Candidate and comment blocks in vertical candidate lists (including fullscreen)
+reserve at least `ceil(1.45 * em)` per wide/fullwidth Unicode grapheme or emoji.
+The allowance is derived from the configured font size and DPI: regular Han
 advances are close to 1em, but common Windows emoji fallback reaches about
-1.4em. This keeps both the vertical list width and subsequent horizontal
-candidate positions stable when equally long candidates are replaced.
+1.4em. This keeps the vertical list width stable when equally long candidates
+are replaced. Horizontal lists, including fullscreen, use natural DirectWrite
+advances for all scripts and emoji, retaining the original font sizes and
+configured candidate spacing.
 The actual glyph positions and font shaping are not changed; the extra space
 is reserved in the candidate block, not inserted into the candidate text.
 

@@ -794,7 +794,7 @@ void D2D::GetTextSize(const std::wstring& text,
 
   if (m_style.layout_type == UIStyle::LAYOUT_HORIZONTAL ||
       m_style.layout_type == UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN) {
-    GetStableTextSize(text, nCount, pTextFormat, lpSize, reserve_cell_width);
+    GetStableTextSize(text, nCount, pTextFormat, lpSize);
     return;
   }
 
@@ -887,8 +887,7 @@ void D2D::GetTextSize(const std::wstring& text,
 void D2D::GetStableTextSize(const std::wstring& text,
                             size_t nCount,
                             PtTextFormat& pTextFormat,
-                            LPSIZE lpSize,
-                            bool reserve_cell_width) {
+                            LPSIZE lpSize) {
   if (!lpSize)
     return;
   lpSize->cx = 0;
@@ -907,20 +906,6 @@ void D2D::GetStableTextSize(const std::wstring& text,
   lpSize->cx = static_cast<LONG>(
       std::ceil(textMetrics.widthIncludingTrailingWhitespace));
   lpSize->cy = static_cast<LONG>(std::ceil(textMetrics.height));
-  if (reserve_cell_width && uses_automatic_line_box(m_style)) {
-    if (const auto stable_width = candidate_cell_width(
-            std::wstring_view(text).substr(0, nCount), *pTextLayout.Get(),
-            textMetrics, pTextFormat->GetFontSize(), m_style.max_width)) {
-      DWRITE_OVERHANG_METRICS ink{};
-      weasel::check_hresult(pTextLayout->GetOverhangMetrics(&ink));
-      // Overhang is relative to the original layout box, not the glyph advance.
-      // The origin and wrapping are unchanged, so reuse that measurement
-      // without triggering a second DirectWrite layout pass.
-      const float ink_end = textMetrics.layoutWidth + ink.right;
-      lpSize->cx = (std::max)({lpSize->cx, static_cast<LONG>(*stable_width),
-                               static_cast<LONG>(std::ceil(ink_end))});
-    }
-  }
 }
 
 // Helper function to convert IWICBitmap to a format compatible with Direct2D
