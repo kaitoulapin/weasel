@@ -329,7 +329,7 @@ impl WindowGraphics {
         style: &Style,
         inputs: &RenderInputs,
     ) -> RenderOutcome {
-        #[cfg(feature = "vello")]
+        #[cfg(feature = "vello-base")]
         {
             let override_backend = std::env::var_os("WEASEL_RENDER_BACKEND");
             let strict = override_backend.as_ref().is_some_and(|v| v == "vello");
@@ -452,7 +452,7 @@ impl WindowGraphics {
             };
         }
         let hr = self.present();
-        #[cfg(feature = "vello")]
+        #[cfg(feature = "vello-base")]
         if hr >= 0 {
             crate::render_diagnostics::direct2d();
         } else {

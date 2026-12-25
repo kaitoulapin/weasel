@@ -73,12 +73,12 @@ impl WindowResources {
         // SAFETY: the WIC source is alive through creation.
         unsafe { self.context.CreateBitmapFromWicBitmap(&converted, None) }
     }
-    #[cfg(feature = "vello")]
+    #[cfg(feature = "vello-base")]
     pub(super) fn icon_pixels(&self, icon: isize) -> Result<(u32, u32, Vec<u8>)> {
         icon_pixels_from_factory(&self.imaging_factory, icon)
     }
 }
-#[cfg(feature = "vello")]
+#[cfg(feature = "vello-base")]
 pub(super) fn icon_pixels_from_factory(
     imaging_factory: &IWICImagingFactory,
     icon: isize,

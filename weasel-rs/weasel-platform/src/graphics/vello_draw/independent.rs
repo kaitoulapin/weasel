@@ -28,6 +28,8 @@ use windows::Win32::{
 };
 
 mod connection;
+mod endpoint;
+pub use endpoint::{endpoint_name, run_endpoint};
 mod model;
 pub use model::{SnapshotInput, encode_snapshot};
 use model::{checked_rect, model};

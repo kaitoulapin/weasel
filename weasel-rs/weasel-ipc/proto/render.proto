@@ -188,6 +188,20 @@ message SurfaceOffer {
   repeated SlotOffer slots = 3;
 }
 
+// Sent by the presenter to request renderer-owned resources. Never includes a native handle.
+enum GpuApi {
+  GPU_API_AUTO = 0;
+  GPU_API_DX12 = 1;
+  GPU_API_VULKAN = 2;
+}
+message Connect {
+  StreamId stream = 1;
+  TransportKind transport = 2;
+  GpuApi gpu = 3;
+  // 0 for DX12; requested capacity per BGRA slot otherwise.
+  fixed64 byte_capacity = 4;
+}
+
 message Lease {
   FrameId id = 1;
   uint32 slot = 2;
@@ -220,5 +234,6 @@ message Envelope {
     FrameRelease release = 6;
     FrameId hide = 7;
     StreamId close = 8;
+    Connect connect = 9;
   }
 }

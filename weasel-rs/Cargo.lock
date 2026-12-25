@@ -6189,6 +6189,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "weasel-renderer"
+version = "0.18.0"
+dependencies = [
+ "weasel-platform",
+ "weasel-resource-build",
+ "winresource",
+]
+
+[[package]]
 name = "weasel-resource-build"
 version = "0.18.0"
 dependencies = [

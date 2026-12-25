@@ -16,7 +16,7 @@ use windows_sys::Win32::{
 };
 
 /// Query a borrowed HWND without owning or mutating it.
-#[cfg(any(feature = "preview", feature = "graphics"))]
+#[cfg(any(feature = "preview", feature = "graphics-base"))]
 pub(crate) fn is_current_thread_window(window: isize) -> bool {
     use windows_sys::Win32::{
         System::Threading::GetCurrentThreadId, UI::WindowsAndMessaging::GetWindowThreadProcessId,

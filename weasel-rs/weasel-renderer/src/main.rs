@@ -1,0 +1,25 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+#![forbid(unsafe_code)]
+
+#[cfg(windows)]
+fn main() {
+    use weasel_platform::graphics::independent::{endpoint_name, run_endpoint};
+    match std::env::args().nth(1).as_deref() {
+        Some("--endpoint") => match endpoint_name() {
+            Ok(name) => println!("{name}"),
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        },
+        None => {
+            if let Err(error) = run_endpoint() {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        }
+        _ => std::process::exit(2),
+    }
+}
+#[cfg(not(windows))]
+fn main() {}

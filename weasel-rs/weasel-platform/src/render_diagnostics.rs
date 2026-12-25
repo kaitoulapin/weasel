@@ -115,7 +115,7 @@ pub fn read(directory: &Path, session: u32) -> io::Result<Option<RenderStatus>> 
     Ok(NamedMutex::exists(&marker_name(session, token))?.then_some(status))
 }
 
-#[cfg(any(feature = "vello", test))]
+#[cfg(any(feature = "vello-base", test))]
 mod producer {
     use super::*;
     use std::{
@@ -300,9 +300,9 @@ mod producer {
     }
 }
 
-#[cfg(feature = "vello")]
+#[cfg(feature = "vello-base")]
 pub use producer::start;
-#[cfg(feature = "vello")]
+#[cfg(feature = "vello-base")]
 pub(crate) use producer::{direct2d, failed, request, vello, vello_failed};
 
 #[cfg(test)]

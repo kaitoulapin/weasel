@@ -264,7 +264,7 @@ mod draw;
 mod icon;
 mod recovery;
 mod text;
-#[cfg(feature = "vello")]
+#[cfg(feature = "vello-base")]
 mod vello_draw;
 use draw::create_path;
 use recovery::{recovery_plan, removed_reason};
@@ -444,7 +444,7 @@ struct WindowResources {
     composition: IDCompositionDevice,
     target: IDCompositionTarget,
     visual: IDCompositionVisual,
-    #[cfg(feature = "vello")]
+    #[cfg(feature = "vello-base")]
     vello_root: bool,
     brush: ID2D1SolidColorBrush,
 }
@@ -507,7 +507,7 @@ impl WindowResources {
                 composition: shared.composition.clone(),
                 target,
                 visual,
-                #[cfg(feature = "vello")]
+                #[cfg(feature = "vello-base")]
                 vello_root: false,
                 brush,
             })
@@ -537,7 +537,7 @@ impl WindowResources {
             )?;
             self.buffer = Some(BackBuffer::attach(&self.context, &self.swap_chain)?);
             self.visual.SetContent(&self.swap_chain)?;
-            #[cfg(feature = "vello")]
+            #[cfg(feature = "vello-base")]
             if self.vello_root {
                 return Ok(());
             }
@@ -567,7 +567,7 @@ impl Drop for WindowResources {
 pub struct WindowGraphics {
     resources: Option<WindowResources>,
     icons: icon::StatusIcons,
-    #[cfg(feature = "vello")]
+    #[cfg(feature = "vello-base")]
     vello: Option<vello_draw::VelloState>,
     _thread: PhantomData<Rc<()>>,
 }
@@ -575,7 +575,7 @@ pub fn new_window_graphics() -> Box<WindowGraphics> {
     Box::new(WindowGraphics {
         resources: None,
         icons: icon::StatusIcons::default(),
-        #[cfg(feature = "vello")]
+        #[cfg(feature = "vello-base")]
         vello: None,
         _thread: PhantomData,
     })
@@ -613,7 +613,7 @@ impl WindowGraphics {
         )
     }
     pub fn clear(&mut self) {
-        #[cfg(feature = "vello")]
+        #[cfg(feature = "vello-base")]
         {
             let _ = self.restore_native_presentation();
             self.vello = None;
@@ -633,14 +633,14 @@ impl Drop for WindowGraphics {
     }
 }
 
-#[cfg(feature = "vello")]
+#[cfg(feature = "vello-base")]
 use weasel_core::render_backend::VelloGpuBackend;
 
-#[cfg(feature = "vello")]
+#[cfg(feature = "vello-base")]
 static VELLO_REQUESTED: std::sync::Mutex<Option<VelloGpuBackend>> = std::sync::Mutex::new(None);
 
 pub fn set_vello_requested(enabled: bool, gpu_backend: &str) {
-    #[cfg(feature = "vello")]
+    #[cfg(feature = "vello-base")]
     {
         *VELLO_REQUESTED
             .lock()
@@ -648,18 +648,18 @@ pub fn set_vello_requested(enabled: bool, gpu_backend: &str) {
             enabled.then(|| VelloGpuBackend::from_config(Some(gpu_backend)));
         crate::render_diagnostics::request(enabled, gpu_backend);
     }
-    #[cfg(not(feature = "vello"))]
+    #[cfg(not(feature = "vello-base"))]
     let _ = (enabled, gpu_backend);
 }
 
-#[cfg(feature = "vello")]
+#[cfg(feature = "vello-base")]
 fn vello_requested() -> Option<VelloGpuBackend> {
     *VELLO_REQUESTED
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-#[cfg(feature = "vello")]
+#[cfg(feature = "vello-base")]
 fn disable_failed_vello(backend: VelloGpuBackend) {
     let mut requested = VELLO_REQUESTED
         .lock()
@@ -672,7 +672,7 @@ fn disable_failed_vello(backend: VelloGpuBackend) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(feature = "vello")]
+    #[cfg(feature = "vello-base")]
     #[test]
     #[ignore = "requires an interactive Windows GPU with DX12 and Vulkan; run separately"]
     fn actual_presentations_report_the_selected_api_and_fallback() {
@@ -812,5 +812,5 @@ mod tests {
     }
 }
 
-#[cfg(all(test, feature = "vello"))]
+#[cfg(all(test, feature = "vello-base"))]
 mod remote_surface_test;

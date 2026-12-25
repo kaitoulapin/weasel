@@ -1,0 +1,17 @@
+[package]
+name = "weasel-renderer"
+edition = "2024"
+publish = false
+version.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true
+
+[target."cfg(windows)".dependencies]
+weasel-platform = { version = "0.18.0", path = "../weasel-platform", features = ["independent-renderer"] }
+
+[build-dependencies]
+weasel-resource-build = { version = "0.18.0", path = "../weasel-resource-build" }
+winresource = { version = "0.1.34", default-features = false }

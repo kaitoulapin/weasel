@@ -138,6 +138,23 @@ impl SurfaceOffer {
     }
 }
 
+impl Connect {
+    pub fn valid(&self) -> bool {
+        self.stream.is_some_and(StreamId::valid)
+            && match (
+                TransportKind::try_from(self.transport),
+                GpuApi::try_from(self.gpu),
+            ) {
+                (Ok(TransportKind::Dx12Surface), Ok(GpuApi::Auto | GpuApi::Dx12)) => {
+                    self.byte_capacity == 0
+                }
+                (Ok(TransportKind::SharedBgra), Ok(_)) => {
+                    (4..=MAX_SURFACE_BYTES).contains(&self.byte_capacity)
+                }
+                _ => false,
+            }
+    }
+}
 impl Lease {
     pub fn valid(self) -> bool {
         self.id.is_some_and(FrameId::valid) && (self.slot as usize) < SLOT_COUNT
@@ -192,6 +209,7 @@ impl Envelope {
                 }
                 Payload::Hide(v) => v.valid(),
                 Payload::Close(v) => v.valid(),
+                Payload::Connect(v) => v.valid(),
             })
     }
     pub fn encode_packet(&self) -> Result<Vec<u8>, WireError> {

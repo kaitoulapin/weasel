@@ -9,7 +9,7 @@ pub mod desktop;
 #[cfg(feature = "desktop-picker")]
 #[allow(unsafe_code, reason = "Win32 GDI snapshot and picker message handling")]
 pub mod desktop_picker;
-#[cfg(feature = "graphics")]
+#[cfg(feature = "graphics-base")]
 #[allow(
     unsafe_code,
     reason = "DirectX COM resource ownership and generated CXX boundary"

@@ -411,3 +411,174 @@ fn actual_independent_candidate_worker() {
     }
     drop(target);
 }
+
+#[test]
+#[ignore = "launches freshly built renderer executable, requires interactive desktop"]
+fn actual_renderer_binary_bootstrap() {
+    use crate::graphics::independent::endpoint_name;
+    use weasel_ipc::render::wire::{Connect, GpuApi};
+    use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
+    let binary = std::env::var_os("WEASEL_RENDERER_TEST_EXE").expect("set path to staged renderer");
+    let worker = Worker(Command::new(binary).spawn().unwrap());
+    let name = endpoint_name().unwrap();
+    let _sta = crate::process::Sta::new().unwrap();
+    // SAFETY: test window and samples use physical screen coordinates.
+    let previous =
+        unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    assert!(!previous.is_null());
+    let _dpi = DesktopScope(previous);
+    let base = create_window(WS_EX_TOPMOST | WS_EX_NOACTIVATE, 6, 640, 500);
+    let host = create_window(
+        WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
+        0,
+        640,
+        500,
+    );
+    // SAFETY: test-owned window, no application activation.
+    unsafe {
+        ShowWindow(base.0, SW_SHOWNOACTIVATE);
+    }
+    until(|| similar(pixel(42, 42), 0xffffff), "white reference");
+    // SAFETY: this STA owns the candidate test window and visual.
+    let (composition, target, visual) = unsafe {
+        let composition: IDCompositionDevice =
+            DCompositionCreateDevice(None::<&IDXGIDevice>).unwrap();
+        let target = composition.CreateTargetForHwnd(HWND(host.0), true).unwrap();
+        let visual = composition.CreateVisual().unwrap();
+        target.SetRoot(&visual).unwrap();
+        composition.Commit().unwrap();
+        (composition, target, visual)
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    for (kind, gpu) in [
+        (TransportKind::Dx12Surface, GpuApi::Dx12),
+        (TransportKind::SharedBgra, GpuApi::Vulkan),
+    ] {
+        runtime.block_on(async {
+            let deadline = Instant::now() + TIMEOUT;
+            let client = loop {
+                match ClientOptions::new().open(&name) {
+                    Ok(client) => break client,
+                    Err(error) => {
+                        assert!(
+                            Instant::now() < deadline,
+                            "renderer endpoint unavailable: {error}"
+                        );
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                }
+            };
+            let mut pid = 0;
+            // SAFETY: live client handle and writable output; authenticate the
+            // launched test binary by actual kernel process identity.
+            let verified = unsafe { GetNamedPipeServerProcessId(client.as_raw_handle(), &mut pid) };
+            assert_ne!(verified, 0);
+            assert_eq!(pid, worker.0.id(), "must not connect to unrelated renderer");
+            let (r, w) = split(client);
+            let mut reader = Reader::new(r);
+            let mut writer = Writer::new(w);
+            writer
+                .send(
+                    &Envelope::new(Payload::Connect(Connect {
+                        stream: Some(stream()),
+                        transport: kind as i32,
+                        gpu: gpu as i32,
+                        byte_capacity: if kind == TransportKind::SharedBgra {
+                            4 * 1024 * 1024
+                        } else {
+                            0
+                        },
+                    })),
+                    TIMEOUT,
+                )
+                .await
+                .unwrap();
+            let Some(Payload::Offer(offer)) = reader.receive(TIMEOUT).await.unwrap().payload else {
+                panic!("missing renderer-owned offer")
+            };
+            let handles: [OwnedHandle; 2] = std::array::from_fn(|i| {
+                let raw = usize::try_from(offer.slots[i].recipient_handle).unwrap();
+                // SAFETY: the verified renderer process created and duplicated the
+                // read-only handles into this test process before offering them.
+                unsafe { OwnedHandle::from_raw_handle(raw as _) }
+            });
+            let mut state = PresenterState::new(offer).unwrap();
+            state.request(id(1)).unwrap();
+            writer
+                .send(
+                    &Envelope::new(Payload::Snapshot(Box::new(snapshot(1, 1, 96)))),
+                    TIMEOUT,
+                )
+                .await
+                .unwrap();
+            let Some(Payload::Ready(frame)) = reader.receive(TIMEOUT).await.unwrap().payload else {
+                panic!("missing frame")
+            };
+            assert!(state.can_apply(&frame).unwrap());
+            let slot = frame.lease.unwrap().slot as usize;
+            if kind == TransportKind::Dx12Surface {
+                // SAFETY: this is the actual read-only composition surface issued
+                // by the renderer; the test owns its window and visual.
+                unsafe {
+                    let surface = composition
+                        .CreateSurfaceFromHandle(HANDLE(handles[slot].as_raw_handle()))
+                        .unwrap();
+                    visual.SetContent(&surface).unwrap();
+                    composition.Commit().unwrap();
+                    SetWindowPos(
+                        host.0,
+                        std::ptr::null_mut(),
+                        0,
+                        0,
+                        frame.width as i32,
+                        frame.height as i32,
+                        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                    ShowWindow(host.0, SW_SHOWNOACTIVATE);
+                }
+                until(
+                    || desktop_contains_green_and_dark(&frame),
+                    "renderer-owned DX12 pixels",
+                );
+            } else {
+                mapped_pixels(&handles[slot], &frame);
+                // SAFETY: read-only transfer is deliberately tested without writing.
+                let denied = unsafe {
+                    MapViewOfFile(
+                        handles[slot].as_raw_handle(),
+                        windows_sys::Win32::System::Memory::FILE_MAP_WRITE,
+                        0,
+                        0,
+                        4,
+                    )
+                };
+                assert!(
+                    denied.Value.is_null(),
+                    "renderer must not give client writable pixel slots"
+                );
+            }
+            let lease = state.applied(frame).unwrap();
+            writer
+                .send(&Envelope::new(Payload::Applied(lease)), TIMEOUT)
+                .await
+                .unwrap();
+            if kind == TransportKind::Dx12Surface {
+                // SAFETY: detach the verified test visual before closing generation.
+                unsafe {
+                    visual.SetContent(None::<&windows::core::IUnknown>).unwrap();
+                    composition.Commit().unwrap();
+                    ShowWindow(host.0, SW_HIDE);
+                }
+            }
+            writer
+                .send(&Envelope::new(Payload::Close(stream())), TIMEOUT)
+                .await
+                .unwrap();
+            println!("renderer-owned {kind:?}: actual pixels and read-only transfer passed");
+        });
+    }
+    drop(target);
+}

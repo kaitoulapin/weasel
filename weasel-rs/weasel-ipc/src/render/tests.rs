@@ -101,6 +101,12 @@ fn protobuf_roundtrips_all_messages_and_raw_utf16() {
         slot: 0,
     };
     roundtrip(Payload::Offer(offer()));
+    roundtrip(Payload::Connect(Connect {
+        stream: Some(stream()),
+        transport: TransportKind::Dx12Surface as i32,
+        gpu: GpuApi::Dx12 as i32,
+        byte_capacity: 0,
+    }));
     roundtrip(Payload::Snapshot(Box::new(snapshot(key))));
     roundtrip(Payload::Ready(ready(lease)));
     roundtrip(Payload::Applied(lease));

@@ -1,6 +1,6 @@
 # Remote candidate rendering experiment
 
-Status: real candidate rendering worker and both transport paths verified in isolated processes; production TSF connection and presentation adapter not implemented. Branch: exp/ui/vello-remote-render.
+Status: standalone renderer executable, real candidate rendering and both transport paths verified; production TSF broker/owner integration and installer activation remain disabled. Branch: exp/ui/vello-remote-render.
 The in-process TSF Vello experiment remains separate and stashed.
 
 ## Existing behavior
@@ -331,3 +331,44 @@ engine/server, legacy IPC and config UI/core tests passed. The new settings
 feature was also compiled and tested explicitly (Rabbit profile persistence,
 CLI parser and UI prerequisite behavior). The actual independent candidate
 worker was rerun after the final owned-model/measurement refactor.
+## Standalone renderer and authenticated endpoint
+
+`weasel-rs/weasel-renderer` is a Windows executable with embedded status icons
+from the common resource manifest. It uses the headless graphics/Vello base
+features, not the TIP/CXX panel or preview adapters. For a development build:
+
+```powershell
+xmake build weasel-renderer
+```
+
+Xmake stages the runnable executable and PDB under
+`build/renderer-stage/<arch>/`, intentionally outside the installer payload.
+The production packaging entry will be
+`xmake installer --independent-rendering=y --vello=y` (and `portable`),
+but is not enabled until the real TIP activation and retirement are complete.
+
+The new Connect message contains only a stream identity, requested transport,
+GPU API and mapping capacity; the requester cannot supply a kernel handle.
+The renderer owns a per-user/SID, per-logon-session named pipe with an explicit
+same-user ACL, rejects remote clients, and authenticates the actual connecting
+process ID/session via kernel queries plus its token user SID. It creates both
+surface or mapping slots itself and duplicates only read access into that
+process. The renderer retains its own write-capable handles. This avoids
+trusting numeric handles received from arbitrary injected applications.
+A bounded connection quota prevents unbounded concurrent GPU owners.
+Unsupported access/integrity combinations must fall back to local Direct2D;
+this proof did not exercise AppContainer or elevated/low-integrity clients.
+
+The standalone binary was tested directly as a distinct process on the
+development laptop, rather than invoking a child test worker. The client
+verified the launched renderer's actual kernel process ID. Both a read-only
+DirectComposition surface and a read-only Vulkan BGRA mapping produced actual
+candidate pixels; trying to map the returned BGRA handle writable failed,
+as expected. The test completed in 8.86 seconds and cleaned up the renderer.
+Protocol tests (16) and resource catalog tests (3) passed.
+
+The endpoint is ready for a trusted WeaselServer-supervised renderer launch.
+The TIP still needs authenticated server identity, nonblocking client delivery,
+native visual attachment and retirement, input/visible-frame coordination,
+and local fallback. The renderer listener must never be activated as an
+installed production feature before these are complete.
