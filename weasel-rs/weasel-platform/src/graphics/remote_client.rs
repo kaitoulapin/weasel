@@ -55,6 +55,17 @@ use windows_sys::Win32::{
 };
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(5);
+// Power-of-two buckets absorb small candidate-size changes without reopening
+// mappings. The negotiated capacity remains bounded by the wire limit.
+const MIN_SLOT_BYTES: u64 = 256 * 1024;
+
+fn slot_capacity(width: i32, height: i32) -> Option<u64> {
+    if !(1..=8192).contains(&width) || !(1..=8192).contains(&height) {
+        return None;
+    }
+    let bytes = u64::try_from(width).ok()? * u64::try_from(height).ok()? * 4;
+    (bytes <= MAX_SURFACE_BYTES).then(|| bytes.next_power_of_two().max(MIN_SLOT_BYTES))
+}
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
 type FrameSlot = Arc<Mutex<Option<Image>>>;
@@ -117,6 +128,7 @@ fn authenticate(pipe: &NamedPipeClient, expected: &Path) -> io::Result<()> {
 
 struct Connection {
     stream: StreamId,
+    byte_capacity: u64,
     requests: watch::Sender<Option<RenderSnapshot>>,
     presented: watch::Sender<Option<PresentationReport>>,
     result: FrameSlot,
@@ -125,6 +137,7 @@ impl Connection {
     fn start(
         hwnd: isize,
         mode: u8,
+        byte_capacity: u64,
         #[cfg(test)] expected: Option<std::path::PathBuf>,
         #[cfg(test)] endpoint: Option<String>,
     ) -> Option<Self> {
@@ -161,6 +174,7 @@ impl Connection {
             hwnd,
             stream,
             mode,
+            byte_capacity,
             rx,
             presented: presented_rx,
             result: result.clone(),
@@ -181,6 +195,7 @@ impl Connection {
         }
         Some(Self {
             stream,
+            byte_capacity,
             requests,
             presented,
             result,
@@ -208,6 +223,7 @@ struct Context {
     hwnd: isize,
     stream: StreamId,
     mode: u8,
+    byte_capacity: u64,
     rx: watch::Receiver<Option<RenderSnapshot>>,
     presented: watch::Receiver<Option<PresentationReport>>,
     result: FrameSlot,
@@ -333,7 +349,7 @@ async fn run(mut context: Context) -> Result<(), String> {
         stream: Some(context.stream),
         transport: TransportKind::SharedBgra as i32,
         gpu: gpu as i32,
-        byte_capacity: MAX_SURFACE_BYTES,
+        byte_capacity: context.byte_capacity,
     };
     writer
         .send(&Envelope::new(Payload::Connect(connect)), CONNECT_TIMEOUT)
@@ -484,6 +500,13 @@ pub(super) struct RemotePresenter {
     pub(in crate::graphics) endpoint: Option<String>,
 }
 impl RemotePresenter {
+    #[cfg(test)]
+    pub(in crate::graphics) fn allocation(&self) -> Option<(StreamId, u64)> {
+        self.connection
+            .as_ref()
+            .map(|c| (c.stream, c.byte_capacity))
+    }
+
     pub(super) fn draw(
         &mut self,
         window: &mut WindowResources,
@@ -507,6 +530,25 @@ impl RemotePresenter {
         if self.key.is_some_and(|key| key.mode != mode) {
             *self = Self::default();
         }
+        let size = frame.layout().size;
+        let Some(byte_capacity) = slot_capacity(size.width, size.height) else {
+            self.connection = None;
+            self.key = None;
+            self.image = None;
+            return false;
+        };
+        // A larger frame needs a new authenticated stream and mapping pair.
+        // Keep the high-water capacity when shrinking to avoid reconnect churn.
+        if self
+            .connection
+            .as_ref()
+            .is_some_and(|c| c.byte_capacity < byte_capacity)
+        {
+            self.connection = None;
+            self.key = None;
+            self.image = None;
+            self.last_connection = None;
+        }
         if self
             .connection
             .as_ref()
@@ -527,6 +569,7 @@ impl RemotePresenter {
             self.connection = Connection::start(
                 hwnd,
                 mode,
+                byte_capacity,
                 #[cfg(test)]
                 self.expected.clone(),
                 #[cfg(test)]
@@ -686,6 +729,20 @@ type RectWire = weasel_ipc::render::wire::Rect;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn slot_capacity_tracks_candidate_extent() {
+        assert_eq!(slot_capacity(396, 80), Some(MIN_SLOT_BYTES));
+        assert_eq!(slot_capacity(1, 1), Some(MIN_SLOT_BYTES));
+        assert_eq!(slot_capacity(512, 128), Some(MIN_SLOT_BYTES));
+        assert_eq!(slot_capacity(513, 128), Some(MIN_SLOT_BYTES * 2));
+        assert_eq!(slot_capacity(8192, 2048), Some(MAX_SURFACE_BYTES));
+        assert_eq!(slot_capacity(8192, 2049), None);
+        assert_eq!(slot_capacity(8193, 1), None);
+        assert_eq!(slot_capacity(0, 10), None);
+        assert_eq!(slot_capacity(-1, 10), None);
+        assert_eq!(slot_capacity(i32::MAX, i32::MAX), None);
+    }
+
     #[tokio::test(flavor = "current_thread")]
     async fn last_presentation_report_survives_owner_close() {
         let stream = StreamId {

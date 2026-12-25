@@ -452,3 +452,44 @@ two revisions, and four fresh connections without touching the installed
 renderer. This shows the cost of per-connection device initialization, not
 keyboard-event latency. Asynchronous reporting also drains the last
 presentation acknowledgement when the originating window closes.
+
+
+### Candidate-sized memory allocations
+
+The copy presenter negotiates two BGRA slots using the actual host extent
+(width × height × 4), rounded up to a power of two with a 256 KiB minimum
+and the existing 64 MiB protocol limit. It opens a fresh authenticated
+stream on growth beyond the negotiated capacity, retains that capacity
+on shrink, and uses the local fallback for unsupported extents. A
+396 × 80 candidate window therefore negotiates 256 KiB per slot instead
+of 64 MiB. Vello's wgpu device uses the public `MemoryUsage` hint; no HAL
+operations or Vello patches are needed.
+
+An isolated x64 Release A/B on Windows 11 build 26300, Intel Core Ultra
+5 125H (14 cores, 18 threads), Intel Arc driver 32.0.101.8331, Rust 1.100.1,
+Xmake 3.1.3, Vello 0.12.1 and wgpu 30.0.2, launched the same candidate fixture against the actual
+baseline 7117ca1 and optimized worker. The test renders two revisions per
+connection in DX12, DX12 reconnect, Vulkan, and Vulkan reconnect. Windows
+process counters were sampled approximately every 50 ms, filtering the
+fixture executable path (not the installed renderer). Peak working set
+is the process lifetime peak reported by Windows; private bytes are the
+sampled maximum, not a GPU VRAM measurement.
+
+| Metric | Baseline | Optimized |
+| --- | ---: | ---: |
+| Peak working set | 797.0 MiB | 442.2 MiB |
+| Peak sampled private bytes | 757.2 MiB | 414.8 MiB |
+| DX12 cold presentation | 3.841 s | 3.112 s |
+| DX12 reconnected | 21.41 ms | 21.18 ms |
+| Vulkan first presentation | 238.14 ms | 146.00 ms |
+| Vulkan reconnected | 21.60 ms | 10.76 ms |
+
+These are individual fixture runs, not statistically established latency
+improvements. Both produced real matching candidate pixels. A smaller
+manual wgpu allocation range (4–16 MiB) plus two shader initialization
+threads gave no further memory improvement (452.7 MiB peak, 4.837 s DX12
+cold); the standard memory hint remains preferable. A separate actual
+candidate fixture verifies both backends grow from 256 KiB to 512 KiB
+and shrink without reopening the stream. Vello's fixed internal working
+buffers remain substantial, so this is an optimization, not a claim that
+the active GPU renderer has a small memory footprint.

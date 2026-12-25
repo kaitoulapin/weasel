@@ -587,6 +587,18 @@ fn actual_renderer_binary_bootstrap() {
 #[test]
 #[ignore = "requires staged actual renderer and interactive desktop"]
 fn actual_tip_copy_presenter() {
+    tip_copy_presenter(false);
+}
+
+#[cfg(feature = "independent-presenter")]
+#[test]
+#[ignore = "requires staged actual renderer and interactive desktop"]
+fn actual_tip_copy_presenter_resizes_slots() {
+    tip_copy_presenter(true);
+}
+
+#[cfg(feature = "independent-presenter")]
+fn tip_copy_presenter(resize_slots: bool) {
     use crate::graphics::{
         bridge::RemoteDrawRequest, independent::IndependentRenderer, remote_identity::endpoint_name,
     };
@@ -823,6 +835,54 @@ fn actual_tip_copy_presenter() {
             || window.remote_frame(&prepared.frame, request()),
             "second copied revision",
         );
+        if resize_slots {
+            let (original_stream, original_capacity) = window.remote.allocation().unwrap();
+            assert_eq!(original_capacity, 256 * 1024);
+            let small_layout = prepared.frame.layout().clone();
+            let mut large_layout = small_layout.clone();
+            // Cross the first allocation bucket without changing hit geometry.
+            large_layout.size.width = 750;
+            large_layout.size.height = 150;
+            let mut grown_stream = None;
+            for (revision, layout) in [(3, large_layout), (4, small_layout)] {
+                let frame = weasel_core::candidate::frame::make_candidate_frame(
+                    prepared.frame.content().clone(),
+                    prepared.frame.status().clone(),
+                    prepared.frame.style().clone(),
+                    layout,
+                    revision,
+                    1.0,
+                    false,
+                );
+                let size = frame.layout().size;
+                assert_eq!(window.resize(size.width as u32, size.height as u32), 0);
+                // SAFETY: the fixture owns this non-activating HWND.
+                unsafe {
+                    SetWindowPos(
+                        host.0,
+                        std::ptr::null_mut(),
+                        0,
+                        0,
+                        size.width,
+                        size.height,
+                        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                }
+                assert!(!window.remote_frame(&frame, request()));
+                until(
+                    || window.remote_frame(&frame, request()),
+                    "resized copied frame",
+                );
+                let (stream, capacity) = window.remote.allocation().unwrap();
+                assert_eq!(capacity, 512 * 1024);
+                assert_ne!(stream, original_stream);
+                if revision == 4 {
+                    // Shrinking keeps the same negotiated stream; no churn.
+                    assert_eq!(stream, grown_stream.expect("grown stream"));
+                }
+                grown_stream = Some(stream);
+            }
+        }
         window.remote_hide();
         assert!(!window.remote_frame(
             &prepared.frame,

@@ -282,6 +282,8 @@ impl VelloGpu {
             label: Some("Rabbit Vello"),
             required_features: adapter.features() & optional_features,
             required_limits: wgpu::Limits::default(),
+            // Candidate windows are small, not throughput-oriented GPU scenes.
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
             ..Default::default()
         }))
         .map_err(|error| error.to_string())?;
