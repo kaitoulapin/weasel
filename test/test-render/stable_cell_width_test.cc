@@ -41,48 +41,42 @@ class StableCellWidth : public testing::TestWithParam<UIStyle::LayoutType> {
   }
 };
 
-TEST_P(StableCellWidth, EastAsianGraphemesReserveEqualWidths) {
-  const auto style = cell_style(GetParam());
-  D2D device(style);
+TEST_P(StableCellWidth, VerticalTextKeepsNativeWidths) {
+  D2D device(cell_style(GetParam()));
   device.InitDirectWriteResources();
   d2d_layout_metrics metrics(device);
-  ASSERT_TRUE(device.pTextFormat);
-  const auto reference = metrics.measure(L"\u6570", text_role::candidate);
-  const std::array values{L"\u4e66",
-                          L"\u3042",
-                          L"\u30ab",
-                          L"\u304b\u3099",
-                          L"\ud55c",
-                          L"\uff21",
-                          L"\u3002",
-                          L"\U0001f4d6",
-                          L"\U0001f4da",
-                          L"\U0001f469\u200d\U0001f4bb",
-                          L"\U0001f44d\U0001f3fb",
-                          L"\u0031\ufe0f\u20e3",
-                          L"\U0001f1ef\U0001f1f5",
-                          L"\u2764\ufe0f"};
-  for (const auto* value : values) {
-    SCOPED_TRACE(testing::PrintToString(std::wstring(value)));
-    const auto size = metrics.measure(value, text_role::candidate);
-    EXPECT_EQ(size.cx, reference.cx);
-    EXPECT_EQ(size.cy, reference.cy);
+  for (const auto role : {text_role::candidate, text_role::comment}) {
+    auto& format = role == text_role::candidate ? device.pTextFormat
+                                                : device.pCommentFormat;
+    ASSERT_TRUE(format);
+    for (const auto* value :
+         {L"\u8f93\u5165\u6cd5", L"\u4e66", L"\u304b\u3099", L"\ud55c",
+          L"\uff21", L"\U0001f4d6", L"\U0001f469\u200d\U0001f4bb",
+          L"\U0001f44d\U0001f3fb", L"A\u6570z", L"WWW"}) {
+      const std::wstring text(value);
+      SCOPED_TRACE(testing::PrintToString(text));
+      SIZE natural{};
+      device.GetTextSize(text, text.size(), format, &natural);
+      const auto measured = metrics.measure(text, role);
+      EXPECT_EQ(measured.cx, natural.cx);
+      EXPECT_EQ(measured.cy, natural.cy);
+    }
   }
-  const std::wstring decomposed_hangul = L"\u1112\u1161\u11ab";
-  SIZE natural_hangul{};
-  device.GetTextSize(decomposed_hangul, decomposed_hangul.length(),
-                     device.pTextFormat, &natural_hangul);
-  EXPECT_EQ(metrics.measure(decomposed_hangul, text_role::candidate).cx,
-            (std::max)(reference.cx, natural_hangul.cx));
-  EXPECT_EQ(metrics.measure(L"\u4f60\u597d", text_role::candidate).cx,
-            2 * reference.cx);
-  EXPECT_EQ(metrics.measure(L"\u3042\U0001f4d6", text_role::candidate).cx,
-            2 * reference.cx);
-  EXPECT_EQ(metrics.measure(L"A\u6570z", text_role::candidate).cx,
-            metrics.measure(L"A\U0001f4d6z", text_role::candidate).cx);
-  for (auto role : {text_role::candidate, text_role::comment}) {
-    EXPECT_EQ(metrics.measure(L"\ud55c", role).cx,
-              metrics.measure(L"\U0001f4d6", role).cx);
+}
+
+TEST_P(StableCellWidth, RepresentativeGlyphsFitColumnFloor) {
+  D2D device(cell_style(GetParam()));
+  device.InitDirectWriteResources();
+  d2d_layout_metrics metrics(device);
+  for (const auto role : {text_role::candidate, text_role::comment}) {
+    const int floor = metrics.minimum_column_width(role);
+    EXPECT_GT(floor, 0);
+    for (const auto* value :
+         {L"\u4e66", L"\u3042", L"\ud55c", L"\uff37", L"\U0001f4d6",
+          L"\U0001f4da", L"\U0001f600", L"\U0001f680"}) {
+      EXPECT_LE(metrics.measure(value, role).cx, floor);
+    }
+    EXPECT_EQ(metrics.minimum_column_width(role), floor);
   }
 }
 
@@ -151,9 +145,44 @@ TEST_P(StableCellWidth, ReplacementKeepsWindowAndCandidateHitGeometry) {
   for (std::size_t i = 0; i < before->layout.candidates.size(); ++i) {
     EXPECT_TRUE(EqualRect(&before->layout.candidates.at(i).bounds,
                           &after->layout.candidates.at(i).bounds));
-    EXPECT_TRUE(EqualRect(&before->layout.candidates.at(i).text,
-                          &after->layout.candidates.at(i).text));
+    const auto& old_text = before->layout.candidates.at(i).text;
+    const auto& new_text = after->layout.candidates.at(i).text;
+    EXPECT_EQ(old_text.left, new_text.left);
+    EXPECT_EQ(old_text.top, new_text.top);
+    EXPECT_EQ(rect_height(old_text), rect_height(new_text));
+    const auto natural = metrics.measure(after->context.cinfo.candies.at(i).str,
+                                         text_role::candidate);
+    EXPECT_EQ(rect_width(new_text), natural.cx);
   }
+}
+
+TEST(StableCellWidthCompatibility, LongVerticalCandidateGrowsNaturally) {
+  const auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
+  const auto cleanup = wil::scope_exit([] {
+    D2D::ReleaseDeferred();
+    DeviceResources::Get().Reset();
+  });
+  const auto style = cell_style(UIStyle::LAYOUT_VERTICAL);
+  D2D device(style);
+  device.InitDirectWriteResources();
+  d2d_layout_metrics metrics(device);
+  Status status;
+  status.composing = true;
+  auto context = cells(false);
+  const auto short_frame =
+      build_candidate_frame(context, status, style, false, {}, metrics, 1);
+  ASSERT_TRUE(short_frame);
+  context.cinfo.candies.at(0).str = L"\u8f93\u5165\u6cd5";
+  const auto long_frame =
+      build_candidate_frame(context, status, style, false, {}, metrics, 2);
+  ASSERT_TRUE(long_frame);
+  const auto native_width =
+      metrics.measure(context.cinfo.candies.at(0).str, text_role::candidate).cx;
+  const auto floor = metrics.minimum_column_width(text_role::candidate);
+  ASSERT_GT(native_width, floor);
+  EXPECT_EQ(rect_width(long_frame->layout.candidates.at(0).text), native_width);
+  EXPECT_EQ(long_frame->layout.size.cx - short_frame->layout.size.cx,
+            native_width - floor);
 }
 
 TEST_P(StableCellWidth, DefaultFontFallbackAndDpi) {
@@ -174,8 +203,9 @@ TEST_P(StableCellWidth, DefaultFontFallbackAndDpi) {
     ASSERT_TRUE(device.pTextFormat);
     d2d_layout_metrics metrics(device);
     const auto han = metrics.measure(L"\u6570", text_role::candidate);
-    EXPECT_GT(han.cx, previous_width);
-    previous_width = han.cx;
+    const auto floor = metrics.minimum_column_width(text_role::candidate);
+    EXPECT_GT(floor, previous_width);
+    previous_width = floor;
     for (const auto* value :
          {L"\u3042", L"\ud55c", L"\U0001f4d6", L"\U0001f4da",
           L"\U0001f469\u200d\U0001f4bb", L"\U00020000"}) {
@@ -184,7 +214,7 @@ TEST_P(StableCellWidth, DefaultFontFallbackAndDpi) {
       const std::wstring text(value);
       SIZE natural{};
       device.GetTextSize(text, text.length(), device.pTextFormat, &natural);
-      EXPECT_EQ(size.cx, (std::max)(han.cx, natural.cx));
+      EXPECT_EQ(size.cx, natural.cx);
       EXPECT_EQ(size.cy, han.cy);
       ComPtr<IDWriteTextLayout> rendered;
       ASSERT_TRUE(SUCCEEDED(device.CreateTextLayout(
@@ -213,8 +243,9 @@ TEST_P(StableCellWidth, PreservesExplicitWidthLimitAndNonCandidateRoles) {
   const std::wstring text = L"\u4e00\u4e8c\u4e09\u56db\u4e94";
   SIZE natural{};
   device.GetTextSize(text, text.length(), device.pTextFormat, &natural);
-  // Five Han characters fit naturally but five reserved cells would exceed
-  // max_width.
+  // A long candidate retains its own natural width, not five padded cells.
+  EXPECT_LE(metrics.minimum_column_width(text_role::candidate),
+            style.max_width);
   EXPECT_LT(natural.cx, style.max_width);
   EXPECT_EQ(metrics.measure(text, text_role::candidate).cx, natural.cx);
   EXPECT_EQ(metrics.measure(text, text_role::candidate).cy, natural.cy);
@@ -260,8 +291,11 @@ void expect_candidate_window_and_comments_stable(UIStyle::LayoutType type) {
     EXPECT_TRUE(EqualRect(&before_frame->layout.candidates.at(i).bounds,
                           &after_frame->layout.candidates.at(i).bounds));
     if (!before_frame->context.cinfo.comments.at(i).str.empty()) {
-      EXPECT_TRUE(EqualRect(&before_frame->layout.candidates.at(i).comment,
-                            &after_frame->layout.candidates.at(i).comment));
+      const auto& old_comment = before_frame->layout.candidates.at(i).comment;
+      const auto& new_comment = after_frame->layout.candidates.at(i).comment;
+      EXPECT_EQ(old_comment.left, new_comment.left);
+      EXPECT_EQ(old_comment.top, new_comment.top);
+      EXPECT_EQ(rect_height(old_comment), rect_height(new_comment));
     }
   }
   panel->DestroyWindow();
@@ -321,11 +355,13 @@ TEST(StableCellWidthBenchmark, DISABLED_MixedCandidateMeasurement) {
       LONG checksum = 0;
       const auto start = std::chrono::steady_clock::now();
       for (int i = 0; i < iterations; ++i) {
+        const int floor = stable && type == UIStyle::LAYOUT_VERTICAL
+                              ? device.GetMinimumColumnWidth(device.pTextFormat)
+                              : 0;
         for (const auto& text : texts) {
           SIZE size{};
-          device.GetTextSize(text, text.length(), device.pTextFormat, &size,
-                             stable);
-          checksum += size.cx;
+          device.GetTextSize(text, text.length(), device.pTextFormat, &size);
+          checksum += (std::max)(size.cx, static_cast<LONG>(floor));
         }
       }
       const double us = std::chrono::duration<double, std::micro>(
@@ -408,7 +444,7 @@ TEST(StableCellWidthCompatibility, HorizontalTextUsesNaturalAdvance) {
           const std::wstring text(value);
           SCOPED_TRACE(testing::PrintToString(text));
           SIZE natural{};
-          device.GetTextSize(text, text.size(), format, &natural, false);
+          device.GetTextSize(text, text.size(), format, &natural);
           const auto measured = metrics.measure(text, role);
           EXPECT_EQ(measured.cx, natural.cx);
           EXPECT_EQ(measured.cy, natural.cy);

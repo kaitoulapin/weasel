@@ -1,5 +1,5 @@
 #include "d2d.h"
-#include "candidate_cell_width.h"
+#include <array>
 #include "layout_metrics.h"
 #include <Dwmapi.h>
 #include <ShellScalingApi.h>
@@ -787,10 +787,8 @@ HRESULT D2D::CreateTextLayout(const std::wstring& text,
 void D2D::GetTextSize(const std::wstring& text,
                       size_t nCount,
                       PtTextFormat& pTextFormat,
-                      LPSIZE lpSize,
-                      bool reserve_cell_width) {
+                      LPSIZE lpSize) {
   D2D1_SIZE_F sz;
-  reserve_cell_width = reserve_cell_width && uses_automatic_line_box(m_style);
 
   if (m_style.layout_type == UIStyle::LAYOUT_HORIZONTAL ||
       m_style.layout_type == UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN) {
@@ -823,28 +821,10 @@ void D2D::GetTextSize(const std::wstring& text,
 
   DWRITE_TEXT_METRICS textMetrics;
   weasel::check_hresult(pTextLayout->GetMetrics(&textMetrics));
-  const auto stable_width =
-      reserve_cell_width
-          ? candidate_cell_width(std::wstring_view(text).substr(0, nCount),
-                                 *pTextLayout.Get(), textMetrics,
-                                 pTextFormat->GetFontSize(), m_style.max_width)
-          : std::nullopt;
   sz = D2D1::SizeF(ceil(textMetrics.widthIncludingTrailingWhitespace),
                    ceil(textMetrics.height));
   lpSize->cx = (int)sz.width;
   lpSize->cy = (int)sz.height;
-
-  if (stable_width) {
-    // The renderer shifts right by left ink overhang. Only enlarge if that
-    // translated ink actually exceeds the reserved cell box.
-    DWRITE_OVERHANG_METRICS ink{};
-    weasel::check_hresult(pTextLayout->GetOverhangMetrics(&ink));
-    const float ink_end =
-        textMetrics.layoutWidth + ink.right + (std::max)(0.0f, ink.left);
-    lpSize->cx = (std::max)({lpSize->cx, static_cast<LONG>(*stable_width),
-                             static_cast<LONG>(std::ceil(ink_end))});
-    return;
-  }
 
   if (vertical_text_layout) {
     auto max_height =
@@ -882,6 +862,35 @@ void D2D::GetTextSize(const std::wstring& text,
     if (!uses_automatic_line_box(m_style) && vertical_overhang > 0)
       lpSize->cy += 2 * (LONG)std::ceil(vertical_overhang);
   }
+}
+
+int D2D::GetMinimumColumnWidth(PtTextFormat& format) {
+  if (!format || !m_pWriteFactory)
+    return 0;
+
+  auto& cache = &format == &pCommentFormat ? comment_column_width_
+                                           : candidate_column_width_;
+  if (cache.format.Get() == format.Get() &&
+      cache.max_width == m_style.max_width)
+    return cache.width;
+
+  // Probe single-scalar representative glyphs with the actual selected
+  // font fallback and DPI. Complex or missing-font sequences do not set
+  // the baseline; their actual measured width can enlarge the column.
+  constexpr std::array samples{L"\u4e2d",     L"\u3042",     L"\ud55c",
+                               L"\uff37",     L"\U0001f4d6", L"\U0001f4da",
+                               L"\U0001f600", L"\U0001f680"};
+  int width = 0;
+  for (const std::wstring_view sample : samples) {
+    const std::wstring text(sample);
+    SIZE size{};
+    GetTextSize(text, text.size(), format, &size);
+    width = (std::max)(width, static_cast<int>(size.cx));
+  }
+  if (m_style.max_width > 0)
+    width = (std::min)(width, m_style.max_width);
+  cache = {format, m_style.max_width, width};
+  return width;
 }
 
 void D2D::GetStableTextSize(const std::wstring& text,

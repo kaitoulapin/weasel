@@ -1,4 +1,5 @@
 #include "VerticalLayout.h"
+#include <algorithm>
 
 import weasel.geometry;
 
@@ -42,6 +43,21 @@ void weasel::VerticalLayout::DoLayout() {
   /*  preedit and auxiliary rectangle calc end */
 
   /* Candidates */
+  // Reserve a column once, rather than inserting space into each grapheme.
+  // The renderer and hit geometry still receive the original text extents.
+  const int min_text_width =
+      auto_line_box && candidates_count && textFontValid
+          ? _metrics.minimum_column_width(text_role::candidate)
+          : 0;
+  const int min_comment_width =
+      auto_line_box && candidates_count && cmtFontValid &&
+              (_style.comment_text_color & 0xff000000 ||
+               _style.hilited_comment_text_color & 0xff000000) &&
+              std::ranges::any_of(
+                  comments,
+                  [](const Text& comment) { return !comment.str.empty(); })
+          ? _metrics.minimum_column_width(text_role::comment)
+          : 0;
   int comment_shift_width = 0; /* distance to the left of the candidate text */
   int max_candidate_width = 0; /* label + text */
   int max_comment_width = 0;   /* comment, or none */
@@ -68,9 +84,12 @@ void weasel::VerticalLayout::DoLayout() {
     ::SetRect(&_candidateTextRects[i], w, height + text_offset, w + textSize.cx,
               height + text_offset + textSize.cy);
     ::OffsetRect(&_candidateTextRects[i], offsetX, offsetY);
-    w += textSize.cx * textFontValid;
+    const int text_column_width =
+        (std::max)(static_cast<int>(textSize.cx), min_text_width) *
+        textFontValid;
+    w += text_column_width;
     h = max_value(h, text_offset + textSize.cy);
-    candidate_width += textSize.cx * textFontValid;
+    candidate_width += text_column_width;
     max_candidate_width = max_value(max_candidate_width, candidate_width);
 
     /* Comment */
@@ -86,9 +105,12 @@ void weasel::VerticalLayout::DoLayout() {
       ::SetRect(&_candidateCommentRects[i], 0, height + comment_offset,
                 commentSize.cx, height + comment_offset + commentSize.cy);
       ::OffsetRect(&_candidateCommentRects[i], offsetX, offsetY);
-      w += commentSize.cx * cmtFontValid;
+      const int comment_column_width =
+          (std::max)(static_cast<int>(commentSize.cx), min_comment_width) *
+          cmtFontValid;
+      w += comment_column_width;
       h = max_value(h, comment_offset + commentSize.cy);
-      comment_width += commentSize.cx * cmtFontValid;
+      comment_width += comment_column_width;
       max_comment_width = max_value(max_comment_width, comment_width);
     }
     if (!auto_line_box && _style.align_type != UIStyle::ALIGN_TOP) {

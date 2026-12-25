@@ -103,8 +103,9 @@ struct D2D {
   void GetTextSize(const std::wstring& text,
                    size_t nCount,
                    PtTextFormat& pTextFormat,
-                   LPSIZE lpSize,
-                   bool reserve_cell_width = false);
+                   LPSIZE lpSize);
+  // Measured once per candidate/comment format and width limit.
+  [[nodiscard]] int GetMinimumColumnWidth(PtTextFormat& format);
   // Horizontal candidate text uses the style's line box. Ink overhang is
   // deliberately not included in this result.
   void GetStableTextSize(const std::wstring& text,
@@ -177,6 +178,13 @@ struct D2D {
   float m_dpiScaleLayout = 1.0f;
 
  private:
+  struct column_width_cache {
+    PtTextFormat format;
+    int max_width{};
+    int width{};
+  };
+  column_width_cache candidate_column_width_;
+  column_width_cache comment_column_width_;
   D2D* m_nextDeferred = nullptr;
   std::shared_ptr<D2D> m_deferredOwner;
 };

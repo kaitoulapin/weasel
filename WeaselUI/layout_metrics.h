@@ -48,6 +48,7 @@ class layout_metrics {
   [[nodiscard]] virtual int status_icon_size() const noexcept = 0;
   [[nodiscard]] virtual SIZE measure(const std::wstring& text,
                                      text_role role) = 0;
+  [[nodiscard]] virtual int minimum_column_width(text_role role) = 0;
   [[nodiscard]] virtual text_line_metrics line_metrics(
       text_role role) const = 0;
   [[nodiscard]] virtual font_points current_font_points() const = 0;

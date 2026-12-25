@@ -199,6 +199,7 @@ class fake_metrics final : public layout_metrics {
       return {};
     return {static_cast<LONG>(text.size()) * 8, 16};
   }
+  int minimum_column_width(text_role) override { return 8; }
   text_line_metrics line_metrics(text_role) const override { return {16, 12}; }
   font_points current_font_points() const override { return {10, 14, 12}; }
   void resize_fonts(const UIStyle&, font_points) override {}

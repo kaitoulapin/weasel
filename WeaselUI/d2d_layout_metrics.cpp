@@ -33,11 +33,12 @@ PtTextFormat& d2d_layout_metrics::format(text_role role) const {
 
 SIZE d2d_layout_metrics::measure(const std::wstring& text, text_role role) {
   SIZE size{};
-  const bool reserve_cell_width =
-      role == text_role::candidate || role == text_role::comment;
-  device_.GetTextSize(text, text.length(), format(role), &size,
-                      reserve_cell_width);
+  device_.GetTextSize(text, text.length(), format(role), &size);
   return size;
+}
+
+int d2d_layout_metrics::minimum_column_width(text_role role) {
+  return device_.GetMinimumColumnWidth(format(role));
 }
 
 text_line_metrics d2d_layout_metrics::line_metrics(text_role role) const {

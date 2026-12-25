@@ -39,7 +39,7 @@ rule("weasel.config-ui")
       table.insert(inputs, "file=" .. path.absolute(dep:targetfile()))
     end
     for _, lib in ipairs({"shell32", "advapi32", "gdi32", "user32", "uuid", "ole32",
-        "comctl32", "d2d1", "dwrite", "dxgi", "d3d11", "dcomp", "windowscodecs", "Shlwapi", "dwmapi", "shcore", "runtimeobject", "icu"}) do
+        "comctl32", "d2d1", "dwrite", "dxgi", "d3d11", "dcomp", "windowscodecs", "Shlwapi", "dwmapi", "shcore", "runtimeobject"}) do
       table.insert(inputs, "system=" .. lib)
     end
     table.insert(inputs, "dir=" .. path.absolute(path.join(sdk:installdir(), "lib")))
