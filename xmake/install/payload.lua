@@ -7,6 +7,8 @@ end
 
 function build(root, arch, vello)
   tsf_files(arch)
+  -- Xmake normalizes y/n task option values to booleans.
+  if type(vello) == "boolean" then vello = vello and "y" or "n" end
   assert(vello == "y" or vello == "n", "--vello must be y or n")
   import("librime_head", {rootdir = path.join(root, "xmake", "packages")})
   local revision = librime_head.resolve()
