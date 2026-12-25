@@ -1552,9 +1552,9 @@ impl Render for Settings {
             Page::Maintenance,
             Page::Schemes,
             Page::Behavior,
-            Page::Experimental,
             Page::Themes,
             Page::Dictionaries,
+            Page::Experimental,
         ]
         .into_iter()
         .enumerate()
@@ -1937,9 +1937,9 @@ mod icon_tests {
             Page::Maintenance,
             Page::Schemes,
             Page::Behavior,
-            Page::Experimental,
             Page::Themes,
             Page::Dictionaries,
+            Page::Experimental,
         ] {
             assert!(page.navigation_image(true).is_none());
             let image = page.navigation_image(false).unwrap();
