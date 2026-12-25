@@ -274,44 +274,10 @@ impl WindowGraphics {
             return E_POINTER.0;
         };
         code((|| {
-            let layout = super::text::create_layout(
-                factory,
-                format,
-                text,
-                (rect.right - rect.left) as f32,
-                (rect.bottom - rect.top) as f32,
-            )?;
-            let vertical = matches!(
-                direction,
-                TextDirection::VerticalLtr | TextDirection::VerticalRtl
-            );
-            // SAFETY: all graphics and text resources are live on the
-            // original UI thread and no mutable callback is carried across.
+            let (layout, origin) =
+                super::text::prepare_draw_layout(factory, format, text, rect, direction)?;
+            // SAFETY: graphics and text resources belong to the UI thread.
             unsafe {
-                if vertical {
-                    let _ = layout.SetReadingDirection(DWRITE_READING_DIRECTION_TOP_TO_BOTTOM);
-                    let _ = layout.SetFlowDirection(if direction == TextDirection::VerticalLtr {
-                        DWRITE_FLOW_DIRECTION_LEFT_TO_RIGHT
-                    } else {
-                        DWRITE_FLOW_DIRECTION_RIGHT_TO_LEFT
-                    });
-                } else {
-                    let _ = layout.SetReadingDirection(DWRITE_READING_DIRECTION_LEFT_TO_RIGHT);
-                    let _ = layout.SetFlowDirection(DWRITE_FLOW_DIRECTION_TOP_TO_BOTTOM);
-                }
-                let mut origin = Vector2 {
-                    x: rect.left as f32,
-                    y: rect.top as f32,
-                };
-                if direction != TextDirection::Horizontal {
-                    let overhang = layout.GetOverhangMetrics().unwrap_or_default();
-                    if !vertical && overhang.left > 0.0 {
-                        origin.x += overhang.left;
-                    }
-                    if vertical && overhang.top > 0.0 {
-                        origin.y += overhang.top;
-                    }
-                }
                 window.brush.SetColor(&color(value));
                 let target: &ID2D1RenderTarget = &window.context;
                 target.DrawTextLayout(
@@ -378,13 +344,7 @@ impl WindowGraphics {
             if backend.is_none() {
                 self.vello = None;
             }
-            if let Some(backend) = backend.filter(|_| {
-                strict
-                    || !matches!(
-                        scene.direction,
-                        TextDirection::VerticalLtr | TextDirection::VerticalRtl
-                    )
-            }) {
+            if let Some(backend) = backend {
                 // SAFETY: same native format lifetime as the D2D path.
                 let outcome = unsafe { self.draw_scene_vello(text, scene, style, inputs, backend) };
                 if strict || outcome.hr >= 0 || outcome.stage != RenderStage::Begin {

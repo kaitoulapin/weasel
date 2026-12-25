@@ -28,6 +28,11 @@ TEST(LayoutRenderParity, MixedScriptsAndComments) {
   ASSERT_TRUE(host);
 
   const auto* dump_dir = std::getenv("WEASEL_RENDER_DUMP_DIR");
+  const bool dump_all = std::getenv("WEASEL_RENDER_DUMP_ALL") != nullptr;
+  const bool vertical_only =
+      std::getenv("WEASEL_RENDER_TEST_VERTICAL_ONLY") != nullptr;
+  const bool extended_text =
+      std::getenv("WEASEL_RENDER_TEST_EXTENDED_TEXT") != nullptr;
   const bool configured_vello =
       std::getenv("WEASEL_RENDER_TEST_CONFIGURED") != nullptr;
   const auto* gpu_backend = std::getenv("WEASEL_RENDER_TEST_GPU_BACKEND");
@@ -35,8 +40,11 @@ TEST(LayoutRenderParity, MixedScriptsAndComments) {
                                 gpu_backend ? gpu_backend : "auto");
   const auto reset_backend =
       wil::scope_exit([] { graphics::set_vello_requested(false, "auto"); });
-  for (int variant = 0; variant != (dump_dir ? 2 : 4); ++variant) {
-    for (int mode = 0; mode != (dump_dir ? 2 : 7); ++mode) {
+  for (int variant = 0; variant != (dump_dir && !dump_all ? 2 : 4); ++variant) {
+    for (int mode = 0;
+         mode != (dump_dir && !dump_all && !vertical_only ? 2 : 7); ++mode) {
+      if (vertical_only && mode != 2 && mode != 5 && mode != 6)
+        continue;
       for (const bool dark : {false, true}) {
         SCOPED_TRACE(variant);
         SCOPED_TRACE(mode);
@@ -84,6 +92,17 @@ TEST(LayoutRenderParity, MixedScriptsAndComments) {
               std::to_wstring(context.cinfo.candies.size()));
           context.cinfo.comments.emplace_back(
               context.cinfo.candies.size() % 2 ? L"" : L"note");
+        }
+        if (extended_text) {
+          // Vertical punctuation and mixed glyph orientation, ZWJ emoji,
+          // combining marks and right-to-left snippets in one candidate.
+          context.cinfo.candies.clear();
+          for (const auto* word :
+               {L"\u300c\u4e2d\u6587\u300d", L"ABC\u65e5\u672c\u8a9e",
+                L"\u304b\u3099\u3002", L"\ud55c\uae00\uff01",
+                L"\u05e9\u05dc\u05d5\u05dd ABC",
+                L"\U0001f469\u200d\U0001f4bb\u3001\U0001f4da"})
+            context.cinfo.candies.emplace_back(word);
         }
         context.cinfo.highlighted = 1;
         if (variant == 1) {

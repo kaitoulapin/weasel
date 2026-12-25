@@ -6,7 +6,7 @@ use std::{sync::mpsc, time::Duration};
 use vello::{AaConfig, AaSupport, RenderParams, Renderer, RendererOptions, Scene, wgpu};
 pub use vello::{
     Glyph,
-    kurbo::Affine,
+    kurbo::{Affine, Point},
     peniko::{Blob, FontData},
 };
 use vello::{
@@ -33,6 +33,21 @@ pub struct GlyphRun {
     pub glyphs: Vec<Glyph>,
     pub color: u32,
 }
+/// A text decoration in baseline-local coordinates. DirectWrite supplies
+/// all dimensions and the transform, so there is no font-metric estimation.
+pub struct TextDecoration {
+    pub width: f32,
+    pub offset: f32,
+    pub thickness: f32,
+    pub transform: Affine,
+    pub color: u32,
+}
+
+pub enum TextPrimitive {
+    Glyphs(GlyphRun),
+    Decoration(TextDecoration),
+}
+
 fn color(v: u32) -> Color {
     Color::from_rgba8(v as u8, (v >> 8) as u8, (v >> 16) as u8, (v >> 24) as u8)
 }
@@ -107,7 +122,34 @@ impl VelloScene {
             _ => {}
         }
     }
-    pub fn glyphs(&mut self, run: GlyphRun) {
+    pub fn text(&mut self, primitive: TextPrimitive) {
+        match primitive {
+            TextPrimitive::Glyphs(run) => self.glyphs(run),
+            TextPrimitive::Decoration(decoration) => {
+                if decoration.color >> 24 == 0
+                    || decoration.width <= 0.0
+                    || decoration.thickness <= 0.0
+                {
+                    return;
+                }
+                let offset = f64::from(decoration.offset);
+                self.0.fill(
+                    Fill::NonZero,
+                    decoration.transform,
+                    color(decoration.color),
+                    None,
+                    &KRect::new(
+                        0.0,
+                        offset,
+                        f64::from(decoration.width),
+                        offset + f64::from(decoration.thickness),
+                    ),
+                );
+            }
+        }
+    }
+
+    fn glyphs(&mut self, run: GlyphRun) {
         if run.color >> 24 == 0 || run.glyphs.is_empty() {
             return;
         }
@@ -334,6 +376,32 @@ mod tests {
             wgpu::Backends::VULKAN
         );
     }
+    #[test]
+    fn gpu_renders_horizontal_and_rotated_text_decorations() {
+        let mut gpu = VelloGpu::new(VelloGpuBackend::Auto).expect("GPU-adapter creation");
+        let mut scene = VelloScene::default();
+        scene.text(TextPrimitive::Decoration(TextDecoration {
+            width: 8.0,
+            offset: 3.0,
+            thickness: 2.0,
+            transform: Affine::translate((2.0, 2.0)),
+            color: 0xff0000ff,
+        }));
+        scene.text(TextPrimitive::Decoration(TextDecoration {
+            width: 8.0,
+            offset: 0.0,
+            thickness: 2.0,
+            transform: Affine::translate((20.0, 2.0))
+                * Affine::new([0.0, 1.0, -1.0, 0.0, 0.0, 0.0]),
+            color: 0xffff0000,
+        }));
+        let bytes = gpu.render(&scene, 24, 24).unwrap();
+        let pixel = |x: usize, y: usize| &bytes[(y * 24 + x) * 4..(y * 24 + x) * 4 + 4];
+        assert_eq!(pixel(5, 5), &[0, 0, 255, 255]);
+        assert_eq!(pixel(19, 5), &[255, 0, 0, 255]);
+        assert_eq!(pixel(13, 5), &[0, 0, 0, 0]);
+    }
+
     #[test]
     fn gpu_render_produces_real_premultiplied_pixels() {
         let mut gpu = VelloGpu::new(VelloGpuBackend::Auto).expect("GPU-adapter creation");

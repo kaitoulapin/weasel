@@ -24,14 +24,23 @@ flowchart LR
 - The current GPU-to-CPU-to-GPU presentation is intentionally temporary;
   the existing D2D/DComp host only uploads and presents Vello's pixels.
   Do not treat the fixture's wall time as a rendering benchmark.
-- True vertical writing (rotated/stacked glyph orientation), arbitrary
-  text decorations and multi-file font faces are not implemented in this
-  prototype. A strict test override of an unsupported Vello operation fails explicitly;
-  it does not silently return a Direct2D screenshot. Vertical candidate
-  **lists with horizontal text** work.
+- Both vertical candidate lists and true vertical writing (left-to-right
+  and right-to-left columns) work. The DirectWrite IDWriteTextRenderer1
+  callbacks capture oriented runs, underline and strikethrough; its native
+  ComputeGlyphOrigins API supplies positions for both horizontal and sideways
+  glyphs. The same text layout and overhang origin are used for both renderers.
+- Multi-file font faces and external inline-object drawing callbacks are not
+  supported. A strict test override of an unsupported Vello operation fails
+  explicitly instead of silently returning a Direct2D screenshot.
 - Analytical rounded-rectangle shadows and glyph antialiasing are not
-  pixel-identical to Direct2D. Font simulations, variable-font axes, RTL
-  offsets, DPI and device-loss handling require further validation.
+  pixel-identical to Direct2D. Font simulations, variable-font axes, complex
+  script coverage, DPI and device-loss handling require further validation.
+
+References: [DirectWrite vertical text](https://learn.microsoft.com/en-us/windows/win32/directwrite/vertical-text)
+and [ComputeGlyphOrigins](https://learn.microsoft.com/en-us/windows/win32/api/dwrite_3/nf-dwrite_3-idwritefactory4-computeglyphorigins%28dwrite_glyph_runconst_dwrite_measuring_mode_d2d1_point_2f_dwrite_matrixconst_d2d1_point_2f%29).
+The generated windows-rs ComputeGlyphOrigins wrapper currently treats the
+output as one point; the platform adapter calls the public COM vtable using
+an initialized buffer of glyphCount entries, as required by the SDK header.
 
 ## Reproduce the visual comparison (Windows x64)
 
@@ -56,11 +65,16 @@ The identical layout produces dimensions 171x239, 517x74, 227x305 and
 649x140; both renderers succeeded in all eight comparisons, including
 Chinese, Japanese combining marks, Hangul, Latin text and color emoji.
 The images differ in rasterization and shadow details, not the frame bounds.
+Set WEASEL_RENDER_DUMP_ALL=1 for all 56 frames and
+WEASEL_RENDER_TEST_EXTENDED_TEXT=1 for vertical punctuation, Hebrew, combined
+Japanese characters and mixed-script candidates. WEASEL_RENDER_TEST_VERTICAL_ONLY=1
+restricts the fixture to true vertical writing, including fullscreen and
+wrapped columns.
 
 Validation on Windows x64: Intel Core Ultra 5 125H / Intel Arc Graphics
 (driver 32.0.101.8331), Rust 1.100.1, MSVC 14.44 and Xmake 3.1.3.
 The experimental GPU unit test verifies transparent and premultiplied
-pixels; all 7 render-crate tests and all 46 default D2D native tests pass
+pixels and horizontal/rotated decoration rectangles; all 9 render-crate tests and all 46 default D2D native tests pass
 (two pre-existing disabled native tests). Strict Clippy passes for the
 render and platform crates with Vello enabled.
 
@@ -70,8 +84,8 @@ Choose the renderer from **Experimental features** in Settings, or use
 `weasel-config experimental render-backend get` and
 `weasel-config experimental render-backend set d2d|vello`. Both use
 `experimental/render_backend` in the Rabbit user patch, never the upstream
-custom file. Unavailable Vello builds cannot select it. Unsupported vertical
-writing falls back to D2D for normal user requests; GPU initialization failures
+custom file. Unavailable Vello builds cannot select it. Unsupported operations
+fall back to D2D for normal user requests; GPU initialization failures
 disable the experimental backend until configuration reload. The strict
 environment override remains intentionally failure-reporting for tests.
 The settings page also exposes **Vello GPU API** when Vello is selected:
@@ -92,7 +106,8 @@ The settings integration adds a five-language Experimental features page,
 a typed CLI get/set command, and a separate experimental configuration module.
 The isolated profile test switches D2D -> Vello -> D2D without changing
 weasel.custom.yaml. Eight user-selected Vello captures matched the strict Vello
-captures byte-for-byte. All 24 vertical-writing frames matched D2D exactly.
+captures byte-for-byte. True vertical writing now renders directly through
+Vello instead of using the earlier Direct2D fallback.
 The 46 default native rendering tests, 38 UI tests, 28 configuration tests,
 20 CLI tests and workspace Clippy passed on Windows x64.
 
@@ -104,3 +119,13 @@ WEASEL_RENDER_TEST_GPU_SWITCH exercises Vulkan -> DX12 -> Vulkan -> DX12
 Automatic GPU API (WGPU_BACKEND=gl) falls back to Direct2D; all 56 full
 fixture fingerprints match Direct2D exactly. Explicit GPU settings ignore
 this conflicting environment backend mask.
+
+Vertical text regression (Windows x64, Intel Arc Graphics): D2D preserved all
+56 previous ordinary frame fingerprints. Vulkan strictly rendered all 56
+ordinary and 56 extended frames, with matching frame dimensions and the eight
+old horizontal-only frames byte-identical. Native DirectWrite callback tests
+verify upright Chinese/Japanese/Korean glyphs, rotated Latin, both column
+directions, and horizontal and vertical underline/strikethrough. The Vello
+GPU unit test verifies actual horizontal and rotated decoration pixels.
+DX12 also strictly rendered 12 extended true-vertical frames with identical
+dimensions to Vulkan (5/12 pixel-identical; rasterization differences remain).
