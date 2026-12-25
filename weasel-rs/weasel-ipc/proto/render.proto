@@ -254,6 +254,8 @@ message Connect {
   // 0 for DX12; requested capacity per BGRA slot otherwise.
   fixed64 byte_capacity = 4;
   RendererKind renderer = 5;
+  // Direct2D only; absent means hardware-first.
+  bool d2d_cpu_first = 6;
 }
 
 message Lease {

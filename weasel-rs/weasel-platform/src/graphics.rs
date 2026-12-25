@@ -368,7 +368,12 @@ fn create_direct3d_device() -> Result<ID3D11Device> {
 }
 
 #[cfg(feature = "independent-renderer")]
-fn create_independent_direct3d_device() -> Result<ID3D11Device> {
+fn create_independent_direct3d_device(
+    preference: weasel_core::render_backend::D2dDevicePreference,
+) -> Result<ID3D11Device> {
+    if preference == weasel_core::render_backend::D2dDevicePreference::CpuFirst {
+        return create_direct3d_device();
+    }
     // The standalone worker does not load vendor drivers in the TSF host.
     create_direct3d_device_for(D3D_DRIVER_TYPE_HARDWARE)
         .or_else(|_| create_direct3d_device_for(D3D_DRIVER_TYPE_WARP))

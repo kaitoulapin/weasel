@@ -95,7 +95,7 @@ impl RemoteWorker {
         {
             return Err("DX12 composition cannot use Vulkan".into());
         }
-        if kind == TransportKind::D2dSurface && backend != RendererBackend::Direct2d {
+        if kind == TransportKind::D2dSurface && !matches!(backend, RendererBackend::Direct2d(_)) {
             return Err("D2D surface requires Direct2D renderer".into());
         }
         let mut slots = Vec::with_capacity(SLOT_COUNT);
@@ -120,9 +120,7 @@ impl RemoteWorker {
         let renderer = if kind == TransportKind::Dx12Surface {
             Some(IndependentRenderer::new(VelloGpuBackend::Dx12)?)
         } else if kind == TransportKind::D2dSurface {
-            Some(IndependentRenderer::new_selected(
-                RendererBackend::Direct2d,
-            )?)
+            Some(IndependentRenderer::new_selected(backend)?)
         } else {
             None
         };

@@ -233,7 +233,11 @@ frontend, leaving upstream custom settings unchanged. Vello GPU API selection
 uses `experimental/vello_gpu_backend` in the same patch; the default is `auto`.
 Selecting `dx12` or `vulkan` restricts the Vello device to that API. A build
 without Vello rejects the experimental subcommand at argument parsing. The GPU preference is preserved when
-Direct2D is selected.
+Direct2D is selected. Independent Direct2D provides its own device preference:
+`weasel-config experimental d2d-device-preference set gpu-first` (default) or
+`cpu-first` (WARP first); either may try the other device if initialization fails.
+The setting is stored separately as `experimental/d2d_device_preference` and
+never changes the legacy in-process WARP-first path.
 Independent-rendering builds expose both toggles. Enable independent rendering
 first, then select `d2d` or `vello`. Disable render fallback is optional and
 off by default; it suppresses candidate drawing if an independent frame is

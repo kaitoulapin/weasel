@@ -7,7 +7,10 @@ use crate::{
     toggle::{ToggleVisual, fluent_toggle},
 };
 use gpui::{AnyElement, Context, Task, div, prelude::*, px};
-use weasel_config::{Config, RenderBackend, RenderPreferences, RenderStatusKind, VelloGpuBackend};
+use weasel_config::{
+    Config, D2dDevicePreference, RenderBackend, RenderPreferences, RenderStatusKind,
+    VelloGpuBackend,
+};
 
 const RENDERERS: [(RenderBackend, &str); 2] = [
     (RenderBackend::D2d, "experimental-d2d"),
@@ -19,6 +22,20 @@ const GPU_APIS: [(VelloGpuBackend, &str); 3] = [
     (VelloGpuBackend::Vulkan, "experimental-gpu-vulkan"),
 ];
 
+const D2D_DEVICES: [(D2dDevicePreference, &str); 2] = [
+    (D2dDevicePreference::GpuFirst, "experimental-d2d-gpu-first"),
+    (D2dDevicePreference::CpuFirst, "experimental-d2d-cpu-first"),
+];
+fn d2d_selected(p: Option<RenderPreferences>) -> bool {
+    p.is_some_and(|p| p.renderer == RenderBackend::D2d)
+}
+fn device_selected(p: Option<RenderPreferences>) -> Option<usize> {
+    if d2d_selected(p) {
+        selected(&D2D_DEVICES, p.map(|p| p.d2d_device))
+    } else {
+        selected(&GPU_APIS, p.map(|p| p.gpu))
+    }
+}
 #[derive(Default)]
 pub(super) struct ExperimentalDropdowns {
     renderer: Dropdown,
@@ -50,7 +67,10 @@ fn enabled(preferences: Option<RenderPreferences>, busy: bool) -> (bool, bool) {
             p.rabbit_available
                 && (!cfg!(feature = "independent-rendering-settings") || p.independent_rendering)
         });
-    let gpu = renderer && preferences.is_some_and(|p| p.renderer == RenderBackend::Vello);
+    let gpu = renderer
+        && preferences.is_some_and(|p| {
+            p.renderer == RenderBackend::Vello || cfg!(feature = "independent-rendering-settings")
+        });
     (renderer, gpu)
 }
 
@@ -171,7 +191,7 @@ impl Settings {
         self.experimental_dropdowns.renderer.close();
         self.experimental_dropdowns
             .gpu
-            .toggle(selected(&GPU_APIS, self.render_preferences.map(|p| p.gpu)));
+            .toggle(device_selected(self.render_preferences));
         cx.notify();
     }
 
@@ -203,6 +223,25 @@ impl Settings {
 
     fn choose_gpu(&mut self, index: usize, cx: &mut Context<Self>) {
         self.close_experimental_popup(cx);
+        if !enabled(self.render_preferences, self.busy).1 {
+            return;
+        }
+        if d2d_selected(self.render_preferences) {
+            let Some(&(device, _)) = D2D_DEVICES.get(index) else {
+                return;
+            };
+            if self
+                .render_preferences
+                .is_some_and(|p| p.d2d_device == device)
+            {
+                return;
+            }
+            self.run(cx, move |config| {
+                config.set_d2d_device_preference(device)?;
+                config.render_preferences().map(Update::ExperimentalSaved)
+            });
+            return;
+        }
         let Some(&(gpu, _)) = GPU_APIS.get(index) else {
             return;
         };
@@ -224,7 +263,14 @@ impl Settings {
                 .renderer
                 .key(key, RENDERERS.len())
         } else {
-            self.experimental_dropdowns.gpu.key(key, GPU_APIS.len())
+            self.experimental_dropdowns.gpu.key(
+                key,
+                if d2d_selected(self.render_preferences) {
+                    D2D_DEVICES.len()
+                } else {
+                    GPU_APIS.len()
+                },
+            )
         };
         match action {
             KeyAction::Ignored => false,
@@ -269,8 +315,12 @@ impl Settings {
             self.experimental_dropdowns.gpu.popup(
                 PopupOptions {
                     id: "experimental-gpu-popup",
-                    choices: choices(&GPU_APIS),
-                    selected: selected(&GPU_APIS, Some(preference.gpu)),
+                    choices: if preference.renderer == RenderBackend::D2d {
+                        choices(&D2D_DEVICES)
+                    } else {
+                        choices(&GPU_APIS)
+                    },
+                    selected: device_selected(Some(preference)),
                 },
                 p,
                 Self::choose_gpu,
@@ -285,7 +335,21 @@ impl Settings {
     pub(super) fn experimental_page(&self, p: &Palette, cx: &Context<Self>) -> gpui::Div {
         let (renderer_enabled, gpu_enabled) = enabled(self.render_preferences, self.busy);
         let renderer = selected(&RENDERERS, self.render_preferences.map(|v| v.renderer));
-        let gpu = selected(&GPU_APIS, self.render_preferences.map(|v| v.gpu));
+        let gpu = device_selected(self.render_preferences);
+        let d2d = d2d_selected(self.render_preferences);
+        let (device_title, device_description, device_label) = if d2d {
+            (
+                "experimental-d2d-device",
+                "experimental-d2d-device-description",
+                label(&D2D_DEVICES, gpu),
+            )
+        } else {
+            (
+                "experimental-gpu-backend",
+                "experimental-gpu-description",
+                label(&GPU_APIS, gpu),
+            )
+        };
         let unavailable = self.render_preferences.is_some_and(|v| !v.rabbit_available);
         let side = |title, description, rabbit_unavailable| {
             div()
@@ -398,16 +462,12 @@ impl Settings {
             )
             .child(
                 card(p)
-                    .child(side(
-                        "experimental-gpu-backend",
-                        "experimental-gpu-description",
-                        false,
-                    ))
+                    .child(side(device_title, device_description, false))
                     .child(self.experimental_dropdowns.gpu.trigger(
                         TriggerOptions {
                             id: "experimental-gpu-expand",
-                            title: tr("experimental-gpu-backend"),
-                            value: label(&GPU_APIS, gpu),
+                            title: tr(device_title),
+                            value: device_label,
                             width: px(184.),
                             enabled: gpu_enabled,
                         },
@@ -431,7 +491,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gpu_choice_requires_vello_and_rabbit_configuration() {
+    fn device_choice_tracks_renderer_and_rabbit_configuration() {
         let mut preferences = RenderPreferences::default();
         assert_eq!(enabled(None, false), (false, false));
         assert_eq!(enabled(Some(preferences), false), (false, false));
@@ -440,7 +500,10 @@ mod tests {
             assert_eq!(enabled(Some(preferences), false), (false, false));
         }
         preferences.independent_rendering = true;
-        assert_eq!(enabled(Some(preferences), false), (true, false));
+        assert_eq!(
+            enabled(Some(preferences), false),
+            (true, cfg!(feature = "independent-rendering-settings"))
+        );
         preferences.renderer = RenderBackend::Vello;
         preferences.gpu = VelloGpuBackend::Vulkan;
         assert_eq!(enabled(Some(preferences), false), (true, true));
@@ -448,7 +511,12 @@ mod tests {
         assert_eq!(selected(&RENDERERS, Some(preferences.renderer)), Some(1));
         assert_eq!(selected(&GPU_APIS, Some(preferences.gpu)), Some(2));
         preferences.renderer = RenderBackend::D2d;
-        assert_eq!(enabled(Some(preferences), false), (true, false));
+        preferences.d2d_device = D2dDevicePreference::CpuFirst;
+        assert_eq!(device_selected(Some(preferences)), Some(1));
+        assert_eq!(
+            enabled(Some(preferences), false),
+            (true, cfg!(feature = "independent-rendering-settings"))
+        );
         assert_eq!(selected(&GPU_APIS, Some(preferences.gpu)), Some(2));
     }
 }

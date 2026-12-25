@@ -1,4 +1,4 @@
-//! HWND-free Direct2D executor, using a hardware-first Direct3D device and
+//! HWND-free Direct2D executor, using the selected Direct3D device preference and
 //! the same drawing primitives as the legacy candidate window. Supports both
 //! premultiplied BGRA copy output and an experimental direct composition slot.
 use crate::graphics::{
@@ -34,6 +34,7 @@ pub(super) struct CompositionTarget {
     extent: (u32, u32),
 }
 pub(super) struct OffscreenD2d {
+    pub(super) preference: weasel_core::render_backend::D2dDevicePreference,
     drawing: D2dDrawing,
     device: ID3D11Device,
     surfaces: Option<Surfaces>,
@@ -49,8 +50,9 @@ impl OffscreenD2d {
     pub(super) fn new(
         factory: &ID2D1Factory2,
         imaging: &IWICImagingFactory,
+        preference: weasel_core::render_backend::D2dDevicePreference,
     ) -> Result<Self, String> {
-        let device = create_independent_direct3d_device().map_err(|e| e.to_string())?;
+        let device = create_independent_direct3d_device(preference).map_err(|e| e.to_string())?;
         let dxgi = device.cast::<IDXGIDevice>().map_err(|e| e.to_string())?;
         // SAFETY: all resources are created and live on the initialized renderer STA.
         let (context, brush) = unsafe {
@@ -74,6 +76,7 @@ impl OffscreenD2d {
             (context, brush)
         };
         Ok(Self {
+            preference,
             drawing: D2dDrawing {
                 context,
                 brush,
@@ -381,6 +384,29 @@ mod tests {
         System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
     };
     #[test]
+    fn device_preference_selects_real_adapter_in_requested_order() {
+        use weasel_core::render_backend::D2dDevicePreference::{CpuFirst, GpuFirst};
+        use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
+        let adapter = |device: ID3D11Device| {
+            let dxgi = device.cast::<IDXGIDevice>().unwrap();
+            // SAFETY: live device and owned adapter.
+            let desc = unsafe { dxgi.GetAdapter().unwrap().GetDesc().unwrap() };
+            String::from_utf16_lossy(&desc.Description)
+        };
+        let warp = crate::graphics::create_direct3d_device_for(D3D_DRIVER_TYPE_WARP).unwrap();
+        assert_eq!(
+            adapter(create_independent_direct3d_device(CpuFirst).unwrap()),
+            adapter(warp)
+        );
+        if let Ok(hardware) = crate::graphics::create_direct3d_device_for(D3D_DRIVER_TYPE_HARDWARE)
+        {
+            assert_eq!(
+                adapter(create_independent_direct3d_device(GpuFirst).unwrap()),
+                adapter(hardware)
+            );
+        }
+    }
+    #[test]
     fn idle_trim_keeps_device_context_and_recreates_only_surfaces() {
         let _sta = crate::process::Sta::new().unwrap();
         // SAFETY: test owns the STA and all created COM interfaces.
@@ -396,7 +422,7 @@ mod tests {
                 .unwrap(),
             )
         };
-        let mut renderer = OffscreenD2d::new(&factory, &imaging).unwrap();
+        let mut renderer = OffscreenD2d::new(&factory, &imaging, Default::default()).unwrap();
         renderer.ensure(128, 64).unwrap();
         let context = renderer.drawing.context.clone();
         renderer.trim_surfaces();

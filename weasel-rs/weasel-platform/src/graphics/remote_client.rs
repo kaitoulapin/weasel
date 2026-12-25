@@ -376,7 +376,8 @@ async fn run(mut context: Context) -> Result<(), String> {
         transport: TransportKind::SharedBgra as i32,
         gpu: gpu as i32,
         byte_capacity: context.byte_capacity,
-        renderer: if context.mode == 1 {
+        d2d_cpu_first: context.mode == 9,
+        renderer: if matches!(context.mode, 1 | 9) {
             weasel_ipc::render::wire::RendererKind::Direct2d
         } else {
             weasel_ipc::render::wire::RendererKind::Vello

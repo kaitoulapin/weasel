@@ -45,8 +45,8 @@ impl<'a> WeaselConfig<'a> {
 
     pub(super) fn independent_render_mode(&self) -> u8 {
         use weasel_core::render_backend::{
-            DISABLE_RENDER_FALLBACK_KEY, INDEPENDENT_RENDERING_KEY, RenderBackend, VelloGpuBackend,
-            independent_render_mode, independent_rendering,
+            D2dDevicePreference, DISABLE_RENDER_FALLBACK_KEY, INDEPENDENT_RENDERING_KEY,
+            RenderBackend, VelloGpuBackend, independent_render_mode, independent_rendering,
         };
         let Some(config) = self.rabbit_config() else {
             return 0;
@@ -63,6 +63,13 @@ impl<'a> WeaselConfig<'a> {
         independent_render_mode(
             RenderBackend::from_config(config.string(RenderBackend::KEY).ok().flatten().as_deref()),
             VelloGpuBackend::from_config(Some(&self.vello_gpu_backend())),
+            D2dDevicePreference::from_config(
+                config
+                    .string(D2dDevicePreference::KEY)
+                    .ok()
+                    .flatten()
+                    .as_deref(),
+            ),
             independent_rendering(
                 config
                     .string(DISABLE_RENDER_FALLBACK_KEY)

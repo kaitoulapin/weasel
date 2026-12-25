@@ -246,7 +246,13 @@ async fn accept_candidate(pipe: NamedPipeServer, sid: String, session: u32) -> R
     let backend = match weasel_ipc::render::wire::RendererKind::try_from(connect.renderer)
         .map_err(|_| "invalid renderer")?
     {
-        weasel_ipc::render::wire::RendererKind::Direct2d => RendererBackend::Direct2d,
+        weasel_ipc::render::wire::RendererKind::Direct2d => {
+            RendererBackend::Direct2d(if connect.d2d_cpu_first {
+                weasel_core::render_backend::D2dDevicePreference::CpuFirst
+            } else {
+                weasel_core::render_backend::D2dDevicePreference::GpuFirst
+            })
+        }
         weasel_ipc::render::wire::RendererKind::Vello => RendererBackend::Vello(
             match GpuApi::try_from(connect.gpu).map_err(|_| "invalid GPU API")? {
                 GpuApi::Auto => VelloGpuBackend::Auto,

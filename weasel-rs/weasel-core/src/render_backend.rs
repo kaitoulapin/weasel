@@ -4,7 +4,16 @@ pub const DISABLE_RENDER_FALLBACK_KEY: &str = "experimental/disable_render_fallb
 
 /// Compact optional IPC extension: 0 legacy, 1 independent D2D,
 /// 2/3/4 independent Vello Auto/DX12/Vulkan; 5–8 disable fallback.
-pub fn independent_render_mode(renderer: RenderBackend, gpu: VelloGpuBackend, strict: bool) -> u8 {
+/// 9/10 independent D2D CPU-first, with 10 disabling fallback.
+pub fn independent_render_mode(
+    renderer: RenderBackend,
+    gpu: VelloGpuBackend,
+    d2d: D2dDevicePreference,
+    strict: bool,
+) -> u8 {
+    if renderer == RenderBackend::D2d && d2d == D2dDevicePreference::CpuFirst {
+        return if strict { 10 } else { 9 };
+    }
     let base = match (renderer, gpu) {
         (RenderBackend::D2d, _) => 1,
         (RenderBackend::Vello, VelloGpuBackend::Auto) => 2,
@@ -17,6 +26,8 @@ pub fn decode_independent_mode(mode: u8) -> Option<(u8, bool)> {
     match mode {
         1..=4 => Some((mode, false)),
         5..=8 => Some((mode - 4, true)),
+        9 => Some((9, false)),
+        10 => Some((9, true)),
         _ => None,
     }
 }
@@ -42,6 +53,29 @@ impl RenderBackend {
         match self {
             Self::D2d => "d2d",
             Self::Vello => "vello",
+        }
+    }
+}
+/// Device initialization order for the independent Direct2D renderer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum D2dDevicePreference {
+    #[default]
+    GpuFirst,
+    CpuFirst,
+}
+impl D2dDevicePreference {
+    pub const KEY: &str = "experimental/d2d_device_preference";
+    pub fn from_config(value: Option<&str>) -> Self {
+        if value == Some("cpu_first") {
+            Self::CpuFirst
+        } else {
+            Self::GpuFirst
+        }
+    }
+    pub const fn as_config(self) -> &'static str {
+        match self {
+            Self::GpuFirst => "gpu_first",
+            Self::CpuFirst => "cpu_first",
         }
     }
 }
@@ -101,13 +135,29 @@ mod tests {
         ] {
             for strict in [false, true] {
                 assert_eq!(
-                    decode_independent_mode(independent_render_mode(renderer, gpu, strict)),
+                    decode_independent_mode(independent_render_mode(
+                        renderer,
+                        gpu,
+                        D2dDevicePreference::GpuFirst,
+                        strict
+                    )),
                     Some((expected, strict))
                 );
             }
         }
         assert_eq!(decode_independent_mode(0), None);
-        assert_eq!(decode_independent_mode(9), None);
+        assert_eq!(decode_independent_mode(11), None);
+        for strict in [false, true] {
+            assert_eq!(
+                decode_independent_mode(independent_render_mode(
+                    RenderBackend::D2d,
+                    VelloGpuBackend::Auto,
+                    D2dDevicePreference::CpuFirst,
+                    strict
+                )),
+                Some((9, strict))
+            );
+        }
     }
     #[test]
     fn missing_or_unknown_backend_keeps_d2d() {

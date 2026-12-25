@@ -167,6 +167,20 @@ impl Config {
             .map(|preferences| preferences.renderer)
     }
 
+    pub fn d2d_device_preference(self) -> Result<crate::D2dDevicePreference> {
+        self.render_preferences().map(|p| p.d2d_device)
+    }
+    pub fn set_d2d_device_preference(self, preference: crate::D2dDevicePreference) -> Result<()> {
+        let preferences = self.render_preferences()?;
+        if !preferences.rabbit_available {
+            return Err(Error::RabbitUnavailable);
+        }
+        if !preferences.independent_rendering {
+            return Err(Error::IndependentRenderingDisabled);
+        }
+        self.run(|profile| crate::experimental::set_d2d_device_preference(profile, preference))
+    }
+
     pub fn vello_gpu_backend(self) -> Result<crate::VelloGpuBackend> {
         self.render_preferences().map(|preferences| preferences.gpu)
     }

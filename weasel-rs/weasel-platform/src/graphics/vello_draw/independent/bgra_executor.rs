@@ -44,7 +44,7 @@ fn start() -> Option<mpsc::SyncSender<Job>> {
                         // Direct2D's modest device and fonts are useful to keep
                         // warm; release only size-dependent surfaces. Vello's
                         // large working buffers require full idle teardown.
-                        if let Some((RendererBackend::Direct2d, active)) = renderer.as_mut() {
+                        if let Some((RendererBackend::Direct2d(_), active)) = renderer.as_mut() {
                             active.trim_idle_direct2d();
                         } else {
                             renderer = None;
@@ -107,13 +107,20 @@ mod tests {
     fn auto_reuses_only_active_vello_gpu_and_explicit_switch_does_not() {
         use RendererBackend::{Direct2d, Vello};
         use VelloGpuBackend::{Auto, Dx12, Vulkan};
+        assert!(!compatible(
+            Direct2d(Default::default()),
+            Direct2d(weasel_core::render_backend::D2dDevicePreference::CpuFirst)
+        ));
         assert!(compatible(Vello(Dx12), Vello(Auto)));
         assert!(compatible(Vello(Vulkan), Vello(Auto)));
         assert!(compatible(Vello(Dx12), Vello(Dx12)));
         assert!(!compatible(Vello(Dx12), Vello(Vulkan)));
         assert!(!compatible(Vello(Vulkan), Vello(Dx12)));
-        assert!(!compatible(Direct2d, Vello(Auto)));
-        assert!(!compatible(Vello(Dx12), Direct2d));
-        assert!(compatible(Direct2d, Direct2d));
+        assert!(!compatible(Direct2d(Default::default()), Vello(Auto)));
+        assert!(!compatible(Vello(Dx12), Direct2d(Default::default())));
+        assert!(compatible(
+            Direct2d(Default::default()),
+            Direct2d(Default::default())
+        ));
     }
 }

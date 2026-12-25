@@ -14,7 +14,7 @@ use weasel_core::{
         position::{PanelPositionInput, position_panel},
         scene::{DrawKind, RenderScene, TextRole, build_render_scene},
     },
-    render_backend::VelloGpuBackend,
+    render_backend::{D2dDevicePreference, VelloGpuBackend},
 };
 use weasel_ipc::render::wire::{self, FrameReady, Lease, RenderSnapshot};
 use weasel_render::vello_backend::{GpuPresenter, Shadow, VelloGpu, VelloScene, wgpu};
@@ -49,7 +49,7 @@ fn clipped(value: Rect, width: i32, height: i32) -> wire::Rect {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RendererBackend {
-    Direct2d,
+    Direct2d(D2dDevicePreference),
     Vello(VelloGpuBackend),
 }
 enum RenderDevice {
@@ -101,9 +101,9 @@ impl IndependentRenderer {
         let mut text = new_text_graphics();
         text.replace_factory(Some(write_factory));
         let device = match backend {
-            RendererBackend::Direct2d => {
-                RenderDevice::Direct2d(d2d::OffscreenD2d::new(&geometry_factory, &imaging_factory)?)
-            }
+            RendererBackend::Direct2d(preference) => RenderDevice::Direct2d(
+                d2d::OffscreenD2d::new(&geometry_factory, &imaging_factory, preference)?,
+            ),
             RendererBackend::Vello(backend) => {
                 RenderDevice::Vello(Box::new(VelloGpu::new(backend)?))
             }
@@ -126,7 +126,7 @@ impl IndependentRenderer {
     }
     pub fn actual_backend(&self) -> RendererBackend {
         match &self.device {
-            RenderDevice::Direct2d(_) => RendererBackend::Direct2d,
+            RenderDevice::Direct2d(d2d) => RendererBackend::Direct2d(d2d.preference),
             RenderDevice::Vello(gpu) => RendererBackend::Vello(match gpu.backend() {
                 wgpu::Backend::Dx12 => VelloGpuBackend::Dx12,
                 wgpu::Backend::Vulkan => VelloGpuBackend::Vulkan,
@@ -322,7 +322,7 @@ impl IndependentRenderer {
             lease: Some(lease),
             width,
             height,
-            stride: if actual == RendererBackend::Direct2d {
+            stride: if matches!(actual, RendererBackend::Direct2d(_)) {
                 width * 4
             } else {
                 0
@@ -335,7 +335,7 @@ impl IndependentRenderer {
                 .collect(),
             previous_page: Some(clipped(presentation.previous_page, size.width, size.height)),
             next_page: Some(clipped(presentation.next_page, size.width, size.height)),
-            actual_renderer: if actual == RendererBackend::Direct2d {
+            actual_renderer: if matches!(actual, RendererBackend::Direct2d(_)) {
                 wire::RendererKind::Direct2d
             } else {
                 wire::RendererKind::Vello

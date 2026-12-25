@@ -107,6 +107,7 @@ fn protobuf_roundtrips_all_messages_and_raw_utf16() {
         gpu: GpuApi::Dx12 as i32,
         byte_capacity: 0,
         renderer: RendererKind::Vello as i32,
+        d2d_cpu_first: false,
     }));
     roundtrip(Payload::Snapshot(Box::new(snapshot(key))));
     roundtrip(Payload::Ready(ready(lease)));
@@ -625,9 +626,16 @@ fn direct2d_negotiates_only_its_own_transports_and_declares_actual_renderer() {
         gpu: GpuApi::Auto as i32,
         byte_capacity: 256 * 1024,
         renderer: RendererKind::Direct2d as i32,
+        d2d_cpu_first: false,
     };
     assert!(connect.valid());
     roundtrip(Payload::Connect(connect));
+    connect.d2d_cpu_first = true;
+    assert!(connect.valid());
+    roundtrip(Payload::Connect(connect));
+    connect.renderer = RendererKind::Vello as i32;
+    assert!(!connect.valid());
+    connect.renderer = RendererKind::Direct2d as i32;
     connect.gpu = GpuApi::Dx12 as i32;
     assert!(!connect.valid());
     connect.gpu = GpuApi::Auto as i32;

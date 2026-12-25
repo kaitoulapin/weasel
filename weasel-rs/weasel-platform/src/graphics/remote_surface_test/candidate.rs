@@ -523,6 +523,7 @@ fn actual_renderer_binary_bootstrap() {
                         transport: kind as i32,
                         gpu: gpu as i32,
                         renderer: backend as i32,
+                        d2d_cpu_first: false,
                         byte_capacity: if kind == TransportKind::SharedBgra {
                             4 * 1024 * 1024
                         } else {
@@ -781,9 +782,10 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool) {
         }
     });
     // Measure native layout without creating a Vello GPU in the fixture host.
-    let mut measurements =
-        IndependentRenderer::new_selected(crate::graphics::independent::RendererBackend::Direct2d)
-            .unwrap();
+    let mut measurements = IndependentRenderer::new_selected(
+        crate::graphics::independent::RendererBackend::Direct2d(Default::default()),
+    )
+    .unwrap();
     let only = std::env::var("WEASEL_TEST_INDEPENDENT_RENDERER").ok();
     for (base_mode, gpu, expected_status) in [
         (
@@ -794,6 +796,11 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool) {
         (
             1,
             "Direct2D reconnected",
+            crate::render_diagnostics::RenderStatusKind::Direct2dIndependent,
+        ),
+        (
+            9,
+            "D2D CPU-first",
             crate::render_diagnostics::RenderStatusKind::Direct2dIndependent,
         ),
         (
@@ -820,7 +827,11 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool) {
         if only.as_deref().is_some_and(|v| !gpu.starts_with(v)) {
             continue;
         }
-        let mode = if strict { base_mode + 4 } else { base_mode };
+        let mode = if strict {
+            if base_mode == 9 { 10 } else { base_mode + 4 }
+        } else {
+            base_mode
+        };
         let host = create_window(
             WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
             0,

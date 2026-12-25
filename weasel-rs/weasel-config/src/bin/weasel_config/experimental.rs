@@ -24,6 +24,12 @@ pub(super) enum Experimental {
         #[command(subcommand)]
         command: BackendCommand,
     },
+    /// Query or select the device initialization order for independent Direct2D.
+    #[cfg(feature = "independent-rendering-settings")]
+    D2dDevicePreference {
+        #[command(subcommand)]
+        command: D2dCommand,
+    },
     /// Query or select the GPU API used by Vello.
     VelloGpuBackend {
         #[command(subcommand)]
@@ -39,6 +45,21 @@ pub(super) enum IndependentCommand {
         #[arg(action = clap::ArgAction::Set)]
         enabled: bool,
     },
+}
+#[cfg(feature = "independent-rendering-settings")]
+#[derive(Subcommand)]
+pub(super) enum D2dCommand {
+    Get,
+    Set {
+        #[arg(value_enum)]
+        preference: D2dValue,
+    },
+}
+#[cfg(feature = "independent-rendering-settings")]
+#[derive(Clone, Copy, ValueEnum)]
+pub(super) enum D2dValue {
+    GpuFirst,
+    CpuFirst,
 }
 #[derive(Subcommand)]
 pub(super) enum GpuCommand {
@@ -105,6 +126,18 @@ impl Experimental {
                 IndependentCommand::Get => writeln!(out, "{}", config.disable_render_fallback()?)?,
                 IndependentCommand::Set { enabled } => {
                     config.set_disable_render_fallback(enabled)?
+                }
+            },
+            #[cfg(feature = "independent-rendering-settings")]
+            Self::D2dDevicePreference { command } => match command {
+                D2dCommand::Get => {
+                    writeln!(out, "{}", config.d2d_device_preference()?.as_config())?
+                }
+                D2dCommand::Set { preference } => {
+                    config.set_d2d_device_preference(match preference {
+                        D2dValue::GpuFirst => weasel_config::D2dDevicePreference::GpuFirst,
+                        D2dValue::CpuFirst => weasel_config::D2dDevicePreference::CpuFirst,
+                    })?
                 }
             },
             Self::Status => match config.render_status()? {
@@ -194,6 +227,32 @@ mod tests {
         assert!(parse("other").is_err());
     }
 
+    #[test]
+    fn d2d_device_preference_command_matches_feature() {
+        for value in ["gpu-first", "cpu-first"] {
+            assert_eq!(
+                Cli::try_parse_from([
+                    "weasel-config",
+                    "experimental",
+                    "d2d-device-preference",
+                    "set",
+                    value
+                ])
+                .is_ok(),
+                cfg!(feature = "independent-rendering-settings")
+            );
+        }
+        assert!(
+            Cli::try_parse_from([
+                "weasel-config",
+                "experimental",
+                "d2d-device-preference",
+                "set",
+                "vulkan"
+            ])
+            .is_err()
+        );
+    }
     #[test]
     fn gpu_backend_uses_closed_enum() {
         for name in ["auto", "dx12", "vulkan"] {

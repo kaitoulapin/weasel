@@ -149,6 +149,7 @@ impl SurfaceOffer {
 impl Connect {
     pub fn valid(&self) -> bool {
         self.stream.is_some_and(StreamId::valid)
+            && (!self.d2d_cpu_first || self.renderer == RendererKind::Direct2d as i32)
             && match (
                 TransportKind::try_from(self.transport),
                 GpuApi::try_from(self.gpu),
