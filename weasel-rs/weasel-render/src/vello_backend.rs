@@ -6,12 +6,12 @@ use std::{sync::mpsc, time::Duration};
 use vello::{AaConfig, AaSupport, RenderParams, Renderer, RendererOptions, Scene, wgpu};
 pub use vello::{
     Glyph,
-    kurbo::{Affine, Point},
-    peniko::{Blob, FontData},
+    kurbo::{Affine, BezPath, Point},
+    peniko::{Blob, Fill, FontData},
 };
 use vello::{
-    kurbo::{BezPath, Rect as KRect, Stroke},
-    peniko::{Color, Fill, ImageAlphaType, ImageBrush, ImageData, ImageFormat},
+    kurbo::{Rect as KRect, Stroke},
+    peniko::{Color, ImageAlphaType, ImageBrush, ImageData, ImageFormat},
 };
 use weasel_core::{
     candidate::layout::Rect,
@@ -30,6 +30,8 @@ pub struct GlyphRun {
     pub size: f32,
     pub transform: Affine,
     pub glyph_transform: Option<Affine>,
+    /// OpenType design-space coordinates normalized in fvar axis order.
+    pub normalized_coords: Vec<vello::NormalizedCoord>,
     pub glyphs: Vec<Glyph>,
     pub color: u32,
 }
@@ -43,9 +45,37 @@ pub struct TextDecoration {
     pub color: u32,
 }
 
+/// Native vector outlines for faces with algorithmic style simulation.
+pub struct TextOutline {
+    pub path: BezPath,
+    pub fill: Fill,
+    pub transform: Affine,
+    pub color: u32,
+}
+
 pub enum TextPrimitive {
     Glyphs(GlyphRun),
+    Outline(TextOutline),
     Decoration(TextDecoration),
+}
+
+/// Normalize tagged design-space values using the same font reader as Vello.
+/// It handles fvar ordering, clamping and avar mapping; unknown tags are
+/// ignored. No platform-specific font selection occurs in this crate.
+pub fn normalize_font_axes(
+    font: &FontData,
+    axes: &[([u8; 4], f32)],
+) -> Result<Vec<vello::NormalizedCoord>, String> {
+    use skrifa::{FontRef, MetadataProvider, Tag};
+    let face = FontRef::from_index(font.data.as_ref(), font.index).map_err(|e| e.to_string())?;
+    let location = face
+        .axes()
+        .location(axes.iter().map(|(tag, value)| (Tag::new(tag), *value)));
+    Ok(location
+        .coords()
+        .iter()
+        .map(|coordinate| coordinate.to_bits())
+        .collect())
 }
 
 fn color(v: u32) -> Color {
@@ -125,6 +155,17 @@ impl VelloScene {
     pub fn text(&mut self, primitive: TextPrimitive) {
         match primitive {
             TextPrimitive::Glyphs(run) => self.glyphs(run),
+            TextPrimitive::Outline(outline) => {
+                if outline.color >> 24 != 0 && !outline.path.is_empty() {
+                    self.0.fill(
+                        outline.fill,
+                        outline.transform,
+                        color(outline.color),
+                        None,
+                        &outline.path,
+                    );
+                }
+            }
             TextPrimitive::Decoration(decoration) => {
                 if decoration.color >> 24 == 0
                     || decoration.width <= 0.0
@@ -158,6 +199,7 @@ impl VelloScene {
             .font_size(run.size)
             .transform(run.transform)
             .glyph_transform(run.glyph_transform)
+            .normalized_coords(&run.normalized_coords)
             .brush(color(run.color))
             .draw(Fill::NonZero, run.glyphs.into_iter());
     }
@@ -376,6 +418,55 @@ mod tests {
             wgpu::Backends::VULKAN
         );
     }
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn gpu_renders_distinct_variable_font_instances() {
+        use skrifa::{FontRef, MetadataProvider};
+        let path = std::path::PathBuf::from(std::env::var_os("WINDIR").unwrap())
+            .join("Fonts")
+            .join("bahnschrift.ttf");
+        let font = FontData::new(Blob::from(std::fs::read(path).unwrap()), 0);
+        let face = FontRef::from_index(font.data.as_ref(), font.index).unwrap();
+        let id = face.charmap().map('A').unwrap().to_u32();
+        let mut gpu = VelloGpu::new(VelloGpuBackend::Auto).unwrap();
+        let mut ink = Vec::new();
+        let mut frames = Vec::new();
+        for weight in [300.0, 700.0] {
+            let coords =
+                normalize_font_axes(&font, &[(*b"wght", weight), (*b"wdth", 100.0)]).unwrap();
+            let mut scene = VelloScene::default();
+            scene.text(TextPrimitive::Glyphs(GlyphRun {
+                font: font.clone(),
+                size: 48.0,
+                transform: Affine::IDENTITY,
+                glyph_transform: None,
+                normalized_coords: coords,
+                glyphs: vec![Glyph {
+                    id,
+                    x: 8.0,
+                    y: 58.0,
+                }],
+                color: 0xffffffff,
+            }));
+            let pixels = gpu.render(&scene, 80, 80).unwrap();
+            ink.push(
+                pixels
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|pixel| u64::from(pixel[3]))
+                    .sum::<u64>(),
+            );
+            frames.push(pixels);
+        }
+        assert_ne!(frames[0], frames[1]);
+        assert!(ink[0] > 0);
+        assert!(
+            ink[1] > ink[0],
+            "heavier font instance should have more ink"
+        );
+    }
+
     #[test]
     fn gpu_renders_horizontal_and_rotated_text_decorations() {
         let mut gpu = VelloGpu::new(VelloGpuBackend::Auto).expect("GPU-adapter creation");

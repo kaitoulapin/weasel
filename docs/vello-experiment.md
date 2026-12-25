@@ -19,8 +19,13 @@ flowchart LR
   color emoji. The existing scene carries all selection, text and geometry.
 - The renderer uses safe Rust; COM font data capture is restricted to
   `weasel-platform`. Font fragments are released with RAII.
-- Vello 0.12.1 uses wgpu 30. The optional dependency does not enter a
-  default build. The GPUI settings renderer is not replaced.
+- Vello 0.12.1 uses wgpu 30.0.2 (latest compatible release). Its public
+  device and texture types must use the same wgpu major. The renderer also
+  uses pollster 1.0.3, and the same Skrifa 0.50.0 instance already used by
+  Vello for OpenType variation-axis normalization. GPUI's own pollster 0.4
+  and wgpu version are separate transitive dependencies. The optional
+  dependencies do not enter a default build; the GPUI settings renderer
+  is not replaced. All direct dependencies are added through Cargo.
 - The current GPU-to-CPU-to-GPU presentation is intentionally temporary;
   the existing D2D/DComp host only uploads and presents Vello's pixels.
   Do not treat the fixture's wall time as a rendering benchmark.
@@ -29,12 +34,18 @@ flowchart LR
   callbacks capture oriented runs, underline and strikethrough; its native
   ComputeGlyphOrigins API supplies positions for both horizontal and sideways
   glyphs. The same text layout and overhang origin are used for both renderers.
-- Multi-file font faces and external inline-object drawing callbacks are not
-  supported. A strict test override of an unsupported Vello operation fails
-  explicitly instead of silently returning a Direct2D screenshot.
+- Actual font axes are read from IDWriteFontFace5 and normalized by Skrifa
+  in OpenType fvar order with avar mapping. Vello renders those instances,
+  rather than defaulting to the unvaried font. Simulated bold and oblique
+  faces use the exact DirectWrite outlines converted into Vello paths;
+  COLR glyphs use DirectWrite's palette colors and layer placements.
+- Multi-file font faces, simulated bitmap/SVG color glyphs without vector
+  outlines, and external inline-object callbacks are not supported. A
+  strict override fails explicitly rather than returning a Direct2D
+  screenshot; ordinary rendering requests fall back to Direct2D.
 - Analytical rounded-rectangle shadows and glyph antialiasing are not
-  pixel-identical to Direct2D. Font simulations, variable-font axes, complex
-  script coverage, DPI and device-loss handling require further validation.
+  pixel-identical to Direct2D. More complex script coverage, DPI and
+  device-loss handling require further validation.
 
 References: [DirectWrite vertical text](https://learn.microsoft.com/en-us/windows/win32/directwrite/vertical-text)
 and [ComputeGlyphOrigins](https://learn.microsoft.com/en-us/windows/win32/api/dwrite_3/nf-dwrite_3-idwritefactory4-computeglyphorigins%28dwrite_glyph_runconst_dwrite_measuring_mode_d2d1_point_2f_dwrite_matrixconst_d2d1_point_2f%29).
@@ -69,12 +80,13 @@ Set WEASEL_RENDER_DUMP_ALL=1 for all 56 frames and
 WEASEL_RENDER_TEST_EXTENDED_TEXT=1 for vertical punctuation, Hebrew, combined
 Japanese characters and mixed-script candidates. WEASEL_RENDER_TEST_VERTICAL_ONLY=1
 restricts the fixture to true vertical writing, including fullscreen and
-wrapped columns.
+wrapped columns. WEASEL_RENDER_TEST_FONT_STYLES=1 selects KaiTi bold/italic,
+Bahnschrift light/condensed and bold, plus color emoji fallback.
 
 Validation on Windows x64: Intel Core Ultra 5 125H / Intel Arc Graphics
 (driver 32.0.101.8331), Rust 1.100.1, MSVC 14.44 and Xmake 3.1.3.
 The experimental GPU unit test verifies transparent and premultiplied
-pixels and horizontal/rotated decoration rectangles; all 9 render-crate tests and all 46 default D2D native tests pass
+pixels and horizontal/rotated decoration rectangles; all 10 render-crate tests and all 46 default D2D native tests pass
 (two pre-existing disabled native tests). Strict Clippy passes for the
 render and platform crates with Vello enabled.
 
@@ -129,3 +141,16 @@ directions, and horizontal and vertical underline/strikethrough. The Vello
 GPU unit test verifies actual horizontal and rotated decoration pixels.
 DX12 also strictly rendered 12 extended true-vertical frames with identical
 dimensions to Vulkan (5/12 pixel-identical; rasterization differences remain).
+
+Font-style validation uses native layout-selected Bahnschrift weight/width
+axes, explicit simulated bold/oblique DirectWrite faces, and real Vello
+pixels for distinct variable-font instances. Simulated Segoe UI Emoji
+must retain chromatic palette layers instead of becoming monochrome.
+The same candidate layout and actual coordinates are shared by D2D and
+Vello; rendering and antialiasing may differ.
+
+Final font-style regression: 56 ordinary and 56 extended style frames on
+Vulkan and 12 extended vertical style frames on DX12. All 56 default D2D
+fingerprints are unchanged; 55 ordinary Vello frames are byte-identical,
+and one differs by one channel value of one pixel. All 46 native rendering,
+27 platform, 10 Vello render-crate tests and strict Clippy/Lint passed.

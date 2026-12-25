@@ -58,6 +58,14 @@ TEST(LayoutRenderParity, MixedScriptsAndComments) {
             L"Microsoft YaHei UI, Yu Gothic UI, Malgun Gothic, Segoe UI Emoji";
         style.label_font_face = L"Segoe UI";
         style.comment_font_face = style.font_face;
+        if (std::getenv("WEASEL_RENDER_TEST_FONT_STYLES")) {
+          // KaiTi requires native synthetic styles; Bahnschrift is a
+          // variable font with weight/width axes. Include emoji fallback.
+          style.font_face =
+              L"KaiTi:bold:italic, Microsoft YaHei UI, Segoe UI Emoji";
+          style.label_font_face = L"Bahnschrift:light:condensed";
+          style.comment_font_face = L"Bahnschrift:bold";
+        }
         style.font_point = 16;
         style.label_font_point = 12;
         style.comment_font_point = 12;

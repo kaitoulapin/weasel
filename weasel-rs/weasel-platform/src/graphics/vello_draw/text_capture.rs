@@ -8,6 +8,7 @@ use std::{
 };
 use weasel_render::vello_backend::{
     Affine, Blob, FontData, Glyph, GlyphRun, Point, TextDecoration, TextPrimitive,
+    normalize_font_axes,
 };
 use windows::{
     Win32::{
@@ -18,7 +19,15 @@ use windows::{
 };
 use windows_numerics::Vector2;
 
-pub(super) type Fonts = Arc<Mutex<VecDeque<(IDWriteFontFace, FontData)>>>;
+mod outline;
+
+#[derive(Clone)]
+pub(super) struct CapturedFont {
+    data: FontData,
+    normalized_coords: Vec<i16>,
+}
+
+pub(super) type Fonts = Arc<Mutex<VecDeque<(IDWriteFontFace, CapturedFont)>>>;
 struct Fragment<'a> {
     stream: &'a IDWriteFontFileStream,
     context: *mut c_void,
@@ -29,7 +38,29 @@ impl Drop for Fragment<'_> {
         unsafe { self.stream.ReleaseFileFragment(self.context) }
     }
 }
-fn font_data(face: &IDWriteFontFace, fonts: &Fonts) -> Result<FontData> {
+fn face_coordinates(face: &IDWriteFontFace, data: &FontData) -> Result<Vec<i16>> {
+    let Ok(variable) = face.cast::<IDWriteFontFace5>() else {
+        return Ok(Vec::new());
+    };
+    // SAFETY: the font face is owned on this thread; the generated projection
+    // passes the slice and its exact length to DirectWrite.
+    let axes = unsafe {
+        if !variable.HasVariations().as_bool() {
+            return Ok(Vec::new());
+        }
+        let mut values =
+            vec![DWRITE_FONT_AXIS_VALUE::default(); variable.GetFontAxisValueCount() as usize];
+        variable.GetFontAxisValues(&mut values)?;
+        values
+    };
+    let axes = axes
+        .iter()
+        .map(|axis| (axis.axisTag.0.to_le_bytes(), axis.value))
+        .collect::<Vec<_>>();
+    normalize_font_axes(data, &axes).map_err(|error| Error::new(E_FAIL, error))
+}
+
+fn font_data(face: &IDWriteFontFace, fonts: &Fonts) -> Result<CapturedFont> {
     if let Some((_, data)) = fonts
         .lock()
         .map_err(|_| Error::from_hresult(E_FAIL))?
@@ -67,6 +98,11 @@ fn font_data(face: &IDWriteFontFace, fonts: &Fonts) -> Result<FontData> {
         }
         let data = std::slice::from_raw_parts(bytes.cast::<u8>(), size as usize).to_vec();
         FontData::new(Blob::from(data), face.GetIndex())
+    };
+    let normalized_coords = face_coordinates(face, &data)?;
+    let data = CapturedFont {
+        data,
+        normalized_coords,
     };
     let mut cache = fonts.lock().map_err(|_| Error::from_hresult(E_FAIL))?;
     if cache.len() >= 24 {
@@ -171,12 +207,29 @@ impl Capture_Impl {
             .fontFace
             .as_ref()
             .ok_or_else(|| Error::from_hresult(E_POINTER))?;
+        let sideways = run.isSideways.as_bool();
+        let orientation = self.services.orientation(x, y, angle, sideways)?;
+        // SAFETY: DirectWrite supplies a live font face for this callback.
+        if unsafe { face.GetSimulations() } != DWRITE_FONT_SIMULATIONS_NONE {
+            // Native outline capture preserves the exact synthetic weight and
+            // slant, including vertical and right-to-left positioning.
+            // SAFETY: the SDK owns the run and its glyph arrays until return.
+            for primitive in outline::simulated_primitives(
+                &self.services.factory,
+                face,
+                run,
+                mode,
+                orientation,
+                self.color,
+            )? {
+                self.push(primitive)?;
+            }
+            return Ok(());
+        }
         let font = font_data(face, &self.fonts)?;
         // SAFETY: the non-null index array contains n elements.
         let ids = unsafe { std::slice::from_raw_parts(run.glyphIndices, n) };
         let origins = self.services.origins(run, mode)?;
-        let sideways = run.isSideways.as_bool();
-        let orientation = self.services.orientation(x, y, angle, sideways)?;
         // DWrite's sideways run uses vertical metrics and rotates each glyph
         // left. Rotate the outline, not the baseline placement. Express both
         // in the run transform (rather than Vello per-glyph transforms) so
@@ -200,7 +253,8 @@ impl Capture_Impl {
             })
             .collect();
         self.push(TextPrimitive::Glyphs(GlyphRun {
-            font,
+            font: font.data,
+            normalized_coords: font.normalized_coords,
             size: run.fontEmSize,
             transform: orientation * glyph_rotation,
             glyph_transform: None,
@@ -454,6 +508,217 @@ mod tests {
             }
         }
         (layout, origin)
+    }
+
+    #[test]
+    fn variable_layout_uses_native_axis_values() {
+        // SAFETY: the isolated factory is owned by this test thread.
+        let factory =
+            unsafe { DWriteCreateFactory::<IDWriteFactory2>(DWRITE_FACTORY_TYPE_ISOLATED) }
+                .unwrap();
+        let services = CaptureServices::new(&factory).unwrap();
+        let fonts = Fonts::default();
+        // SAFETY: factory and layout are owned on this test thread.
+        let format = unsafe {
+            factory.CreateTextFormat(
+                w!("Bahnschrift"),
+                None::<&IDWriteFontCollection>,
+                DWRITE_FONT_WEIGHT_NORMAL,
+                DWRITE_FONT_STYLE_NORMAL,
+                DWRITE_FONT_STRETCH_NORMAL,
+                24.0,
+                w!("en-US"),
+            )
+        }
+        .unwrap();
+        let text = "WideABC".encode_utf16().collect::<Vec<_>>();
+        let mut locations = Vec::new();
+        for (weight, width) in [(300.0, 75.0), (700.0, 100.0)] {
+            // SAFETY: the text and native format remain live for creation.
+            let layout = unsafe { factory.CreateTextLayout(&text, &format, 300.0, 80.0) }.unwrap();
+            let native = layout.cast::<IDWriteTextLayout4>().unwrap();
+            // SAFETY: range is bounded by the native UTF-16 layout.
+            unsafe {
+                native
+                    .SetFontAxisValues(
+                        &[
+                            DWRITE_FONT_AXIS_VALUE {
+                                axisTag: DWRITE_FONT_AXIS_TAG_WEIGHT,
+                                value: weight,
+                            },
+                            DWRITE_FONT_AXIS_VALUE {
+                                axisTag: DWRITE_FONT_AXIS_TAG_WIDTH,
+                                value: width,
+                            },
+                        ],
+                        DWRITE_TEXT_RANGE {
+                            startPosition: 0,
+                            length: text.len() as u32,
+                        },
+                    )
+                    .unwrap();
+            }
+            let primitives =
+                capture_layout(&services, &fonts, &layout, Vector2::default(), 0xff000000).unwrap();
+            let mut runs = primitives
+                .into_iter()
+                .filter_map(|primitive| match primitive {
+                    TextPrimitive::Glyphs(run) => Some(run),
+                    _ => None,
+                });
+            let run = runs.next().unwrap();
+            assert!(
+                run.normalized_coords.len() >= 2,
+                "Bahnschrift axes not captured"
+            );
+            locations.push(run.normalized_coords);
+        }
+        assert_ne!(locations[0], locations[1]);
+        assert!(
+            locations
+                .iter()
+                .all(|value| value.iter().any(|coordinate| *coordinate != 0))
+        );
+    }
+
+    #[test]
+    fn simulated_faces_emit_actual_native_outlines() {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::PCWSTR;
+        // SAFETY: the isolated factory is owned by this test thread.
+        let factory =
+            unsafe { DWriteCreateFactory::<IDWriteFactory2>(DWRITE_FACTORY_TYPE_ISOLATED) }
+                .unwrap();
+        let file = std::path::PathBuf::from(std::env::var_os("WINDIR").unwrap())
+            .join("Fonts")
+            .join("arial.ttf");
+        let file = file
+            .as_os_str()
+            .encode_wide()
+            .chain([0])
+            .collect::<Vec<_>>();
+        // SAFETY: the null-terminated path and file references are live.
+        let file = unsafe { factory.CreateFontFileReference(PCWSTR(file.as_ptr()), None) }.unwrap();
+        let mut shapes = Vec::new();
+        for simulation in [
+            DWRITE_FONT_SIMULATIONS_NONE,
+            DWRITE_FONT_SIMULATIONS_BOLD,
+            DWRITE_FONT_SIMULATIONS_OBLIQUE,
+            DWRITE_FONT_SIMULATIONS_BOLD | DWRITE_FONT_SIMULATIONS_OBLIQUE,
+        ] {
+            // SAFETY: the font file and factory are valid for face creation.
+            let face = unsafe {
+                factory.CreateFontFace(
+                    DWRITE_FONT_FACE_TYPE_TRUETYPE,
+                    &[Some(file.clone())],
+                    0,
+                    simulation,
+                )
+            }
+            .unwrap();
+            // SAFETY: the font face is live.
+            let actual = unsafe { face.GetSimulations() };
+            assert_eq!(actual, simulation);
+            let chars = [u32::from('A'), u32::from('B')];
+            let mut ids = [0u16; 2];
+            // SAFETY: both arrays contain exactly two entries.
+            unsafe {
+                face.GetGlyphIndices(chars.as_ptr(), chars.len() as u32, ids.as_mut_ptr())
+                    .unwrap();
+            }
+            let run = DWRITE_GLYPH_RUN {
+                fontEmSize: 32.0,
+                glyphCount: ids.len() as u32,
+                glyphIndices: ids.as_ptr(),
+                ..Default::default()
+            };
+            let shape = outline::native_outline(&face, &run, Affine::IDENTITY, 0xff000000).unwrap();
+            assert!(!shape.path.is_empty());
+            shapes.push(shape.path);
+        }
+        for shape in shapes.iter().skip(1) {
+            assert_ne!(shape.elements(), shapes[0].elements());
+        }
+        // The actual layout callback, not just a manually created run, must
+        // select the outline primitive for an algorithmic italic face.
+        // SAFETY: the factory remains live on this thread.
+        let format = unsafe {
+            factory.CreateTextFormat(
+                w!("KaiTi"),
+                None::<&IDWriteFontCollection>,
+                DWRITE_FONT_WEIGHT_BOLD,
+                DWRITE_FONT_STYLE_ITALIC,
+                DWRITE_FONT_STRETCH_NORMAL,
+                24.0,
+                w!("zh-CN"),
+            )
+        }
+        .unwrap();
+        let text = "中文".encode_utf16().collect::<Vec<_>>();
+        // SAFETY: native format and UTF-16 input remain live for creation.
+        let layout = unsafe { factory.CreateTextLayout(&text, &format, 300.0, 80.0) }.unwrap();
+        let primitives = capture_layout(
+            &CaptureServices::new(&factory).unwrap(),
+            &Fonts::default(),
+            &layout,
+            Vector2::default(),
+            0xff000000,
+        )
+        .unwrap();
+        assert!(
+            primitives
+                .iter()
+                .any(|primitive| matches!(primitive, TextPrimitive::Outline(_)))
+        );
+    }
+
+    #[test]
+    fn simulated_emoji_retains_native_palette_layers() {
+        // SAFETY: the isolated factory and its layouts stay on this test thread.
+        let factory =
+            unsafe { DWriteCreateFactory::<IDWriteFactory2>(DWRITE_FACTORY_TYPE_ISOLATED) }
+                .unwrap();
+        // SAFETY: the native factory is live; the requested color font is part of Windows.
+        let format = unsafe {
+            factory.CreateTextFormat(
+                w!("Segoe UI Emoji"),
+                None::<&IDWriteFontCollection>,
+                DWRITE_FONT_WEIGHT_BOLD,
+                DWRITE_FONT_STYLE_ITALIC,
+                DWRITE_FONT_STRETCH_NORMAL,
+                24.0,
+                w!("en-US"),
+            )
+        }
+        .unwrap();
+        let text = "📚👩‍💻".encode_utf16().collect::<Vec<_>>();
+        // SAFETY: text and format remain live for the layout creation.
+        let layout = unsafe { factory.CreateTextLayout(&text, &format, 300.0, 80.0) }.unwrap();
+        let primitives = capture_layout(
+            &CaptureServices::new(&factory).unwrap(),
+            &Fonts::default(),
+            &layout,
+            Vector2::default(),
+            0xff000000,
+        )
+        .unwrap();
+        let chromatic_layers = primitives
+            .iter()
+            .filter(|primitive| {
+                if let TextPrimitive::Outline(outline) = primitive {
+                    let r = outline.color as u8;
+                    let g = (outline.color >> 8) as u8;
+                    let b = (outline.color >> 16) as u8;
+                    !outline.path.is_empty() && (r != g || g != b)
+                } else {
+                    false
+                }
+            })
+            .count();
+        assert!(
+            chromatic_layers >= 2,
+            "simulated color glyphs must not be flattened"
+        );
     }
 
     #[test]
