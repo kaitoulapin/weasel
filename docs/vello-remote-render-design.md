@@ -428,9 +428,10 @@ stopped while cumulative CPU time exceeded 200 seconds. This is consistent
 with short-lived connections repeatedly initializing GPU resources, not
 evidence of a monotonically growing leak.
 
-The copy presenter now shares one bounded GPU executor across independent
-connections, retains its GPU for up to 30 seconds idle, and releases it on
-backend change, GPU failure, or idle expiration. The background transport
+The copy presenter was changed to share one bounded GPU executor across
+independent connections. Initially it retained Vello for up to 30 seconds idle
+and released it on backend change, GPU failure, or idle expiration. The
+resident-device policy below supersedes the idle teardown. The background transport
 posts a dedicated value-only owner-thread message rather than relying on
 WM_PAINT invalidation, and closes obsolete reads on owner teardown.
 The compatibility snapshot carries the exact fallback host frame layout via
@@ -515,9 +516,10 @@ text and icon primitives as the legacy panel, and a CPU-readable staging
 bitmap. Only completed premultiplied BGRA frames enter the same authenticated
 mapping pair and presenter copy/ack path as Vello. No Vello GPU is initialized
 when Direct2D is selected. The worker retains at most one active backend and
-drops its resources on a switch or failure. At the 30-second idle timeout,
-Vello is destroyed; Direct2D retains the device and font cache but discards
-the frame-sized target, staging bitmap and bitmap icon cache.
+drops its resources on a switch or failure. At the time of this test, the 30-second idle timeout destroyed Vello; Direct2D
+retained the device and font cache but discarded the frame-sized target, staging
+bitmap and bitmap icon cache. The resident-device policy below now retains
+Vello as well.
 The Protobuf Connect and FrameReady messages explicitly carry the requested
 and actual renderer, respectively; a new Direct2D request cannot accept an
 old Vello frame from an incompatible renderer. Default wire values preserve
@@ -664,3 +666,28 @@ surface or claims premature compositor retirement. Connecting this
 transport to the live presenter requires safe resource/lifetime reuse
 across revisions and retaining the persistent D2D device, without
 regressing the no-flash presentation guarantee.
+
+### Resident independent devices
+
+After the server has loaded the effective Rabbit configuration, it passes the
+selected independent mode to the managed renderer on launch. The renderer binds
+its authenticated endpoint before initializing the single shared executor device
+on its own STA. Vello submits a tiny offscreen warm-up scene; this does not
+publish any candidate or diagnostic presentation acknowledgement. Direct2D
+initializes the selected hardware/WARP preference. A disabled independent mode
+starts no device, and the unselected Vello/D2D backend is not initialized.
+
+The BGRA executor keeps either selected device alive across idle periods and
+connections. Direct2D still trims size-dependent surfaces on idle. Vello keeps
+its pipelines and cached GPU allocation; this deliberately prioritizes input
+latency over idle memory. Backend changes and actual rendering failures can
+replace the device; malformed snapshots do not require GPU teardown.
+
+On the Intel Arc integrated GPU (Windows x64 Release), the actual authenticated
+TIP-copy fixture initialized each requested Vello device exactly once, presented
+a real candidate, hid the window for 35 seconds, and presented again after
+reconnecting. Vulkan: 53.29 ms for a request overlapping startup, 4.58 ms after
+idle; DX12: 3.03 s for a request overlapping startup, 6.12 ms after idle.
+These timings are host request-to-presentation, not keyboard latency. The
+DX12 idle sample retained 436.7 MiB total working set, 414.9 MiB private commit
+and 297.9 MiB shared GPU memory (0 dedicated); counters are not additive.

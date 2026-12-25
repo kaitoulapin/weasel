@@ -31,23 +31,38 @@ fn compatible(active: RendererBackend, requested: RendererBackend) -> bool {
         )
 }
 
-fn start() -> Option<mpsc::SyncSender<Job>> {
+fn start(initial: Option<RendererBackend>) -> Option<mpsc::SyncSender<Job>> {
     let (tx, rx) = mpsc::sync_channel::<Job>(JOBS);
     thread::Builder::new()
         .name("rabbit-shared-bgra-gpu".into())
         .spawn(move || {
-            let mut renderer: Option<(RendererBackend, IndependentRenderer)> = None;
+            let mut renderer: Option<(RendererBackend, IndependentRenderer)> =
+                initial.and_then(|backend| {
+                    match IndependentRenderer::new_selected(backend).and_then(|mut renderer| {
+                        renderer.prewarm()?;
+                        Ok(renderer)
+                    }) {
+                        Ok(renderer) => {
+                            eprintln!(
+                                "independent renderer prewarmed: {:?}",
+                                renderer.actual_backend()
+                            );
+                            Some((renderer.actual_backend(), renderer))
+                        }
+                        Err(error) => {
+                            eprintln!("independent renderer prewarm failed: {error}");
+                            None
+                        }
+                    }
+                });
             loop {
                 let job = match rx.recv_timeout(Duration::from_secs(30)) {
                     Ok(job) => job,
                     Err(mpsc::RecvTimeoutError::Timeout) => {
-                        // Direct2D's modest device and fonts are useful to keep
-                        // warm; release only size-dependent surfaces. Vello's
-                        // large working buffers require full idle teardown.
+                        // Keep both backends' devices, pipelines and text caches
+                        // resident. Trim only D2D's size-dependent surfaces.
                         if let Some((RendererBackend::Direct2d(_), active)) = renderer.as_mut() {
                             active.trim_idle_direct2d();
-                        } else {
-                            renderer = None;
                         }
                         continue;
                     }
@@ -68,14 +83,16 @@ fn start() -> Option<mpsc::SyncSender<Job>> {
                     let Some(mut frame) = active.prepare(&job.snapshot, job.lease)? else {
                         return Ok(None);
                     };
-                    let pixels = active.render_bgra(&mut frame)?;
-                    Ok(Some((frame.metadata, pixels)))
+                    match active.render_bgra(&mut frame) {
+                        Ok(pixels) => Ok(Some((frame.metadata, pixels))),
+                        Err(error) => {
+                            // A rendering failure invalidates the device; a bad
+                            // snapshot alone does not require GPU reinitialization.
+                            renderer = None;
+                            Err(error)
+                        }
+                    }
                 })();
-                // A lost device must not be retained. Ordinary window hide/close
-                // never reaches this path and does not destroy the cached device.
-                if result.is_err() {
-                    renderer = None;
-                }
                 let _ = job.result.send(result);
             }
         })
@@ -83,9 +100,13 @@ fn start() -> Option<mpsc::SyncSender<Job>> {
     Some(tx)
 }
 
+pub(super) fn prewarm(backend: RendererBackend) {
+    let _ = EXECUTOR.get_or_init(|| start(Some(backend)));
+}
+
 pub(super) fn render(backend: RendererBackend, lease: Lease, snapshot: &RenderSnapshot) -> Pixels {
     let tx = EXECUTOR
-        .get_or_init(start)
+        .get_or_init(|| start(None))
         .as_ref()
         .ok_or("shared renderer unavailable")?;
     let (result, rx) = mpsc::sync_channel(1);
@@ -103,6 +124,28 @@ pub(super) fn render(backend: RendererBackend, lease: Lease, snapshot: &RenderSn
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn startup_mode_selects_only_the_configured_device() {
+        use RendererBackend::{Direct2d, Vello};
+        use VelloGpuBackend::{Auto, Dx12, Vulkan};
+        use weasel_core::render_backend::D2dDevicePreference::{CpuFirst, GpuFirst};
+        for (mode, expected) in [
+            (0, None),
+            (1, Some(Direct2d(GpuFirst))),
+            (2, Some(Vello(Auto))),
+            (3, Some(Vello(Dx12))),
+            (4, Some(Vello(Vulkan))),
+            (5, Some(Direct2d(GpuFirst))),
+            (6, Some(Vello(Auto))),
+            (7, Some(Vello(Dx12))),
+            (8, Some(Vello(Vulkan))),
+            (9, Some(Direct2d(CpuFirst))),
+            (10, Some(Direct2d(CpuFirst))),
+            (11, None),
+        ] {
+            assert_eq!(RendererBackend::from_render_mode(mode), expected);
+        }
+    }
     #[test]
     fn auto_reuses_only_active_vello_gpu_and_explicit_switch_does_not() {
         use RendererBackend::{Direct2d, Vello};

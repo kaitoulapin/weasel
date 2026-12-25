@@ -735,6 +735,7 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool) {
         Command::new(&binary)
             .arg("--fixture")
             .arg(nonce.to_string())
+            .arg(std::env::var("WEASEL_TEST_RENDERER_PREWARM_MODE").unwrap_or_else(|_| "0".into()))
             .env("TEMP", diagnostic_root.path())
             .spawn()
             .unwrap(),
@@ -826,6 +827,21 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool) {
     ] {
         if only.as_deref().is_some_and(|v| !gpu.starts_with(v)) {
             continue;
+        }
+        if gpu.ends_with("reconnected")
+            && let Ok(seconds) = std::env::var("WEASEL_TEST_RENDERER_IDLE_SECONDS")
+            && let Ok(seconds) = seconds.parse::<u64>()
+            && seconds <= 120
+        {
+            // SAFETY: the fixture owns this non-activating reference HWND.
+            unsafe { ShowWindow(base.0, SW_HIDE) };
+            thread::sleep(Duration::from_secs(seconds));
+            // SAFETY: the same owned fixture window remains live.
+            unsafe { ShowWindow(base.0, SW_SHOWNOACTIVATE) };
+            until(
+                || similar(pixel(42, 42), 0xffffff),
+                "white reference after idle",
+            );
         }
         let mode = if strict {
             if base_mode == 9 { 10 } else { base_mode + 4 }

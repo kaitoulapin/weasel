@@ -19,6 +19,7 @@ class native_host {
   rust::isize start_window();
   void initialize_renderer();
   bool tray_visible() const noexcept;
+  std::uint8_t independent_render_mode() const noexcept;
   std::int32_t run(const desktop_state& desktop);
   void shutdown();
 

@@ -305,6 +305,19 @@ impl VelloGpu {
             renderer,
         })
     }
+    /// Submit a tiny real scene before the first interactive frame so driver
+    /// and shader initialization do not take place on the first key press.
+    pub fn warm_up(&mut self) -> Result<(), String> {
+        let mut scene = VelloScene::default();
+        scene.0.fill(
+            Fill::NonZero,
+            Affine::IDENTITY,
+            Color::from_rgba8(255, 255, 255, 255),
+            None,
+            &KRect::new(0.0, 0.0, 8.0, 8.0),
+        );
+        self.render(&scene, 8, 8).map(|_| ())
+    }
     pub fn instance(&self) -> &wgpu::Instance {
         &self.instance
     }

@@ -33,7 +33,10 @@ mod d2d;
 mod endpoint;
 pub use crate::graphics::remote_model::{SnapshotInput, encode_snapshot};
 use crate::graphics::remote_model::{checked_rect, model};
-pub use endpoint::{endpoint_name, run_endpoint, run_fixture_endpoint};
+pub use endpoint::{
+    endpoint_name, run_endpoint, run_fixture_endpoint, run_managed_endpoint,
+    run_warm_fixture_endpoint,
+};
 mod worker;
 pub use connection::serve;
 pub use worker::RemoteWorker;
@@ -51,6 +54,19 @@ fn clipped(value: Rect, width: i32, height: i32) -> wire::Rect {
 pub enum RendererBackend {
     Direct2d(D2dDevicePreference),
     Vello(VelloGpuBackend),
+}
+impl RendererBackend {
+    pub fn from_render_mode(mode: u8) -> Option<Self> {
+        let (mode, _) = weasel_core::render_backend::decode_independent_mode(mode)?;
+        match mode {
+            1 => Some(Self::Direct2d(D2dDevicePreference::GpuFirst)),
+            9 => Some(Self::Direct2d(D2dDevicePreference::CpuFirst)),
+            2 => Some(Self::Vello(VelloGpuBackend::Auto)),
+            3 => Some(Self::Vello(VelloGpuBackend::Dx12)),
+            4 => Some(Self::Vello(VelloGpuBackend::Vulkan)),
+            _ => None,
+        }
+    }
 }
 enum RenderDevice {
     Direct2d(d2d::OffscreenD2d),
@@ -118,6 +134,12 @@ impl IndependentRenderer {
             last_dpi: None,
             _sta: sta,
         })
+    }
+    pub(super) fn prewarm(&mut self) -> Result<(), String> {
+        match &mut self.device {
+            RenderDevice::Vello(gpu) => gpu.warm_up(),
+            RenderDevice::Direct2d(_) => Ok(()),
+        }
     }
     pub(super) fn trim_idle_direct2d(&mut self) {
         if let RenderDevice::Direct2d(d2d) = &mut self.device {

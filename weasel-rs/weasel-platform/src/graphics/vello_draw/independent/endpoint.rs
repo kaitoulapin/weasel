@@ -313,21 +313,37 @@ async fn accept_candidate(pipe: NamedPipeServer, sid: String, session: u32) -> R
 /// Starts the per-user, per-logon-session renderer endpoint. The first pipe
 /// instance prevents duplicate renderers. Only this process allocates surfaces.
 pub fn run_endpoint() -> Result<(), String> {
-    run_endpoint_named(endpoint_name().map_err(|e| e.to_string())?)
+    run_endpoint_named(endpoint_name().map_err(|e| e.to_string())?, None)
 }
 
+/// Warm the configured device asynchronously after the authenticated endpoint is bound.
+pub fn run_managed_endpoint(mode: u8) -> Result<(), String> {
+    run_endpoint_named(
+        endpoint_name().map_err(|e| e.to_string())?,
+        RendererBackend::from_render_mode(mode),
+    )
+}
 /// An isolated same-user endpoint for real-process developer fixtures.
 /// The production TIP does not accept alternate endpoint names.
 pub fn run_fixture_endpoint(nonce: u64) -> Result<(), String> {
     if nonce == 0 {
         return Err("invalid fixture endpoint nonce".into());
     }
-    run_endpoint_named(format!(
-        "{}-fixture-{nonce}",
-        endpoint_name().map_err(|e| e.to_string())?
-    ))
+    run_warm_fixture_endpoint(nonce, 0)
 }
-fn run_endpoint_named(name: String) -> Result<(), String> {
+pub fn run_warm_fixture_endpoint(nonce: u64, mode: u8) -> Result<(), String> {
+    if nonce == 0 {
+        return Err("invalid fixture endpoint nonce".into());
+    }
+    run_endpoint_named(
+        format!(
+            "{}-fixture-{nonce}",
+            endpoint_name().map_err(|e| e.to_string())?
+        ),
+        RendererBackend::from_render_mode(mode),
+    )
+}
+fn run_endpoint_named(name: String, initial: Option<RendererBackend>) -> Result<(), String> {
     let _sta = crate::process::Sta::new().map_err(|e| format!("endpoint COM STA: {e:#x}"))?;
     let sid = current_sid().map_err(|e| e.to_string())?;
     let session = crate::process::session_id().map_err(|e| e.to_string())?;
@@ -340,6 +356,9 @@ fn run_endpoint_named(name: String) -> Result<(), String> {
     local.block_on(&runtime, async {
         let permits = std::sync::Arc::new(Semaphore::new(MAX_CONNECTIONS));
         let mut listener = acl.create(&name, true).map_err(|e| e.to_string())?;
+        if let Some(backend) = initial {
+            super::bgra_executor::prewarm(backend);
+        }
         loop {
             listener.connect().await.map_err(|e| e.to_string())?;
             let connected = listener;

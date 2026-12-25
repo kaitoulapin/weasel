@@ -87,6 +87,10 @@ void native_host::initialize_renderer() {
   });
 }
 
+std::uint8_t native_host::independent_render_mode() const noexcept {
+  return impl_->ui.style().independent_render_mode;
+}
+
 bool native_host::tray_visible() const noexcept {
   return impl_->ui.style().display_tray_icon;
 }

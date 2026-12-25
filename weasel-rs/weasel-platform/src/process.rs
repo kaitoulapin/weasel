@@ -116,7 +116,7 @@ pub struct RendererProcess {
 }
 #[cfg(feature = "renderer-supervisor")]
 impl RendererProcess {
-    pub fn start(root: &std::path::Path) -> io::Result<Self> {
+    pub fn start(root: &std::path::Path, render_mode: u8) -> io::Result<Self> {
         use std::os::windows::{io::AsRawHandle, process::CommandExt};
         use windows_sys::Win32::System::{JobObjects::*, Threading::CREATE_NO_WINDOW};
         let exe = root.join("weasel-renderer.exe");
@@ -146,6 +146,7 @@ impl RendererProcess {
         }
         let mut child = std::process::Command::new(exe)
             .arg("--managed")
+            .arg(render_mode.to_string())
             .current_dir(root)
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()?;
