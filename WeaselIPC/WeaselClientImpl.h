@@ -17,6 +17,7 @@ class ClientImpl {
   void StartMaintenance();
   void EndMaintenance();
   bool Echo();
+  bool has_session() const noexcept { return _Active(); }
   bool ProcessKeyEvent(KeyEvent const& keyEvent);
   bool CommitComposition();
   bool ClearComposition();
@@ -39,6 +40,7 @@ class ClientImpl {
 
  private:
   UINT session_id;
+  ULONGLONG retry_after_ = 0;
   std::wstring app_name;
 
   // The client and its session belong to a single TSF COM apartment.

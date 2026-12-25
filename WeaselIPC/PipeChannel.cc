@@ -11,8 +11,19 @@ namespace {
 }
 }  // namespace
 
-PipeChannelBase::PipeChannelBase(std::wstring name, size_t size)
-    : buff_size(size), pname_(std::move(name)) {}
+PipeChannelBase::PipeChannelBase(std::wstring name,
+                                 size_t size,
+                                 DWORD timeout_ms)
+    : buff_size(size), timeout_ms_(timeout_ms), pname_(std::move(name)) {}
+
+void PipeChannelBase::begin_request() noexcept {
+  deadline_ = ::GetTickCount64() + timeout_ms_;
+}
+
+DWORD PipeChannelBase::remaining() const noexcept {
+  const auto now = ::GetTickCount64();
+  return now < deadline_ ? static_cast<DWORD>(deadline_ - now) : 0;
+}
 
 bool PipeChannelBase::_Ensure() {
   try {
@@ -26,8 +37,13 @@ bool PipeChannelBase::_Ensure() {
 
 wil::unique_hfile PipeChannelBase::_Connect() {
   wil::unique_hfile pipe;
-  while (!(pipe = _TryConnect()))
-    ::WaitNamedPipeW(pname_.c_str(), 500);
+  while (!(pipe = _TryConnect())) {
+    const auto time = remaining();
+    if (time == 0)
+      throw static_cast<DWORD>(ERROR_TIMEOUT);
+    if (!::WaitNamedPipeW(pname_.c_str(), time))
+      ThrowLastError();
+  }
   DWORD mode = PIPE_READMODE_MESSAGE;
   if (!::SetNamedPipeHandleState(pipe.get(), &mode, nullptr, nullptr))
     ThrowLastError();
@@ -43,7 +59,7 @@ void PipeChannelBase::_Reconnect() {
 wil::unique_hfile PipeChannelBase::_TryConnect() {
   const HANDLE handle =
       ::CreateFileW(pname_.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                    OPEN_EXISTING, 0, nullptr);
+                    OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
   if (handle != INVALID_HANDLE_VALUE)
     return wil::unique_hfile(handle);
   const DWORD error = ::GetLastError();
@@ -52,20 +68,76 @@ wil::unique_hfile PipeChannelBase::_TryConnect() {
   return {};
 }
 
-DWORD PipeChannelBase::_ReadPipe(void* buffer, DWORD size, DWORD& read) {
-  return ::ReadFile(pipe_.get(), buffer, size, &read, nullptr)
+DWORD PipeChannelBase::transfer(bool write,
+                                void* buffer,
+                                DWORD size,
+                                DWORD& transferred,
+                                bool& issued) {
+  issued = false;
+  transferred = 0;
+  if (remaining() == 0)
+    return ERROR_TIMEOUT;
+  if (!event_) {
+    event_.reset(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+    if (!event_)
+      return ::GetLastError();
+  }
+  if (!::ResetEvent(event_.get()))
+    return ::GetLastError();
+  OVERLAPPED operation{};
+  operation.hEvent = event_.get();
+  const BOOL completed =
+      write ? ::WriteFile(pipe_.get(), buffer, size, nullptr, &operation)
+            : ::ReadFile(pipe_.get(), buffer, size, nullptr, &operation);
+  if (!completed) {
+    const DWORD error = ::GetLastError();
+    if (error != ERROR_IO_PENDING && error != ERROR_MORE_DATA)
+      return error;  // The operation was not accepted by the pipe.
+    issued = true;
+    if (error == ERROR_IO_PENDING) {
+      const DWORD wait = ::WaitForSingleObject(event_.get(), remaining());
+      if (wait != WAIT_OBJECT_0) {
+        const DWORD failure =
+            wait == WAIT_TIMEOUT ? ERROR_TIMEOUT : ::GetLastError();
+        // Cancel and drain before operation or its buffer can leave scope,
+        // even if the native request won the race against cancellation.
+        ::CancelIoEx(pipe_.get(), &operation);
+        ::GetOverlappedResult(pipe_.get(), &operation, &transferred, TRUE);
+        return failure;
+      }
+    }
+  }
+  issued = true;
+  // ERROR_MORE_DATA is an ordinary message-mode partial read: the bytes
+  // transferred are returned even though the result is false.
+  return ::GetOverlappedResult(pipe_.get(), &operation, &transferred, FALSE)
              ? ERROR_SUCCESS
              : ::GetLastError();
 }
 
+DWORD PipeChannelBase::_ReadPipe(void* buffer, DWORD size, DWORD& read) {
+  bool issued = false;
+  return transfer(false, buffer, size, read, issued);
+}
+
 size_t PipeChannelBase::_WritePipe(size_t size, char* buffer) {
   DWORD written = 0;
+  bool issued = false;
   const DWORD bytes = static_cast<DWORD>(size);
-  if (!::WriteFile(pipe_.get(), buffer, bytes, &written, nullptr))
-    ThrowLastError();
-  ::FlushFileBuffers(pipe_.get());
+  auto error = transfer(true, buffer, bytes, written, issued);
+  // Only an immediately rejected write may be retried after disconnect.
+  // A queued write or a lost reply may already have changed the engine.
+  if (!issued && (error == ERROR_BROKEN_PIPE || error == ERROR_NO_DATA ||
+                  error == ERROR_PIPE_NOT_CONNECTED)) {
+    _Reconnect();
+    error = transfer(true, buffer, bytes, written, issued);
+  }
+  if (error != ERROR_SUCCESS)
+    throw error;
   if (written != bytes)
     throw static_cast<DWORD>(ERROR_WRITE_FAULT);
+  // Waiting for the reply provides the required ordering. FlushFileBuffers
+  // would wait indefinitely for the server to consume the request.
   return written;
 }
 

@@ -13,7 +13,7 @@ use weasel_engine::{
 use weasel_ipc::server::ReplyWriter;
 
 use super::{EngineView, NativeEffect, NativeHost, NativeRequest};
-use crate::dispatch::{Invocation, Operation, Outcome};
+use crate::dispatch::{Dispatcher, Invocation, Operation, Outcome};
 
 /// Validated pointers to the four stable runtime owners. The native ABI keeps
 /// its opaque view; the Rust request handler never interprets null pointers
@@ -57,22 +57,25 @@ impl NativeHost {
     // gate. Never hold an engine/registry borrow across a UI effect.
     pub(super) fn dispatch_engine(
         &self,
+        dispatcher: &Dispatcher,
         invocation: Invocation,
         body: &[u8],
         reply: &mut ReplyWriter<'_>,
     ) -> Option<io::Result<Outcome<SessionRollback>>> {
         use Operation as Op;
         let command = match invocation.operation {
-            Op::StartSession => return Some(self.start_session(invocation, body, reply)),
+            Op::StartSession => {
+                return Some(self.start_session(dispatcher, invocation, body, reply));
+            }
             Op::StartMaintenance => {
                 return Some(
-                    self.enter_maintenance(invocation, reply)
+                    self.enter_maintenance(dispatcher, invocation, reply)
                         .map(Outcome::value),
                 );
             }
             Op::EndMaintenance => {
                 return Some(
-                    self.resume_service(invocation, reply)
+                    self.resume_service(dispatcher, invocation, reply)
                         .map(|()| Outcome::value(0)),
                 );
             }

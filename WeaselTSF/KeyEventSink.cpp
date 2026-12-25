@@ -24,9 +24,19 @@ void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
     return;
   }
 
-  // if server connection is Not OK, don't eat it.
-  if (!_EnsureServerConnected()) {
+  const auto abandon_preedit = [&] {
+    if (_status.composing || _IsComposing()) {
+      _status.composing = false;
+      _hasPendingUI = false;
+      _pendingUIContext.reset();
+      _AbortComposition(true, false);
+    }
+    prevfEaten = FALSE;
     *pfEaten = FALSE;
+  };
+  // If the server is unavailable, pass keys through and retire stale UI.
+  if (!_EnsureServerConnected()) {
+    abandon_preedit();
     return;
   }
   weasel::KeyEvent ke;
@@ -42,8 +52,13 @@ void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
       else if (ke.keycode == ibus::Down)
         ke.keycode = ibus::Up;
     }
-    if (!keyCountToSimulate)
+    if (!keyCountToSimulate) {
       *pfEaten = (BOOL)m_client.ProcessKeyEvent(ke);
+      if (!m_client.has_session()) {
+        abandon_preedit();
+        return;
+      }
+    }
 
     if (ke.keycode == ibus::Caps_Lock) {
       if (prevKeyEvent.keycode == ibus::Caps_Lock && prevfEaten == TRUE &&

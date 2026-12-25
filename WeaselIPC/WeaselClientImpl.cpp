@@ -29,7 +29,13 @@ void ClientImpl::_InitializeClientInfo() {
 }
 
 bool ClientImpl::Connect() {
-  return channel.Connect();
+  if (::GetTickCount64() < retry_after_)
+    return false;
+  if (!channel.Connect()) {
+    retry_after_ = ::GetTickCount64() + 250;
+    return false;
+  }
+  return true;
 }
 
 void ClientImpl::Disconnect() {
@@ -48,6 +54,13 @@ bool ClientImpl::ProcessKeyEvent(KeyEvent const& keyEvent) {
 
   LRESULT ret =
       _SendMessage(WEASEL_IPC_PROCESS_KEY_EVENT, keyEvent, session_id);
+  // A real key dispatch includes its state snapshot even when not eaten.
+  // Header-only zero indicates the session became unavailable after Echo.
+  if (ret == 0 && session_id != 0 && !channel.has_response_data()) {
+    session_id = 0;
+    channel.Disconnect();
+    retry_after_ = ::GetTickCount64() + 250;
+  }
   return ret != 0;
 }
 
@@ -117,11 +130,15 @@ void ClientImpl::UpdateInputPosition(RECT const& rc) {
 }
 
 void ClientImpl::FocusIn() {
+  if (!_Active())
+    return;
   DWORD client_caps = 0; /* TODO */
   _SendMessage(WEASEL_IPC_FOCUS_IN, client_caps, session_id);
 }
 
 void ClientImpl::FocusOut() {
+  if (!_Active())
+    return;
   _SendMessage(WEASEL_IPC_FOCUS_OUT, 0, session_id);
 }
 
@@ -130,12 +147,16 @@ void ClientImpl::TrayCommand(UINT menuId) {
 }
 
 void ClientImpl::StartSession() {
-  if (_Active() && Echo())
+  if (::GetTickCount64() < retry_after_ || (_Active() && Echo()))
+    return;
+  if (::GetTickCount64() < retry_after_)
     return;
 
   _WriteClientInfo();
   UINT ret = _SendMessage(WEASEL_IPC_START_SESSION, 0, 0);
   session_id = ret;
+  if (!session_id)
+    retry_after_ = ::GetTickCount64() + 250;
 }
 
 void ClientImpl::EndSession() {
@@ -157,8 +178,15 @@ bool ClientImpl::Echo() {
   if (!_Active())
     return false;
 
-  UINT serverEcho = _SendMessage(WEASEL_IPC_ECHO, 0, session_id);
-  return (serverEcho == session_id);
+  const auto expected = session_id;
+  UINT serverEcho = _SendMessage(WEASEL_IPC_ECHO, 0, expected);
+  if (serverEcho == expected)
+    return true;
+  // The server no longer recognizes this logical session. No EndSession RPC
+  // is needed when reconnecting; a timed-out call already dropped the pipe.
+  session_id = 0;
+  channel.Disconnect();
+  return false;
 }
 
 bool ClientImpl::GetResponseData(ResponseHandler const& handler) {
@@ -180,10 +208,17 @@ bool ClientImpl::_WriteClientInfo() {
 LRESULT ClientImpl::_SendMessage(WEASEL_IPC_COMMAND Msg,
                                  DWORD wParam,
                                  DWORD lParam) {
+  if (::GetTickCount64() < retry_after_)
+    return 0;
   try {
     PipeMessage req{Msg, wParam, lParam};
     return channel.Transact(req);
   } catch (DWORD /* ex */) {
+    // A missing acknowledgement is ambiguous: forget this session and
+    // never replay its input. Recover with a fresh session after backoff.
+    session_id = 0;
+    channel.Disconnect();
+    retry_after_ = ::GetTickCount64() + 250;
     return 0;
   }
 }
@@ -265,6 +300,10 @@ void Client::TrayCommand(UINT menuId) {
 
 bool Client::Echo() {
   return m_pImpl->Echo();
+}
+
+bool Client::has_session() const noexcept {
+  return m_pImpl->has_session();
 }
 
 bool Client::GetResponseData(ResponseHandler handler) {

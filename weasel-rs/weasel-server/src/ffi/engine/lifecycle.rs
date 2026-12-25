@@ -77,9 +77,11 @@ impl NativeHost {
 
     pub(super) fn enter_maintenance(
         &self,
+        dispatcher: &Dispatcher,
         invocation: Invocation,
         reply: &mut ReplyWriter<'_>,
     ) -> io::Result<u32> {
+        dispatcher.set_suspended(true);
         // SAFETY: distinct, live mutable owners under the gate. No callback
         // is called until these borrows have ended.
         stop_service(unsafe { &mut *self.engine() }, unsafe {
@@ -92,11 +94,13 @@ impl NativeHost {
 
     pub(super) fn resume_service(
         &self,
+        dispatcher: &Dispatcher,
         invocation: Invocation,
         reply: &mut ReplyWriter<'_>,
     ) -> io::Result<()> {
         // An already-ready service must not query the deployer lock or dark
         // mode. It still invalidates existing sessions after a resume.
+        let _maintenance = (self.state() != ServiceState::Ready).then(|| dispatcher.maintenance());
         if self.state() != ServiceState::Ready {
             let mut environment = EnvironmentView::default();
             let query = self.ui.service_environment;
@@ -134,6 +138,7 @@ impl NativeHost {
                     ok
                 },
             );
+            dispatcher.set_suspended(result.state != ServiceState::Ready);
             #[cfg(feature = "desktop-host")]
             if let Some(error) = &result.frontend_error {
                 weasel_platform::desktop::log(&format!("frontend deployment: {error}"));
@@ -235,12 +240,13 @@ impl NativeHost {
 
     pub(super) fn start_session(
         &self,
+        dispatcher: &Dispatcher,
         invocation: Invocation,
         body: &[u8],
         reply: &mut ReplyWriter<'_>,
     ) -> io::Result<Outcome<SessionRollback>> {
         if self.state() != ServiceState::Ready {
-            self.resume_service(invocation, reply)?;
+            self.resume_service(dispatcher, invocation, reply)?;
             if self.state() != ServiceState::Ready {
                 return Ok(Outcome::value(0));
             }

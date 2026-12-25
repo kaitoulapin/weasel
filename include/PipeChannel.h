@@ -7,7 +7,8 @@
 
 namespace weasel {
 
-// The native TSF client owns one synchronous connection and its buffers.
+// The native TSF client owns one message-mode connection and its buffers.
+// Calls stay synchronous to TSF but the underlying overlapped I/O is bounded.
 // Server channels now live in weasel-ipc.
 class PipeChannelBase {
  public:
@@ -24,7 +25,8 @@ class PipeChannelBase {
         : buffer(std::make_unique<char[]>(size)) {}
   };
 
-  explicit PipeChannelBase(std::wstring name, size_t size);
+  explicit PipeChannelBase(std::wstring name, size_t size, DWORD timeout_ms);
+  void begin_request() noexcept;
 
   bool _Ensure();
   void _Reconnect();
@@ -45,6 +47,15 @@ class PipeChannelBase {
   wil::unique_hfile _Connect();
   wil::unique_hfile _TryConnect();
   DWORD _ReadPipe(void* buffer, DWORD size, DWORD& read);
+  DWORD transfer(bool write,
+                 void* buffer,
+                 DWORD size,
+                 DWORD& transferred,
+                 bool& issued);
+  DWORD remaining() const noexcept;
+  wil::unique_handle event_;
+  const DWORD timeout_ms_;
+  ULONGLONG deadline_ = 0;
 
   std::wstring pname_;
   mutable std::unique_ptr<ChannelContext> context_;
@@ -59,11 +70,17 @@ class PipeChannel : public PipeChannelBase {
   using Msg = _TyMsg;
   using Res = _TyRes;
 
-  explicit PipeChannel(std::wstring name, size_t size = 64 * 1024)
-      : PipeChannelBase(std::move(name), size) {}
+  explicit PipeChannel(std::wstring name,
+                       size_t size = 64 * 1024,
+                       DWORD timeout_ms = 500)
+      : PipeChannelBase(std::move(name), size, timeout_ms) {}
 
-  bool Connect() { return _Ensure(); }
+  bool Connect() {
+    begin_request();
+    return _Ensure();
+  }
   bool Connected() const { return static_cast<bool>(pipe_); }
+  bool has_response_data() const { return _GetContext()->received_body; }
   void Disconnect() {
     pipe_.reset();
     _ResetContext();
@@ -77,8 +94,6 @@ class PipeChannel : public PipeChannelBase {
   }
 
   Res Transact(Msg& message) {
-    if (!_Ensure())
-      throw static_cast<DWORD>(ERROR_PIPE_NOT_CONNECTED);
     Send(message);
     return Receive();
   }
@@ -106,6 +121,11 @@ class PipeChannel : public PipeChannelBase {
 
   // The wire format remains one message: fixed header followed by UTF-16 data.
   void Send(Msg& message) {
+    begin_request();
+    if (!_Ensure()) {
+      Disconnect();
+      throw static_cast<DWORD>(ERROR_PIPE_NOT_CONNECTED);
+    }
     auto ctx = _GetContext();
     char* buffer = ctx->buffer.get();
     memcpy(buffer, &message, _MsgSize);
@@ -119,15 +139,20 @@ class PipeChannel : public PipeChannelBase {
     try {
       _WritePipe(size, buffer);
     } catch (...) {
-      _Reconnect();
-      _WritePipe(size, buffer);
+      Disconnect();
+      throw;
     }
     ClearBufferStream();
   }
 
   Res Receive() {
     Res response{};
-    _Receive(&response, sizeof(response));
+    try {
+      _Receive(&response, sizeof(response));
+    } catch (...) {
+      Disconnect();
+      throw;
+    }
     return response;
   }
 

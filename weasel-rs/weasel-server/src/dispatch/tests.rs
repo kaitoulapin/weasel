@@ -159,3 +159,89 @@ fn resource_rollback_token_reaches_the_sender_outside_the_gate() {
     );
     assert!(observed && result.is_err());
 }
+
+#[test]
+fn maintenance_replies_without_waiting_for_the_occupied_engine() {
+    use std::{sync::mpsc, thread, time::Duration};
+    let dispatcher = Dispatcher::default();
+    thread::scope(|scope| {
+        let (entered, ready) = mpsc::channel();
+        let (release, wait) = mpsc::channel();
+        let dispatcher = &dispatcher;
+        scope.spawn(move || {
+            dispatcher
+                .handle(
+                    RequestHeader::new(Command::EndMaintenance, 0, 0),
+                    &mut (),
+                    || false,
+                    |_, _| {
+                        entered.send(()).unwrap();
+                        wait.recv_timeout(Duration::from_secs(3)).unwrap();
+                        Ok(Outcome::<()>::value(0))
+                    },
+                    |_, _, _| Ok(()),
+                    || {},
+                )
+                .unwrap();
+        });
+        ready.recv_timeout(Duration::from_secs(2)).unwrap();
+        let (reply, received) = mpsc::channel();
+        scope.spawn(move || {
+            for command in [
+                Command::Echo,
+                Command::ProcessKeyEvent,
+                Command::StartSession,
+                Command::FocusOut,
+            ] {
+                dispatcher
+                    .handle(
+                        RequestHeader::new(command, 0, 4),
+                        &mut (),
+                        || false,
+                        |_, _| panic!("maintenance must not touch the engine"),
+                        |ack, _: Option<()>, _| {
+                            assert_eq!(ack, 0);
+                            Ok(())
+                        },
+                        || {},
+                    )
+                    .unwrap();
+            }
+            reply.send(()).unwrap();
+        });
+        let responded = received.recv_timeout(Duration::from_millis(500));
+        release.send(()).unwrap();
+        assert!(
+            responded.is_ok(),
+            "input requests waited behind maintenance"
+        );
+    });
+    assert_eq!(dispatcher.try_run(|| 42), Some(42));
+}
+
+#[test]
+fn pending_maintenance_wakes_existing_waiters_and_preserves_normal_serialization() {
+    use std::{sync::mpsc, thread, time::Duration};
+    let gate = Gate::default();
+    thread::scope(|scope| {
+        let held = gate.acquire(Access::Control).unwrap();
+        let (begun, started) = mpsc::channel();
+        let (reply, result) = mpsc::channel();
+        let gate = &gate;
+        scope.spawn(move || {
+            begun.send(()).unwrap();
+            reply.send(gate.acquire(Access::Input).is_some()).unwrap();
+        });
+        started.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert!(result.recv_timeout(Duration::from_millis(50)).is_err());
+        let maintenance = gate.maintenance();
+        assert!(!result.recv_timeout(Duration::from_millis(500)).unwrap());
+        drop(held);
+        drop(maintenance);
+    });
+    gate.set_suspended(true);
+    assert!(gate.acquire(Access::Input).is_none());
+    assert!(gate.acquire(Access::WhileSuspended).is_some());
+    gate.set_suspended(false);
+    assert!(gate.acquire(Access::Input).is_some());
+}

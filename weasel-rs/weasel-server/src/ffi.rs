@@ -198,12 +198,13 @@ unsafe impl Sync for NativeHost {}
 impl NativeHost {
     fn invoke(
         &self,
+        _dispatcher: &Dispatcher,
         invocation: Invocation,
         body: &[u8],
         reply: &mut ReplyWriter<'_>,
     ) -> io::Result<Outcome<SessionRollback>> {
         #[cfg(feature = "native-engine")]
-        if let Some(result) = self.dispatch_engine(invocation, body, reply) {
+        if let Some(result) = self.dispatch_engine(_dispatcher, invocation, body, reply) {
             return result;
         }
         // Production only delegates non-engine tray actions. The independent
@@ -237,7 +238,9 @@ impl NativeHost {
                 frame.header,
                 reply,
                 || stop.requested(),
-                |invocation, reply| self.invoke(invocation, frame.body.as_bytes(), reply),
+                |invocation, reply| {
+                    self.invoke(dispatcher, invocation, frame.body.as_bytes(), reply)
+                },
                 |ack, rollback, reply| {
                     #[cfg(feature = "native-engine")]
                     {

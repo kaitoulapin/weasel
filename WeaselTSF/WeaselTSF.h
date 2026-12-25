@@ -131,7 +131,7 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   // Publish UI data after the composition position has been updated.
   void _FlushPendingUI();
   void _FinalizeComposition();
-  void _AbortComposition(bool clear = true);
+  void _AbortComposition(bool clear = true, bool notify_engine = true);
 
   /* Language bar */
   HWND _GetFocusedContextWindow();
@@ -235,6 +235,7 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   bool _deactivating = false;
   std::uint64_t _activationGeneration = 0;
   unsigned int _reconnectRetries = 0;
+  ULONGLONG retry_reconnect_at_ = 0;
 
   /* CUAS Candidate Window Position Workaround */
   BOOL _fCUASWorkaroundTested = FALSE, _fCUASWorkaroundEnabled = FALSE;

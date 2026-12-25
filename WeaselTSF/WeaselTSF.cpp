@@ -109,6 +109,7 @@ STDMETHODIMP WeaselTSF::Deactivate() {
   _status = {};
   _pendingUIStatus = {};
   _reconnectRetries = 0;
+  retry_reconnect_at_ = 0;
   _pThreadMgr.reset();
   _tfClientId = TF_CLIENTID_NULL;
   _deactivating = false;
@@ -206,7 +207,8 @@ STDMETHODIMP WeaselTSF::OnActivated(REFCLSID clsid,
 
 void WeaselTSF::_Reconnect() {
   m_client.Disconnect();
-  m_client.Connect();
+  if (!m_client.Connect())
+    return;
   m_client.StartSession();
   weasel::ResponseParser parser(NULL, NULL, &_status, NULL, &_cand->style());
   bool ok = m_client.GetResponseData(std::ref(parser));
@@ -216,7 +218,7 @@ void WeaselTSF::_Reconnect() {
 }
 
 bool WeaselTSF::_EnsureServerConnected() {
-  if (!IsActive())
+  if (!IsActive() || ::GetTickCount64() < retry_reconnect_at_)
     return false;
   if (!m_client.Echo()) {
     _Reconnect();
@@ -256,8 +258,12 @@ bool WeaselTSF::_EnsureServerConnected() {
       }
       _reconnectRetries = 0;
     }
-    return (m_client.Echo() != 0);
-  } else {
-    return true;
+    if (!m_client.Echo()) {
+      retry_reconnect_at_ = ::GetTickCount64() + 250;
+      return false;
+    }
   }
+  _reconnectRetries = 0;
+  retry_reconnect_at_ = 0;
+  return true;
 }

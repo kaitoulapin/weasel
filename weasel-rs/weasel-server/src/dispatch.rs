@@ -2,7 +2,8 @@
 //! Windows-specific rendering and native calls are effects, not wire logic.
 
 use std::io;
-use std::sync::{Mutex, TryLockError};
+mod gate;
+use gate::{Access, Gate};
 
 use weasel_ipc::{Command, RequestHeader};
 
@@ -164,7 +165,7 @@ impl<T> Outcome<T> {
 /// It must never be held while waiting for a peer to read the response.
 #[derive(Default)]
 pub struct Dispatcher {
-    gate: Mutex<()>,
+    gate: Gate,
 }
 
 impl Dispatcher {
@@ -172,11 +173,7 @@ impl Dispatcher {
     /// engine. The message thread must not block while a worker may be
     /// waiting for a synchronous sent window message.
     pub fn try_run<T>(&self, effect: impl FnOnce() -> T) -> Option<T> {
-        let _guard = match self.gate.try_lock() {
-            Ok(guard) => guard,
-            Err(TryLockError::WouldBlock) => return None,
-            Err(TryLockError::Poisoned(error)) => error.into_inner(),
-        };
+        let _guard = self.gate.try_acquire()?;
         Some(effect())
     }
 
@@ -184,13 +181,19 @@ impl Dispatcher {
     /// Unlike the native window thread, workers may wait for the gate.
     #[cfg(all(windows, feature = "native-engine"))]
     pub(crate) fn run_locked(&self, effect: impl FnOnce()) {
-        let _guard = self
-            .gate
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _guard = self.gate.acquire(Access::Control).expect("control access");
         effect();
     }
 
+    #[cfg(all(windows, feature = "native-engine"))]
+    pub(crate) fn maintenance(&self) -> impl Drop + '_ {
+        self.gate.maintenance()
+    }
+
+    #[cfg(all(windows, feature = "native-engine"))]
+    pub(crate) fn set_suspended(&self, suspended: bool) {
+        self.gate.set_suspended(suspended);
+    }
     /// Run a single protocol request, preserving the old acknowledgement
     /// and shutdown order. Native callbacks may append output under the
     /// lock, but the actual transport write happens after releasing it.
@@ -205,16 +208,43 @@ impl Dispatcher {
     ) -> io::Result<()> {
         let plan = plan(header);
         let outcome = {
-            let _guard = self
-                .gate
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let operation = plan.invocation.map(|request| request.operation);
+            let transition = matches!(
+                operation,
+                Some(Operation::StartMaintenance | Operation::EndMaintenance)
+            );
+            // Declare pending maintenance before waiting for the current request:
+            // queued input must wake rather than wait behind a long native call.
+            let _maintenance = transition.then(|| self.gate.maintenance());
+            let access = if transition || plan.invocation.is_none() {
+                Access::Control
+            } else if matches!(
+                operation,
+                Some(
+                    Operation::StartSession
+                        | Operation::HighlightCandidate
+                        | Operation::ChangePage
+                        | Operation::TrayCommand
+                        | Operation::FocusOut
+                        | Operation::EndSession
+                        | Operation::InputPosition
+                )
+            ) {
+                // When the deployer owns the database, the engine is already
+                // stopped. Preserve legacy harmless UI/status operations and
+                // allow StartSession to recover after a crashed deployer.
+                // During a live transition all of them still bypass the gate.
+                Access::WhileSuspended
+            } else {
+                Access::Input
+            };
+            let guard = self.gate.acquire(access);
             if stopped() {
                 return Ok(());
             }
-            match plan.invocation {
-                Some(invocation) => invoke(invocation, reply)?,
-                None => Outcome::value(0),
+            match (guard, plan.invocation) {
+                (Some(_guard), Some(invocation)) => invoke(invocation, reply)?,
+                _ => Outcome::value(0),
             }
         };
         let ack = match plan.acknowledge {

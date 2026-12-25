@@ -490,11 +490,12 @@ STDMETHODIMP WeaselTSF::OnCompositionTerminated(TfEditCookie ecWrite,
   return S_OK;
 }
 
-void WeaselTSF::_AbortComposition(bool clear) {
+void WeaselTSF::_AbortComposition(bool clear, bool notify_engine) {
   if (!IsActive() || !_cand)
     return;
   auto candidate = _cand;
-  m_client.ClearComposition();
+  if (notify_engine)
+    m_client.ClearComposition();
   if (_IsComposing()) {
     _EndComposition(_pEditSessionContext, clear);
   } else {

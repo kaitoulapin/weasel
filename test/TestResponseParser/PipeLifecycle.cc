@@ -312,3 +312,69 @@ TEST(PipeLifecycle, CancellationWithUnreadLargeReplies) {
   listener.Stop();
   EXPECT_EQ(requests.load(), 2u);
 }
+
+// A peer that is busy in an engine callback must not pin the caller's UI
+// thread indefinitely. The expired connection is discarded, not replayed.
+TEST(PipeLifecycle, DeadlineCancelsAndNeverReplaysARequest) {
+  const auto name = L"\\\\.\\pipe\\WeaselIpcDeadline-" +
+                    std::to_wstring(::GetCurrentProcessId());
+  wil::unique_handle release(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  ASSERT_TRUE(release);
+  std::atomic_uint delayed{0};
+  TestListener listener(name,
+                        [&](weasel::PipeMessage msg,
+                            weasel::test::pipe_test_connection& connection) {
+                          if (msg.wParam == 20) {
+                            ++delayed;
+                            ::WaitForSingleObject(release.get(), 1500);
+                          }
+                          connection.send(msg.wParam);
+                        });
+  auto unblock = wil::scope_exit([&] { ::SetEvent(release.get()); });
+  ASSERT_TRUE(listener.Ready());
+  weasel::PipeChannel<weasel::PipeMessage> client(name, 64 * 1024, 150);
+  ASSERT_TRUE(client.Connect());
+  weasel::PipeMessage slow{WEASEL_IPC_PROCESS_KEY_EVENT, 20, 1};
+  const auto start = std::chrono::steady_clock::now();
+  try {
+    client.Transact(slow);
+    ADD_FAILURE() << "Expected a bounded request timeout";
+  } catch (DWORD error) {
+    EXPECT_EQ(static_cast<DWORD>(ERROR_TIMEOUT), error);
+  }
+  EXPECT_LT(std::chrono::steady_clock::now() - start,
+            std::chrono::milliseconds(1000));
+  EXPECT_FALSE(client.Connected());
+  EXPECT_EQ(1u, delayed.load());
+  // Even before the delayed request is released, another connection works.
+  weasel::PipeChannel<weasel::PipeMessage> fresh(name);
+  weasel::PipeMessage echo{WEASEL_IPC_ECHO, 77, 0};
+  EXPECT_EQ(77u, fresh.Transact(echo));
+  ::SetEvent(release.get());
+  EXPECT_EQ(77u, client.Transact(echo));
+  EXPECT_EQ(1u, delayed.load());
+}
+
+TEST(PipeLifecycle, BusyConnectionHasATotalDeadline) {
+  const auto name =
+      L"\\\\.\\pipe\\WeaselIpcBusy-" + std::to_wstring(::GetCurrentProcessId());
+  wil::unique_hfile server(
+      ::CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX,
+                         PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
+                         1, 4096, 4096, 0, nullptr));
+  ASSERT_TRUE(server);
+  wil::unique_hfile occupied(::CreateFileW(name.c_str(),
+                                           GENERIC_READ | GENERIC_WRITE, 0,
+                                           nullptr, OPEN_EXISTING, 0, nullptr));
+  ASSERT_TRUE(occupied);
+  // Release the only instance eventually so a regression cannot hang forever.
+  std::jthread release([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    ::DisconnectNamedPipe(server.get());
+  });
+  weasel::PipeChannel<weasel::PipeMessage> client(name, 64 * 1024, 150);
+  const auto start = std::chrono::steady_clock::now();
+  EXPECT_FALSE(client.Connect());
+  EXPECT_LT(std::chrono::steady_clock::now() - start,
+            std::chrono::milliseconds(1000));
+}

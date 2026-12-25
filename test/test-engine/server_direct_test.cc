@@ -50,6 +50,8 @@ struct effect_context {
   std::uint32_t last_attempt{};
   HANDLE finish_ready = nullptr;
   HANDLE finish_release = nullptr;
+  HANDLE environment_entered = nullptr;
+  HANDLE environment_release = nullptr;
 };
 
 bool append_response(effect_context& context,
@@ -175,6 +177,12 @@ int finish_client(void* raw, std::uint32_t id, void* reply) noexcept {
 int query_environment(void* raw, weasel_service_environment* output) noexcept {
   auto& context = *static_cast<effect_context*>(raw);
   ++context.probes;
+  if (context.environment_entered) {
+    ::SetEvent(context.environment_entered);
+    if (::WaitForSingleObject(context.environment_release, 3000) !=
+        WAIT_OBJECT_0)
+      return 0;
+  }
   // Enable actual rendering of the test config once the deployer releases.
   *output = {context.blocked, 1, 0};
   return 1;
@@ -312,6 +320,9 @@ preset_color_schemes:
   rabbit_dark:
     hilited_mark_color: system.accent_light2
 )yaml";
+  // The effective frontend now requires a source as well as a compiled
+  // overlay. A compiled file alone is deliberately treated as stale.
+  std::ofstream(root / "shared/rabbit.yaml") << rabbit_yaml;
   std::ofstream(root / "user/build/rabbit.yaml") << rabbit_yaml;
   {
     constexpr unsigned int first_accent = 0xffd0b010;
@@ -466,7 +477,34 @@ preset_color_schemes:
     PipeChannel<PipeMessage> channel(pipe);
     ASSERT_TRUE(channel.Connect());
     EXPECT_EQ(send(channel, WEASEL_IPC_START_MAINTENANCE), 0u);
-    EXPECT_EQ(send(channel, WEASEL_IPC_END_MAINTENANCE), 0u);
+    wil::unique_handle entered(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+    wil::unique_handle release(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+    ASSERT_TRUE(entered && release);
+    context.environment_entered = entered.get();
+    context.environment_release = release.get();
+    // Simulate a blocked native environment/maintenance operation while the
+    // real server owns the engine. Other TSF connections must get immediate
+    // header-only negative acknowledgements without touching that engine.
+    std::jthread resume([&] {
+      try {
+        PipeChannel<PipeMessage> control(pipe, 64 * 1024, 3500);
+        EXPECT_EQ(send(control, WEASEL_IPC_END_MAINTENANCE), 0u);
+      } catch (DWORD error) {
+        ADD_FAILURE() << "Maintenance control failed: " << error;
+      }
+    });
+    auto unblock = wil::scope_exit([&] { ::SetEvent(release.get()); });
+    ASSERT_EQ(::WaitForSingleObject(entered.get(), 2000), WAIT_OBJECT_0);
+    const auto started = std::chrono::steady_clock::now();
+    EXPECT_EQ(send(channel, WEASEL_IPC_ECHO, 0, id), 0u);
+    EXPECT_EQ(send(channel, WEASEL_IPC_PROCESS_KEY_EVENT, 'y', id), 0u);
+    EXPECT_EQ(send(channel, WEASEL_IPC_START_SESSION), 0u);
+    EXPECT_LT(std::chrono::steady_clock::now() - started,
+              std::chrono::milliseconds(400));
+    ::SetEvent(release.get());
+    resume.join();
+    context.environment_entered = nullptr;
+    context.environment_release = nullptr;
     EXPECT_EQ(send(channel, WEASEL_IPC_START_SESSION), 0u);
     EXPECT_EQ(send(channel, WEASEL_IPC_ECHO, 0, id), 0u);
     EXPECT_EQ(send(channel, WEASEL_IPC_PROCESS_KEY_EVENT, 'y', id), 0u);
@@ -482,6 +520,12 @@ preset_color_schemes:
   EXPECT_EQ(engine::lookup_session(view.registry, id), 0u);
   EXPECT_EQ(context.probes, 2u);
 
+  // Simulate the reported cold cache rebuild in the disposable fixture.
+  // The old engine has released its mappings and stopped; retain its build
+  // directory outside the active user profile rather than deleting anything.
+  ASSERT_TRUE(std::filesystem::is_directory(root / "user/build"));
+  std::filesystem::rename(root / "user/build", root / "retired-build");
+  ASSERT_FALSE(std::filesystem::exists(root / "user/build"));
   context.blocked = false;
   // Force actual incremental maintenance on the next resume, even if
   // this fixture runs within the same filesystem timestamp second.
@@ -492,7 +536,7 @@ preset_color_schemes:
   ASSERT_EQ(begin_pipe(), 0u);
   ASSERT_TRUE(wait_for_pipe(pipe));
   {
-    PipeChannel<PipeMessage> channel(pipe);
+    PipeChannel<PipeMessage> channel(pipe, 64 * 1024, 3500);
     ASSERT_TRUE(channel.Connect());
     EXPECT_EQ(send(channel, WEASEL_IPC_END_MAINTENANCE), 0u);
     channel
@@ -510,6 +554,12 @@ preset_color_schemes:
   EXPECT_TRUE(
       engine::has_effect(resumed.effects, engine::dispatch_effect::refresh));
   EXPECT_FALSE(resumed.disabled);
+  EXPECT_TRUE(
+      std::filesystem::is_regular_file(root / "user/build/default.yaml"));
+  EXPECT_TRUE(
+      std::filesystem::is_regular_file(root / "user/build/weasel.yaml"));
+  EXPECT_TRUE(
+      std::filesystem::is_regular_file(root / "user/build/rabbit.yaml"));
   EXPECT_EQ(context.normalized_app, "example.exe");
   EXPECT_EQ(context.active_at_finish, 0u);
   EXPECT_EQ(engine::get_active_session(view.registry), created);

@@ -107,6 +107,7 @@ class Client {
   void EndMaintenance();
   // 测试连接
   bool Echo();
+  bool has_session() const noexcept;
   // 请求服务处理按键消息
   bool ProcessKeyEvent(KeyEvent const& keyEvent);
   // 上屏正在編輯的文字
