@@ -23,9 +23,15 @@ pub(super) struct Gpu {
     renderer: gpu::Renderer,
     resources: gpu::Resources,
     poisoned: bool,
+    reuse_scene: bool,
+    scene: Option<((u16, u16), gpu::Scene)>,
 }
 impl Gpu {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<Self, String> {
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        reuse_scene: bool,
+    ) -> Result<Self, String> {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let (renderer, resources) = gpu::Renderer::new(
                 device,
@@ -40,6 +46,8 @@ impl Gpu {
                 renderer,
                 resources,
                 poisoned: false,
+                reuse_scene,
+                scene: None,
             }
         }))
         .map_err(|_| "Vello GPU initialization panicked".into())
@@ -73,7 +81,18 @@ impl Gpu {
     ) -> Result<(), String> {
         let width = u16::try_from(target.width()).map_err(|_| "Vello GPU width overflow")?;
         let height = u16::try_from(target.height()).map_err(|_| "Vello GPU height overflow")?;
-        let mut scene = gpu::Scene::new(width, height);
+        let mut cached = self
+            .scene
+            .take()
+            .filter(|(size, _)| *size == (width, height))
+            .map_or_else(
+                || gpu::Scene::new(width, height),
+                |(_, mut scene)| {
+                    scene.reset();
+                    scene
+                },
+            );
+        let scene = &mut cached;
         let mut bindings = gpu::TextureBindings::new();
         for (index, command) in commands.iter().enumerate() {
             scene.reset_transform();
@@ -212,7 +231,7 @@ impl Gpu {
         let mut encoder = device.create_command_encoder(&Default::default());
         self.renderer
             .render(
-                &scene,
+                scene,
                 &mut self.resources,
                 &mut encoder,
                 gpu::RenderTarget {
@@ -224,6 +243,9 @@ impl Gpu {
             )
             .map_err(|e| e.to_string())?;
         queue.submit([encoder.finish()]);
+        if self.reuse_scene && u32::from(width) * u32::from(height) <= 2 * 1024 * 1024 {
+            self.scene = Some(((width, height), cached));
+        }
         Ok(())
     }
 }

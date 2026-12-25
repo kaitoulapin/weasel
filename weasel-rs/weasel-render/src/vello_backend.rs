@@ -6,6 +6,7 @@ use std::{sync::mpsc, time::Duration};
 pub use vello::wgpu;
 use vello::{AaConfig, AaSupport, RenderParams, Renderer, RendererOptions, Scene};
 mod presentation;
+mod resources;
 #[cfg(feature = "vello_gpu")]
 mod sparse;
 pub use presentation::GpuPresenter;
@@ -288,6 +289,7 @@ pub struct VelloGpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
     renderer: Engine,
+    frames: resources::FrameResources,
 }
 enum Engine {
     Classic(Box<Renderer>),
@@ -339,7 +341,7 @@ impl VelloGpu {
             required_features: adapter.features() & optional_features,
             required_limits: wgpu::Limits::default(),
             // Candidate windows are small, not throughput-oriented GPU scenes.
-            memory_hints: wgpu::MemoryHints::MemoryUsage,
+            memory_hints: resources::memory_hint(sparse_requested(), adapter.get_info().backend),
             ..Default::default()
         }))
         .map_err(|error| error.to_string())?;
@@ -350,6 +352,8 @@ impl VelloGpu {
                 &device,
                 RendererOptions {
                     antialiasing_support: AaSupport::area_only(),
+                    num_init_threads: resources::init_threads()
+                        .or(RendererOptions::default().num_init_threads),
                     ..Default::default()
                 },
             )
@@ -358,7 +362,11 @@ impl VelloGpu {
         };
         #[cfg(feature = "vello_gpu")]
         let renderer = if sparse_requested() {
-            Engine::Sparse(Box::new(sparse::Gpu::new(&device, &queue)?))
+            Engine::Sparse(Box::new(sparse::Gpu::new(
+                &device,
+                &queue,
+                resources::reuse_enabled(),
+            )?))
         } else {
             classic()?
         };
@@ -370,6 +378,7 @@ impl VelloGpu {
             device,
             queue,
             renderer,
+            frames: resources::FrameResources::new(resources::reuse_enabled()),
         })
     }
     /// Submit a tiny real scene before the first interactive frame so driver
@@ -394,7 +403,15 @@ impl VelloGpu {
                 blur: 0.0,
             },
         );
-        self.render(&scene, 8, 8).map(|_| ())
+        if self.frames.enabled() {
+            let device = self.device.clone();
+            presentation::checked(&device, || {
+                let _texture = self.render_texture(&scene, 8, 8)?;
+                self.wait_for_idle(Duration::from_secs(10))
+            })
+        } else {
+            self.render(&scene, 8, 8).map(|_| ())
+        }
     }
     pub fn instance(&self) -> &wgpu::Instance {
         &self.instance
@@ -436,21 +453,15 @@ impl VelloGpu {
             height,
             depth_or_array_layers: 1,
         };
-        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Rabbit Vello intermediate"),
-            size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: (if self.source_is_premultiplied() {
-                wgpu::TextureUsages::RENDER_ATTACHMENT
-            } else {
-                wgpu::TextureUsages::STORAGE_BINDING
-            }) | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
+        let usage = (if self.source_is_premultiplied() {
+            wgpu::TextureUsages::RENDER_ATTACHMENT
+        } else {
+            wgpu::TextureUsages::STORAGE_BINDING
+        }) | wgpu::TextureUsages::COPY_SRC
+            | wgpu::TextureUsages::TEXTURE_BINDING;
+        // Queue ordering makes it safe to reuse the same exact-size source:
+        // the previous GPU conversion/presentation pass is already submitted.
+        let texture = self.frames.texture(&self.device, size, usage);
         match &mut self.renderer {
             Engine::Classic(renderer) => renderer
                 .render_to_texture(
@@ -490,6 +501,11 @@ impl VelloGpu {
             self.read_pixels(&texture, true)
         })
     }
+    /// Public wgpu allocator report for the isolated experiment.
+    #[cfg(feature = "vello_gpu")]
+    pub fn allocator_report(&self) -> Option<wgpu::AllocatorReport> {
+        self.device.generate_allocator_report()
+    }
     /// Benchmark the same render workload and wait for actual GPU completion
     /// without copying pixels to host memory. Only used by the experimental
     /// comparison harness.
@@ -506,18 +522,18 @@ impl VelloGpu {
             self.wait_for_idle(Duration::from_secs(10))
         })
     }
-    fn read_pixels(&self, texture: &wgpu::Texture, straight_rgba: bool) -> Result<Vec<u8>, String> {
+    fn read_pixels(
+        &mut self,
+        texture: &wgpu::Texture,
+        straight_rgba: bool,
+    ) -> Result<Vec<u8>, String> {
         let size = texture.size();
         let (width, height) = (size.width, size.height);
         let row = width.checked_mul(4).ok_or("Row overflow")?;
         let padded =
             row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Rabbit Vello readback"),
-            size: padded as u64 * height as u64,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
+        let bytes = u64::from(padded) * u64::from(height);
+        let buffer = self.frames.take_readback(&self.device, bytes);
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -543,7 +559,7 @@ impl VelloGpu {
         let submission = self.queue.submit([encoder.finish()]);
         let (send, recv) = mpsc::sync_channel(1);
         buffer
-            .slice(..)
+            .slice(..bytes)
             .map_async(wgpu::MapMode::Read, move |result| {
                 let _ = send.send(result);
             });
@@ -557,7 +573,7 @@ impl VelloGpu {
             .map_err(|e| e.to_string())?
             .map_err(|e| e.to_string())?;
         let mapped = buffer
-            .slice(..)
+            .slice(..bytes)
             .get_mapped_range()
             .map_err(|e| e.to_string())?;
         let mut pixels = Vec::with_capacity(row as usize * height as usize);
@@ -582,6 +598,7 @@ impl VelloGpu {
         }
         drop(mapped);
         buffer.unmap();
+        self.frames.recycle_readback(buffer);
         Ok(pixels)
     }
 }

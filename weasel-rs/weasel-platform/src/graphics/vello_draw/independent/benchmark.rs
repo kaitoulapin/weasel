@@ -141,6 +141,11 @@ fn candidate_backend_benchmark() {
     let start = Instant::now();
     let mut renderer = IndependentRenderer::new_selected(backend).unwrap();
     let init = start.elapsed();
+    let prewarm_start = Instant::now();
+    if std::env::var_os("WEASEL_BENCH_PREWARM").is_some() {
+        renderer.prewarm().unwrap();
+    }
+    let prewarm = prewarm_start.elapsed();
     let no_readback = std::env::var_os("WEASEL_BENCH_NO_READBACK").is_some();
     let mut times = Vec::new();
     let mut first = 0.0;
@@ -235,12 +240,34 @@ fn candidate_backend_benchmark() {
     }
     assert_eq!(sampled, 3);
     let hot = memory();
+    if std::env::var_os("WEASEL_BENCH_ALLOCATOR").is_some()
+        && let RenderDevice::Vello(gpu) = &renderer.device
+        && let Some(report) = gpu.allocator_report()
+    {
+        println!(
+            "ALLOCATOR allocated_mib={:.2} reserved_mib={:.2} buffers={}",
+            report.total_allocated_bytes as f64 / 1048576.0,
+            report.total_reserved_bytes as f64 / 1048576.0,
+            report.allocations.len()
+        );
+        let mut allocations = report.allocations;
+        allocations.sort_by_key(|a| std::cmp::Reverse(a.size));
+        for item in allocations.iter().take(12) {
+            println!(
+                "ALLOC {:.2} MiB {}",
+                item.size as f64 / 1048576.0,
+                item.name
+            );
+        }
+    }
+
     times.sort_by(f64::total_cmp);
     let mib = |bytes: usize| bytes as f64 / (1024.0 * 1024.0);
     println!(
-        "BENCH {algorithm} {name} no_readback={no_readback}: init_ms={:.2} first_ms={first:.2} cold_total_ms={:.2} hot_p50_ms={:.2} hot_p95_ms={:.2} hot_p99_ms={:.2} ws_mib={:.2} peak_ws_mib={:.2} private_mib={:.2} private_delta_mib={:.2}",
+        "BENCH {algorithm} {name} no_readback={no_readback}: init_ms={:.2} prewarm_ms={:.2} first_ms={first:.2} cold_total_ms={:.2} hot_p50_ms={:.2} hot_p95_ms={:.2} hot_p99_ms={:.2} ws_mib={:.2} peak_ws_mib={:.2} private_mib={:.2} private_delta_mib={:.2}",
         init.as_secs_f64() * 1000.0,
-        init.as_secs_f64() * 1000.0 + first,
+        prewarm.as_secs_f64() * 1000.0,
+        (init + prewarm).as_secs_f64() * 1000.0 + first,
         times[60],
         times[113],
         times[118],
@@ -249,4 +276,88 @@ fn candidate_backend_benchmark() {
         mib(hot.2),
         mib(hot.2.saturating_sub(initial.2))
     );
+}
+
+#[test]
+#[ignore = "actual renderer stress across six layouts, larger candidate text and DPI"]
+fn candidate_backend_stress() {
+    let api = match std::env::var("WEASEL_BENCH_RENDERER").as_deref() {
+        Ok("dx12") => VelloGpuBackend::Dx12,
+        Ok("vulkan") => VelloGpuBackend::Vulkan,
+        _ => panic!("choose dx12 or vulkan"),
+    };
+    let mut renderer = IndependentRenderer::new_selected(RendererBackend::Vello(api)).unwrap();
+    renderer.prewarm().unwrap();
+    let mut revision = 1;
+    for layout in 0..=5 {
+        for dpi in [96, 192] {
+            let mut input = snapshot(revision, layout, dpi);
+            if let Some(content) = &mut input.content {
+                content.candidates = [
+                    "输入法配置方案测试",
+                    "中文日本語한국어",
+                    "📚👨‍👩‍👧‍👦",
+                    "🇯🇵✨",
+                    "The quick brown fox jumps over the lazy dog",
+                    "かな漢字",
+                ]
+                .into_iter()
+                .map(text)
+                .collect();
+                content.comments = ["长注释 abc", "long comment", "", "", "多语言内容", "かな"]
+                    .into_iter()
+                    .map(text)
+                    .collect();
+            }
+            if let Some(style) = &mut input.style {
+                style.max_width = 600;
+                style.max_height = 700;
+                style.vertical_text_with_wrap = true;
+            }
+            let mut frame = renderer
+                .prepare(
+                    &input,
+                    Lease {
+                        id: input.id,
+                        slot: 0,
+                    },
+                )
+                .unwrap()
+                .expect("candidate stress frame");
+            let pixels = renderer.render_bgra(&mut frame).unwrap();
+            let (w, h) = (frame.metadata.width, frame.metadata.height);
+            assert_eq!(pixels.len(), (w * h * 4) as usize);
+            assert!(
+                pixels
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|p| p[3] > 200 && p[0] < 80 && p[1] < 80 && p[2] < 80),
+                "missing text"
+            );
+            assert!(
+                pixels
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .all(|p| p[..3].iter().all(|v| *v <= p[3].saturating_add(1))),
+                "premultiply"
+            );
+            let hash = pixels.iter().fold(14695981039346656037u64, |a, b| {
+                (a ^ u64::from(*b)).wrapping_mul(1099511628211)
+            });
+            if let Some(dir) = std::env::var_os("WEASEL_STRESS_OUTPUT") {
+                let mut data = w.to_le_bytes().to_vec();
+                data.extend(h.to_le_bytes());
+                data.extend_from_slice(&pixels);
+                std::fs::write(
+                    std::path::Path::new(&dir).join(format!("layout-{layout}-dpi-{dpi}.bgra")),
+                    data,
+                )
+                .unwrap();
+            }
+            println!("stress {layout} DPI {dpi}: {w}x{h} {hash:016x}");
+            revision += 1;
+        }
+    }
 }
