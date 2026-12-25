@@ -100,6 +100,7 @@ fn overlaps_manual_key(other: &str, key: &str) -> bool {
 
 fn is_extension(key: &str, value: &str) -> bool {
     key == "global_schema"
+        || key == weasel_core::render_backend::INDEPENDENT_RENDERING_KEY
         || key == weasel_core::render_backend::RenderBackend::KEY
         || key == weasel_core::render_backend::VelloGpuBackend::KEY
         || crate::style::style_fields().any(|field| field.key == key && field.rabbit_extension())

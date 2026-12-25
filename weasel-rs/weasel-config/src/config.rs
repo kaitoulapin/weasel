@@ -36,6 +36,8 @@ pub enum Error {
     Clock(#[from] std::time::SystemTimeError),
     #[error("Rabbit configuration is unavailable; restore rabbit.yaml and deploy first")]
     RabbitUnavailable,
+    #[error("enable independent rendering mode first")]
+    IndependentRenderingDisabled,
     #[error("unknown theme {0:?}")]
     UnknownTheme(String),
     #[error("{patch} was saved, but librime reported deployment failure; check the log")]
@@ -134,6 +136,17 @@ impl Config {
         self.read_profile(crate::experimental::read)
     }
 
+    pub fn independent_rendering(self) -> Result<bool> {
+        self.render_preferences().map(|p| p.independent_rendering)
+    }
+
+    pub fn set_independent_rendering(self, enabled: bool) -> Result<()> {
+        if !self.render_preferences()?.rabbit_available {
+            return Err(Error::RabbitUnavailable);
+        }
+        self.run(|profile| crate::experimental::set_independent_rendering(profile, enabled))
+    }
+
     pub fn render_backend(self) -> Result<crate::RenderBackend> {
         self.render_preferences()
             .map(|preferences| preferences.renderer)
@@ -144,15 +157,26 @@ impl Config {
     }
 
     pub fn set_vello_gpu_backend(self, backend: crate::VelloGpuBackend) -> Result<()> {
-        if !self.render_preferences()?.rabbit_available {
+        let preferences = self.render_preferences()?;
+        if !preferences.rabbit_available {
             return Err(Error::RabbitUnavailable);
+        }
+        if cfg!(feature = "independent-rendering-settings") && !preferences.independent_rendering {
+            return Err(Error::IndependentRenderingDisabled);
         }
         self.run(|profile| crate::experimental::set_vello_gpu_backend(profile, backend))
     }
 
     pub fn set_render_backend(self, backend: crate::RenderBackend) -> Result<()> {
-        if !self.render_preferences()?.rabbit_available {
+        let preferences = self.render_preferences()?;
+        if !preferences.rabbit_available {
             return Err(Error::RabbitUnavailable);
+        }
+        if cfg!(feature = "independent-rendering-settings")
+            && backend == crate::RenderBackend::Vello
+            && !preferences.independent_rendering
+        {
+            return Err(Error::IndependentRenderingDisabled);
         }
         self.run(|profile| crate::experimental::set_render_backend(profile, backend))
     }

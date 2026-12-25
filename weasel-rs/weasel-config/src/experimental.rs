@@ -8,12 +8,15 @@ use crate::{
         profile::Profile,
     },
 };
-use weasel_core::render_backend::{RenderBackend, VelloGpuBackend};
+use weasel_core::render_backend::{
+    INDEPENDENT_RENDERING_KEY, RenderBackend, VelloGpuBackend, independent_rendering,
+};
 
 /// Configuration-tool snapshot; availability belongs to the selected frontend,
 /// not to the renderer's platform-independent backend types.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RenderPreferences {
+    pub independent_rendering: bool,
     pub renderer: RenderBackend,
     pub gpu: VelloGpuBackend,
     pub rabbit_available: bool,
@@ -29,9 +32,20 @@ pub(crate) fn read(profile: &Profile) -> Result<RenderPreferences> {
     let settings = runtime.user_settings(id, GENERATOR)?;
     Ok(RenderPreferences {
         rabbit_available: true,
+        independent_rendering: independent_rendering(
+            settings.string(INDEPENDENT_RENDERING_KEY)?.as_deref(),
+        ),
         renderer: RenderBackend::from_config(settings.string(RenderBackend::KEY)?.as_deref()),
         gpu: VelloGpuBackend::from_config(settings.string(VelloGpuBackend::KEY)?.as_deref()),
     })
+}
+
+pub(crate) fn set_independent_rendering(profile: &Profile, value: bool) -> Result<()> {
+    set(
+        profile,
+        INDEPENDENT_RENDERING_KEY,
+        if value { "true" } else { "false" },
+    )
 }
 
 pub(crate) fn set_render_backend(profile: &Profile, value: RenderBackend) -> Result<()> {

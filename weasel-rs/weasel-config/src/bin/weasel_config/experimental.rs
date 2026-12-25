@@ -5,6 +5,12 @@ use weasel_config::{Config, RenderBackend, VelloGpuBackend};
 
 #[derive(Subcommand)]
 pub(super) enum Experimental {
+    /// Query or change the independent-rendering preference.
+    #[cfg(feature = "independent-rendering-settings")]
+    IndependentRendering {
+        #[command(subcommand)]
+        command: IndependentCommand,
+    },
     /// Print the actual last-presented renderer and any fallback reason.
     Status,
     /// Query or select the candidate-window renderer.
@@ -19,6 +25,15 @@ pub(super) enum Experimental {
     },
 }
 
+#[cfg(feature = "independent-rendering-settings")]
+#[derive(Subcommand)]
+pub(super) enum IndependentCommand {
+    Get,
+    Set {
+        #[arg(action = clap::ArgAction::Set)]
+        enabled: bool,
+    },
+}
 #[derive(Subcommand)]
 pub(super) enum GpuCommand {
     /// Print the configured GPU API (auto, dx12, vulkan).
@@ -74,6 +89,11 @@ impl From<BackendValue> for RenderBackend {
 impl Experimental {
     pub(super) fn execute(self, config: Config, out: &mut impl Write) -> super::Result<()> {
         match self {
+            #[cfg(feature = "independent-rendering-settings")]
+            Self::IndependentRendering { command } => match command {
+                IndependentCommand::Get => writeln!(out, "{}", config.independent_rendering()?)?,
+                IndependentCommand::Set { enabled } => config.set_independent_rendering(enabled)?,
+            },
             Self::Status => match config.render_status()? {
                 Some(status) => {
                     writeln!(out, "{}", status.kind.as_str())?;
@@ -111,6 +131,33 @@ mod tests {
     use super::*;
     use crate::{Action, Cli};
     use clap::Parser;
+
+    #[test]
+    fn independent_rendering_command_matches_feature() {
+        for value in ["true", "false"] {
+            assert_eq!(
+                Cli::try_parse_from([
+                    "weasel-config",
+                    "experimental",
+                    "independent-rendering",
+                    "set",
+                    value
+                ])
+                .is_ok(),
+                cfg!(feature = "independent-rendering-settings")
+            );
+        }
+        assert!(
+            Cli::try_parse_from([
+                "weasel-config",
+                "experimental",
+                "independent-rendering",
+                "set",
+                "other"
+            ])
+            .is_err()
+        );
+    }
 
     #[test]
     fn gpu_backend_uses_closed_enum() {

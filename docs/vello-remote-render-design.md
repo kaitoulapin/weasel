@@ -1,6 +1,6 @@
 # Remote candidate rendering experiment
 
-Status: DX12 two-process presentation and versioned asynchronous protocol prototypes verified; production TSF integration not implemented. Branch: exp/ui/vello-remote-render.
+Status: real candidate rendering worker and both transport paths verified in isolated processes; production TSF connection and presentation adapter not implemented. Branch: exp/ui/vello-remote-render.
 The in-process TSF Vello experiment remains separate and stashed.
 
 ## Existing behavior
@@ -267,3 +267,67 @@ Protocol test result (2026-12-25, same Windows x64 development system):
 - Default/no-feature IPC: 6 passed, with an empty dependency tree.
 - Strict Clippy all IPC features/all targets passed; ARM64 render transport
   cargo check passed (not runtime tested).
+## Real independent rendering worker
+
+The optional `weasel-platform/independent-renderer` feature implements the
+producer behind the same schema and slot state machine. `SnapshotInput` and
+`encode_snapshot` project owned Core candidate, status and style values into
+the protobuf schema, preserving raw UTF-16. The producer reconstructs those
+values, uses the same DirectWrite format cache, layout solver, candidate
+frame/position/scene construction and Vello glyph capture as the existing
+renderer. Measurement owns its DirectWrite and D2D shape factory on a
+dedicated rendering STA; it does not own a candidate HWND or D3D11 swapchain.
+
+`serve` owns the Tokio control channel and uses bounded queues to a separate
+GPU thread. It retains at most one pending latest snapshot, starts jobs only
+with a free lease, publishes only the matching completed frame, and closes the
+generation on rendering/transport failure. DX12 presents into an authenticated
+composition handle, with bounded public wgpu GPU completion on the renderer
+thread, never CPU readback. Vulkan writes premultiplied BGRA into the verified
+mapping extent of the exclusive slot. Both resource types are RAII-owned.
+Native bootstrap must authenticate the peer, validate handle transfer and
+guarantee its advertised type before calling this entry point; do not turn
+arbitrary numeric handles from an untrusted pipe into Rust native handles.
+
+The real, interactive `actual_independent_candidate_worker` test starts
+a distinct renderer process, duplicates the actual kernel surface or mapping
+handles into that child, then uses Tokio named pipes for protobuf snapshots,
+FrameReady and acknowledgement. The child's actual graphics resources are
+initialized on a dedicated GPU thread. The presenter test process owns the
+HWND and composition visual. For DX12 it attaches the returned surface and
+checks composed highlight and dark text pixels on the desktop; for Vulkan
+it checks the received mapped BGRA pixels, including premultiplied channels,
+opaque highlight and text, and intermediate alpha. These are test-only pixel
+observations, not a new CPU copy in the normal DX12 path.
+
+Measured x64 on Intel Arc:
+- Horizontal candidates with Chinese, emoji and comments at 96 DPI:
+  both backends 270×72, three hit rectangles.
+- Vertical candidates at 144 DPI: both backends 180×204, three hit rectangles.
+- DX12 real displayed glyph/highlight pixels passed; Vulkan shared BGRA alpha
+  and glyph/highlight color checks passed; both worker processes closed normally.
+- The test uses two frames per surface generation without reusing displayed
+  slots. Production compositor retirement proof is deliberately not assumed.
+- The final two-process candidate test took 6.36 seconds including worker/GPU startup.
+- Core → protobuf → Core style and raw UTF-16 round trip tested; malformed
+  geometry/text sizes rejected before the native layout solver.
+
+The future prerequisite is **Independent rendering mode** (`独立渲染模式`),
+`experimental/independent_rendering: false` by default. The Rabbit-only
+configuration API, CLI option, and five localized UI toggle with disabled
+renderer/GPU dropdowns when off are defined behind
+`independent-rendering-settings`. Do not enable that settings feature in a
+distribution until the actual TIP presenter and trusted renderer bootstrap
+are included. The current installed production TIP still uses its native
+local path. The test renderer is not an installed executable, and status
+icons in a future worker executable need the normal resource manifest.
+
+Remaining integration: trusted per-session renderer launch/handle broker,
+user-facing worker binaries and icons, native TIP HWND/visual attachment,
+nonblocking delivery to the owner thread, compositor-confirmed slot
+retirement, local D2D failure recovery and actual TSF lifecycle tests.
+Regression validation: 22 independent-platform tests; full Xmake config/CLI,
+engine/server, legacy IPC and config UI/core tests passed. The new settings
+feature was also compiled and tested explicitly (Rabbit profile persistence,
+CLI parser and UI prerequisite behavior). The actual independent candidate
+worker was rerun after the final owned-model/measurement refactor.

@@ -1092,6 +1092,17 @@ fn experimental_backend_is_a_rabbit_only_patch() {
         crate::experimental::read(&profile).unwrap().renderer,
         RenderBackend::D2d
     );
+    assert!(
+        !crate::experimental::read(&profile)
+            .unwrap()
+            .independent_rendering
+    );
+    crate::experimental::set_independent_rendering(&profile, true).unwrap();
+    assert!(
+        crate::experimental::read(&profile)
+            .unwrap()
+            .independent_rendering
+    );
     crate::experimental::set_render_backend(&profile, RenderBackend::Vello).unwrap();
     assert_eq!(
         crate::experimental::read(&profile).unwrap().renderer,
@@ -1131,6 +1142,10 @@ fn experimental_backend_is_a_rabbit_only_patch() {
             .unwrap()
             .rabbit_available
     );
+    crate::experimental::set_independent_rendering(&profile, false).unwrap();
+    let preferences = crate::experimental::read(&profile).unwrap();
+    assert!(!preferences.independent_rendering);
+    assert_eq!(preferences.renderer, RenderBackend::Vello);
     let rabbit_patch = fs::read(user.join("rabbit.custom.yaml")).unwrap();
     let source = shared.join("rabbit.yaml");
     let source_bytes = fs::read(&source).unwrap();
@@ -1138,6 +1153,10 @@ fn experimental_backend_is_a_rabbit_only_patch() {
     // An orphaned compiled overlay must not activate experimental settings.
     let unavailable = crate::experimental::read(&profile).unwrap();
     assert_eq!(unavailable, crate::RenderPreferences::default());
+    assert!(matches!(
+        crate::experimental::set_independent_rendering(&profile, true),
+        Err(Error::RabbitUnavailable)
+    ));
     for renderer in [RenderBackend::D2d, RenderBackend::Vello] {
         assert!(matches!(
             crate::experimental::set_render_backend(&profile, renderer),

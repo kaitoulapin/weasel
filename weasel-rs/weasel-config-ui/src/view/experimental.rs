@@ -4,6 +4,7 @@ use crate::{
     appearance::Palette,
     dropdown::{Choice, Dropdown, KeyAction, PopupOptions, TriggerOptions},
     localization::tr,
+    toggle::{ToggleVisual, fluent_toggle},
 };
 use gpui::{AnyElement, Context, Task, div, prelude::*, px};
 use weasel_config::{Config, RenderBackend, RenderPreferences, RenderStatusKind, VelloGpuBackend};
@@ -44,7 +45,11 @@ fn choices<T>(items: &[(T, &str)]) -> Vec<Choice> {
 }
 
 fn enabled(preferences: Option<RenderPreferences>, busy: bool) -> (bool, bool) {
-    let renderer = !busy && preferences.is_some_and(|p| p.rabbit_available);
+    let renderer = !busy
+        && preferences.is_some_and(|p| {
+            p.rabbit_available
+                && (!cfg!(feature = "independent-rendering-settings") || p.independent_rendering)
+        });
     let gpu = renderer && preferences.is_some_and(|p| p.renderer == RenderBackend::Vello);
     (renderer, gpu)
 }
@@ -118,6 +123,20 @@ impl Settings {
                 },
             )
     }
+    fn toggle_independent_rendering(&mut self, cx: &mut Context<Self>) {
+        let Some(preferences) = self.render_preferences else {
+            return;
+        };
+        if self.busy || !preferences.rabbit_available {
+            return;
+        }
+        self.close_experimental_popup(cx);
+        self.run(cx, move |config| {
+            config.set_independent_rendering(!preferences.independent_rendering)?;
+            config.render_preferences().map(Update::ExperimentalSaved)
+        });
+    }
+
     fn toggle_render_popup(&mut self, cx: &mut Context<Self>) {
         if !enabled(self.render_preferences, self.busy).0 {
             return;
@@ -288,6 +307,33 @@ impl Settings {
             .flex()
             .flex_col()
             .gap_2()
+            .when(cfg!(feature = "independent-rendering-settings"), |el| {
+                let checked = self.render_preferences.map(|p| p.independent_rendering);
+                el.child(
+                    card(p)
+                        .child(side(
+                            "experimental-independent-rendering",
+                            "experimental-independent-rendering-description",
+                            unavailable,
+                        ))
+                        .child(fluent_toggle(
+                            "experimental-independent-rendering",
+                            ToggleVisual {
+                                label: tr("experimental-independent-rendering"),
+                                status: tr(match checked {
+                                    Some(true) => "style-choice-true",
+                                    Some(false) => "style-choice-false",
+                                    None => "behavior-not-loaded",
+                                }),
+                                checked,
+                                enabled: !self.busy && checked.is_some() && !unavailable,
+                            },
+                            p,
+                            Self::toggle_independent_rendering,
+                            cx,
+                        )),
+                )
+            })
             .child(
                 card(p)
                     .child(side(
@@ -348,6 +394,10 @@ mod tests {
         assert_eq!(enabled(None, false), (false, false));
         assert_eq!(enabled(Some(preferences), false), (false, false));
         preferences.rabbit_available = true;
+        if cfg!(feature = "independent-rendering-settings") {
+            assert_eq!(enabled(Some(preferences), false), (false, false));
+        }
+        preferences.independent_rendering = true;
         assert_eq!(enabled(Some(preferences), false), (true, false));
         preferences.renderer = RenderBackend::Vello;
         preferences.gpu = VelloGpuBackend::Vulkan;

@@ -1,4 +1,8 @@
 //! Rabbit's global renderer preference; independent of IPC and UIStyle.
+pub const INDEPENDENT_RENDERING_KEY: &str = "experimental/independent_rendering";
+pub fn independent_rendering(value: Option<&str>) -> bool {
+    value.is_some_and(|value| value.eq_ignore_ascii_case("true"))
+}
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RenderBackend {
     #[default]
