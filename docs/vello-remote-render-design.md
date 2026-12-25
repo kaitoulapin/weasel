@@ -1,6 +1,6 @@
 # Remote candidate rendering experiment
 
-Status: design assessment, not implemented. Branch: exp/ui/vello-remote-render.
+Status: DX12 two-process presentation prototype verified; production TSF integration not implemented. Branch: exp/ui/vello-remote-render.
 The in-process TSF Vello experiment remains separate and stashed.
 
 ## Existing behavior
@@ -156,3 +156,35 @@ until the simple paths are measured.
    fallback and input-thread responsiveness. Keep the feature disabled by
    default until real applications pass; no changes to installed input method
    or user configuration are needed for the first proof.
+
+## Native proof of concept
+
+The opt-in Windows test `graphics::remote_surface_test::dx12_cross_process_surface_actual_pixels_resize_and_restart` in `weasel-platform` runs separate consumer and producer processes. The consumer owns only the test HWND and DirectComposition device/visual (no Direct3D rendering device). It creates the composition surface, duplicates its kernel handle directly into the spawned producer, and attaches the surface to the visual. The child opens that handle via wgpu's public DX12 SurfaceHandle target and uses the existing Vello GPU premultiplication/presentation path. The temporary-directory handshake transfers a handle and test signals, not frame pixels. This test is intentionally not a production IPC design.
+
+The test uses a white reference window and a non-activating transparent host window. Its desktop pixel sampling is for verification only; there is no CPU readback or pixel copy in the presenter or rendering path. It uses per-monitor-v2 physical coordinates, so the test does not confuse DPI virtualization with incorrect presentation.
+
+### Measured on the development laptop (2026-12-25)
+
+- Windows build 26300.10253, x64, Intel(R) Arc(TM) Graphics, DX12.
+- Rust 1.100.1, MSVC 2022 14.44.35207, xmake 3.1.3+HEAD.e844abc40, wgpu 30.0.2, Vello 0.12.1.
+- Both rendering-process generations produced the expected pixels at 128×64, 192×96 and 96×48, including transparent margins and 50% alpha over white.
+- Opaque red/blue: COLORREF 0000ff / ff0000; semi-transparent green: 7fff7f; transparent: ffffff. All sampled values were exactly equal to the expected colors (test tolerance permits small driver color differences).
+- A forced renderer exit was followed by visual detachment, verified clearing, fresh handle transfer, and successful presentation with a new renderer process. Normal exit and cleanup were verified as well.
+- Six frames, two original child process lifetimes; final run 6.84 seconds including process/GPU initialization, not a frame latency benchmark.
+- 40 config UI + 42 core + 28 platform ordinary tests passed. Full workspace Clippy passed with warnings denied. Existing interactive D2D, DX12 composition, Vulkan readback and fallback regression passed (4.56 seconds).
+
+Run the ordinary tests via:
+
+```powershell
+xmake f -p windows -a x64 -m release --toolchain=msvc --tests=y --vello=y -y
+xmake build weasel-config-ui-test
+```
+
+Run the ignored desktop test separately from the x64 platform test executable:
+
+```powershell
+$exe = (Get-ChildItem build/.objs/weasel-config-ui/windows/x64/release/config-ui-cargo/x86_64-pc-windows-msvc/release/build/weasel-platform -Filter 'weasel_platform-*.exe' -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
+& $exe --exact graphics::remote_surface_test::dx12_cross_process_surface_actual_pixels_resize_and_restart --ignored --nocapture
+```
+
+The test briefly creates a non-activating visible test window; run on an unlocked interactive desktop. The proof is restricted to two same-user native x64 processes and DX12. It does not yet establish mixed-bitness or integrity-level behavior, production revision/frame synchronization, candidate layout parity, Vulkan transport, or input-to-display latency. Integration must preserve the existing TSF lifecycle and input path and should use a bounded asynchronous side channel.

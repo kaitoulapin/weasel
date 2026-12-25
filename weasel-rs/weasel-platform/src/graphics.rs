@@ -809,3 +809,6 @@ mod tests {
         assert!(!window.begin_draw());
     }
 }
+
+#[cfg(all(test, feature = "vello"))]
+mod remote_surface_test;
