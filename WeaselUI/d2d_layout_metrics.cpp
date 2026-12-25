@@ -1,13 +1,16 @@
 #include "d2d_layout_metrics.h"
 #include "weasel_panel_bridge.h"
 
-import weasel.log;
-
 namespace weasel {
-namespace {
-// Preserve the existing system icon size used by the layout algorithms.
-
-}  // namespace
+layout_data::FrameLayout d2d_layout_metrics::build_layout(
+    const layout_data::FrameContent& content,
+    const layout_data::FrameStatus& status,
+    const style_data::Style& style,
+    const UIStyle&,
+    layout_data::Rect work_area) {
+  return device_.BuildLayout(content, status, style, work_area,
+                             status_icon_size());
+}
 
 float d2d_layout_metrics::dpi_scale() const noexcept {
   return device_.m_dpiScaleLayout;
@@ -75,47 +78,13 @@ bool d2d_layout_metrics::highlight_overflow(const RECT& background,
                                             const RECT& rc,
                                             int background_radius,
                                             int highlight_radius) {
-  if (!device_.d2Factory)
-    return false;
-  ComPtr<ID2D1PathGeometry> background_path;
-  weasel::check_hresult(device_.CreateRoundedRectanglePath(
-      background, static_cast<float>(background_radius), corner_rounding(),
-      background_path));
-  if (!background_path)
-    return false;
-  // check if the center of arcs is out of background
-  constexpr float arc_center_inset = 0.414213562f;
-  const auto offset = static_cast<float>(highlight_radius) * arc_center_inset;
-  D2D1_POINT_2F lt = D2D1::Point2F(static_cast<float>(rc.left) + offset,
-                                   static_cast<float>(rc.top) + offset);
-  D2D1_POINT_2F lb = D2D1::Point2F(static_cast<float>(rc.left) + offset,
-                                   static_cast<float>(rc.bottom) - offset);
-  D2D1_POINT_2F rb = D2D1::Point2F(static_cast<float>(rc.right) - offset,
-                                   static_cast<float>(rc.bottom) - offset);
-  D2D1_POINT_2F rt = D2D1::Point2F(static_cast<float>(rc.right) - offset,
-                                   static_cast<float>(rc.top) + offset);
-  static const D2D1_MATRIX_3X2_F identity = D2D1::Matrix3x2F::Identity();
-  static const float flattening_tolerance = 1.0f;
-  BOOL inside = FALSE;
-  background_path->FillContainsPoint(lt, &identity, flattening_tolerance,
-                                     &inside);
-  if (!inside)
-    return true;
-  background_path->FillContainsPoint(lb, &identity, flattening_tolerance,
-                                     &inside);
-  if (!inside)
-    return true;
-  background_path->FillContainsPoint(rb, &identity, flattening_tolerance,
-                                     &inside);
-  if (!inside)
-    return true;
-  background_path->FillContainsPoint(rt, &identity, flattening_tolerance,
-                                     &inside);
-  if (!inside)
-    return true;
-  // check if the rc out of background
-  return (rc.left <= background.left || rc.right >= background.right ||
-          rc.top <= background.top || rc.bottom >= background.bottom);
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  const auto factory = reinterpret_cast<std::size_t>(device_.d2Factory.Get());
+  return graphics::highlight_overflow(
+      factory,
+      {background.left, background.top, background.right, background.bottom},
+      {rc.left, rc.top, rc.right, rc.bottom}, background_radius,
+      highlight_radius);
 }
 
 }  // namespace weasel

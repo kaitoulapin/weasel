@@ -1,0 +1,316 @@
+#![forbid(unsafe_code)]
+//! Candidate-window presentation state and policies, independent of HWND.
+use weasel_core::{
+    Style,
+    candidate_frame::{FrameLayout, PointerPoint},
+    candidate_layout::{Extent, Rect},
+};
+
+const CARET_GAP: i32 = 6;
+const STICKY_RESET_DISTANCE: i32 = 50;
+const PRESSED_BAR_SCALE: f32 = 0.8;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MoveDecision {
+    Ignore,
+    RepositionAndRedraw,
+    Reposition,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct MoveInput {
+    pub caret: Rect,
+    pub content_empty: bool,
+    pub follow_cursor: bool,
+    pub show_status_icon: bool,
+    pub cursor: Option<PointerPoint>,
+    pub icon_size: i32,
+}
+pub struct PanelState {
+    input: Rect,
+    sticky: bool,
+    reversed: bool,
+    bar_scale: f32,
+    generation: u64,
+    last_size: Option<Extent>,
+    last_cursor: PointerPoint,
+}
+impl Default for PanelState {
+    fn default() -> Self {
+        Self {
+            input: Rect::default(),
+            sticky: false,
+            reversed: false,
+            bar_scale: 1.0,
+            generation: 0,
+            last_size: None,
+            last_cursor: PointerPoint { x: -1, y: -1 },
+        }
+    }
+}
+impl PanelState {
+    pub fn input_rect(&self) -> Rect {
+        self.input
+    }
+    pub fn sticky(&self) -> bool {
+        self.sticky
+    }
+    pub fn reversed(&self) -> bool {
+        self.reversed
+    }
+    pub fn bar_scale(&self) -> f32 {
+        self.bar_scale
+    }
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+    pub fn next_revision(&mut self) -> u64 {
+        self.generation = self.generation.wrapping_add(1);
+        self.generation
+    }
+    pub fn reset_sticky(&mut self) {
+        self.sticky = false;
+    }
+    pub fn reset_bar(&mut self) {
+        self.bar_scale = 1.0;
+    }
+    pub fn press_bar(&mut self) {
+        self.bar_scale = PRESSED_BAR_SCALE;
+    }
+    pub fn set_cursor(&mut self, point: PointerPoint) {
+        self.last_cursor = point;
+    }
+    pub fn cursor_changed(&mut self, point: PointerPoint) -> bool {
+        if self.last_cursor == point {
+            return false;
+        }
+        self.last_cursor = point;
+        true
+    }
+    pub fn reset_window(&mut self) {
+        self.reset_sticky();
+        self.reset_bar();
+        self.next_revision();
+        self.last_size = None;
+    }
+    pub fn resize_needed(&self, size: Extent, client: Rect, ready: bool) -> bool {
+        self.last_size != Some(size)
+            || client.right - client.left != size.width
+            || client.bottom - client.top != size.height
+            || !ready
+    }
+    pub fn record_size(&mut self, size: Extent) {
+        self.last_size = Some(size);
+    }
+    pub fn positioned(&mut self, sticky: bool, reversed: bool, y: i32) {
+        self.sticky = sticky;
+        self.reversed = reversed;
+        self.input.bottom = y;
+    }
+    pub fn move_to(&mut self, request: MoveInput) -> MoveDecision {
+        let caret = request.caret;
+        let reset = request.content_empty
+            || caret.left.abs_diff(self.input.left) > STICKY_RESET_DISTANCE as u32
+            || caret.top.abs_diff(self.input.top) > STICKY_RESET_DISTANCE as u32;
+        let set_caret = |state: &mut Self| {
+            state.input = caret;
+            state.input.bottom = state.input.bottom.saturating_add(CARET_GAP);
+        };
+        if self.sticky && reset {
+            self.reset_sticky();
+            set_caret(self);
+            return MoveDecision::RepositionAndRedraw;
+        }
+        if request.follow_cursor {
+            let Some(cursor) = request.cursor else {
+                return MoveDecision::Ignore;
+            };
+            self.input = Rect {
+                left: cursor.x.saturating_sub(request.icon_size),
+                top: cursor.y.saturating_sub(request.icon_size),
+                right: cursor.x,
+                bottom: cursor.y,
+            };
+            return MoveDecision::RepositionAndRedraw;
+        }
+        let small_vertical_move = caret.left == self.input.left
+            && caret.bottom != self.input.bottom
+            && caret.bottom.abs_diff(self.input.bottom) < CARET_GAP as u32;
+        if small_vertical_move && !request.show_status_icon {
+            return MoveDecision::Ignore;
+        }
+        set_caret(self);
+        MoveDecision::Reposition
+    }
+}
+/// Prefer the highlighted candidate hit rectangle, otherwise crop transparent
+/// shadow padding from the full client rectangle. No clipboard or OS calls.
+pub fn capture_region(
+    style: &Style,
+    layout: &FrameLayout,
+    hit: Rect,
+    point: PointerPoint,
+    client: Rect,
+    scale: f32,
+) -> Rect {
+    if point.x >= hit.left && point.x < hit.right && point.y >= hit.top && point.y < hit.bottom {
+        return hit;
+    }
+    let v = &style.values;
+    let scaled = |value: i32| (value as f32 * scale) as i32;
+    let radius = scaled(v.shadow_radius);
+    if v.shadow_color & 0xff00_0000 != 0 || radius == 0 {
+        return client;
+    }
+    let gap = if v.shadow_offset_x == 0 && v.shadow_offset_y == 0 {
+        2 * radius
+    } else {
+        radius + radius / 2
+    };
+    let x = layout.offset_x
+        - (scaled(v.hilite_padding_x) + scaled(v.shadow_offset_x).abs() + gap
+            - scaled(v.margin_x).abs())
+        .max(0);
+    let y = layout.offset_y
+        - (scaled(v.hilite_padding_y) + scaled(v.shadow_offset_y).abs() + gap
+            - scaled(v.margin_y).abs())
+        .max(0);
+    Rect {
+        left: client.left + x,
+        top: client.top + y,
+        right: client.right - x,
+        bottom: client.bottom - y,
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn rect(x: i32, y: i32) -> Rect {
+        Rect {
+            left: x,
+            top: y,
+            right: x + 10,
+            bottom: y + 10,
+        }
+    }
+    fn request(caret: Rect) -> MoveInput {
+        MoveInput {
+            caret,
+            content_empty: false,
+            follow_cursor: false,
+            show_status_icon: false,
+            cursor: None,
+            icon_size: 32,
+        }
+    }
+    #[test]
+    fn sticky_reset_and_small_caret_movement() {
+        let mut state = PanelState::default();
+        assert_eq!(
+            state.move_to(request(rect(100, 100))),
+            MoveDecision::Reposition
+        );
+        assert_eq!(state.input_rect().bottom, 116);
+        assert_eq!(state.move_to(request(rect(100, 103))), MoveDecision::Ignore);
+        state.positioned(true, true, 116);
+        assert_eq!(
+            state.move_to(request(rect(200, 100))),
+            MoveDecision::RepositionAndRedraw
+        );
+        assert!(!state.sticky());
+        assert!(state.reversed());
+    }
+    #[test]
+    fn cursor_tip_requires_a_valid_cursor() {
+        let mut state = PanelState::default();
+        let mut r = request(rect(100, 100));
+        r.follow_cursor = true;
+        assert_eq!(state.move_to(r), MoveDecision::Ignore);
+        r.cursor = Some(PointerPoint { x: 500, y: 400 });
+        assert_eq!(state.move_to(r), MoveDecision::RepositionAndRedraw);
+        assert_eq!(
+            state.input_rect(),
+            Rect {
+                left: 468,
+                top: 368,
+                right: 500,
+                bottom: 400
+            }
+        );
+    }
+    #[test]
+    fn window_recreation_invalidates_cached_size_and_revision() {
+        let mut state = PanelState::default();
+        let size = Extent {
+            width: 10,
+            height: 10,
+        };
+        let old = state.next_revision();
+        state.record_size(size);
+        state.press_bar();
+        assert!(!state.resize_needed(size, rect(0, 0), true));
+        state.reset_window();
+        assert_ne!(old, state.generation());
+        assert_eq!(state.bar_scale(), 1.0);
+        assert!(state.resize_needed(size, rect(0, 0), true));
+        state.set_cursor(PointerPoint { x: 1, y: 2 });
+        assert!(!state.cursor_changed(PointerPoint { x: 1, y: 2 }));
+        assert!(state.cursor_changed(PointerPoint { x: 2, y: 2 }));
+    }
+    #[test]
+    fn capture_prefers_hit_and_crops_only_transparent_shadow() {
+        let mut style = Style::default();
+        let layout = FrameLayout {
+            offset_x: 10,
+            offset_y: 10,
+            ..Default::default()
+        };
+        let client = Rect {
+            left: 0,
+            top: 0,
+            right: 100,
+            bottom: 100,
+        };
+        let hit = rect(20, 20);
+        style.values.shadow_radius = 4;
+        style.values.margin_x = 8;
+        style.values.margin_y = 8;
+        assert_eq!(
+            capture_region(
+                &style,
+                &layout,
+                hit,
+                PointerPoint { x: 25, y: 25 },
+                client,
+                1.0
+            ),
+            hit
+        );
+        assert_eq!(
+            capture_region(
+                &style,
+                &layout,
+                hit,
+                PointerPoint { x: 0, y: 0 },
+                client,
+                1.0
+            ),
+            Rect {
+                left: 10,
+                top: 10,
+                right: 90,
+                bottom: 90
+            }
+        );
+        style.values.shadow_color = 0xff00_0000;
+        assert_eq!(
+            capture_region(
+                &style,
+                &layout,
+                hit,
+                PointerPoint { x: 0, y: 0 },
+                client,
+                1.0
+            ),
+            client
+        );
+    }
+}

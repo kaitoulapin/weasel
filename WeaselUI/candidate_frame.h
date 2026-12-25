@@ -10,10 +10,10 @@
 #include <optional>
 #include <memory>
 #include <vector>
+#include <utility>
 
 namespace weasel {
 // Native solver adapter: geometry policies are supplied by the Rust core.
-class Layout;  // NOLINT(readability-identifier-naming)
 class layout_metrics;
 
 // Value-only geometry. Neither the window nor the painter retains a layout
@@ -54,8 +54,6 @@ struct layout_result {
   bool show_status_icon{};
 };
 
-[[nodiscard]] layout_result capture_layout(Layout& layout, std::size_t count);
-
 // The native adapter publishes one coherent revision, shared by drawing and
 // hit testing. No HWND, COM object or callback is part of the frame.
 struct frame_projection {
@@ -79,6 +77,9 @@ class candidate_frame final {
   explicit candidate_frame(frame_projection projection,
                            bool in_server = false,
                            const candidate_frame* previous = nullptr);
+  candidate_frame(frame_projection projection,
+                  rust::Box<layout_data::CandidateFrame> model)
+      : native_(std::move(projection)), model_(std::move(model)) {}
   [[nodiscard]] const frame_projection& native() const noexcept {
     return native_;
   }

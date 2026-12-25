@@ -46,3 +46,8 @@ pub mod window;
     reason = "Win32 candidate window ownership and CXX callback boundary"
 )]
 pub mod panel;
+
+// The CXX metrics adapter is linked in the native integration test target.
+#[cfg(all(feature = "graphics", not(test)))]
+#[allow(unsafe_code, reason = "generated CXX measurement adapter boundary")]
+mod render_bridge;

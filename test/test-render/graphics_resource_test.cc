@@ -1,4 +1,6 @@
 #include "../../WeaselUI/d2d.h"
+#include "../../WeaselUI/candidate_frame.h"
+#include "../../WeaselUI/d2d_layout_metrics.h"
 
 #include <gtest/gtest.h>
 #include <wil/resource.h>
@@ -56,6 +58,46 @@ TEST(GraphicsResources, ResizeReleaseReattachAndReset) {
   ASSERT_TRUE(device.pTextFormat);
   EXPECT_TRUE(device.BeginDraw());
   EXPECT_EQ(device.EndDraw(), S_OK);
+}
+
+TEST(GraphicsResources, FactoryRecoveryRetainsActiveFontMeasurements) {
+  const auto apartment = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
+  const auto cleanup = wil::scope_exit([] {
+    D2D::ReleaseDeferred();
+    DeviceResources::Get().Reset();
+  });
+  wil::unique_hwnd host(CreateWindowExW(
+      0, L"STATIC", L"font recovery fixture", WS_POPUP, 0, 0, 160, 90, nullptr,
+      nullptr, GetModuleHandleW(nullptr), nullptr));
+  ASSERT_TRUE(host);
+  UIStyle style;
+  style.font_face = L"Segoe UI";
+  style.font_point = 14;
+  style.margin_x = style.margin_y = 8;
+  Context context;
+  context.cinfo.candies.emplace_back(L"candidate");
+  context.cinfo.labels.emplace_back(L"1");
+  context.cinfo.comments.emplace_back();
+  Status status;
+  status.composing = true;
+  D2D device(style);
+  device.AttachWindow(host.get());
+  device.InitDirectWriteResources();
+  d2d_layout_metrics metrics(device);
+  const auto before =
+      build_candidate_frame(context, status, style, false, {}, metrics, 1);
+  ASSERT_TRUE(before);
+  ASSERT_GT(before->model().layout().candidates[0].text.right,
+            before->model().layout().candidates[0].text.left);
+  // Recovery recreates the shared graphics factory; it does not necessarily
+  // reinitialize unchanged style fonts on the following refresh.
+  device.ApplyRecovery(graphics::RecoveryStage::Refresh,
+                       DXGI_ERROR_DEVICE_REMOVED);
+  ASSERT_TRUE(device.IsReady());
+  const auto after = build_candidate_frame(context, status, style, false, {},
+                                           metrics, 2, &*before);
+  ASSERT_TRUE(after);
+  EXPECT_EQ(before->model().layout(), after->model().layout());
 }
 
 TEST(GraphicsResources, SharedFactoriesAreApartmentLocal) {

@@ -86,15 +86,19 @@ struct D2D {
   void InitDirectWriteResources();
   void InitDpiInfo();
   void InitFontFormats();
-  PtTextFormat GetOrCreateTextFormat(const std::wstring& face,
-                                     int point,
-                                     DWRITE_WORD_WRAPPING wrap);
   void InitFontFormats(const std::wstring& label_font_face,
                        const int label_font_point,
                        const std::wstring& font_face,
                        const int font_point,
                        const std::wstring& comment_font_face,
                        const int comment_font_point);
+  layout_data::FrameLayout BuildLayout(const layout_data::FrameContent& content,
+                                       const layout_data::FrameStatus& status,
+                                       const style_data::Style& style,
+                                       layout_data::Rect work_area,
+                                       int icon_size);
+  HRESULT DeviceStatus() const;
+  void ApplyRecovery(graphics::RecoveryStage stage, HRESULT status);
   bool OnResize(UINT width, UINT height);
   bool BeginDraw();
   HRESULT EndDraw();
@@ -156,13 +160,7 @@ struct D2D {
   float m_dpiScaleLayout = 1.0f;
 
  private:
-  struct column_width_cache {
-    PtTextFormat format;
-    int max_width{};
-    int width{};
-  };
-  column_width_cache candidate_column_width_;
-  column_width_cache comment_column_width_;
+  void SyncFontFormats();
   rust::Box<graphics::WindowGraphics> native_window_;
   rust::Box<graphics::TextGraphics> native_text_;
   D2D* m_nextDeferred = nullptr;

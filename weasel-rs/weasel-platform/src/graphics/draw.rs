@@ -37,7 +37,7 @@ fn rectangle(r: Rect) -> D2D_RECT_F {
         bottom: r.bottom as f32,
     }
 }
-fn path(
+pub(super) fn path(
     factory: &ID2D1Factory2,
     rect: Rect,
     radius: f32,

@@ -1,6 +1,8 @@
 #pragma once
 
 #include "layout_types.h"
+#include "weasel_layout_bridge.h"
+#include "weasel_style_bridge.h"
 #include <windows.h>
 #include <WeaselIPCData.h>
 #include <string>
@@ -44,6 +46,12 @@ class layout_metrics {
   layout_metrics& operator=(const layout_metrics&) = delete;
   layout_metrics(layout_metrics&&) = delete;
   layout_metrics& operator=(layout_metrics&&) = delete;
+  [[nodiscard]] virtual layout_data::FrameLayout build_layout(
+      const layout_data::FrameContent& content,
+      const layout_data::FrameStatus& status,
+      const style_data::Style& style,
+      const UIStyle& native_style,
+      layout_data::Rect work_area);
   [[nodiscard]] virtual float dpi_scale() const noexcept = 0;
   [[nodiscard]] virtual int status_icon_size() const noexcept = 0;
   [[nodiscard]] virtual SIZE measure(const std::wstring& text,

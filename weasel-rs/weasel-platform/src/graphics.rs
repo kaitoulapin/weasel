@@ -47,6 +47,21 @@ pub mod bridge {
         pub brush: usize,
     }
 
+    #[derive(Default)]
+    pub struct LayoutSettings {
+        pub work_area: Rect,
+        pub factory: usize,
+        pub dpi_font: f32,
+        pub dpi_layout: f32,
+        pub icon_size: i32,
+    }
+    #[derive(Default)]
+    pub struct ActiveFontHandles {
+        pub preedit: usize,
+        pub candidate: usize,
+        pub label: usize,
+        pub comment: usize,
+    }
     pub struct RenderInputs {
         pub preedit: usize,
         pub candidate: usize,
@@ -61,6 +76,22 @@ pub mod bridge {
         Begin,
         End,
         Present,
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum RecoveryStage {
+        Refresh,
+        BeforeDraw,
+        Resize,
+        DrawBegin,
+        DrawEnd,
+        Present,
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum RecoveryPlan {
+        None,
+        Rebuild,
+        ResetShared,
+        ResetAndRebuild,
     }
     pub struct RenderOutcome {
         pub hr: i32,
@@ -128,9 +159,26 @@ pub mod bridge {
         type RenderScene = weasel_core::candidate_scene::RenderScene;
         #[namespace = "weasel::style_data"]
         type Style = weasel_core::Style;
+        #[namespace = "weasel::layout_data"]
+        type FrameContent = weasel_core::candidate_frame::FrameContent;
+        #[namespace = "weasel::layout_data"]
+        type FrameStatus = weasel_core::candidate_frame::FrameStatus;
+        #[namespace = "weasel::layout_data"]
+        type FrameLayout = weasel_core::candidate_frame::FrameLayout;
+        #[namespace = "weasel::layout_data"]
+        type FontSizes = weasel_core::candidate_chrome::FontSizes;
     }
 
     extern "Rust" {
+        fn recovery_plan(stage: RecoveryStage, hr: i32, attached: bool) -> RecoveryPlan;
+        unsafe fn removed_reason(address: usize) -> i32;
+        unsafe fn highlight_overflow(
+            address: usize,
+            background: Rect,
+            highlight: Rect,
+            background_radius: i32,
+            highlight_radius: i32,
+        ) -> bool;
         unsafe fn create_path(
             address: usize,
             rect: Rect,
@@ -152,13 +200,28 @@ pub mod bridge {
         fn new_text_graphics() -> Box<TextGraphics>;
         fn set_factory(self: &mut TextGraphics, shared: &SharedGraphics);
         fn clear_cache(self: &mut TextGraphics);
-        fn get_or_create_format(
+        fn configure_fonts(
             self: &mut TextGraphics,
-            face: &[u16],
-            point: i32,
-            wrap: i32,
-            settings: &FontSettings,
-        ) -> usize;
+            font_style: &Style,
+            device_style: &Style,
+            points: FontSizes,
+            dpi_font: f32,
+        );
+        fn active_handles(self: &TextGraphics) -> ActiveFontHandles;
+        unsafe fn column_floor(
+            self: &mut TextGraphics,
+            address: usize,
+            comment: bool,
+            settings: &TextMeasureSettings,
+        ) -> i32;
+        unsafe fn build_layout(
+            self: &mut TextGraphics,
+            content: &FrameContent,
+            status: &FrameStatus,
+            style: &Style,
+            device_style: &Style,
+            settings: &LayoutSettings,
+        ) -> FrameLayout;
         unsafe fn layout(
             self: &TextGraphics,
             address: usize,
@@ -198,8 +261,11 @@ pub mod bridge {
 use bridge::{SharedHandles, WindowHandles};
 mod draw;
 mod icon;
+mod recovery;
 mod text;
 use draw::create_path;
+use recovery::{recovery_plan, removed_reason};
+use text::highlight_overflow;
 use text::{TextGraphics, line_metrics, new_text_graphics};
 
 fn code(result: Result<()>) -> i32 {

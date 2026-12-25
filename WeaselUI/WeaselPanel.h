@@ -4,6 +4,7 @@
 #include "candidate_renderer.h"
 #include "d2d.h"
 #include "weasel_panel_bridge.h"
+#include "weasel_render_bridge.h"
 #include <string>
 
 namespace weasel {
@@ -27,7 +28,7 @@ class WeaselPanel : public std::enable_shared_from_this<WeaselPanel> {
   void ReleaseAllResources();
   BOOL Create(HWND parent, bool preview_mode = false);
   void SetPreviewMode(bool enabled) { m_preview_mode = enabled; }
-  bool GetIsReposition() { return m_istorepos; }
+  bool GetIsReposition() { return state_->reversed(); }
 
   HWND hwnd() const;
 
@@ -39,7 +40,6 @@ class WeaselPanel : public std::enable_shared_from_this<WeaselPanel> {
   [[nodiscard]] std::shared_ptr<const candidate_frame> interactive_frame()
       const;
   bool dispatch_event(candidate_event event);
-  void _CaptureRect(RECT& rect);
 
   void DoPaint();
   void OnDestroy();
@@ -56,9 +56,6 @@ class WeaselPanel : public std::enable_shared_from_this<WeaselPanel> {
   // helper to clear any active timers
   void _ClearTimers();
 
-  RECT m_inputPos{0, 0, 0, 0};
-  POINT m_lastCursorPos = {-1, -1};
-
   const std::shared_ptr<ui_model> model_;
   const Context& m_ctx;
   const Status& m_status;
@@ -66,9 +63,7 @@ class WeaselPanel : public std::enable_shared_from_this<WeaselPanel> {
   const UIStyle& m_style;
   UIStyle& m_ostyle;
 
-  bool m_istorepos = false;
-  bool m_sticky = false;
-  float m_bar_scale = 1.0f;
+  rust::Box<render::PanelState> state_;
   std::intptr_t m_monitor = 0;
   bool m_redraw_by_monitor_change = false;
   // ------------------------------------------------------------
@@ -82,9 +77,6 @@ class WeaselPanel : public std::enable_shared_from_this<WeaselPanel> {
   bool m_preview_mode = false;
   bool m_preview_positioned = false;
   bool m_preview_detached = false;
-  int m_lastWindowWidth = -1;
-  int m_lastWindowHeight = -1;
-  std::uint64_t m_layoutGeneration = 0;
   bool painting_ = false;
   bool destroying_ = false;
   bool release_window_pending_ = false;

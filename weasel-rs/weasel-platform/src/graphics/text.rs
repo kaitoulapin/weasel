@@ -14,6 +14,9 @@ use windows::{
     core::{Error, Interface, PCWSTR, Result, w},
 };
 mod descriptor;
+mod layout_backend;
+use layout_backend::ColumnCache;
+pub(super) use layout_backend::highlight_overflow;
 const MAX_FORMATS: usize = 32;
 struct CachedFormat {
     format: IDWriteTextFormat1,
@@ -25,6 +28,8 @@ pub struct TextGraphics {
     factory: Option<IDWriteFactory2>,
     cache: BTreeMap<FontKey, CachedFormat>,
     clock: u64,
+    active: [Option<IDWriteTextFormat1>; 4],
+    column_cache: [Option<ColumnCache>; 2],
     _thread: PhantomData<Rc<()>>,
 }
 
@@ -33,6 +38,8 @@ pub fn new_text_graphics() -> Box<TextGraphics> {
         factory: None,
         cache: BTreeMap::new(),
         clock: 0,
+        active: Default::default(),
+        column_cache: Default::default(),
         _thread: PhantomData,
     })
 }
@@ -144,29 +151,38 @@ impl TextGraphics {
         self.factory.as_ref()
     }
     pub fn set_factory(&mut self, shared: &SharedGraphics) {
-        let next = shared.resources.as_ref().map(|s| s.write_factory.clone());
+        self.replace_factory(shared.resources.as_ref().map(|s| s.write_factory.clone()));
+    }
+    fn replace_factory(&mut self, next: Option<IDWriteFactory2>) {
         if self.factory.as_ref().map(raw) != next.as_ref().map(raw) {
-            self.clear_cache();
+            // A graphics reset can change the factory without a style or DPI
+            // change. Active formats have independent COM references; keep
+            // them until the caller explicitly reconfigures or clears them.
+            self.cache.clear();
+            self.clock = 0;
+            self.column_cache = Default::default();
         }
         self.factory = next;
     }
     pub fn clear_cache(&mut self) {
         self.cache.clear();
         self.clock = 0;
+        self.active = Default::default();
+        self.column_cache = Default::default();
     }
-    pub fn get_or_create_format(
+    fn get_or_create_format(
         &mut self,
         face: &[u16],
         point: i32,
         wrap: i32,
         settings: &FontSettings,
-    ) -> usize {
+    ) -> Option<IDWriteTextFormat1> {
         if face.is_empty() || point <= 0 {
-            return 0;
+            return None;
         }
-        let address = self.cached_format(face, point, wrap, settings);
-        if address != 0 {
-            address
+        let cached = self.cached_format(face, point, wrap, settings);
+        if cached.is_some() {
+            cached
         } else {
             let definition = descriptor::parse_font(face);
             self.create_format(face, point, wrap, settings, &definition)
@@ -178,15 +194,15 @@ impl TextGraphics {
         point: i32,
         wrap: i32,
         settings: &FontSettings,
-    ) -> usize {
+    ) -> Option<IDWriteTextFormat1> {
         let key = (face.to_vec(), point, wrap);
         if let Some(entry) = self.cache.get_mut(&key) {
             self.clock = self.clock.wrapping_add(1);
             entry.last_used = self.clock;
             apply_format(&entry.format, point, settings);
-            raw(&entry.format)
+            Some(entry.format.clone())
         } else {
-            0
+            None
         }
     }
     fn create_format(
@@ -196,12 +212,12 @@ impl TextGraphics {
         wrap: i32,
         settings: &FontSettings,
         definition: &FontDefinition,
-    ) -> usize {
+    ) -> Option<IDWriteTextFormat1> {
         let Some(factory) = &self.factory else {
-            return 0;
+            return None;
         };
         let Ok(format) = create_format(factory, point, wrap, settings, definition) else {
-            return 0;
+            return None;
         };
         if self.cache.len() >= MAX_FORMATS
             && let Some(key) = self
@@ -213,15 +229,14 @@ impl TextGraphics {
             self.cache.remove(&key);
         }
         self.clock = self.clock.wrapping_add(1);
-        let pointer = raw(&format);
         self.cache.insert(
             (face.to_vec(), point, wrap),
             CachedFormat {
-                format,
+                format: format.clone(),
                 last_used: self.clock,
             },
         );
-        pointer
+        Some(format)
     }
 
     /// # Safety
@@ -388,6 +403,40 @@ pub fn line_metrics(font_size: f32, linespacing: i32, baseline: i32) -> LineMetr
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn isolated_factory_replacement_does_not_drop_active_formats() {
+        // SAFETY: independent DirectWrite factories and their formats are
+        // acquired and released entirely on this test thread.
+        let (first, second) = unsafe {
+            (
+                DWriteCreateFactory::<IDWriteFactory2>(DWRITE_FACTORY_TYPE_ISOLATED).unwrap(),
+                DWriteCreateFactory::<IDWriteFactory2>(DWRITE_FACTORY_TYPE_ISOLATED).unwrap(),
+            )
+        };
+        assert_ne!(raw(&first), raw(&second));
+        let mut graphics = new_text_graphics();
+        graphics.replace_factory(Some(first));
+        let style = weasel_core::Style {
+            font_face: "Segoe UI".encode_utf16().collect(),
+            ..Default::default()
+        };
+        graphics.configure_fonts(
+            &style,
+            &style,
+            weasel_core::candidate_chrome::FontSizes {
+                candidate: 14,
+                label: 0,
+                comment: 0,
+            },
+            96.0 / 72.0,
+        );
+        let before = graphics.active_handles().candidate;
+        assert_ne!(before, 0);
+        graphics.replace_factory(Some(second));
+        assert_eq!(graphics.active_handles().candidate, before);
+        graphics.clear_cache();
+        assert_eq!(graphics.active_handles().candidate, 0);
+    }
     #[test]
     fn line_box_and_explicit_spacing_are_compatible() {
         let automatic = line_metrics(20.0, 0, 0);

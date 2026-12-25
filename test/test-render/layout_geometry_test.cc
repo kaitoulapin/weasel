@@ -1,11 +1,7 @@
 #include <windows.h>
 #include <wil/resource.h>
-#include "../../WeaselUI/FullScreenLayout.h"
 #include "../../WeaselUI/candidate_frame.h"
 #include "../../WeaselUI/d2d_layout_metrics.h"
-#include "../../WeaselUI/HorizontalLayout.h"
-#include "../../WeaselUI/VerticalLayout.h"
-#include "../../WeaselUI/VHorizontalLayout.h"
 #include <gtest/gtest.h>
 
 import std;
@@ -13,9 +9,7 @@ import std;
 namespace {
 using namespace weasel;
 
-static_assert(std::has_virtual_destructor_v<Layout>);
-
-std::uint64_t Fingerprint(Layout& layout, int count) {
+std::uint64_t Fingerprint(const layout_result& layout) {
   std::uint64_t hash = 14695981039346656037ULL;
   auto add = [&](LONG item) {
     hash = (hash ^ static_cast<std::uint32_t>(item)) * 1099511628211ULL;
@@ -33,82 +27,34 @@ std::uint64_t Fingerprint(Layout& layout, int count) {
     add(r.bottom_right);
     add(r.hemispherical);
   };
-  add(layout.GetContentSize().cx);
-  add(layout.GetContentSize().cy);
-  rect(layout.GetContentRect());
-  rect(layout.GetPreeditRect());
-  rect(layout.GetAuxiliaryRect());
-  rect(layout.GetHighlightRect());
-  rect(layout.GetStatusIconRect());
-  rect(layout.GetPrepageRect());
-  rect(layout.GetNextpageRect());
-  rect(layout.GetPreeditBeforeRect());
-  rect(layout.GetPreeditHiliteRect());
-  rect(layout.GetPreeditAfterRect());
-  rect(layout.GetAuxBeforeRect());
-  rect(layout.GetAuxHiliteRect());
-  rect(layout.GetAuxAfterRect());
-  rounding(layout.GetTextRoundInfo());
-  for (int i = 0; i < count; ++i) {
-    rect(layout.GetCandidateRect(i));
-    rect(layout.GetCandidateLabelRect(i));
-    rect(layout.GetCandidateTextRect(i));
-    rect(layout.GetCandidateCommentRect(i));
-    rounding(layout.GetRoundInfo(i));
+  add(layout.size.cx);
+  add(layout.size.cy);
+  rect(layout.content);
+  rect(layout.preedit.bounds);
+  rect(layout.auxiliary.bounds);
+  rect(layout.highlight);
+  rect(layout.status_icon);
+  rect(layout.previous_page);
+  rect(layout.next_page);
+  rect(layout.preedit.before);
+  rect(layout.preedit.highlighted);
+  rect(layout.preedit.after);
+  rect(layout.auxiliary.before);
+  rect(layout.auxiliary.highlighted);
+  rect(layout.auxiliary.after);
+  rounding(layout.text_rounding);
+  for (const auto& candidate : layout.candidates) {
+    rect(candidate.bounds);
+    rect(candidate.label);
+    rect(candidate.text);
+    rect(candidate.comment);
+    rounding(candidate.rounding);
   }
   add(layout.mark_width);
   add(layout.mark_height);
   add(layout.mark_gap);
   return hash;
 }
-void ExpectSnapshotMatches(Layout& solver,
-                           const layout_result& result,
-                           int count) {
-  const auto equals = [](const RECT& a, const RECT& b) {
-    EXPECT_TRUE(EqualRect(&a, &b));
-  };
-  const auto rounding = [](const corner_rounding& a, const corner_rounding& b) {
-    EXPECT_EQ(a.top_left, b.top_left);
-    EXPECT_EQ(a.top_right, b.top_right);
-    EXPECT_EQ(a.bottom_left, b.bottom_left);
-    EXPECT_EQ(a.bottom_right, b.bottom_right);
-    EXPECT_EQ(a.hemispherical, b.hemispherical);
-  };
-  EXPECT_EQ(result.size.cx, solver.GetContentSize().cx);
-  EXPECT_EQ(result.size.cy, solver.GetContentSize().cy);
-  equals(result.content, solver.GetContentRect());
-  equals(result.highlight, solver.GetHighlightRect());
-  equals(result.status_icon, solver.GetStatusIconRect());
-  equals(result.previous_page, solver.GetPrepageRect());
-  equals(result.next_page, solver.GetNextpageRect());
-  equals(result.preedit.bounds, solver.GetPreeditRect());
-  equals(result.preedit.before, solver.GetPreeditBeforeRect());
-  equals(result.preedit.highlighted, solver.GetPreeditHiliteRect());
-  equals(result.preedit.after, solver.GetPreeditAfterRect());
-  equals(result.auxiliary.bounds, solver.GetAuxiliaryRect());
-  equals(result.auxiliary.before, solver.GetAuxBeforeRect());
-  equals(result.auxiliary.highlighted, solver.GetAuxHiliteRect());
-  equals(result.auxiliary.after, solver.GetAuxAfterRect());
-  EXPECT_TRUE(result.preedit_range == solver.GetPreeditRange());
-  rounding(result.text_rounding, solver.GetTextRoundInfo());
-  EXPECT_EQ(result.offset_x, solver.offsetX);
-  EXPECT_EQ(result.offset_y, solver.offsetY);
-  EXPECT_EQ(result.mark_width, solver.mark_width);
-  EXPECT_EQ(result.mark_height, solver.mark_height);
-  EXPECT_EQ(result.mark_gap, solver.mark_gap);
-  EXPECT_EQ(result.inline_preedit, solver.IsInlinePreedit());
-  EXPECT_EQ(result.show_status_icon, solver.ShouldDisplayStatusIcon());
-  ASSERT_EQ(result.candidates.size(), static_cast<std::size_t>(count));
-  for (int i = 0; i < count; ++i) {
-    const auto& candidate = result.candidates.at(static_cast<std::size_t>(i));
-    equals(candidate.bounds, solver.GetCandidateRect(i));
-    equals(candidate.label, solver.GetCandidateLabelRect(i));
-    equals(candidate.text, solver.GetCandidateTextRect(i));
-    equals(candidate.comment, solver.GetCandidateCommentRect(i));
-    rounding(candidate.rounding, solver.GetRoundInfo(i));
-  }
-}
-
 void RunGeometryFixture(int variant) {
   Context context;
   context.preedit.str = L"ni hao";
@@ -157,43 +103,26 @@ void RunGeometryFixture(int variant) {
   device->InitDirectWriteResources();
   ASSERT_TRUE(device->pTextFormat);
   d2d_layout_metrics metrics(*device);
-  const auto make_layout = [&]() -> std::unique_ptr<Layout> {
-    switch (style.layout_type) {
-      case UIStyle::LAYOUT_VERTICAL:
-      case UIStyle::LAYOUT_VERTICAL_FULLSCREEN:
-        return std::make_unique<VerticalLayout>(style, context, status,
-                                                metrics);
-      case UIStyle::LAYOUT_HORIZONTAL:
-      case UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN:
-        return std::make_unique<HorizontalLayout>(style, context, status,
-                                                  metrics);
-      default:
-        return std::make_unique<VHorizontalLayout>(style, context, status,
-                                                   metrics);
-    }
-  };
   const RECT position{100, 100, 120, 120};
-  auto layout = make_layout();
-  if (variant >= 3 && variant <= 5)
-    layout = std::make_unique<FullScreenLayout>(style, context, status,
-                                                monitor_work_area(position),
-                                                std::move(layout), metrics);
-  layout->DoLayout();
-  ASSERT_GT(layout->GetContentSize().cx, 0);
-  ASSERT_GT(layout->GetContentSize().cy, 0);
-  const auto fingerprint = Fingerprint(*layout, 5);
-  ExpectSnapshotMatches(*layout, capture_layout(*layout, 5), 5);
+  const auto area = monitor_work_area(position);
+  const auto frame =
+      build_candidate_frame(context, status, style, false, area, metrics, 1);
+  ASSERT_TRUE(frame);
+  const auto& layout = frame->native().layout;
+  ASSERT_GT(layout.size.cx, 0);
+  ASSERT_GT(layout.size.cy, 0);
+  ASSERT_EQ(layout.candidates.size(), 5u);
+  const auto fingerprint = Fingerprint(layout);
   std::cout << "geometry " << variant << " " << fingerprint << '\n';
   if (variant < 3 || variant == 6) {
     constexpr int repeats = 100;
     const auto start = std::chrono::steady_clock::now();
     for (int i = 0; i < repeats; ++i) {
-      auto fresh = make_layout();
-      fresh->DoLayout();
-      ASSERT_EQ(Fingerprint(*fresh, 5), fingerprint);
-      const auto geometry = capture_layout(*fresh, 5);
-      EXPECT_EQ(geometry.size.cx, fresh->GetContentSize().cx);
-      EXPECT_EQ(geometry.size.cy, fresh->GetContentSize().cy);
+      const auto fresh =
+          build_candidate_frame(context, status, style, false, area, metrics,
+                                static_cast<std::uint64_t>(i) + 2);
+      ASSERT_TRUE(fresh);
+      ASSERT_EQ(Fingerprint(fresh->native().layout), fingerprint);
     }
     const auto elapsed = std::chrono::duration<double, std::micro>(
         std::chrono::steady_clock::now() - start);
@@ -307,19 +236,13 @@ TEST(LayoutGeometryMigration, OriginalCandidateGeometry) {
               status.composing = variant != 4;
               status.ascii_mode = variant == 5;
               matrix_metrics metrics(scale);
-              std::unique_ptr<Layout> layout;
-              if (mode >= 2)
-                layout = std::make_unique<VHorizontalLayout>(style, context,
-                                                             status, metrics);
-              else if (vertical)
-                layout = std::make_unique<VerticalLayout>(style, context,
-                                                          status, metrics);
-              else
-                layout = std::make_unique<HorizontalLayout>(style, context,
-                                                            status, metrics);
-              layout->DoLayout();
-              digest =
-                  (digest ^ Fingerprint(*layout, count)) * 1099511628211ULL;
+              const auto migrated = build_candidate_frame(
+                  context, status, style, false, {}, metrics, 1);
+              ASSERT_TRUE(migrated);
+              ASSERT_EQ(migrated->native().layout.candidates.size(),
+                        static_cast<std::size_t>(count));
+              digest = (digest ^ Fingerprint(migrated->native().layout)) *
+                       1099511628211ULL;
               ++cases;
             }
     EXPECT_EQ(cases, 576u);

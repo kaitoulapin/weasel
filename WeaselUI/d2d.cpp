@@ -11,6 +11,7 @@
 #include <cmath>
 
 import weasel.log;
+import weasel.style.snapshot;
 
 #pragma comment(lib, "dxguid.lib")
 
@@ -221,6 +222,25 @@ void D2D::InitDirect2D() {
   project_interface(m_pBrush, handles.brush);
 }
 
+HRESULT D2D::DeviceStatus() const {
+  // The facade keeps its independently owned COM projection live.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  return static_cast<HRESULT>(graphics::removed_reason(
+      reinterpret_cast<std::size_t>(direct3dDevice.Get())));
+}
+void D2D::ApplyRecovery(graphics::RecoveryStage stage, HRESULT status) {
+  if (IsLoaderLockHeld())
+    return;
+  const auto plan =
+      graphics::recovery_plan(stage, status, static_cast<bool>(swapChain));
+  if (plan == graphics::RecoveryPlan::ResetShared ||
+      plan == graphics::RecoveryPlan::ResetAndRebuild)
+    DeviceResources::Get().Reset();
+  if (plan == graphics::RecoveryPlan::Rebuild ||
+      plan == graphics::RecoveryPlan::ResetAndRebuild)
+    InitDirect2D();
+}
+
 bool D2D::OnResize(UINT width, UINT height) {
   if (width == 0 || height == 0 || IsLoaderLockHeld())
     return false;
@@ -236,9 +256,7 @@ bool D2D::OnResize(UINT width, UINT height) {
   if (FAILED(hr)) {
     weasel::debug_stream() << "Resize graphics window failed: "
                            << weasel::hresult_to_string(hr);
-    if (hr == DXGI_ERROR_DEVICE_RESET || hr == DXGI_ERROR_DEVICE_REMOVED)
-      DeviceResources::Get().Reset();
-    InitDirect2D();
+    ApplyRecovery(graphics::RecoveryStage::Resize, hr);
     return IsReady();
   }
   const auto handles = native_window_->handles();
@@ -266,31 +284,21 @@ text_line_metrics D2D::GetLineMetrics(const PtTextFormat& format) const {
   return {metrics.height, metrics.baseline};
 }
 
-PtTextFormat D2D::GetOrCreateTextFormat(const std::wstring& face,
-                                        int point,
-                                        DWRITE_WORD_WRAPPING wrap) {
-  if (!m_pWriteFactory || point <= 0 || face.empty())
-    return {};
-  const bool vertical =
-      m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
-      m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN;
-  const graphics::FontSettings settings{m_dpiScaleFontPoint,
-                                        m_style.linespacing,
-                                        m_style.baseline,
-                                        vertical,
-                                        m_style.vertical_text_left_to_right,
-                                        uses_automatic_line_box(m_style)};
-  const auto address = native_text_->get_or_create_format(
-      utf16_view(face, face.size()), point, wrap, settings);
-  PtTextFormat format;
-  project_interface(format, address);
-  return format;
+void D2D::SyncFontFormats() {
+  const auto handles = native_text_->active_handles();
+  project_interface(pPreeditFormat, handles.preedit);
+  project_interface(pTextFormat, handles.candidate);
+  project_interface(pLabelFormat, handles.label);
+  project_interface(pCommentFormat, handles.comment);
 }
 
 void D2D::InitFontFormats() {
-  InitFontFormats(m_style.label_font_face, m_style.label_font_point,
-                  m_style.font_face, m_style.font_point,
-                  m_style.comment_font_face, m_style.comment_font_point);
+  const auto style = style_data::capture_style(m_style);
+  native_text_->configure_fonts(style, style,
+                                {m_style.label_font_point, m_style.font_point,
+                                 m_style.comment_font_point},
+                                m_dpiScaleFontPoint);
+  SyncFontFormats();
 }
 
 void D2D::InitFontFormats(const std::wstring& label_font_face,
@@ -299,26 +307,32 @@ void D2D::InitFontFormats(const std::wstring& label_font_face,
                           const int font_point,
                           const std::wstring& comment_font_face,
                           const int comment_font_point) {
-  bool vertical_text_layout =
-      (m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
-       m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN);
-  DWRITE_WORD_WRAPPING wrapping =
-      ((m_style.max_width == 0 && !vertical_text_layout) ||
-       (m_style.max_height == 0 && vertical_text_layout))
-          ? DWRITE_WORD_WRAPPING_NO_WRAP
-          : DWRITE_WORD_WRAPPING_WHOLE_WORD;
-  DWRITE_WORD_WRAPPING wrapping_preedit =
-      ((m_style.max_width == 0 && !vertical_text_layout) ||
-       (m_style.max_height == 0 && vertical_text_layout))
-          ? DWRITE_WORD_WRAPPING_NO_WRAP
-          : DWRITE_WORD_WRAPPING_CHARACTER;
-  pPreeditFormat =
-      GetOrCreateTextFormat(font_face, font_point, wrapping_preedit);
-  pTextFormat = GetOrCreateTextFormat(font_face, font_point, wrapping);
-  pLabelFormat =
-      GetOrCreateTextFormat(label_font_face, label_font_point, wrapping);
-  pCommentFormat =
-      GetOrCreateTextFormat(comment_font_face, comment_font_point, wrapping);
+  const auto device_style = style_data::capture_style(m_style);
+  auto fonts = style_data::clone_style(device_style);
+  fonts.label_font_face = style_data::utf16_text(label_font_face);
+  fonts.font_face = style_data::utf16_text(font_face);
+  fonts.comment_font_face = style_data::utf16_text(comment_font_face);
+  native_text_->configure_fonts(
+      fonts, device_style, {label_font_point, font_point, comment_font_point},
+      m_dpiScaleFontPoint);
+  SyncFontFormats();
+}
+
+layout_data::FrameLayout D2D::BuildLayout(
+    const layout_data::FrameContent& content,
+    const layout_data::FrameStatus& status,
+    const style_data::Style& style,
+    layout_data::Rect work_area,
+    int icon_size) {
+  const auto device_style = style_data::capture_style(m_style);
+  // The factory projection remains live until the synchronous layout returns.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  const auto factory = reinterpret_cast<std::size_t>(d2Factory.Get());
+  auto geometry = native_text_->build_layout(
+      content, status, style, device_style,
+      {work_area, factory, m_dpiScaleFontPoint, m_dpiScaleLayout, icon_size});
+  SyncFontFormats();
+  return geometry;
 }
 
 void D2D::InitDirectWriteResources() {
@@ -408,32 +422,22 @@ void D2D::GetTextSize(const std::wstring& text,
 }
 
 int D2D::GetMinimumColumnWidth(PtTextFormat& format) {
-  if (!format || !m_pWriteFactory)
-    return 0;
-
-  auto& cache = &format == &pCommentFormat ? comment_column_width_
-                                           : candidate_column_width_;
-  if (cache.format.Get() == format.Get() &&
-      cache.max_width == m_style.max_width)
-    return cache.width;
-
-  // Probe single-scalar representative glyphs with the actual selected
-  // font fallback and DPI. Complex or missing-font sequences do not set
-  // the baseline; their actual measured width can enlarge the column.
-  constexpr std::array samples{L"\u4e2d",     L"\u3042",     L"\ud55c",
-                               L"\uff37",     L"\U0001f4d6", L"\U0001f4da",
-                               L"\U0001f600", L"\U0001f680"};
-  int width = 0;
-  for (const std::wstring_view sample : samples) {
-    const std::wstring text(sample);
-    SIZE size{};
-    GetTextSize(text, text.size(), format, &size);
-    width = (std::max)(width, static_cast<int>(size.cx));
-  }
-  if (m_style.max_width > 0)
-    width = (std::min)(width, m_style.max_width);
-  cache = {format, m_style.max_width, width};
-  return width;
+  const bool horizontal =
+      m_style.layout_type == UIStyle::LAYOUT_HORIZONTAL ||
+      m_style.layout_type == UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN;
+  const bool vertical =
+      m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
+      m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN;
+  const graphics::TextMeasureSettings settings{
+      m_style.max_width,
+      m_style.max_height,
+      horizontal,
+      vertical,
+      m_style.vertical_text_left_to_right,
+      uses_automatic_line_box(m_style)};
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  return native_text_->column_floor(reinterpret_cast<std::size_t>(format.Get()),
+                                    &format == &pCommentFormat, settings);
 }
 
 namespace {

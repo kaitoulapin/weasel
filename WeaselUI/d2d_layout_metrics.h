@@ -7,6 +7,12 @@ namespace weasel {
 class d2d_layout_metrics final : public layout_metrics {
  public:
   explicit d2d_layout_metrics(D2D& device) : device_(device) {}
+  layout_data::FrameLayout build_layout(
+      const layout_data::FrameContent& content,
+      const layout_data::FrameStatus& status,
+      const style_data::Style& style,
+      const UIStyle&,
+      layout_data::Rect work_area) override;
   float dpi_scale() const noexcept override;
   int status_icon_size() const noexcept override;
   SIZE measure(const std::wstring& text, text_role role) override;

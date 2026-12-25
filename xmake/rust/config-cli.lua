@@ -22,7 +22,7 @@ rule("weasel.config-cli")
       "--features", "deploy-cli", "--bin", "weasel-config"
     }
     if testing then
-      table.join2(args, {"--lib", "-p", "weasel-config", "-p", "weasel-platform"})
+      table.join2(args, {"--lib", "-p", "weasel-config", "-p", "weasel-platform", "-p", "weasel-render"})
     end
     os.execv(cargo.program, args, {envs = table.join(buildtarget:toolchain("msvc"):runenvs(), {
       CARGO_ENCODED_RUSTFLAGS = "-Ctarget-feature=+crt-static",

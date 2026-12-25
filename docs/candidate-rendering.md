@@ -405,3 +405,66 @@ compare supported label formats directly with MSVC's wide formatter.
 Server, Settings UI and x64/x86 TSF are built; ThemePreview, SystemTheme,
 RustStyle and ConfigMenu native tests pass. ARM64 and actual third-party TSF
 host injection/unload remain CI or manual validation work.
+
+
+## Dedicated safe render crate
+
+```mermaid
+flowchart TD
+    native["C++ TSF / Server / Settings compatibility facade"] --> entry["Xmake-generated CXX adapter"]
+    entry --> platform["weasel-platform: DWrite metrics, HWND, D2D and recovery"]
+    platform --> render["weasel-render: measurement orchestration, panel state, fullscreen fit"]
+    render --> core["weasel-core: value models, geometry, immutable frame and scene"]
+    render -->|safe LayoutMetrics trait| measure["DirectWrite measurement implementation"]
+    measure --> platform
+    core --> scene["RenderScene"]
+    scene --> platform
+    scene -.-> future["Optional alternative renderer, e.g. Vello (future)"]
+```
+
+`weasel-render` is a normal workspace member with `forbid(unsafe_code)` and
+only one local dependency (`weasel-core`). Its `LayoutMetrics` interface is
+strongly typed and has no Windows dependencies, foreign pointers or COM
+objects. The old six C++ layout classes and twelve source/header files are
+retired. Layout now directly produces owned `FrameLayout` values, including
+normal/wrapped/vertical writing modes, measured text segments, chrome,
+rounding, and bounded fullscreen font fitting. Before deletion all 2,304
+frozen matrix cases were also compared field-by-field between the old and
+new layouts. The permanent regression tests now call the production path
+against the frozen geometry digests, not the retired solver.
+
+The real DirectWrite backend implements the safe measurement trait inside
+`weasel-platform`. Unlike the generic CXX test adapter, production makes no
+per-string round trips to C++. It owns the active font COM references in
+addition to the LRU cache and retains column-width sampling caches. Shape
+containment and device-recovery decisions also live in Rust; the remaining
+C++ compatibility facade releases its independent COM projections at the
+right time and preserves the existing loader-lock deferral. No crate cycle,
+new registry dependency, IPC protocol, or render thread is introduced.
+
+Window motion, sticky/reversed positioning state, revision generation, size
+cache, cursor de-duplication, pressed indicator animation, and capture
+rectangle policy are in the safe render crate. The Rust HWND owner still
+performs actual Win32 operations. The CXX projection transfers the frame
+once and reuses unchanged style ownership; candidate events remain the
+existing synchronous native callbacks. The new crate's unit tests run as
+part of `weasel-config-test` on each Windows CI architecture.
+
+The C++ `UI`, `WeaselPanel`, `D2D`, and metrics facades are still required by
+the existing TSF and native clients. They coordinate synchronous foreign
+callbacks, COM projections and loader-lock-safe deferral; they no longer
+implement the layout algorithm or per-primitive render loop. The alternate
+backend can consume the same value model and safe measurement interface.
+
+Validation for the render-crate migration (Windows 11, MSVC 14.44.35207,
+Rust 1.100.1, Xmake-managed LLVM 23.1.4): 37 Core, 6 Render, and 15
+Platform unit tests pass; strict Clippy and formatting pass. x64 and x86
+each pass 46 native tests, including factory recovery without font
+reinitialization. All 56 rendered pixel fingerprints and 7 DirectWrite
+geometry fingerprints match the previous baseline on both architectures;
+the 2,304 deterministic geometry cases also match. Server, Settings UI,
+and both TSF variants build, and ThemePreview, SystemTheme, RustStyle and
+ConfigMenu native tests pass. The isolated DirectWrite factory test
+verifies active owned formats survive factory replacement independently
+of the system's shared factory identity. ARM64 and third-party TSF
+injection/unload have not been executed locally.

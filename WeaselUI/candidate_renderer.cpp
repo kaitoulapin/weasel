@@ -16,12 +16,10 @@ bool candidate_renderer::draw(D2D& device,
     if (!device.IsReady())
       return false;
   }
-  const auto status = device.direct3dDevice
-                          ? device.direct3dDevice->GetDeviceRemovedReason()
-                          : DXGI_ERROR_DEVICE_REMOVED;
+  const auto status = device.DeviceStatus();
   if (FAILED(status)) {
     weasel::debug_stream() << weasel::hresult_to_string(status);
-    device.InitDirect2D();
+    device.ApplyRecovery(graphics::RecoveryStage::BeforeDraw, status);
     if (!device.IsReady())
       return false;
   }
@@ -33,8 +31,10 @@ bool candidate_renderer::draw(D2D& device,
           << (result.stage == graphics::RenderStage::End ? "EndDraw failed: "
                                                          : "Present failed: ")
           << weasel::hresult_to_string(result.hr);
-      DeviceResources::Get().Reset();
-      device.InitDirect2D();
+      device.ApplyRecovery(result.stage == graphics::RenderStage::End
+                               ? graphics::RecoveryStage::DrawEnd
+                               : graphics::RecoveryStage::Present,
+                           result.hr);
     }
     return false;
   }

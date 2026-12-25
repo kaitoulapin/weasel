@@ -1,0 +1,11 @@
+[package]
+name = "weasel-render"
+edition = "2024"
+version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+weasel-core = { path = "../weasel-core" }

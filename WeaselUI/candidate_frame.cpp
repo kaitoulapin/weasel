@@ -1,10 +1,6 @@
 #include "candidate_frame.h"
 
-#include "FullScreenLayout.h"
 #include "layout_metrics.h"
-#include "HorizontalLayout.h"
-#include "VHorizontalLayout.h"
-#include "VerticalLayout.h"
 
 #include <algorithm>
 #include <memory>
@@ -106,6 +102,44 @@ layout_data::FrameLayout frame_layout(const layout_result& layout) {
          frame_corners(candidate.rounding)});
   return result;
 }
+RECT native_rect(layout_data::Rect r) {
+  return {r.left, r.top, r.right, r.bottom};
+}
+corner_rounding native_corners(layout_data::Corners c) {
+  return {c.top_left, c.bottom_left, c.top_right, c.bottom_right,
+          c.hemispherical};
+}
+text_geometry native_geometry(const layout_data::FrameTextGeometry& t) {
+  return {native_rect(t.bounds), native_rect(t.before),
+          native_rect(t.highlighted), native_rect(t.after)};
+}
+layout_result native_layout(const layout_data::FrameLayout& r) {
+  layout_result result{
+      .size = {r.size.width, r.size.height},
+      .content = native_rect(r.content),
+      .highlight = native_rect(r.highlight),
+      .status_icon = native_rect(r.status_icon),
+      .previous_page = native_rect(r.previous_page),
+      .next_page = native_rect(r.next_page),
+      .preedit = native_geometry(r.preedit),
+      .auxiliary = native_geometry(r.auxiliary),
+      .preedit_range = {r.preedit_range.start, r.preedit_range.end,
+                        r.preedit_range.cursor},
+      .text_rounding = native_corners(r.text_rounding),
+      .offset_x = r.offset_x,
+      .offset_y = r.offset_y,
+      .mark_width = r.mark_width,
+      .mark_height = r.mark_height,
+      .mark_gap = r.mark_gap,
+      .inline_preedit = r.inline_preedit,
+      .show_status_icon = r.show_status_icon};
+  result.candidates.reserve(r.candidates.size());
+  for (const auto& c : r.candidates)
+    result.candidates.push_back({native_rect(c.bounds), native_rect(c.label),
+                                 native_rect(c.text), native_rect(c.comment),
+                                 native_corners(c.rounding)});
+  return result;
+}
 }  // namespace
 
 namespace {
@@ -143,40 +177,6 @@ RECT candidate_hit_rect(const layout_data::FramePresentation& presentation,
   return {rect.left, rect.top, rect.right, rect.bottom};
 }
 
-layout_result capture_layout(Layout& layout, std::size_t count) {
-  layout_result result{
-      .size = layout.GetContentSize(),
-      .content = layout.GetContentRect(),
-      .highlight = layout.GetHighlightRect(),
-      .status_icon = layout.GetStatusIconRect(),
-      .previous_page = layout.GetPrepageRect(),
-      .next_page = layout.GetNextpageRect(),
-      .preedit = {layout.GetPreeditRect(), layout.GetPreeditBeforeRect(),
-                  layout.GetPreeditHiliteRect(), layout.GetPreeditAfterRect()},
-      .auxiliary = {layout.GetAuxiliaryRect(), layout.GetAuxBeforeRect(),
-                    layout.GetAuxHiliteRect(), layout.GetAuxAfterRect()},
-      .preedit_range = layout.GetPreeditRange(),
-      .text_rounding = layout.GetTextRoundInfo(),
-      .offset_x = layout.offsetX,
-      .offset_y = layout.offsetY,
-      .mark_width = layout.mark_width,
-      .mark_height = layout.mark_height,
-      .mark_gap = layout.mark_gap,
-      .inline_preedit = layout.IsInlinePreedit(),
-      .show_status_icon = layout.ShouldDisplayStatusIcon(),
-  };
-  count = (std::min)(count, static_cast<std::size_t>(max_candidate_count));
-  result.candidates.reserve(count);
-  for (std::size_t i = 0; i < count; ++i) {
-    const auto index = static_cast<int>(i);
-    result.candidates.push_back(
-        {layout.GetCandidateRect(index), layout.GetCandidateLabelRect(index),
-         layout.GetCandidateTextRect(index),
-         layout.GetCandidateCommentRect(index), layout.GetRoundInfo(index)});
-  }
-  return result;
-}
-
 std::optional<candidate_frame> build_candidate_frame(
     Context context,
     Status status,
@@ -186,36 +186,34 @@ std::optional<candidate_frame> build_candidate_frame(
     layout_metrics& metrics,
     std::uint64_t revision,
     const candidate_frame* previous) {
-  std::unique_ptr<Layout> algorithm;
-  switch (style.layout_type) {
-    case UIStyle::LAYOUT_VERTICAL:
-    case UIStyle::LAYOUT_VERTICAL_FULLSCREEN:
-      algorithm =
-          std::make_unique<VerticalLayout>(style, context, status, metrics);
-      break;
-    case UIStyle::LAYOUT_HORIZONTAL:
-    case UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN:
-      algorithm =
-          std::make_unique<HorizontalLayout>(style, context, status, metrics);
-      break;
-    case UIStyle::LAYOUT_VERTICAL_TEXT:
-    case UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN:
-      algorithm =
-          std::make_unique<VHorizontalLayout>(style, context, status, metrics);
-      break;
-    default:
-      return std::nullopt;
-  }
-  if (is_fullscreen_layout(style.layout_type)) {
-    algorithm = std::make_unique<FullScreenLayout>(
-        style, context, status, work_area, std::move(algorithm), metrics);
-  }
-  algorithm->DoLayout();
-  auto geometry = capture_layout(*algorithm, context.cinfo.candies.size());
-  algorithm.reset();
-  return candidate_frame{frame_projection{std::move(context), std::move(status),
-                                          std::move(style), std::move(geometry),
-                                          revision, false, metrics.dpi_scale()},
-                         in_server, previous};
+  if (style.layout_type < UIStyle::LAYOUT_VERTICAL ||
+      style.layout_type >= UIStyle::LAYOUT_TYPE_LAST)
+    return std::nullopt;
+  auto content = frame_content(context);
+  auto native_status = frame_status(status);
+  const bool reuse = previous && !(previous->native().style != style);
+  const auto scale = metrics.dpi_scale();
+  auto model = [&] {
+    if (reuse) {
+      auto measured = metrics.build_layout(content, native_status,
+                                           previous->model().style(), style,
+                                           frame_rect(work_area));
+      return layout_data::make_candidate_frame_reusing_style(
+          std::move(content), std::move(native_status), previous->model(),
+          std::move(measured), revision, scale, in_server);
+    }
+    auto owned_style = style_data::capture_style(style);
+    auto measured = metrics.build_layout(content, native_status, owned_style,
+                                         style, frame_rect(work_area));
+    return layout_data::make_candidate_frame(
+        std::move(content), std::move(native_status), std::move(owned_style),
+        std::move(measured), revision, scale, in_server);
+  }();
+  auto geometry = native_layout(model->layout());
+  const auto hidden = model->hidden();
+  return candidate_frame{
+      frame_projection{std::move(context), std::move(status), std::move(style),
+                       std::move(geometry), revision, hidden, scale},
+      std::move(model)};
 }
 }  // namespace weasel
