@@ -88,7 +88,11 @@ pub(super) async fn serve<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         }
                         RendererBackend::Vello(_) => RenderStatusKind::VelloDx12Composition,
                     },
-                    "",
+                    if matches!(backend, RendererBackend::Vello(_)) {
+                        weasel_render::vello_backend::algorithm_name()
+                    } else {
+                        ""
+                    },
                 );
             }
             Payload::SurfacePresented(_) => {}

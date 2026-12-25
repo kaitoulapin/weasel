@@ -5,13 +5,17 @@ function tsf_files(arch)
   return {"weasel.dll", "weaselx64.dll", "weaselARM64.dll", "weaselARM64X.dll"}
 end
 
-function build(root, arch, vello, independent)
+function build(root, arch, vello, independent, sparse)
   tsf_files(arch)
   -- Xmake normalizes y/n task option values to booleans.
   if type(vello) == "boolean" then vello = vello and "y" or "n" end
   assert(vello == "y" or vello == "n", "--vello must be y or n")
   if type(independent) == "boolean" then independent = independent and "y" or "n" end
   assert(independent == "y" or independent == "n", "--independent-rendering must be y or n")
+  if type(sparse) == "boolean" then sparse = sparse and "y" or "n" end
+  sparse = sparse or "n"
+  assert(sparse == "y" or sparse == "n", "--vello-gpu must be y or n")
+  assert(sparse ~= "y" or independent == "y", "--vello-gpu=y requires --independent-rendering=y")
   assert(independent ~= "y" or vello == "y", "independent rendering currently requires --vello=y")
   import("librime_head", {rootdir = path.join(root, "xmake", "packages")})
   local revision = librime_head.resolve()
@@ -22,7 +26,7 @@ function build(root, arch, vello, independent)
   local function configure_and_build(target_arch, target)
     local renderer = target and "n" or vello
     print("Configuring Weasel for " .. target_arch .. " (Vello: " .. renderer .. ")")
-    xmake({"f", "-p", "windows", "-a", target_arch, "-m", "release", "--toolchain=msvc", "--tests=n", "--vello=" .. renderer, "--independent-rendering=" .. independent, "-y"})
+    xmake({"f", "-p", "windows", "-a", target_arch, "-m", "release", "--toolchain=msvc", "--tests=n", "--vello=" .. renderer, "--independent-rendering=" .. independent, "--vello-gpu=" .. (target and "n" or sparse), "-y"})
     print("Building Weasel for " .. target_arch)
     xmake(target and {"build", target} or {"build"})
   end

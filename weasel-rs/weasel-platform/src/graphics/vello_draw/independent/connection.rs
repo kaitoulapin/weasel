@@ -112,8 +112,8 @@ where
                                 if renderer == weasel_ipc::render::wire::RendererKind::Direct2d as i32 {
                                     render_diagnostics::vello(RenderStatusKind::Direct2dIndependent, "");
                                 } else { match GpuApi::try_from(gpu) {
-                                    Ok(GpuApi::Dx12) => render_diagnostics::vello(RenderStatusKind::VelloDx12Readback, ""),
-                                    Ok(GpuApi::Vulkan) => render_diagnostics::vello(RenderStatusKind::VelloVulkanReadback, ""),
+                                    Ok(GpuApi::Dx12) => render_diagnostics::vello(RenderStatusKind::VelloDx12Readback, weasel_render::vello_backend::algorithm_name()),
+                                    Ok(GpuApi::Vulkan) => render_diagnostics::vello(RenderStatusKind::VelloVulkanReadback, weasel_render::vello_backend::algorithm_name()),
                                     _ => {}
                                 }}
                             }

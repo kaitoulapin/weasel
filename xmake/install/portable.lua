@@ -10,7 +10,7 @@ task("portable")
     import("install_data", {rootdir = path.join(root, "xmake", "install")})
     local arch = option.get("arch")
     local flavors = install_data.flavors(option.get("flavor"))
-    payload.build(root, arch, option.get("vello"), option.get("independent-rendering"))
+    payload.build(root, arch, option.get("vello"), option.get("independent-rendering"), option.get("vello-gpu"))
     local archives = path.join(root, "output", "archives")
     local staging = os.tmpfile()
     os.mkdir(archives)
@@ -55,6 +55,7 @@ task("portable")
       {nil, "arch", "kv", "x64", "Target architecture: x64, arm64."},
       {nil, "flavor", "kv", "ice", "Input scheme bundle: origin, ice, all."},
       {nil, "vello", "kv", "n", "Include the experimental Vello renderer: y, n."},
+      {nil, "vello-gpu", "kv", "n", "Use the sparse strips Vello GPU renderer: y, n."},
       {nil, "independent-rendering", "kv", "n", "Include the independent candidate renderer: y, n."},
       {nil, "sevenzip", "kv", nil, "Path to 7z.exe or the 7-Zip installation directory."},
     }

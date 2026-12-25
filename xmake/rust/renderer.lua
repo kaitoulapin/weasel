@@ -10,10 +10,12 @@ target("weasel-renderer")
     local triple = windows_arch.rust_triple(target:arch())
     local profile = is_mode("debug") and "dev" or "release"
     local cargo_dir = path.absolute(path.join(target:objectdir(), "renderer-cargo"))
-    os.execv(cargo.program, {"build", "--locked", "--manifest-path",
+    local args = {"build", "--locked", "--manifest-path",
       path.join(os.projectdir(), "weasel-rs", "weasel-renderer", "Cargo.toml"),
       "--target", triple, "--target-dir", cargo_dir, "--profile", profile
-    }, {envs = table.join(target:toolchain("msvc"):runenvs(), {
+    }
+    if has_config("vello-gpu") then table.join2(args, {"--features", "vello-gpu"}) end
+    os.execv(cargo.program, args, {envs = table.join(target:toolchain("msvc"):runenvs(), {
       CARGO_ENCODED_RUSTFLAGS = "-Ctarget-feature=+crt-static"
     })})
     local built = path.join(cargo_dir, triple, profile == "dev" and "debug" or profile)

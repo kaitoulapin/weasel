@@ -508,3 +508,6 @@ impl IndependentRenderer {
         target.draw(gpu, scene, frame.metadata.width, frame.metadata.height)
     }
 }
+
+#[cfg(all(test, feature = "vello-gpu"))]
+mod benchmark;

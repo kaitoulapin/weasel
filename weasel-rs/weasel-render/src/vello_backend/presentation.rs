@@ -52,10 +52,14 @@ fn validate_dimensions(gpu: &VelloGpu, width: u32, height: u32) -> Result<(), St
 
 struct Premultiply(wgpu::RenderPipeline);
 impl Premultiply {
-    fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+    fn new(device: &wgpu::Device, format: wgpu::TextureFormat, premultiplied: bool) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Rabbit premultiplied presentation"),
-            source: wgpu::ShaderSource::Wgsl(PREMULTIPLY.into()),
+            source: wgpu::ShaderSource::Wgsl(if premultiplied {
+                PREMULTIPLY.replace("rgba.rgb * rgba.a", "rgba.rgb").into()
+            } else {
+                PREMULTIPLY.into()
+            }),
         });
         Self(
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -153,7 +157,11 @@ impl GpuPresenter {
         };
         let conversion = checked(&gpu.device, || {
             surface.configure(&gpu.device, &config);
-            Ok(Premultiply::new(&gpu.device, format))
+            Ok(Premultiply::new(
+                &gpu.device,
+                format,
+                gpu.source_is_premultiplied(),
+            ))
         })?;
         Ok(Self {
             surface,
@@ -274,7 +282,8 @@ mod tests {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        Premultiply::new(&gpu.device, target.format()).encode(&gpu, &input, &target);
+        Premultiply::new(&gpu.device, target.format(), gpu.source_is_premultiplied())
+            .encode(&gpu, &input, &target);
         let expected = gpu.read_pixels(&input, true).unwrap();
         let actual = gpu.read_pixels(&target, false).unwrap();
         assert_eq!(actual, expected);
@@ -294,7 +303,12 @@ mod tests {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        Premultiply::new(&gpu.device, retained.format()).encode(&gpu, &input, &retained);
+        Premultiply::new(
+            &gpu.device,
+            retained.format(),
+            gpu.source_is_premultiplied(),
+        )
+        .encode(&gpu, &input, &retained);
         let larger = gpu.read_pixels(&retained, false).unwrap();
         for y in 0..20usize {
             for x in 0..32usize {

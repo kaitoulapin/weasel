@@ -14,7 +14,7 @@ task("installer")
     import("install_data", {rootdir = path.join(root, "xmake", "install")})
     local arch = option.get("arch")
     local flavors = install_data.flavors(option.get("flavor"))
-    payload.build(root, arch, option.get("vello"), option.get("independent-rendering"))
+    payload.build(root, arch, option.get("vello"), option.get("independent-rendering"), option.get("vello-gpu"))
 
     local vars = {}
     for _, define in ipairs(version.defines(root)) do
@@ -88,6 +88,7 @@ task("installer")
       {nil, "arch", "kv", "x64", "Target architecture: x64, arm64."},
       {nil, "flavor", "kv", "ice", "Input scheme bundle: origin, ice, all."},
       {nil, "vello", "kv", "n", "Include the experimental Vello renderer: y, n."},
+      {nil, "vello-gpu", "kv", "n", "Use the sparse strips Vello GPU renderer: y, n."},
       {nil, "independent-rendering", "kv", "n", "Include the independent candidate renderer: y, n."},
       {nil, "iscc", "kv", nil, "Path to ISCC.exe or the Inno Setup 7 directory."},
       {nil, "sevenzip", "kv", nil, "Path to 7z.exe or the 7-Zip installation directory."},

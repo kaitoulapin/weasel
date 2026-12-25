@@ -125,7 +125,7 @@ impl WindowGraphics {
                             wgpu::Backend::Dx12 if direct => {
                                 render_diagnostics::vello(
                                     RenderStatusKind::VelloDx12Composition,
-                                    "",
+                                    weasel_render::vello_backend::algorithm_name(),
                                 );
                             }
                             wgpu::Backend::Dx12 => {
@@ -137,7 +137,7 @@ impl WindowGraphics {
                             wgpu::Backend::Vulkan => {
                                 render_diagnostics::vello(
                                     RenderStatusKind::VelloVulkanReadback,
-                                    "",
+                                    weasel_render::vello_backend::algorithm_name(),
                                 );
                             }
                             _ => render_diagnostics::failed("unexpected Vello GPU API"),

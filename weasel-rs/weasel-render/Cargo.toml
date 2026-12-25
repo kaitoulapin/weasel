@@ -9,6 +9,7 @@ workspace = true
 
 [features]
 vello = ["dep:vello", "dep:wgpu", "dep:pollster", "dep:skrifa"]
+vello_gpu = ["vello", "dep:vello_gpu", "dep:glifo"]
 
 [dependencies]
 weasel-core = { path = "../weasel-core" }
@@ -18,3 +19,5 @@ wgpu = { version = "30.0.2", default-features = false, features = ["std", "dx12"
 pollster = { version = "1.0.3", optional = true }
 # Reuse the font reader version selected by Vello.
 skrifa = { version = "0.50.0", default-features = false, features = ["std"], optional = true }
+vello_gpu = { version = "0.5.0", default-features = false, features = ["wgpu", "text", "blurred_rounded_rect", "full_image_support"], optional = true }
+glifo = { version = "0.6.0", default-features = false, features = ["std"], optional = true }

@@ -6,6 +6,8 @@ use std::{sync::mpsc, time::Duration};
 pub use vello::wgpu;
 use vello::{AaConfig, AaSupport, RenderParams, Renderer, RendererOptions, Scene};
 mod presentation;
+#[cfg(feature = "vello_gpu")]
+mod sparse;
 pub use presentation::GpuPresenter;
 pub use vello::{
     Glyph,
@@ -23,6 +25,7 @@ use weasel_core::{
     render_backend::VelloGpuBackend,
 };
 
+#[derive(Clone, Copy)]
 pub struct Shadow {
     pub offset_x: i32,
     pub offset_y: i32,
@@ -103,8 +106,35 @@ fn path(command: &DrawCommand) -> BezPath {
     path.close_path();
     path
 }
-#[derive(Default)]
-pub struct VelloScene(Scene);
+/// The experimental sparse renderer is opt-in at build time; Classic remains
+/// available in the same binary for controlled comparisons.
+pub fn algorithm_name() -> &'static str {
+    if sparse_requested() {
+        "Vello GPU (sparse strips)"
+    } else {
+        "Vello Classic"
+    }
+}
+fn sparse_requested() -> bool {
+    cfg!(feature = "vello_gpu")
+        && std::env::var_os("WEASEL_VELLO_ALGORITHM").as_deref()
+            != Some(std::ffi::OsStr::new("classic"))
+}
+pub struct VelloScene {
+    classic: Scene,
+    #[cfg(feature = "vello_gpu")]
+    sparse: Option<sparse::Commands>,
+}
+impl Default for VelloScene {
+    fn default() -> Self {
+        Self {
+            classic: Scene::new(),
+            #[cfg(feature = "vello_gpu")]
+            sparse: sparse_requested().then(Vec::new),
+        }
+    }
+}
+
 impl VelloScene {
     pub fn geometry(&mut self, command: &DrawCommand, shadow: &Shadow) {
         if command.color >> 24 == 0 {
@@ -114,14 +144,20 @@ impl VelloScene {
         if r.left >= r.right || r.top >= r.bottom {
             return;
         }
+        #[cfg(feature = "vello_gpu")]
+        if let Some(commands) = &mut self.sparse {
+            commands.push(sparse::Command::Geometry(command.clone(), *shadow));
+            return;
+        }
         let c = color(command.color);
         match command.kind {
-            DrawKind::Fill => self
-                .0
-                .fill(Fill::NonZero, Affine::IDENTITY, c, None, &path(command)),
+            DrawKind::Fill => {
+                self.classic
+                    .fill(Fill::NonZero, Affine::IDENTITY, c, None, &path(command))
+            }
             DrawKind::Stroke => {
                 if command.stroke_width > 0 {
-                    self.0.stroke(
+                    self.classic.stroke(
                         &Stroke::new(command.stroke_width as f64),
                         Affine::IDENTITY,
                         c,
@@ -143,7 +179,7 @@ impl VelloScene {
                     .max(0.0)
                     .min(rect.width().min(rect.height()) / 2.0);
                 if shadow.blur > 0.0 {
-                    self.0.draw_blurred_rounded_rect(
+                    self.classic.draw_blurred_rounded_rect(
                         Affine::IDENTITY,
                         rect,
                         c,
@@ -156,11 +192,16 @@ impl VelloScene {
         }
     }
     pub fn text(&mut self, primitive: TextPrimitive) {
+        #[cfg(feature = "vello_gpu")]
+        if let Some(commands) = &mut self.sparse {
+            commands.push(sparse::Command::Text(primitive));
+            return;
+        }
         match primitive {
             TextPrimitive::Glyphs(run) => self.glyphs(run),
             TextPrimitive::Outline(outline) => {
                 if outline.color >> 24 != 0 && !outline.path.is_empty() {
-                    self.0.fill(
+                    self.classic.fill(
                         outline.fill,
                         outline.transform,
                         color(outline.color),
@@ -177,7 +218,7 @@ impl VelloScene {
                     return;
                 }
                 let offset = f64::from(decoration.offset);
-                self.0.fill(
+                self.classic.fill(
                     Fill::NonZero,
                     decoration.transform,
                     color(decoration.color),
@@ -197,7 +238,7 @@ impl VelloScene {
         if run.color >> 24 == 0 || run.glyphs.is_empty() {
             return;
         }
-        self.0
+        self.classic
             .draw_glyphs(&run.font)
             .font_size(run.size)
             .transform(run.transform)
@@ -213,6 +254,16 @@ impl VelloScene {
         {
             return;
         }
+        #[cfg(feature = "vello_gpu")]
+        if let Some(commands) = &mut self.sparse {
+            commands.push(sparse::Command::Image {
+                rect,
+                width,
+                height,
+                pixels,
+            });
+            return;
+        }
         let image = ImageBrush::new(ImageData {
             data: Blob::from(pixels),
             format: ImageFormat::Bgra8,
@@ -225,7 +276,7 @@ impl VelloScene {
                 (rect.right - rect.left) as f64 / width as f64,
                 (rect.bottom - rect.top) as f64 / height as f64,
             );
-        self.0.draw_image(image.as_ref(), transform);
+        self.classic.draw_image(image.as_ref(), transform);
     }
 }
 
@@ -236,7 +287,12 @@ pub struct VelloGpu {
     adapter: wgpu::Adapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
-    renderer: Renderer,
+    renderer: Engine,
+}
+enum Engine {
+    Classic(Box<Renderer>),
+    #[cfg(feature = "vello_gpu")]
+    Sparse(Box<sparse::Gpu>),
 }
 fn gpu_backends(backend: VelloGpuBackend) -> wgpu::Backends {
     match backend {
@@ -289,14 +345,25 @@ impl VelloGpu {
         .map_err(|error| error.to_string())?;
         let info = device.adapter_info();
         eprintln!("Vello GPU: {:?} ({})", info.backend, info.name);
-        let renderer = Renderer::new(
-            &device,
-            RendererOptions {
-                antialiasing_support: AaSupport::area_only(),
-                ..Default::default()
-            },
-        )
-        .map_err(|e| e.to_string())?;
+        let classic = || {
+            Renderer::new(
+                &device,
+                RendererOptions {
+                    antialiasing_support: AaSupport::area_only(),
+                    ..Default::default()
+                },
+            )
+            .map(|r| Engine::Classic(Box::new(r)))
+            .map_err(|e| e.to_string())
+        };
+        #[cfg(feature = "vello_gpu")]
+        let renderer = if sparse_requested() {
+            Engine::Sparse(Box::new(sparse::Gpu::new(&device, &queue)?))
+        } else {
+            classic()?
+        };
+        #[cfg(not(feature = "vello_gpu"))]
+        let renderer = classic()?;
         Ok(Self {
             instance,
             adapter,
@@ -309,12 +376,23 @@ impl VelloGpu {
     /// and shader initialization do not take place on the first key press.
     pub fn warm_up(&mut self) -> Result<(), String> {
         let mut scene = VelloScene::default();
-        scene.0.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            Color::from_rgba8(255, 255, 255, 255),
-            None,
-            &KRect::new(0.0, 0.0, 8.0, 8.0),
+        scene.geometry(
+            &DrawCommand {
+                kind: DrawKind::Fill,
+                rect: Rect {
+                    left: 0,
+                    top: 0,
+                    right: 8,
+                    bottom: 8,
+                },
+                color: 0xffffffff,
+                ..Default::default()
+            },
+            &Shadow {
+                offset_x: 0,
+                offset_y: 0,
+                blur: 0.0,
+            },
         );
         self.render(&scene, 8, 8).map(|_| ())
     }
@@ -329,6 +407,13 @@ impl VelloGpu {
             })
             .map_err(|e| e.to_string())
             .map(|_| ())
+    }
+    pub fn source_is_premultiplied(&self) -> bool {
+        match &self.renderer {
+            Engine::Classic(_) => false,
+            #[cfg(feature = "vello_gpu")]
+            Engine::Sparse(_) => true,
+        }
     }
     pub fn backend(&self) -> wgpu::Backend {
         self.adapter.get_info().backend
@@ -358,25 +443,37 @@ impl VelloGpu {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::STORAGE_BINDING
-                | wgpu::TextureUsages::COPY_SRC
+            usage: (if self.source_is_premultiplied() {
+                wgpu::TextureUsages::RENDER_ATTACHMENT
+            } else {
+                wgpu::TextureUsages::STORAGE_BINDING
+            }) | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
-        self.renderer
-            .render_to_texture(
+        match &mut self.renderer {
+            Engine::Classic(renderer) => renderer
+                .render_to_texture(
+                    &self.device,
+                    &self.queue,
+                    &scene.classic,
+                    &texture.create_view(&Default::default()),
+                    &RenderParams {
+                        base_color: Color::from_rgba8(0, 0, 0, 0),
+                        width,
+                        height,
+                        antialiasing_method: AaConfig::Area,
+                    },
+                )
+                .map_err(|e| e.to_string())?,
+            #[cfg(feature = "vello_gpu")]
+            Engine::Sparse(renderer) => renderer.render(
                 &self.device,
                 &self.queue,
-                &scene.0,
-                &texture.create_view(&Default::default()),
-                &RenderParams {
-                    base_color: Color::from_rgba8(0, 0, 0, 0),
-                    width,
-                    height,
-                    antialiasing_method: AaConfig::Area,
-                },
-            )
-            .map_err(|e| e.to_string())?;
+                scene.sparse.as_ref().ok_or("sparse scene mismatch")?,
+                &texture,
+            )?,
+        }
         Ok(texture)
     }
     pub fn render(
@@ -391,6 +488,22 @@ impl VelloGpu {
         presentation::checked(&device, || {
             let texture = self.render_texture(scene, width, height)?;
             self.read_pixels(&texture, true)
+        })
+    }
+    /// Benchmark the same render workload and wait for actual GPU completion
+    /// without copying pixels to host memory. Only used by the experimental
+    /// comparison harness.
+    #[cfg(feature = "vello_gpu")]
+    pub fn render_completed(
+        &mut self,
+        scene: &VelloScene,
+        width: u32,
+        height: u32,
+    ) -> Result<(), String> {
+        let device = self.device.clone();
+        presentation::checked(&device, || {
+            let _texture = self.render_texture(scene, width, height)?;
+            self.wait_for_idle(Duration::from_secs(10))
         })
     }
     fn read_pixels(&self, texture: &wgpu::Texture, straight_rgba: bool) -> Result<Vec<u8>, String> {
@@ -448,7 +561,8 @@ impl VelloGpu {
             .get_mapped_range()
             .map_err(|e| e.to_string())?;
         let mut pixels = Vec::with_capacity(row as usize * height as usize);
-        // Vello writes straight RGBA; DirectComposition expects BGRA premul.
+        // Classic writes straight RGBA, Sparse Strips writes premultiplied RGBA.
+        // DirectComposition expects premultiplied BGRA.
         for chunk in mapped.chunks_exact(padded as usize).take(height as usize) {
             if !straight_rgba {
                 pixels.extend_from_slice(&chunk[..row as usize]);
@@ -456,7 +570,13 @@ impl VelloGpu {
             }
             for rgba in chunk[..row as usize].as_chunks::<4>().0 {
                 let a = u16::from(rgba[3]);
-                let mul = |v: u8| ((u16::from(v) * a + 127) / 255) as u8;
+                let mul = |v: u8| {
+                    if self.source_is_premultiplied() {
+                        v
+                    } else {
+                        ((u16::from(v) * a + 127) / 255) as u8
+                    }
+                };
                 pixels.extend([mul(rgba[2]), mul(rgba[1]), mul(rgba[0]), rgba[3]]);
             }
         }
@@ -551,6 +671,52 @@ mod tests {
         assert_eq!(pixel(5, 5), &[0, 0, 255, 255]);
         assert_eq!(pixel(19, 5), &[255, 0, 0, 255]);
         assert_eq!(pixel(13, 5), &[0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn gpu_preserves_premultiplied_images_and_rounded_shadows() {
+        let mut gpu = VelloGpu::new(VelloGpuBackend::Auto).unwrap();
+        let mut scene = VelloScene::default();
+        scene.geometry(
+            &DrawCommand {
+                kind: DrawKind::Shadow,
+                rect: Rect {
+                    left: 4,
+                    top: 4,
+                    right: 20,
+                    bottom: 20,
+                },
+                color: 0x80000000,
+                radius: 4.0,
+                ..Default::default()
+            },
+            &Shadow {
+                offset_x: 0,
+                offset_y: 0,
+                blur: 2.0,
+            },
+        );
+        scene.bgra_image(
+            Rect {
+                left: 8,
+                top: 8,
+                right: 16,
+                bottom: 16,
+            },
+            2,
+            2,
+            [0, 0, 128, 128].repeat(4),
+        );
+        let bytes = gpu.render(&scene, 24, 24).unwrap();
+        let pixel = |x: usize, y: usize| &bytes[(y * 24 + x) * 4..(y * 24 + x) * 4 + 4];
+        assert!(
+            pixel(12, 12)[2] >= 125,
+            "icon color lost or multiplied twice: {:?}",
+            pixel(12, 12)
+        );
+        assert!(pixel(12, 12)[3] >= 128);
+        assert!(pixel(3, 12)[3] > 0, "shadow not rendered");
+        assert_eq!(pixel(0, 0), &[0, 0, 0, 0]);
     }
 
     #[test]
