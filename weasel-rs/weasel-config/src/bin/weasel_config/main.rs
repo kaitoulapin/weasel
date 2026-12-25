@@ -3,6 +3,7 @@
 
 mod bundle;
 mod dictionary;
+#[cfg(feature = "vello-settings")]
 mod experimental;
 mod folders;
 mod maintenance;
@@ -21,6 +22,7 @@ use clap::{Parser, Subcommand};
 use weasel_config::{Config, maintenance_cli::version};
 
 use dictionary::Dictionary;
+#[cfg(feature = "vello-settings")]
 use experimental::Experimental;
 use folders::FolderCommand;
 use maintenance::MaintenanceAction;
@@ -66,6 +68,7 @@ enum Action {
         command: Style,
     },
     /// Inspect or configure Rabbit-only experimental features.
+    #[cfg(feature = "vello-settings")]
     Experimental {
         #[command(subcommand)]
         command: Experimental,
@@ -160,6 +163,7 @@ fn execute(action: Action) -> Result<i32> {
         Action::Schema { command } => command.execute(config, &mut out, format)?,
         Action::Theme { command } => command.execute(config, &mut out, format)?,
         Action::Style { command } => command.execute(config, &mut out, format)?,
+        #[cfg(feature = "vello-settings")]
         Action::Experimental { command } => command.execute(config, &mut out)?,
         Action::Folder { command } => command.execute(config, &mut out)?,
         Action::UserDir { command } => command.execute(&mut out)?,
@@ -171,4 +175,19 @@ fn execute(action: Action) -> Result<i32> {
         }
     }
     Ok(0)
+}
+
+#[cfg(test)]
+#[test]
+fn experimental_command_matches_build_features() {
+    use clap::CommandFactory;
+    let help = Cli::command().render_long_help().to_string();
+    assert_eq!(
+        help.contains("experimental"),
+        cfg!(feature = "vello-settings")
+    );
+    assert_eq!(
+        Cli::try_parse_from(["weasel-config", "experimental", "render-backend", "get"]).is_ok(),
+        cfg!(feature = "vello-settings")
+    );
 }

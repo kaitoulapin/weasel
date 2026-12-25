@@ -120,7 +120,7 @@ Choose the renderer from **Experimental features** in Settings, or use
 `weasel-config experimental render-backend get` and
 `weasel-config experimental render-backend set d2d|vello`. Both use
 `experimental/render_backend` in the Rabbit user patch, never the upstream
-custom file. Unavailable Vello builds cannot select it. Unsupported operations
+custom file. Builds without Vello omit the Experimental page and CLI subcommand. Unsupported operations
 fall back to D2D for normal user requests; GPU initialization failures
 disable the experimental backend until configuration reload. The strict
 environment override remains intentionally failure-reporting for tests.

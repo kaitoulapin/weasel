@@ -222,10 +222,10 @@ Run the workspace tests (with a matching librime SDK available to Cargo):
 The Rabbit experimental renderer preference is the same setting as the
 Experimental features page. The default is `d2d`. A Vello-enabled build
 accepts `weasel-config experimental render-backend set vello`; other builds
-reject this selection. Both CLI and UI write only
+do not expose the Experimental page or CLI subcommand. Both CLI and UI write only
 `experimental/render_backend` in `rabbit.custom.yaml` and redeploy the
 frontend, leaving upstream custom settings unchanged. Vello GPU API selection
 uses `experimental/vello_gpu_backend` in the same patch; the default is `auto`.
 Selecting `dx12` or `vulkan` restricts the Vello device to that API. A build
-without Vello rejects GPU API changes. The GPU preference is preserved when
+without Vello rejects the experimental subcommand at argument parsing. The GPU preference is preserved when
 Direct2D is selected.

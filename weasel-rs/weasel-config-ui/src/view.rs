@@ -15,6 +15,7 @@ use weasel_config::{Config, Error, Folder, SwitcherDetails, ThemeSlot, Themes};
 use weasel_core::localization::FluentArgs;
 
 mod behavior;
+#[cfg(feature = "vello")]
 mod experimental;
 mod preferences;
 use preferences::{PreferenceSnapshot, PreferenceState};
@@ -35,6 +36,7 @@ pub(crate) enum Page {
     Themes,
     Dictionaries,
     Behavior,
+    #[cfg(feature = "vello")]
     Experimental,
 }
 
@@ -47,6 +49,7 @@ impl Page {
                 Some("themes") => Some(Self::Themes),
                 Some("dictionaries") => Some(Self::Dictionaries),
                 Some("behavior") => Some(Self::Behavior),
+                #[cfg(feature = "vello")]
                 Some("experimental") => Some(Self::Experimental),
                 _ => None,
             },
@@ -61,6 +64,7 @@ impl Page {
             Self::Themes => "page-themes",
             Self::Dictionaries => "page-dictionaries",
             Self::Behavior => "page-behavior",
+            #[cfg(feature = "vello")]
             Self::Experimental => "page-experimental",
         })
     }
@@ -72,6 +76,7 @@ impl Page {
             Self::Themes => "\u{e771}",
             Self::Dictionaries => "\u{e7bc}",
             Self::Behavior => "\u{e92e}",
+            #[cfg(feature = "vello")]
             Self::Experimental => "\u{e9ca}",
         }
     }
@@ -86,6 +91,7 @@ impl Page {
         static THEMES: OnceLock<Arc<Image>> = OnceLock::new();
         static DICTIONARIES: OnceLock<Arc<Image>> = OnceLock::new();
         static BEHAVIOR: OnceLock<Arc<Image>> = OnceLock::new();
+        #[cfg(feature = "vello")]
         static EXPERIMENTAL: OnceLock<Arc<Image>> = OnceLock::new();
         let (cache, svg): (&OnceLock<Arc<Image>>, &[u8]) = match self {
             Self::Maintenance => (
@@ -101,6 +107,7 @@ impl Page {
                 &BEHAVIOR,
                 include_bytes!("../assets/fluent/input-behavior.svg"),
             ),
+            #[cfg(feature = "vello")]
             Self::Experimental => (
                 &EXPERIMENTAL,
                 include_bytes!("../assets/fluent/experiment.svg"),
@@ -146,6 +153,7 @@ impl Page {
             Self::Themes => "section-themes",
             Self::Dictionaries => "section-dictionaries",
             Self::Behavior => "section-behavior",
+            #[cfg(feature = "vello")]
             Self::Experimental => "section-experimental",
         })
     }
@@ -157,6 +165,7 @@ impl Page {
             Self::Themes => "detail-themes",
             Self::Dictionaries => "detail-dictionaries",
             Self::Behavior => "detail-behavior",
+            #[cfg(feature = "vello")]
             Self::Experimental => "detail-experimental",
         })
     }
@@ -229,7 +238,9 @@ enum Update {
     Preferences(PreferenceSnapshot),
     Behavior(weasel_config::InputBehavior),
     BehaviorSaved(weasel_config::InputBehavior),
+    #[cfg(feature = "vello")]
     Experimental(weasel_config::RenderPreferences),
+    #[cfg(feature = "vello")]
     ExperimentalSaved(weasel_config::RenderPreferences),
     UserDirectory(PathBuf),
     DisplayLanguage {
@@ -332,6 +343,7 @@ struct PageScrollbars {
     themes: Scrollbar,
     dictionaries: Scrollbar,
     behavior: Scrollbar,
+    #[cfg(feature = "vello")]
     experimental: Scrollbar,
 }
 
@@ -343,6 +355,7 @@ impl PageScrollbars {
             Page::Themes => &self.themes,
             Page::Dictionaries => &self.dictionaries,
             Page::Behavior => &self.behavior,
+            #[cfg(feature = "vello")]
             Page::Experimental => &self.experimental,
         }
     }
@@ -368,6 +381,7 @@ pub struct Settings {
     folder_launch: FolderLaunch,
     preferences: PreferenceState,
     behavior: Option<weasel_config::InputBehavior>,
+    #[cfg(feature = "vello")]
     render_preferences: Option<weasel_config::RenderPreferences>,
     output_path: Option<PathBuf>,
 }
@@ -423,6 +437,7 @@ impl Settings {
             folder_launch: FolderLaunch::default(),
             preferences: PreferenceState::default(),
             behavior: None,
+            #[cfg(feature = "vello")]
             render_preferences: None,
             output_path: None,
         };
@@ -505,7 +520,9 @@ impl Settings {
                     }
                     Ok(Update::Behavior(behavior)) => state.behavior = Some(behavior),
                     Ok(Update::BehaviorSaved(behavior)) => { state.behavior = Some(behavior); state.report = Some(Ok(tr("behavior-saved"))); },
+                    #[cfg(feature = "vello")]
                     Ok(Update::Experimental(backend)) => state.render_preferences = Some(backend),
+                    #[cfg(feature = "vello")]
                     Ok(Update::ExperimentalSaved(backend)) => { state.render_preferences = Some(backend); state.report = Some(Ok(tr("experimental-saved"))); },
                     Ok(Update::UserDirectory(path)) => state.directory_changed(path),
                     Ok(Update::DisplayLanguage { preference, effective }) => state.language_changed(preference, effective, cx),
@@ -572,7 +589,9 @@ impl Settings {
         self.report = None;
         self.output_path = None;
         match page {
-            Page::Maintenance | Page::Behavior | Page::Experimental => self.refresh(cx),
+            Page::Maintenance | Page::Behavior => self.refresh(cx),
+            #[cfg(feature = "vello")]
+            Page::Experimental => self.refresh(cx),
             Page::Schemes if self.schemes.is_none() => self.refresh(cx),
             Page::Themes if self.themes.is_none() => self.refresh(cx),
             Page::Dictionaries => self.refresh(cx),
@@ -586,6 +605,7 @@ impl Settings {
                 self.run(cx, |_| PreferenceSnapshot::read().map(Update::Preferences))
             }
             Page::Behavior => self.run(cx, |config| config.input_behavior().map(Update::Behavior)),
+            #[cfg(feature = "vello")]
             Page::Experimental => self.run(cx, |config| {
                 config.render_preferences().map(Update::Experimental)
             }),
@@ -1554,6 +1574,7 @@ impl Render for Settings {
             Page::Behavior,
             Page::Themes,
             Page::Dictionaries,
+            #[cfg(feature = "vello")]
             Page::Experimental,
         ]
         .into_iter()
@@ -1782,6 +1803,7 @@ impl Render for Settings {
             Page::Themes => self.theme_page(&p, cx),
             Page::Dictionaries => self.dictionary_page(&p, cx),
             Page::Behavior => self.behavior_page(&p, cx).into_any_element(),
+            #[cfg(feature = "vello")]
             Page::Experimental => self.experimental_page(&p, cx).into_any_element(),
         };
         let page_name = match self.page {
@@ -1790,6 +1812,7 @@ impl Render for Settings {
             Page::Themes => "theme-list",
             Page::Dictionaries => "dictionary-list",
             Page::Behavior => "behavior-list",
+            #[cfg(feature = "vello")]
             Page::Experimental => "experimental-list",
         };
         div()
@@ -1939,6 +1962,7 @@ mod icon_tests {
             Page::Behavior,
             Page::Themes,
             Page::Dictionaries,
+            #[cfg(feature = "vello")]
             Page::Experimental,
         ] {
             assert!(page.navigation_image(true).is_none());
@@ -1967,6 +1991,7 @@ fn all_settings_pages_have_independent_scrollbars() {
         Page::Themes,
         Page::Dictionaries,
         Page::Behavior,
+        #[cfg(feature = "vello")]
         Page::Experimental,
     ];
     for (index, page) in pages.iter().enumerate() {
@@ -1988,11 +2013,14 @@ fn launch_links_select_all_settings_pages() {
         ("themes", Page::Themes),
         ("dictionaries", Page::Dictionaries),
         ("behavior", Page::Behavior),
+        #[cfg(feature = "vello")]
         ("experimental", Page::Experimental),
     ] {
         assert_eq!(page(&["--page", name]), Some(expected));
     }
     assert_eq!(page(&["--page"]), None);
     assert_eq!(page(&["--page", "unknown"]), None);
+    #[cfg(not(feature = "vello"))]
+    assert_eq!(page(&["--page", "experimental"]), None);
     assert_eq!(page(&["--page", "dictionaries", "extra"]), None);
 }

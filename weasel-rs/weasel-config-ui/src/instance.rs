@@ -18,6 +18,7 @@ impl Request {
             Self::Page(Page::Themes) => 3,
             Self::Page(Page::Dictionaries) => 4,
             Self::Page(Page::Behavior) => 5,
+            #[cfg(feature = "vello")]
             Self::Page(Page::Experimental) => 6,
         }
     }
@@ -30,6 +31,7 @@ impl Request {
             3 => Some(Self::Page(Page::Themes)),
             4 => Some(Self::Page(Page::Dictionaries)),
             5 => Some(Self::Page(Page::Behavior)),
+            #[cfg(feature = "vello")]
             6 => Some(Self::Page(Page::Experimental)),
             _ => None,
         }
@@ -65,10 +67,13 @@ mod tests {
             Request::Page(Page::Themes),
             Request::Page(Page::Dictionaries),
             Request::Page(Page::Behavior),
+            #[cfg(feature = "vello")]
             Request::Page(Page::Experimental),
         ] {
             assert_eq!(Request::decode(request.encode()), Some(request));
         }
+        #[cfg(not(feature = "vello"))]
+        assert_eq!(Request::decode(6), None);
         for byte in 7..=255 {
             assert_eq!(Request::decode(byte), None);
         }
@@ -86,6 +91,7 @@ mod tests {
             Request::Page(Page::Themes),
             Request::Page(Page::Dictionaries),
             Request::Page(Page::Behavior),
+            #[cfg(feature = "vello")]
             Request::Page(Page::Experimental),
             Request::Activate,
         ] {

@@ -1,6 +1,6 @@
 //! Rabbit-only experimental configuration via the same API as Settings.
 use clap::{Subcommand, ValueEnum};
-use std::{io, io::Write};
+use std::io::Write;
 use weasel_config::{Config, RenderBackend, VelloGpuBackend};
 
 #[derive(Subcommand)]
@@ -79,13 +79,6 @@ impl Experimental {
                 command: BackendCommand::Set { backend },
             } => {
                 let backend = RenderBackend::from(backend);
-                if backend == RenderBackend::Vello && !cfg!(feature = "vello-settings") {
-                    return Err(io::Error::new(
-                        io::ErrorKind::Unsupported,
-                        "Vello is not included in this build",
-                    )
-                    .into());
-                }
                 config.set_render_backend(backend)?;
             }
             Self::VelloGpuBackend {
@@ -96,13 +89,6 @@ impl Experimental {
             Self::VelloGpuBackend {
                 command: GpuCommand::Set { backend },
             } => {
-                if !cfg!(feature = "vello-settings") {
-                    return Err(io::Error::new(
-                        io::ErrorKind::Unsupported,
-                        "Vello is not included in this build",
-                    )
-                    .into());
-                }
                 config.set_vello_gpu_backend(backend.into())?;
             }
         }
