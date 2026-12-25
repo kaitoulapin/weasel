@@ -6164,7 +6164,9 @@ version = "0.18.0"
 dependencies = [
  "cxx",
  "tempfile",
+ "tokio",
  "weasel-core",
+ "weasel-ipc",
  "weasel-render",
  "windows 0.101.0",
  "windows-core 0.101.0",

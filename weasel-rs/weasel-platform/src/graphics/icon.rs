@@ -40,51 +40,60 @@ impl OwnedIconInfo {
     }
 }
 
-impl WindowResources {
-    fn icon_source(&self, icon: HICON) -> Result<IWICFormatConverter> {
-        let mut info = OwnedIconInfo(ICONINFO::default());
-        // SAFETY: HICON is borrowed from a live native icon slot, and
-        // the two returned HBITMAPs are destroyed by the local guard.
-        unsafe {
-            GetIconInfo(icon, &mut info.0)?;
-            let bitmap = info.bitmap();
-            if bitmap.is_invalid() {
-                return Err(Error::from_hresult(E_INVALIDARG));
-            }
-            let bitmap = self.imaging_factory.CreateBitmapFromHBITMAP(
-                bitmap,
-                HPALETTE::default(),
-                WICBitmapUseAlpha,
-            )?;
-            let converted = self.imaging_factory.CreateFormatConverter()?;
-            converted.Initialize(
-                &bitmap,
-                &GUID_WICPixelFormat32bppPBGRA,
-                WICBitmapDitherTypeNone,
-                None::<&IWICPalette>,
-                0.0,
-                WICBitmapPaletteTypeMedianCut,
-            )?;
-            Ok(converted)
+fn icon_source(imaging_factory: &IWICImagingFactory, icon: HICON) -> Result<IWICFormatConverter> {
+    let mut info = OwnedIconInfo(ICONINFO::default());
+    // SAFETY: HICON is borrowed from a live native icon slot, and
+    // the two returned HBITMAPs are destroyed by the local guard.
+    unsafe {
+        GetIconInfo(icon, &mut info.0)?;
+        let bitmap = info.bitmap();
+        if bitmap.is_invalid() {
+            return Err(Error::from_hresult(E_INVALIDARG));
         }
+        let bitmap = imaging_factory.CreateBitmapFromHBITMAP(
+            bitmap,
+            HPALETTE::default(),
+            WICBitmapUseAlpha,
+        )?;
+        let converted = imaging_factory.CreateFormatConverter()?;
+        converted.Initialize(
+            &bitmap,
+            &GUID_WICPixelFormat32bppPBGRA,
+            WICBitmapDitherTypeNone,
+            None::<&IWICPalette>,
+            0.0,
+            WICBitmapPaletteTypeMedianCut,
+        )?;
+        Ok(converted)
     }
+}
+impl WindowResources {
     fn icon_bitmap(&self, icon: HICON) -> Result<ID2D1Bitmap1> {
-        let converted = self.icon_source(icon)?;
+        let converted = icon_source(&self.imaging_factory, icon)?;
         // SAFETY: the WIC source is alive through creation.
         unsafe { self.context.CreateBitmapFromWicBitmap(&converted, None) }
     }
     #[cfg(feature = "vello")]
     pub(super) fn icon_pixels(&self, icon: isize) -> Result<(u32, u32, Vec<u8>)> {
-        let source = self.icon_source(HICON(icon as *mut _))?;
-        let (mut width, mut height) = (0, 0);
-        // SAFETY: the converter is valid and the destination buffer is sized to the image.
-        unsafe {
-            source.GetSize(&mut width, &mut height)?;
-            let mut pixels = vec![0; (width as usize) * (height as usize) * 4];
-            source.CopyPixels(std::ptr::null(), width * 4, &mut pixels)?;
-            Ok((width, height, pixels))
-        }
+        icon_pixels_from_factory(&self.imaging_factory, icon)
     }
+}
+#[cfg(feature = "vello")]
+pub(super) fn icon_pixels_from_factory(
+    imaging_factory: &IWICImagingFactory,
+    icon: isize,
+) -> Result<(u32, u32, Vec<u8>)> {
+    let source = icon_source(imaging_factory, HICON(icon as *mut _))?;
+    let (mut width, mut height) = (0, 0);
+    // SAFETY: the converter is valid and the destination buffer is sized to the image.
+    unsafe {
+        source.GetSize(&mut width, &mut height)?;
+        let mut pixels = vec![0; (width as usize) * (height as usize) * 4];
+        source.CopyPixels(std::ptr::null(), width * 4, &mut pixels)?;
+        Ok((width, height, pixels))
+    }
+}
+impl WindowResources {
     fn draw_icon(&mut self, address: isize, rect: Rect) -> Result<()> {
         if self
             .icon_cache

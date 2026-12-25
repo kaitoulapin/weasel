@@ -1,0 +1,315 @@
+//! Remote rendering owns the same native text measurement and glyph capture as
+//! the legacy path. It needs no candidate HWND or Direct3D11 swapchain.
+use super::text_capture::{CaptureServices, Fonts, capture_layout};
+use crate::graphics::{
+    TextGraphics,
+    icon::{StatusIcons, icon_pixels_from_factory},
+    new_text_graphics,
+};
+use weasel_core::{
+    candidate::{
+        chrome::FontSizes,
+        frame::{CandidateFrame, make_candidate_frame},
+        layout::Rect,
+        position::{PanelPositionInput, position_panel},
+        scene::{DrawKind, TextRole, build_render_scene},
+    },
+    render_backend::VelloGpuBackend,
+};
+use weasel_ipc::render::wire::{self, FrameReady, Lease, RenderSnapshot};
+use weasel_render::vello_backend::{GpuPresenter, Shadow, VelloGpu, VelloScene, wgpu};
+use windows::Win32::{
+    Graphics::{
+        Direct2D::*,
+        DirectWrite::*,
+        Imaging::{CLSID_WICImagingFactory, IWICImagingFactory},
+    },
+    System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+};
+
+mod connection;
+mod model;
+pub use model::{SnapshotInput, encode_snapshot};
+use model::{checked_rect, model};
+mod worker;
+pub use connection::serve;
+pub use worker::RemoteWorker;
+
+fn clipped(value: Rect, width: i32, height: i32) -> wire::Rect {
+    wire::Rect {
+        left: value.left.clamp(0, width),
+        top: value.top.clamp(0, height),
+        right: value.right.clamp(0, width),
+        bottom: value.bottom.clamp(0, height),
+    }
+}
+
+pub struct PreparedFrame {
+    pub frame: Box<CandidateFrame>,
+    pub metadata: FrameReady,
+    pub scene: VelloScene,
+}
+/// All fonts, GPU objects and capture services belong to the rendering thread.
+pub struct IndependentRenderer {
+    text: Box<TextGraphics>,
+    geometry_factory: ID2D1Factory2,
+    imaging_factory: IWICImagingFactory,
+    icons: StatusIcons,
+    fonts: Fonts,
+    gpu: VelloGpu,
+    last_dpi: Option<u32>,
+    _sta: crate::process::Sta,
+}
+impl IndependentRenderer {
+    pub fn new(backend: VelloGpuBackend) -> Result<Self, String> {
+        let sta = crate::process::Sta::new().map_err(|e| e.to_string())?;
+        // SAFETY: new owned COM objects on the initialized rendering thread.
+        let (geometry_factory, write_factory, imaging_factory) = unsafe {
+            let geometry_factory =
+                D2D1CreateFactory::<ID2D1Factory2>(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)
+                    .map_err(|e| e.to_string())?;
+            let write_factory = DWriteCreateFactory::<IDWriteFactory2>(DWRITE_FACTORY_TYPE_SHARED)
+                .map_err(|e| e.to_string())?;
+            let imaging_factory = CoCreateInstance::<_, IWICImagingFactory>(
+                &CLSID_WICImagingFactory,
+                None,
+                CLSCTX_INPROC_SERVER,
+            )
+            .map_err(|e| e.to_string())?;
+            (geometry_factory, write_factory, imaging_factory)
+        };
+        let mut text = new_text_graphics();
+        text.replace_factory(Some(write_factory));
+        Ok(Self {
+            text,
+            geometry_factory,
+            imaging_factory,
+            icons: Default::default(),
+            fonts: Default::default(),
+            gpu: VelloGpu::new(backend)?,
+            last_dpi: None,
+            _sta: sta,
+        })
+    }
+    pub fn prepare(
+        &mut self,
+        snapshot: &RenderSnapshot,
+        lease: Lease,
+    ) -> Result<Option<PreparedFrame>, String> {
+        if !lease.valid() || lease.id != snapshot.id {
+            return Err("snapshot and slot revision mismatch".into());
+        }
+        let (content, status, style) = model(snapshot)?;
+        let work_area = checked_rect(snapshot.work_area)?;
+        let caret = checked_rect(snapshot.anchor)?;
+        let scale = snapshot.dpi as f32 / 96.0;
+        let dpi_font = snapshot.dpi as f32 / 72.0;
+        if self.last_dpi != Some(snapshot.dpi) {
+            self.text.clear_cache();
+            self.last_dpi = Some(snapshot.dpi);
+        }
+        self.text.configure_fonts(
+            &style,
+            &style,
+            FontSizes {
+                candidate: style.values.font_point,
+                label: style.values.label_font_point,
+                comment: style.values.comment_font_point,
+            },
+            dpi_font,
+        );
+        // The worker measures in physical pixels, using the requested monitor DPI.
+        // SAFETY: query a system metric for the explicit physical monitor DPI.
+        let icon_size = unsafe {
+            windows_sys::Win32::UI::HiDpi::GetSystemMetricsForDpi(
+                windows_sys::Win32::UI::WindowsAndMessaging::SM_CXICON,
+                snapshot.dpi,
+            )
+        };
+        let layout = self.text.build_layout_owned(
+            &content,
+            &status,
+            &style,
+            &style,
+            &crate::graphics::bridge::LayoutSettings {
+                work_area,
+                factory: 0,
+                dpi_font,
+                dpi_layout: scale,
+                icon_size,
+            },
+            Some(&self.geometry_factory),
+        );
+        let size = layout.size;
+        let frame = make_candidate_frame(
+            content,
+            status,
+            style,
+            layout,
+            lease.id.unwrap().revision,
+            scale,
+            false,
+        );
+        if frame.hidden() || size.width <= 0 || size.height <= 0 {
+            return Ok(None);
+        }
+        let width = size.width as u32;
+        let height = size.height as u32;
+        if width > 8192
+            || height > 8192
+            || u64::from(width) * u64::from(height) * 4 > wire::MAX_SURFACE_BYTES
+        {
+            return Err("candidate surface exceeds limit".into());
+        }
+        let placement = position_panel(
+            &frame,
+            &PanelPositionInput {
+                caret,
+                work_area,
+                window: size,
+                dpi_scale: scale,
+                adjust: true,
+                sticky: false,
+                reversed: snapshot.reversed,
+            },
+        );
+        let presentation = frame.presentation(placement.reversed);
+        let hover = snapshot
+            .pointer
+            .and_then(|p| {
+                presentation
+                    .hits
+                    .iter()
+                    .position(|r| p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom)
+            })
+            .map_or(-1, |v| v as i32);
+        let scene = build_render_scene(&frame, placement.reversed, hover, 1.0);
+        let mut output = VelloScene::default();
+        let factory = self
+            .text
+            .factory_ref()
+            .ok_or("missing DirectWrite factory")?;
+        let services = CaptureServices::new(factory).map_err(|e| e.to_string())?;
+        let style = frame.style();
+        let shadow = Shadow {
+            offset_x: (style.values.shadow_offset_x as f32 * scale) as i32,
+            offset_y: (style.values.shadow_offset_y as f32 * scale) as i32,
+            blur: style.values.shadow_radius as f32 * scale,
+        };
+        for command in &scene.commands {
+            match command.kind {
+                DrawKind::Fill | DrawKind::Stroke | DrawKind::Shadow => {
+                    output.geometry(command, &shadow)
+                }
+                DrawKind::Text => {
+                    if command.color >> 24 == 0 || command.text.is_empty() {
+                        continue;
+                    }
+                    let index = match command.text_role {
+                        TextRole::Preedit => 0,
+                        TextRole::Label => 2,
+                        TextRole::Comment => 3,
+                        _ => 1,
+                    };
+                    let Some(format) = self.text.active_format(index) else {
+                        continue;
+                    };
+                    let (layout, origin) = crate::graphics::text::prepare_draw_layout(
+                        factory,
+                        format,
+                        &command.text,
+                        command.rect,
+                        scene.direction,
+                    )
+                    .map_err(|e| e.to_string())?;
+                    for primitive in
+                        capture_layout(&services, &self.fonts, &layout, origin, command.color)
+                            .map_err(|e| e.to_string())?
+                    {
+                        output.text(primitive);
+                    }
+                }
+                DrawKind::Icon => {
+                    let (icon, _) = self.icons.resolve(command.icon, style);
+                    if icon == 0 {
+                        return Err("status icon resource unavailable in renderer".into());
+                    }
+                    let (w, h, pixels) = icon_pixels_from_factory(&self.imaging_factory, icon)
+                        .map_err(|e| e.to_string())?;
+                    output.bgra_image(command.rect, w, h, pixels);
+                }
+                _ => {}
+            }
+        }
+        let metadata = FrameReady {
+            lease: Some(lease),
+            width,
+            height,
+            stride: 0,
+            candidate_hits: presentation
+                .hits
+                .iter()
+                .copied()
+                .map(|r| clipped(r, size.width, size.height))
+                .collect(),
+            previous_page: Some(clipped(presentation.previous_page, size.width, size.height)),
+            next_page: Some(clipped(presentation.next_page, size.width, size.height)),
+            suggested_origin: Some(wire::Point {
+                x: placement.origin.x,
+                y: placement.origin.y,
+            }),
+        };
+        if !metadata.valid() {
+            return Err("invalid measured frame".into());
+        }
+        Ok(Some(PreparedFrame {
+            frame,
+            metadata,
+            scene: output,
+        }))
+    }
+    /// Compatibility path uses premultiplied BGRA; the caller provides the
+    /// mapped slot and only publishes the frame after the copy completes.
+    pub fn render_bgra(&mut self, frame: &mut PreparedFrame) -> Result<Vec<u8>, String> {
+        let (w, h) = (frame.metadata.width, frame.metadata.height);
+        let pixels = self.gpu.render(&frame.scene, w, h)?;
+        frame.metadata.stride = w * 4;
+        Ok(pixels)
+    }
+    /// # Safety
+    /// The handle is an authenticated duplicated DirectComposition kernel
+    /// surface valid in this process and must outlive the returned presenter.
+    pub unsafe fn open_surface(
+        &self,
+        handle: *mut std::ffi::c_void,
+        width: u32,
+        height: u32,
+    ) -> Result<GpuPresenter, String> {
+        if self.gpu.backend() != wgpu::Backend::Dx12 {
+            return Err("DX12 surface requires DX12".into());
+        }
+        // SAFETY: caller guarantees a live composition handle and its lifetime.
+        let surface = unsafe {
+            self.gpu
+                .instance()
+                .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::SurfaceHandle(handle))
+        }
+        .map_err(|e| e.to_string())?;
+        GpuPresenter::new(&self.gpu, surface, width, height)
+    }
+    pub fn wait_for_gpu(&self, timeout: std::time::Duration) -> Result<(), String> {
+        self.gpu.wait_for_idle(timeout)
+    }
+    pub fn present(
+        &mut self,
+        target: &mut GpuPresenter,
+        frame: &PreparedFrame,
+    ) -> Result<(), String> {
+        target.draw(
+            &mut self.gpu,
+            &frame.scene,
+            frame.metadata.width,
+            frame.metadata.height,
+        )
+    }
+}

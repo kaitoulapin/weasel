@@ -355,3 +355,6 @@ fn dx12_cross_process_surface_actual_pixels_resize_and_restart() {
     }
     drop(target);
 }
+
+#[cfg(feature = "independent-renderer")]
+mod candidate;

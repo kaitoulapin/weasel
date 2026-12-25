@@ -21,6 +21,8 @@ use windows::{
     },
     core::Interface,
 };
+#[cfg(feature = "independent-renderer")]
+pub mod independent;
 mod text_capture;
 use text_capture::{CaptureServices, Fonts, capture_layout};
 

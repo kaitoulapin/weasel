@@ -152,10 +152,14 @@ impl TextGraphics {
     pub(super) fn factory_ref(&self) -> Option<&IDWriteFactory2> {
         self.factory.as_ref()
     }
+    #[cfg(feature = "independent-renderer")]
+    pub(super) fn active_format(&self, index: usize) -> Option<&IDWriteTextFormat1> {
+        self.active.get(index).and_then(Option::as_ref)
+    }
     pub fn set_factory(&mut self, shared: &SharedGraphics) {
         self.replace_factory(shared.resources.as_ref().map(|s| s.write_factory.clone()));
     }
-    fn replace_factory(&mut self, next: Option<IDWriteFactory2>) {
+    pub(super) fn replace_factory(&mut self, next: Option<IDWriteFactory2>) {
         if self.factory.as_ref().map(raw) != next.as_ref().map(raw) {
             // A graphics reset can change the factory without a style or DPI
             // change. Active formats have independent COM references; keep

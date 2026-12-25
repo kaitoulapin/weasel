@@ -1,0 +1,413 @@
+//! Real candidate-scene counterpart to the geometry-only surface proof.
+use super::*;
+use crate::graphics::independent::serve;
+use tokio::{
+    io::split,
+    net::windows::named_pipe::{ClientOptions, ServerOptions},
+};
+use weasel_ipc::render::{
+    slots::PresenterState,
+    transport::{Reader, Writer},
+    wire::{
+        self, Content, Envelope, FrameId, Payload, RenderSnapshot, SlotOffer, Status, StreamId,
+        StyleSnapshot, SurfaceOffer, Text, TransportKind,
+    },
+};
+use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+use windows_sys::Win32::System::Memory::{
+    CreateFileMappingW, FILE_MAP_READ, MapViewOfFile, PAGE_READWRITE, UnmapViewOfFile,
+};
+const CHILD: &str = "graphics::remote_surface_test::candidate::candidate_worker_child";
+
+fn stream() -> StreamId {
+    StreamId {
+        session: 1,
+        connection_epoch: 1,
+        context_generation: 1,
+        window_generation: 1,
+        surface_generation: 1,
+    }
+}
+fn id(n: u64) -> FrameId {
+    FrameId {
+        stream: Some(stream()),
+        revision: n,
+        input_revision: n,
+    }
+}
+fn units(s: &str) -> Vec<u8> {
+    wire::utf16le(&s.encode_utf16().collect::<Vec<_>>())
+}
+fn text(s: &str) -> Text {
+    Text {
+        units: units(s),
+        attributes: vec![],
+    }
+}
+fn snapshot(n: u64, layout: i32, dpi: u32) -> RenderSnapshot {
+    let font = units("Microsoft YaHei UI, Segoe UI Emoji, Segoe UI");
+    RenderSnapshot {
+        id: Some(id(n)),
+        dpi,
+        anchor: Some(wire::Rect {
+            left: 40,
+            top: 30,
+            right: 42,
+            bottom: 40,
+        }),
+        work_area: Some(wire::Rect {
+            left: 0,
+            top: 0,
+            right: 1600,
+            bottom: 1000,
+        }),
+        content: Some(Content {
+            preedit: Some(text("shu ru fa")),
+            candidates: ["输入法", "候选", "📚"].into_iter().map(text).collect(),
+            labels: ["1", "2", "3"].into_iter().map(text).collect(),
+            comments: ["", "拼音", "书"].into_iter().map(text).collect(),
+            highlighted: 0,
+            last_page: true,
+            ..Default::default()
+        }),
+        status: Some(Status {
+            composing: true,
+            ..Default::default()
+        }),
+        style: Some(StyleSnapshot {
+            font_face: font.clone(),
+            label_font_face: font.clone(),
+            comment_font_face: font,
+            label_text_format: units("%s."),
+            font_point: 15,
+            label_font_point: 12,
+            comment_font_point: 10,
+            layout_type: layout,
+            inline_preedit: false,
+            vertical_text_left_to_right: true,
+            margin_x: 10,
+            margin_y: 8,
+            spacing: 8,
+            candidate_spacing: 8,
+            hilite_spacing: 4,
+            hilite_padding_x: 5,
+            hilite_padding_y: 4,
+            round_corner: 4,
+            round_corner_ex: 8,
+            back_color: 0xc0ffffff,
+            text_color: 0xff000000,
+            candidate_text_color: 0xff000000,
+            label_text_color: 0xff000000,
+            comment_text_color: 0xff000000,
+            hilited_candidate_back_color: 0xff00ff00,
+            hilited_candidate_text_color: 0xff000000,
+            hilited_label_text_color: 0xff000000,
+            hilited_comment_text_color: 0xff000000,
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+#[test]
+#[ignore = "spawned only by the trusted test parent"]
+fn candidate_worker_child() {
+    let Ok(name) = std::env::var("WEASEL_REAL_RENDER_TEST_PIPE") else {
+        return;
+    };
+    let backend = if std::env::var("WEASEL_REAL_RENDER_TEST_GPU").as_deref() == Ok("vulkan") {
+        VelloGpuBackend::Vulkan
+    } else {
+        VelloGpuBackend::Dx12
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let client = ClientOptions::new().open(&name).unwrap();
+        let (r, w) = split(client);
+        let mut reader = Reader::new(r);
+        let writer = Writer::new(w);
+        let Some(Payload::Offer(offer)) = reader.receive(TIMEOUT).await.unwrap().payload else {
+            panic!("expected test offer")
+        };
+        assert!(offer.valid());
+        let handles = std::array::from_fn(|i| {
+            let raw = usize::try_from(offer.slots[i].recipient_handle).unwrap();
+            // SAFETY: the known parent fixture duplicated exactly these real
+            // kernel resource handles into this child before sending the offer.
+            unsafe { OwnedHandle::from_raw_handle(raw as _) }
+        });
+        // SAFETY: both verified handles were duplicated by the trusted test parent.
+        unsafe { serve(reader, writer, offer, handles, backend).await }.unwrap();
+    });
+}
+fn new_mapping(capacity: u32) -> OwnedHandle {
+    // SAFETY: create a private page-file-backed mapping with no inherited handle.
+    let raw = unsafe {
+        CreateFileMappingW(
+            INVALID_HANDLE_VALUE,
+            std::ptr::null(),
+            PAGE_READWRITE,
+            0,
+            capacity,
+            std::ptr::null(),
+        )
+    };
+    assert!(!raw.is_null());
+    // SAFETY: successful native call returned one owned handle.
+    unsafe { OwnedHandle::from_raw_handle(raw) }
+}
+fn new_surface() -> OwnedHandle {
+    // SAFETY: create a new composition surface with private ownership.
+    let raw = unsafe {
+        DCompositionCreateSurfaceHandle(
+            (COMPOSITIONOBJECT_READ | COMPOSITIONOBJECT_WRITE) as u32,
+            None,
+        )
+    }
+    .unwrap();
+    // SAFETY: successful native call returned an owned handle.
+    unsafe { OwnedHandle::from_raw_handle(raw.0) }
+}
+fn duplicate(worker: &Worker, handle: &OwnedHandle) -> u64 {
+    let mut raw = std::ptr::null_mut();
+    // SAFETY: duplicate an owned handle into our live child process.
+    let duplicated = unsafe {
+        DuplicateHandle(
+            GetCurrentProcess(),
+            handle.as_raw_handle(),
+            worker.0.as_raw_handle(),
+            &mut raw,
+            0,
+            0,
+            DUPLICATE_SAME_ACCESS,
+        )
+    };
+    assert_ne!(duplicated, 0);
+    raw as usize as u64
+}
+struct DesktopScope(DPI_AWARENESS_CONTEXT);
+impl Drop for DesktopScope {
+    fn drop(&mut self) {
+        // SAFETY: restore the previous thread DPI context.
+        unsafe { SetThreadDpiAwarenessContext(self.0) };
+    }
+}
+fn desktop_contains_green_and_dark(frame: &wire::FrameReady) -> bool {
+    let Some(r) = frame.candidate_hits.first() else {
+        return false;
+    };
+    let mut green = false;
+    let mut dark = false;
+    for y in (r.top.max(0)..r.bottom).step_by(3) {
+        for x in (r.left.max(0)..r.right).step_by(3) {
+            let c = pixel(40 + x, 40 + y);
+            green |= similar(c, 0x00ff00);
+            dark |= similar(c, 0x000000);
+            if green && dark {
+                return true;
+            }
+        }
+    }
+    false
+}
+fn mapped_pixels(handle: &OwnedHandle, frame: &wire::FrameReady) {
+    let n = (frame.stride * frame.height) as usize;
+    // SAFETY: read only the published immutable slot, within verified extent.
+    let view = unsafe { MapViewOfFile(handle.as_raw_handle(), FILE_MAP_READ, 0, 0, n) };
+    assert!(!view.Value.is_null());
+    // SAFETY: mapping is live and worker will not reuse it before release.
+    let pixels = unsafe { std::slice::from_raw_parts(view.Value.cast::<u8>(), n) };
+    assert!(
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3])
+    );
+    assert!(pixels.as_chunks::<4>().0.contains(&[0, 255, 0, 255]));
+    assert!(pixels.as_chunks::<4>().0.contains(&[0, 0, 0, 255]));
+    assert!(
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[3] > 0 && p[3] < 255)
+    );
+    // SAFETY: no borrowed pixels are used after unmapping.
+    unsafe { UnmapViewOfFile(view) };
+}
+#[test]
+#[ignore = "interactive GPU test; real separate renderer process and candidate scenes"]
+fn actual_independent_candidate_worker() {
+    let _sta = crate::process::Sta::new().unwrap();
+    // SAFETY: test window uses physical coordinates; restore on exit.
+    let previous =
+        unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    assert!(!previous.is_null());
+    let _dpi = DesktopScope(previous);
+    let base = create_window(WS_EX_TOPMOST | WS_EX_NOACTIVATE, 6, 640, 500);
+    let host = create_window(
+        WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
+        0,
+        640,
+        500,
+    );
+    // SAFETY: show only the test-owned background without activating it.
+    unsafe {
+        ShowWindow(base.0, SW_SHOWNOACTIVATE);
+    }
+    until(|| similar(pixel(42, 42), 0xffffff), "white background");
+    // SAFETY: the test window and DirectComposition tree are owned by this STA.
+    let (composition, target, visual) = unsafe {
+        let composition: IDCompositionDevice =
+            DCompositionCreateDevice(None::<&IDXGIDevice>).unwrap();
+        let target = composition.CreateTargetForHwnd(HWND(host.0), true).unwrap();
+        let visual = composition.CreateVisual().unwrap();
+        target.SetRoot(&visual).unwrap();
+        composition.Commit().unwrap();
+        (composition, target, visual)
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    for (index, kind) in [TransportKind::Dx12Surface, TransportKind::SharedBgra]
+        .into_iter()
+        .enumerate()
+    {
+        let capacity = 4 * 1024 * 1024;
+        let handles = [
+            if index == 0 {
+                new_surface()
+            } else {
+                new_mapping(capacity)
+            },
+            if index == 0 {
+                new_surface()
+            } else {
+                new_mapping(capacity)
+            },
+        ];
+        let name = format!(
+            r"\\.\pipe\rabbit-real-candidate-{}-{index}",
+            std::process::id()
+        );
+        runtime.block_on(async {
+            let server = ServerOptions::new()
+                .first_pipe_instance(true)
+                .reject_remote_clients(true)
+                .create(&name)
+                .unwrap();
+            let mut worker = Worker(
+                Command::new(std::env::current_exe().unwrap())
+                    .args(["--exact", CHILD, "--ignored", "--nocapture"])
+                    .env("WEASEL_REAL_RENDER_TEST_PIPE", &name)
+                    .env(
+                        "WEASEL_REAL_RENDER_TEST_GPU",
+                        if index == 0 { "dx12" } else { "vulkan" },
+                    )
+                    .spawn()
+                    .unwrap(),
+            );
+            tokio::time::timeout(TIMEOUT, server.connect())
+                .await
+                .unwrap()
+                .unwrap();
+            let offer = SurfaceOffer {
+                stream: Some(stream()),
+                kind: kind as i32,
+                slots: handles
+                    .iter()
+                    .enumerate()
+                    .map(|(i, h)| SlotOffer {
+                        slot: i as u32,
+                        recipient_handle: duplicate(&worker, h),
+                        byte_capacity: if index == 0 { 0 } else { u64::from(capacity) },
+                    })
+                    .collect(),
+            };
+            let mut state = PresenterState::new(offer.clone()).unwrap();
+            let (r, w) = split(server);
+            let mut reader = Reader::new(r);
+            let mut writer = Writer::new(w);
+            writer
+                .send(&Envelope::new(Payload::Offer(offer)), TIMEOUT)
+                .await
+                .unwrap();
+            for (n, layout, dpi) in [(1, 1, 96), (2, 0, 144)] {
+                state.request(id(n)).unwrap();
+                writer
+                    .send(
+                        &Envelope::new(Payload::Snapshot(Box::new(snapshot(n, layout, dpi)))),
+                        TIMEOUT,
+                    )
+                    .await
+                    .unwrap();
+                let Some(Payload::Ready(frame)) = reader.receive(TIMEOUT).await.unwrap().payload
+                else {
+                    panic!("expected actual rendered frame")
+                };
+                assert_eq!(frame.candidate_hits.len(), 3);
+                assert!(state.can_apply(&frame).unwrap());
+                let slot = frame.lease.unwrap().slot as usize;
+                if index == 0 {
+                    // SAFETY: only the test owns these composition handles and the host HWND.
+                    unsafe {
+                        let surface = composition
+                            .CreateSurfaceFromHandle(HANDLE(handles[slot].as_raw_handle()))
+                            .unwrap();
+                        visual.SetContent(&surface).unwrap();
+                        composition.Commit().unwrap();
+                        SetWindowPos(
+                            host.0,
+                            std::ptr::null_mut(),
+                            0,
+                            0,
+                            frame.width as i32,
+                            frame.height as i32,
+                            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                        );
+                        ShowWindow(host.0, SW_SHOWNOACTIVATE);
+                    }
+                    until(
+                        || desktop_contains_green_and_dark(&frame),
+                        "actual candidate glyphs and highlight pixels",
+                    );
+                    assert_eq!(frame.stride, 0);
+                } else {
+                    mapped_pixels(&handles[slot], &frame);
+                }
+                println!(
+                    "{kind:?}: layout {layout}, dpi {dpi}, {}x{}, {} hits",
+                    frame.width,
+                    frame.height,
+                    frame.candidate_hits.len()
+                );
+                let lease = state.applied(frame).unwrap();
+                writer
+                    .send(&Envelope::new(Payload::Applied(lease)), TIMEOUT)
+                    .await
+                    .unwrap();
+                // Two frames, no slot reuse until the native retirement
+                // proof is established. Close the whole generation below.
+            }
+            if index == 0 {
+                // SAFETY: detach the visual before closing the rendering generation.
+                unsafe {
+                    visual.SetContent(None::<&windows::core::IUnknown>).unwrap();
+                    composition.Commit().unwrap();
+                    ShowWindow(host.0, SW_HIDE);
+                }
+            }
+            writer
+                .send(&Envelope::new(Payload::Close(stream())), TIMEOUT)
+                .await
+                .unwrap();
+            until(|| worker.0.try_wait().unwrap().is_some(), "worker exit");
+            assert!(worker.0.wait().unwrap().success());
+        });
+    }
+    drop(target);
+}

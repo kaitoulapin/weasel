@@ -1,0 +1,160 @@
+//! Owns the two presentation resources on the dedicated rendering thread.
+//! Bootstrap/peer authentication is intentionally separate; callers must not
+//! treat untrusted protobuf integers as live handles.
+use super::IndependentRenderer;
+use std::os::windows::io::{AsRawHandle, OwnedHandle};
+use std::time::Duration;
+use weasel_core::render_backend::VelloGpuBackend;
+use weasel_ipc::render::wire::{
+    FrameReady, Lease, RenderSnapshot, SLOT_COUNT, SurfaceOffer, TransportKind,
+};
+use weasel_render::vello_backend::GpuPresenter;
+use windows_sys::Win32::System::Memory::{
+    FILE_MAP_WRITE, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, UnmapViewOfFile,
+};
+
+struct Mapping {
+    view: MEMORY_MAPPED_VIEW_ADDRESS,
+    length: usize,
+    _handle: OwnedHandle,
+}
+impl Mapping {
+    fn new(handle: OwnedHandle, length: usize) -> Result<Self, String> {
+        // SAFETY: the kernel validates the file mapping handle and requested extent.
+        let view = unsafe { MapViewOfFile(handle.as_raw_handle(), FILE_MAP_WRITE, 0, 0, length) };
+        if view.Value.is_null() {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        Ok(Self {
+            view,
+            length,
+            _handle: handle,
+        })
+    }
+    fn copy(&mut self, bgra: &[u8]) -> Result<(), String> {
+        if bgra.len() > self.length {
+            return Err("frame exceeds mapped pixel slot".into());
+        }
+        // SAFETY: the map spans length writable bytes; the source is an independent
+        // allocation. Slot lifecycle guarantees no process reads this slot while writing.
+        unsafe {
+            std::ptr::copy_nonoverlapping(bgra.as_ptr(), self.view.Value.cast(), bgra.len());
+        }
+        Ok(())
+    }
+}
+impl Drop for Mapping {
+    fn drop(&mut self) {
+        // SAFETY: the view was successfully mapped and is owned exactly once.
+        unsafe { UnmapViewOfFile(self.view) };
+    }
+}
+enum Destination {
+    Dx12 {
+        presenter: Option<GpuPresenter>,
+        handle: OwnedHandle,
+    },
+    Bgra(Mapping),
+}
+pub struct RemoteWorker {
+    offer: SurfaceOffer,
+    // Destroy surfaces and mappings before dropping the GPU/device owner.
+    slots: [Destination; SLOT_COUNT],
+    renderer: IndependentRenderer,
+}
+impl RemoteWorker {
+    /// # Safety
+    /// The authenticated producer bootstrap transferred exclusive ownership of
+    /// two live handles of the advertised type; the peer obeys slot retirement.
+    /// In DX12 mode these are actual DirectComposition surface handles.
+    pub unsafe fn new(
+        offer: SurfaceOffer,
+        handles: [OwnedHandle; SLOT_COUNT],
+        backend: VelloGpuBackend,
+    ) -> Result<Self, String> {
+        if !offer.valid()
+            || !offer
+                .slots
+                .iter()
+                .zip(&handles)
+                .all(|(slot, h)| slot.recipient_handle == h.as_raw_handle() as usize as u64)
+        {
+            return Err("invalid authenticated slot offer".into());
+        }
+        let kind = TransportKind::try_from(offer.kind).map_err(|_| "unknown transport")?;
+        if kind == TransportKind::Dx12Surface && backend == VelloGpuBackend::Vulkan {
+            return Err("DX12 composition cannot use Vulkan".into());
+        }
+        let mut slots = Vec::with_capacity(SLOT_COUNT);
+        for (handle, slot) in handles.into_iter().zip(&offer.slots) {
+            slots.push(match kind {
+                TransportKind::Dx12Surface => Destination::Dx12 {
+                    presenter: None,
+                    handle,
+                },
+                TransportKind::SharedBgra => Destination::Bgra(Mapping::new(
+                    handle,
+                    usize::try_from(slot.byte_capacity).map_err(|_| "mapping too large")?,
+                )?),
+                _ => return Err("unknown transport".into()),
+            });
+        }
+        let slots = slots.try_into().map_err(|_| "incorrect slot count")?;
+        let renderer = IndependentRenderer::new(if kind == TransportKind::Dx12Surface {
+            VelloGpuBackend::Dx12
+        } else {
+            backend
+        })?;
+        Ok(Self {
+            offer,
+            slots,
+            renderer,
+        })
+    }
+    /// Must be run for a RendererPool-issued exclusive rendering lease, never
+    /// for a published slot. A rendering failure closes the worker generation.
+    /// No result is published for a hidden frame.
+    pub fn render(
+        &mut self,
+        lease: Lease,
+        snapshot: &RenderSnapshot,
+    ) -> Result<Option<FrameReady>, String> {
+        let Some(mut frame) = self.renderer.prepare(snapshot, lease)? else {
+            return Ok(None);
+        };
+        let slot = self
+            .slots
+            .get_mut(lease.slot as usize)
+            .ok_or("invalid slot")?;
+        match slot {
+            Destination::Dx12 { presenter, handle } => {
+                if !self.offer.supports_frame(&frame.metadata) {
+                    return Err("invalid direct frame dimensions".into());
+                }
+                if presenter.is_none() {
+                    // SAFETY: authenticated slot handle is owned by this destination and
+                    // remains alive until after its presenter is destroyed.
+                    *presenter = Some(unsafe {
+                        self.renderer.open_surface(
+                            handle.as_raw_handle(),
+                            frame.metadata.width,
+                            frame.metadata.height,
+                        )
+                    }?);
+                }
+                self.renderer
+                    .present(presenter.as_mut().ok_or("missing presenter")?, &frame)?;
+                self.renderer.wait_for_gpu(Duration::from_secs(10))?;
+            }
+            Destination::Bgra(mapping) => {
+                frame.metadata.stride = frame.metadata.width * 4;
+                if !self.offer.supports_frame(&frame.metadata) {
+                    return Err("frame exceeds mapped slot".into());
+                }
+                let pixels = self.renderer.render_bgra(&mut frame)?;
+                mapping.copy(&pixels)?;
+            }
+        }
+        Ok(Some(frame.metadata))
+    }
+}

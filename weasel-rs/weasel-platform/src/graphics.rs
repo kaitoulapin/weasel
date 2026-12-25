@@ -270,6 +270,8 @@ use draw::create_path;
 use recovery::{recovery_plan, removed_reason};
 use text::highlight_overflow;
 use text::{TextGraphics, line_metrics, new_text_graphics};
+#[cfg(feature = "independent-renderer")]
+pub use vello_draw::independent;
 
 fn code(result: Result<()>) -> i32 {
     result.map_or_else(|e| e.code().0, |_| 0)

@@ -306,6 +306,15 @@ impl VelloGpu {
     pub fn instance(&self) -> &wgpu::Instance {
         &self.instance
     }
+    pub fn wait_for_idle(&self, timeout: Duration) -> Result<(), String> {
+        self.device
+            .poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(timeout),
+            })
+            .map_err(|e| e.to_string())
+            .map(|_| ())
+    }
     pub fn backend(&self) -> wgpu::Backend {
         self.adapter.get_info().backend
     }
