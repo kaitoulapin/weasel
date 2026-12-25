@@ -10,8 +10,10 @@ flowchart LR
     C --> D[Platform glyph runs and font data]
     D --> B
     B --> E[Vello GPU texture]
-    E --> F[BGRA readback]
-    F --> G[Existing D2D / DComp presentation]
+    E -->|DX12 window| F[GPU premultiply and BGRA blit]
+    F --> G[wgpu DirectComposition swapchain]
+    E -->|Vulkan or offscreen| H[BGRA readback]
+    H --> I[Existing D2D / DComp presentation]
 ```
 
 - DirectWrite still selects fonts, shapes glyphs and measures candidate
@@ -26,9 +28,16 @@ flowchart LR
   and wgpu version are separate transitive dependencies. The optional
   dependencies do not enter a default build; the GPUI settings renderer
   is not replaced. All direct dependencies are added through Cargo.
-- The current GPU-to-CPU-to-GPU presentation is intentionally temporary;
-  the existing D2D/DComp host only uploads and presents Vello's pixels.
-  Do not treat the fixture's wall time as a rendering benchmark.
+- DX12 uses wgpu's public DirectComposition visual surface. A GPU render
+  pass converts straight RGBA to premultiplied BGRA and writes the
+  composition swapchain directly; no full-frame CPU readback or D2D upload
+  occurs on this path. This is GPU-only presentation, not a single-texture
+  zero-copy renderer. The existing D2D visual remains the fallback.
+- Vulkan Win32 surfaces cannot use wgpu's DirectComposition visual target;
+  Vulkan and offscreen pixel fixtures retain the tested GPU-to-CPU-to-GPU
+  path. Vulkan external-memory and fence sharing across graphics APIs
+  would require separate adapter/capability and lifetime validation.
+  Do not treat fixture wall time as a rendering benchmark.
 - Both vertical candidate lists and true vertical writing (left-to-right
   and right-to-left columns) work. The DirectWrite IDWriteTextRenderer1
   callbacks capture oriented runs, underline and strikethrough; its native
@@ -154,3 +163,46 @@ Vulkan and 12 extended vertical style frames on DX12. All 56 default D2D
 fingerprints are unchanged; 55 ordinary Vello frames are byte-identical,
 and one differs by one channel value of one pixel. All 46 native rendering,
 27 platform, 10 Vello render-crate tests and strict Clippy/Lint passed.
+
+## GPU-only DX12 presentation
+
+The composition surface and GPU conversion pipeline are owned by RAII.
+The native host attaches the new visual only after submitting the first
+frame, restores the native visual before GPU/API changes and on failure,
+and retains the active visual on resize. wgpu manages swapchain acquisition,
+queue ordering, presentation and resize synchronization. Validation,
+internal and allocation errors from the presentation path are captured;
+unavailable direct presentation falls back to the Vello readback path.
+Vello remains optional and no new dependency or private API is used.
+
+See [wgpu CompositionVisual](https://docs.rs/wgpu/30.0.2/wgpu/enum.SurfaceTargetUnsafe.html)
+and [wgpu Surface](https://docs.rs/wgpu/30.0.2/wgpu/struct.Surface.html).
+
+For the actual composition-swapchain fixture (hidden window, no user data):
+
+```powershell
+$env:WEASEL_RENDER_TEST_DIRECT_PRESENT = "1"
+$env:WEASEL_RENDER_DUMP_DIR = "$PWD/build"
+& build/windows/x64/release/test-render.exe --gtest_filter=LayoutRenderParity.MixedScriptsAndComments
+Remove-Item Env:WEASEL_RENDER_TEST_DIRECT_PRESENT,Env:WEASEL_RENDER_DUMP_DIR
+```
+
+This exercises eight real candidate layouts, repeated frames, two resizes,
+DX12 -> Vulkan -> D2D -> DX12 and owner destruction. In this strict test,
+a failed DX12 composition presentation fails the test, not silently falls
+back. The GPU conversion test compares each BGRA byte with the previous
+CPU premultiplication algorithm on both DX12 and Vulkan. The direct window
+test verifies successful presentation; offscreen fixtures verify the
+pixels. Multi-monitor, visible compositor behavior, device removal and
+Vulkan GPU-only presentation are still open.
+
+Final presentation regression on the above Windows x64 system: eight
+ordinary native-window cases and twelve styled vertical-writing cases
+passed, with five DX12 presents per case (100 total), two resizes, and
+backend switching. DX12 and Vulkan each passed 11 Rust tests, including
+byte-exact GPU/CPU alpha conversion. All 46 default D2D native tests
+passed, and all 56 D2D frame fingerprints matched the earlier baseline.
+Vulkan produced all 56 ordinary frames; 55 matched the previous capture
+byte-for-byte and one differed by at most one channel value in one pixel.
+Workspace Clippy, Xmake lint, Cargo fmt, and the no-Vello platform build
+also passed. No installed input method or user configuration was changed.

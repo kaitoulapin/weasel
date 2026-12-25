@@ -442,6 +442,8 @@ struct WindowResources {
     composition: IDCompositionDevice,
     target: IDCompositionTarget,
     visual: IDCompositionVisual,
+    #[cfg(feature = "vello")]
+    vello_root: bool,
     brush: ID2D1SolidColorBrush,
 }
 impl WindowResources {
@@ -503,6 +505,8 @@ impl WindowResources {
                 composition: shared.composition.clone(),
                 target,
                 visual,
+                #[cfg(feature = "vello")]
+                vello_root: false,
                 brush,
             })
         }
@@ -531,6 +535,10 @@ impl WindowResources {
             )?;
             self.buffer = Some(BackBuffer::attach(&self.context, &self.swap_chain)?);
             self.visual.SetContent(&self.swap_chain)?;
+            #[cfg(feature = "vello")]
+            if self.vello_root {
+                return Ok(());
+            }
             self.target.SetRoot(&self.visual)?;
             self.composition.Commit()
         }
@@ -603,12 +611,23 @@ impl WindowGraphics {
         )
     }
     pub fn clear(&mut self) {
+        #[cfg(feature = "vello")]
+        {
+            let _ = self.restore_native_presentation();
+            self.vello = None;
+        }
         self.resources = None;
     }
     pub fn handles(&self) -> WindowHandles {
         self.resources
             .as_ref()
             .map_or_else(WindowHandles::default, WindowResources::handles)
+    }
+}
+
+impl Drop for WindowGraphics {
+    fn drop(&mut self) {
+        self.clear();
     }
 }
 

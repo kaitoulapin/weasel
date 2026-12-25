@@ -153,6 +153,27 @@ TEST(LayoutRenderParity, MixedScriptsAndComments) {
         const auto size =
             D2D1::SizeU(static_cast<UINT32>(frame->native().layout.size.cx),
                         static_cast<UINT32>(frame->native().layout.size.cy));
+        if (std::getenv("WEASEL_RENDER_TEST_DIRECT_PRESENT")) {
+          // Exercise the actual composition swapchain, not the offscreen
+          // target used for pixel fingerprints. Switching restores the
+          // original native root before the next backend presents.
+          ASSERT_TRUE(device.OnResize(size.width, size.height));
+          candidate_renderer renderer;
+          graphics::set_vello_requested(true, "dx12");
+          ASSERT_TRUE(renderer.draw(device, *frame, false, -1, 1.0f));
+          ASSERT_TRUE(renderer.draw(device, *frame, false, -1, 1.0f));
+          ASSERT_TRUE(device.OnResize(size.width + 2, size.height + 2));
+          ASSERT_TRUE(renderer.draw(device, *frame, false, -1, 1.0f));
+          ASSERT_TRUE(device.OnResize(size.width, size.height));
+          ASSERT_TRUE(renderer.draw(device, *frame, false, -1, 1.0f));
+          graphics::set_vello_requested(true, "vulkan");
+          ASSERT_TRUE(renderer.draw(device, *frame, false, -1, 1.0f));
+          graphics::set_vello_requested(false, "auto");
+          ASSERT_TRUE(renderer.draw(device, *frame, false, -1, 1.0f));
+          graphics::set_vello_requested(true, "dx12");
+          ASSERT_TRUE(renderer.draw(device, *frame, false, -1, 1.0f));
+          continue;
+        }
         const auto pixel_format = D2D1::PixelFormat(
             DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
         const auto target_properties =

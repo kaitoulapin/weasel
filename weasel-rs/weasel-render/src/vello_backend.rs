@@ -1,9 +1,12 @@
 #![forbid(unsafe_code)]
 //! Experimental GPU Vello renderer. The candidate scene, path and shaped
-//! glyph positions stay independent of Windows. GPU readback is intentional
-//! for the first visual comparison; presentation interop is a later step.
+//! glyph positions stay independent of Windows. Readback is retained for
+//! offscreen comparison and platforms without a transparent GPU surface.
 use std::{sync::mpsc, time::Duration};
-use vello::{AaConfig, AaSupport, RenderParams, Renderer, RendererOptions, Scene, wgpu};
+pub use vello::wgpu;
+use vello::{AaConfig, AaSupport, RenderParams, Renderer, RendererOptions, Scene};
+mod presentation;
+pub use presentation::GpuPresenter;
 pub use vello::{
     Glyph,
     kurbo::{Affine, BezPath, Point},
@@ -226,9 +229,11 @@ impl VelloScene {
     }
 }
 
-/// GPU backend for the opt-in experiment. The old HWND/DComp host is kept;
-/// readback produces premultiplied BGRA for a single presentation bitmap.
+/// GPU backend for the opt-in experiment. Rendering is independent of the
+/// presentation target; only the compatibility path requires CPU readback.
 pub struct VelloGpu {
+    instance: wgpu::Instance,
+    adapter: wgpu::Adapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
     renderer: Renderer,
@@ -280,8 +285,8 @@ impl VelloGpu {
             ..Default::default()
         }))
         .map_err(|error| error.to_string())?;
-        let adapter = device.adapter_info();
-        eprintln!("Vello GPU: {:?} ({})", adapter.backend, adapter.name);
+        let info = device.adapter_info();
+        eprintln!("Vello GPU: {:?} ({})", info.backend, info.name);
         let renderer = Renderer::new(
             &device,
             RendererOptions {
@@ -291,17 +296,25 @@ impl VelloGpu {
         )
         .map_err(|e| e.to_string())?;
         Ok(Self {
+            instance,
+            adapter,
             device,
             queue,
             renderer,
         })
     }
-    pub fn render(
+    pub fn instance(&self) -> &wgpu::Instance {
+        &self.instance
+    }
+    pub fn backend(&self) -> wgpu::Backend {
+        self.adapter.get_info().backend
+    }
+    fn render_texture(
         &mut self,
         scene: &VelloScene,
         width: u32,
         height: u32,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<wgpu::Texture, String> {
         if width == 0
             || height == 0
             || width > self.device.limits().max_texture_dimension_2d
@@ -340,6 +353,25 @@ impl VelloGpu {
                 },
             )
             .map_err(|e| e.to_string())?;
+        Ok(texture)
+    }
+    pub fn render(
+        &mut self,
+        scene: &VelloScene,
+        width: u32,
+        height: u32,
+    ) -> Result<Vec<u8>, String> {
+        // A failed direct presentation may signal a lost device; the
+        // compatibility path must report GPU errors instead of panicking.
+        let device = self.device.clone();
+        presentation::checked(&device, || {
+            let texture = self.render_texture(scene, width, height)?;
+            self.read_pixels(&texture, true)
+        })
+    }
+    fn read_pixels(&self, texture: &wgpu::Texture, straight_rgba: bool) -> Result<Vec<u8>, String> {
+        let size = texture.size();
+        let (width, height) = (size.width, size.height);
         let row = width.checked_mul(4).ok_or("Row overflow")?;
         let padded =
             row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
@@ -356,7 +388,7 @@ impl VelloGpu {
             });
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
-                texture: &texture,
+                texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
@@ -394,6 +426,10 @@ impl VelloGpu {
         let mut pixels = Vec::with_capacity(row as usize * height as usize);
         // Vello writes straight RGBA; DirectComposition expects BGRA premul.
         for chunk in mapped.chunks_exact(padded as usize).take(height as usize) {
+            if !straight_rgba {
+                pixels.extend_from_slice(&chunk[..row as usize]);
+                continue;
+            }
             for rgba in chunk[..row as usize].as_chunks::<4>().0 {
                 let a = u16::from(rgba[3]);
                 let mul = |v: u8| ((u16::from(v) * a + 127) / 255) as u8;

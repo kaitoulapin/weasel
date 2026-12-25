@@ -1,5 +1,5 @@
 use super::{
-    TextGraphics, VelloGpuBackend, WindowGraphics,
+    TextGraphics, VelloGpuBackend, WindowGraphics, WindowResources,
     bridge::{RenderInputs, RenderOutcome, RenderStage},
 };
 use std::ffi::c_void;
@@ -7,12 +7,13 @@ use weasel_core::{
     Style,
     candidate::scene::{DrawKind, RenderScene, TextRole},
 };
-use weasel_render::vello_backend::{Shadow, VelloGpu, VelloScene};
+use weasel_render::vello_backend::{GpuPresenter, Shadow, VelloGpu, VelloScene, wgpu};
 use windows::{
     Win32::{
         Foundation::E_FAIL,
         Graphics::{
             Direct2D::{Common::*, *},
+            DirectComposition::IDCompositionVisual,
             DirectWrite::IDWriteTextFormat1,
             Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
         },
@@ -24,6 +25,8 @@ use text_capture::{CaptureServices, Fonts, capture_layout};
 
 pub(super) struct VelloState {
     backend: VelloGpuBackend,
+    presentation: Option<CompositionPresenter>,
+    presentation_failed: bool,
     gpu: VelloGpu,
     fonts: Fonts,
 }
@@ -31,12 +34,69 @@ impl VelloState {
     fn new(backend: VelloGpuBackend) -> std::result::Result<Self, String> {
         Ok(Self {
             backend,
+            presentation: None,
+            presentation_failed: false,
             gpu: VelloGpu::new(backend)?,
             fonts: Fonts::default(),
         })
     }
 }
+/// The surface owns its swapchain and keeps the visual alive. The original
+/// D2D visual stays available; switching roots is transactional on this UI thread.
+struct CompositionPresenter {
+    surface: GpuPresenter,
+    visual: IDCompositionVisual,
+}
+impl CompositionPresenter {
+    fn new(
+        gpu: &VelloGpu,
+        window: &WindowResources,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, String> {
+        // SAFETY: CreateVisual returns an owned COM interface on the host's apartment.
+        let visual = unsafe { window.composition.CreateVisual() }.map_err(|e| e.to_string())?;
+        // SAFETY: wgpu's public CompositionVisual target increments the COM
+        // reference count. The owning interface here also lives until the surface drops.
+        let surface = unsafe {
+            gpu.instance()
+                .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CompositionVisual(
+                    visual.as_raw(),
+                ))
+        }
+        .map_err(|e| e.to_string())?;
+        Ok(Self {
+            surface: GpuPresenter::new(gpu, surface, width, height)?,
+            visual,
+        })
+    }
+}
+impl WindowResources {
+    fn restore_native_root(&mut self) -> windows::core::Result<()> {
+        if self.vello_root {
+            // SAFETY: both roots and composition target belong to this apartment.
+            unsafe {
+                self.target.SetRoot(&self.visual)?;
+                self.composition.Commit()?;
+            }
+            self.vello_root = false;
+        }
+        Ok(())
+    }
+    fn uses_native_back_buffer(&self, target: &ID2D1Bitmap1) -> bool {
+        self.buffer
+            .as_ref()
+            .is_some_and(|buffer| &buffer.bitmap == target)
+    }
+}
 impl WindowGraphics {
+    pub(super) fn restore_native_presentation(&mut self) -> windows::core::Result<()> {
+        if let Some(window) = &mut self.resources {
+            window.restore_native_root()?;
+        }
+        Ok(())
+    }
+
     pub(super) unsafe fn draw_scene_vello(
         &mut self,
         text: &TextGraphics,
@@ -74,20 +134,25 @@ impl WindowGraphics {
             .is_some_and(|state| state.backend == backend)
         {
             // Drop the old GPU owner before initializing a different API.
+            self.restore_native_presentation()
+                .map_err(|e| e.to_string())?;
             self.vello = None;
             self.vello = Some(VelloState::new(backend)?);
         }
         let state = self.vello.as_mut().ok_or("Missing Vello state")?;
         let window = self
             .resources
-            .as_ref()
+            .as_mut()
             .ok_or("Missing D2D presentation host")?;
         // SAFETY: the existing target is a live device bitmap; offscreen fixtures also
         // set this target explicitly.
-        let size = unsafe { window.context.GetTarget() }
+        let target = unsafe { window.context.GetTarget() }
             .and_then(|i| i.cast::<ID2D1Bitmap1>())
-            .map_err(|e| e.to_string())
-            .map(|b| unsafe { b.GetPixelSize() })?;
+            .map_err(|e| e.to_string())?;
+        // SAFETY: the live target bitmap belongs to this graphics context.
+        let size = unsafe { target.GetPixelSize() };
+        let native_target = window.uses_native_back_buffer(&target);
+        drop(target);
         let factory = text.factory_ref().ok_or("Missing DirectWrite factory")?;
         let services = CaptureServices::new(factory).map_err(|e| e.to_string())?;
         let mut output = VelloScene::default();
@@ -143,6 +208,61 @@ impl WindowGraphics {
                 _ => {}
             }
         }
+        // Vulkan Win32 surfaces cannot be bound to a DirectComposition visual.
+        // Keep the tested CPU bridge for Vulkan and explicit offscreen captures.
+        if native_target && state.gpu.backend() == wgpu::Backend::Dx12 && !state.presentation_failed
+        {
+            let direct = (|| -> Result<(), String> {
+                if state.presentation.is_none() {
+                    state.presentation = Some(CompositionPresenter::new(
+                        &state.gpu,
+                        window,
+                        size.width,
+                        size.height,
+                    )?);
+                }
+                let presenter = state
+                    .presentation
+                    .as_mut()
+                    .ok_or("Missing GPU presentation")?;
+                presenter
+                    .surface
+                    .draw(&mut state.gpu, &output, size.width, size.height)?;
+                if !window.vello_root {
+                    // SAFETY: first frame was submitted; the root and visual are
+                    // live on the same UI thread. Commit publishes the root change.
+                    unsafe {
+                        window
+                            .target
+                            .SetRoot(&presenter.visual)
+                            .map_err(|e| e.to_string())?;
+                        // Mark before Commit so a failed commit also restores the root.
+                        window.vello_root = true;
+                        window.composition.Commit().map_err(|e| e.to_string())?;
+                    }
+                    eprintln!("Vello DX12: GPU-only composition presentation");
+                }
+                Ok(())
+            })();
+            match direct {
+                Ok(()) => return Ok(0),
+                Err(error) => {
+                    window.restore_native_root().map_err(|e| e.to_string())?;
+                    state.presentation = None;
+                    state.presentation_failed = true;
+                    eprintln!("Vello direct presentation unavailable: {error}");
+                    if std::env::var_os("WEASEL_RENDER_TEST_DIRECT_PRESENT").is_some() {
+                        return Err(error);
+                    }
+                }
+            }
+        }
+        if state.gpu.backend() == wgpu::Backend::Dx12
+            && std::env::var_os("WEASEL_RENDER_TEST_DIRECT_PRESENT").is_some()
+        {
+            return Err("DX12 direct presentation was not exercised".into());
+        }
+        window.restore_native_root().map_err(|e| e.to_string())?;
         let pixels = state.gpu.render(&output, size.width, size.height)?;
         // SAFETY: correctly sized premultiplied BGRA is copied synchronously;
         // D2D only presents the final Vello image, not its text or geometry.
@@ -163,12 +283,13 @@ impl WindowGraphics {
             )
         }
         .map_err(|e| e.to_string())?;
+        let context = window.context.clone();
         if !self.begin_draw() {
             return Err("BeginDraw failed".into());
         }
         // SAFETY: the target and bitmap share the same device; BeginDraw succeeded.
         unsafe {
-            let target: &ID2D1RenderTarget = &window.context;
+            let target: &ID2D1RenderTarget = &context;
             target.DrawBitmap(
                 &bitmap,
                 None,

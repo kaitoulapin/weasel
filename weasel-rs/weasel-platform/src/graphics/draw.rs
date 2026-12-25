@@ -342,16 +342,32 @@ impl WindowGraphics {
                 None
             };
             if backend.is_none() {
+                if let Err(error) = self.restore_native_presentation() {
+                    return RenderOutcome {
+                        hr: error.code().0,
+                        stage: RenderStage::Begin,
+                    };
+                }
                 self.vello = None;
             }
             if let Some(backend) = backend {
                 // SAFETY: same native format lifetime as the D2D path.
                 let outcome = unsafe { self.draw_scene_vello(text, scene, style, inputs, backend) };
-                if strict || outcome.hr >= 0 || outcome.stage != RenderStage::Begin {
+                if strict
+                    || std::env::var_os("WEASEL_RENDER_TEST_DIRECT_PRESENT").is_some()
+                    || outcome.hr >= 0
+                    || outcome.stage != RenderStage::Begin
+                {
                     return outcome;
                 }
                 // Release the failed GPU owner and disable only this preference
                 // until frontend configuration is reloaded.
+                if let Err(error) = self.restore_native_presentation() {
+                    return RenderOutcome {
+                        hr: error.code().0,
+                        stage: RenderStage::Begin,
+                    };
+                }
                 self.vello = None;
                 super::disable_failed_vello(backend);
             }
