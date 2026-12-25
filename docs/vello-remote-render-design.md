@@ -730,3 +730,58 @@ point. It does not synthesize a missing frame or rely on IPC status alone.
   including growth to 2734 pixels, but only one staged surface at startup.
   The user reported improved perceived behavior. These finite trials do not
   exclude every possible window/monitor/driver transition.
+
+### Windows 11 Composition Swapchain: explicit buffer retirement (prototype)
+
+The experiment uses the native [Composition Swapchain
+API](https://learn.microsoft.com/en-us/windows/win32/comp_swapchain/comp-swapchain-portal)
+on the producer STA, rather than toggling the consumer visual between two
+separately attached swap chains. The pinned windows-rs 0.101 bindings and
+Windows SDK 10.0.26100 expose IPresentationManager::AddBufferFromResource.
+A dedicated hardware D3D11 device uses BGRA support and disables internal
+driver threading optimizations, as required by the API. No raw HAL calls
+or additional dependencies are needed.
+
+A single shared composition surface handle is transferred into the
+producer, and the consumer binds it once with CreateSurfaceFromHandle.
+Two GPU-only 192 x 96 BGRA textures are registered with the presentation
+manager. Direct2D draws into each texture after its
+[available event](https://learn.microsoft.com/en-us/windows/win32/api/presentation/nn-presentation-ipresentationbuffer)
+has been signaled; a lost-manager event takes precedence and the wait is
+bounded. SetBuffer and explicit SetSourceRect select the current pixels
+and exact extent in the same Present. This avoids a new swap chain or
+visual attachment for each candidate width. There is no CPU-readable
+texture, mapping, pixel payload, or consumer texture upload. Screen
+sampling in the test is observation only. This does not promise that
+DWM/driver internals never perform GPU copies.
+
+Windows 11 build 26300, Intel Arc, x64 Release: 120 presentations per
+producer generation (128 x 64, 192 x 96, 96 x 48 in rotation). Every frame
+was checked for opaque, premultiplied half-alpha and transparent pixels.
+The first 240-frame run passed with forced termination of the first
+producer and normal termination of the second. A subsequent continuous
+sampling run observed 732 normal samples in generation one, and 756
+samples with zero white and four unexpected colors in generation two
+(the values were not logged in that run). Repeating with exact color
+logging yielded 740 + 731 samples, zero white and zero unexpected colors.
+A final run used a separate fixed opaque green marker, while checking the
+red/blue revision and alpha pixels after each present: 879 + 864 samples,
+zero white and zero unexpected colors. The four transient unexpected colors
+from the earlier run are not yet explained; these trials do not prove every
+window transition is flicker-free. The original hardware and WARP DXGI
+fixture, 30 ordinary platform tests and strict platform Clippy passed.
+
+Run the ignored two-process test:
+
+    cargo test --release -p weasel-platform --features independent-renderer,independent-presenter composition_swapchain_cross_process_retirement_and_reuse -- --ignored --nocapture
+
+This remains a capability and lifecycle fixture using test patterns; it
+does not yet route installed TIP candidate frames through the new API.
+Production integration needs a persistently resident renderer-owned
+device, authenticated single-surface transport, generation-bound
+presentation metadata, bounded pending commands, and safe disconnect/
+hide/device-loss handling. Windows versions and drivers without the new
+API must retain the existing SharedBgra compatibility transport. The
+public API entry point must be loaded conditionally if supporting older
+Windows. The current D2D/DX12 surface prototypes and Vello compatibility
+paths remain unchanged.

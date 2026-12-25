@@ -26,6 +26,8 @@ use windows_sys::Win32::{
         WindowsAndMessaging::*,
     },
 };
+mod composition_swapchain;
+
 const CHILD_TEST: &str = "graphics::remote_surface_test::renderer_child";
 const TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -145,7 +147,11 @@ fn renderer_child() {
     // SAFETY: parent duplicated this handle into this child process exactly once.
     let handle = unsafe { OwnedHandle::from_raw_handle(token as _) };
     if let Ok(driver) = std::env::var("WEASEL_REMOTE_D2D_DRIVER") {
-        d2d_child(root, &handle, &driver);
+        if driver == "composition" {
+            composition_swapchain::child(root, &handle);
+        } else {
+            d2d_child(root, &handle, &driver);
+        }
         return;
     }
     let mut gpu = VelloGpu::new(VelloGpuBackend::Dx12).unwrap();
@@ -313,11 +319,15 @@ fn cross_process_surface_actual_pixels_resize_and_restart(driver: Option<&str>) 
             ShowWindow(host.0, SW_SHOWNOACTIVATE);
             surface
         };
-        for (phase, width, height, opaque) in [
-            (1, 128, 64, 0x0000ff),
-            (2, 192, 96, 0xff0000),
-            (3, 96, 48, 0x0000ff),
-        ] {
+        let count = if driver == Some("composition") {
+            composition_swapchain::FRAME_COUNT
+        } else {
+            3
+        };
+        let mut sampler = None;
+        for phase in 1..=count {
+            let (width, height) = composition_swapchain::extent(phase);
+            let opaque = if phase % 2 == 1 { 0x0000ff } else { 0xff0000 };
             // SAFETY: resize only the test-owned presenter, without activation.
             let resized = unsafe {
                 SetWindowPos(
@@ -350,15 +360,24 @@ fn cross_process_surface_actual_pixels_resize_and_restart(driver: Option<&str>) 
                         && similar(pixel(right, bottom), 0x7fff7f)
                         && similar(pixel(42, 42), 0xffffff)
                         && similar(pixel(40 + width + 2, 56), 0xffffff)
+                        && (driver != Some("composition") || similar(pixel(50, 50), 0x00ff00))
                 },
                 "actual opaque, alpha and transparent pixels",
             );
-            println!(
-                "generation {generation}, {width}x{height}: opaque={:06x}, alpha={:06x}, transparent={:06x}",
-                pixel(56, 56),
-                pixel(right, bottom),
-                pixel(42, 42)
-            );
+            if driver == Some("composition") && phase == 1 {
+                sampler = Some(composition_swapchain::FlashSampler::start());
+            }
+            if phase <= 3 || phase == count {
+                println!(
+                    "generation {generation}, phase {phase}, {width}x{height}: opaque={:06x}, alpha={:06x}, transparent={:06x}",
+                    pixel(56, 56),
+                    pixel(right, bottom),
+                    pixel(42, 42)
+                );
+            }
+        }
+        if let Some(sampler) = sampler {
+            sampler.finish();
         }
         if generation == 1 {
             worker.0.kill().unwrap();
