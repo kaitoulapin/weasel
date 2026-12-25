@@ -362,7 +362,7 @@ fn write_schemes(profile: &Profile, ids: &[String]) -> Result<()> {
 }
 
 fn read_themes(profile: &Profile) -> Result<Themes> {
-    configuration::themes(&mut deployer::open(profile.settings()?)?)
+    configuration::themes(&mut deployer::open(profile.settings()?)?, profile)
 }
 
 fn write_themes(profile: &Profile, light: Option<&str>, dark: Option<&str>) -> Result<()> {

@@ -7,6 +7,16 @@ use std::{
 };
 const BASE: &str = "build/.rabbit/weasel-base.custom.yaml";
 
+/// An old or incomplete installation may have no Rabbit source. A cached
+/// overlay alone must never activate Rabbit.
+pub fn rabbit_source_available(shared: &Path, user: &Path) -> bool {
+    user.join("rabbit.yaml").is_file() || shared.join("rabbit.yaml").is_file()
+}
+
+pub fn rabbit_version_valid(rabbit: Option<&str>, weasel: Option<&str>) -> bool {
+    rabbit == Some("1") && weasel.is_some_and(|version| !version.is_empty())
+}
+
 /// Keep the source resource separate from any automatically applied user patch.
 /// Its .custom suffix deliberately disables librime's automatic patch plugin.
 fn prepare_base(shared: &Path, user: &Path) -> io::Result<()> {

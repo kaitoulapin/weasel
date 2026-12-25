@@ -142,9 +142,12 @@ fn real_runtime_sessions_policy_style_response_and_teardown() {
         let runtime = engine.runtime().unwrap();
         // Compatibility fallback works for an older installation without a
         // deployed Rabbit file. The distinct default confirms the source.
-        let frontend = crate::presentation::theme::open_frontend(runtime)
-            .unwrap()
-            .unwrap();
+        let frontend = crate::presentation::theme::open_frontend(
+            runtime,
+            state.engine.rabbit_config_available(),
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(
             frontend
                 .string("style/color_scheme_dark")
@@ -164,10 +167,14 @@ fn real_runtime_sessions_policy_style_response_and_teardown() {
                 .replace("font_point: 17", "font_point: 25"),
         )
         .unwrap();
-        let rabbit = crate::presentation::theme::open_frontend(runtime)
-            .unwrap()
-            .unwrap();
-        assert_eq!(rabbit.integer("style/font_point").unwrap(), Some(25));
+        let rabbit = crate::presentation::theme::open_frontend(
+            runtime,
+            state.engine.rabbit_config_available(),
+        )
+        .unwrap()
+        .unwrap();
+        // An orphaned compiled Rabbit file must not override Weasel.
+        assert_eq!(rabbit.integer("style/font_point").unwrap(), Some(17));
         let config = runtime.open_config_cstr(c"default").unwrap().unwrap();
         assert_eq!(config.boolean_cstr(c"fixture/enabled").unwrap(), Some(true));
         assert_eq!(config.integer_cstr(c"fixture/number").unwrap(), Some(-42));
@@ -472,9 +479,12 @@ style:
     assert!(user.join("build/rabbit.yaml").is_file());
     let read_font = |state: &EngineState| {
         let runtime = state.engine.runtime().unwrap();
-        let config = crate::presentation::theme::open_frontend(runtime)
-            .unwrap()
-            .unwrap();
+        let config = crate::presentation::theme::open_frontend(
+            runtime,
+            state.engine.rabbit_config_available(),
+        )
+        .unwrap()
+        .unwrap();
         config.integer("style/font_point").unwrap()
     };
     assert_eq!(read_font(&state), Some(13));
@@ -496,9 +506,12 @@ style:
     assert_eq!(read_font(&state), Some(23));
     {
         let runtime = state.engine.runtime().unwrap();
-        let config = crate::presentation::theme::open_frontend(runtime)
-            .unwrap()
-            .unwrap();
+        let config = crate::presentation::theme::open_frontend(
+            runtime,
+            state.engine.rabbit_config_available(),
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(config.integer("style/label_font_point").unwrap(), Some(12));
     }
     // The native workspace is now current. Missing frontend outputs must
@@ -515,6 +528,14 @@ style:
     );
     assert!(user.join("build/rabbit.yaml").is_file());
     assert_eq!(read_font(&state), Some(23));
+    stop_service(&mut state.engine, &mut state.registry);
+    fs::remove_file(shared.join("rabbit.yaml")).unwrap();
+    assert_eq!(
+        initialize(&mut state, false, false, true, &mut layers),
+        ServiceState::Ready
+    );
+    assert_eq!(read_font(&state), Some(19));
+    assert!(user.join("rabbit.custom.yaml").is_file());
 }
 
 #[test]

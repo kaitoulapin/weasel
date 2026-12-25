@@ -917,3 +917,87 @@ fn input_behavior_routes_rabbit_and_upstream_settings_independently() {
     assert!(stock.contains("global_ascii") && !stock.contains("global_schema"));
     assert!(rabbit.contains("global_schema") && !rabbit.contains("global_ascii"));
 }
+
+#[test]
+fn missing_rabbit_source_uses_stock_settings_and_preserves_inactive_patch() {
+    let _runtime = RUNTIME_TEST.lock().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let shared = root.path().join("shared");
+    let user = root.path().join("user");
+    fs::create_dir(&shared).unwrap();
+    fs::create_dir(&user).unwrap();
+    fs::write(shared.join("weasel.yaml"), "config_version: '1.0'\nstyle:\n  color_scheme: paper\n  font_point: 12\n  display_tray_icon: true\npreset_color_schemes:\n  paper:\n    name: Paper\n    back_color: 0xffffff\n  dusk:\n    name: Dusk\n").unwrap();
+    let stock_path = user.join("weasel.custom.yaml");
+    let rabbit_path = user.join("rabbit.custom.yaml");
+    let source = shared.join("rabbit.yaml");
+    let compiled = user.join("build/rabbit.yaml");
+    let stock = "patch:\n  style/color_scheme: dusk\n  style/color_scheme_dark: paper\n  style/display_tray_icon: false\n  style/font_point: 23\n";
+    let rabbit =
+        "patch:\n  style/color_scheme: paper\n  style/font_point: 29\n  global_schema: true\n";
+    fs::write(&stock_path, stock).unwrap();
+    fs::write(&rabbit_path, rabbit).unwrap();
+    let profile = Profile::new(&shared, &user, &root.path().join("log"), "Weasel test").unwrap();
+    let deploy = || {
+        let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
+        assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+    };
+    let assert_stock = || {
+        let themes = read_themes(&profile).unwrap();
+        assert_eq!(themes.light.as_deref(), Some("dusk"));
+        assert_eq!(themes.dark.as_deref(), Some("paper"));
+        assert_eq!(themes.available.len(), 2);
+        let style = crate::style::read(&profile).unwrap();
+        assert_eq!(style.values["style/font_point"].as_deref(), Some("23"));
+        assert_eq!(
+            style.values["style/display_tray_icon"].as_deref(),
+            Some("false")
+        );
+        let theme = crate::theme::read(&profile, "paper").unwrap();
+        assert_eq!(theme.name, "Paper");
+        assert!(!theme.preview_yaml.contains("rabbit_config_version"));
+        assert!(!crate::behavior::read(&profile).unwrap().global_schema);
+    };
+    deploy();
+    assert!(!compiled.exists());
+    assert_stock();
+    assert_eq!(fs::read_to_string(&stock_path).unwrap(), stock);
+    assert_eq!(fs::read_to_string(&rabbit_path).unwrap(), rabbit);
+    fs::write(&source, RABBIT_FRONTEND_FIXTURE).unwrap();
+    deploy();
+    assert!(compiled.exists());
+    assert_eq!(
+        read_themes(&profile).unwrap().light.as_deref(),
+        Some("paper")
+    );
+    assert!(crate::behavior::read(&profile).unwrap().global_schema);
+    // An empty or invalid compiled overlay must not mask the stock settings.
+    fs::write(&compiled, "{}\n").unwrap();
+    assert_stock();
+    deploy();
+    assert!(crate::behavior::read(&profile).unwrap().global_schema);
+    // A stale overlay is present, but no longer has a source.
+    fs::remove_file(&source).unwrap();
+    deploy();
+    assert_stock();
+    assert_eq!(fs::read_to_string(&stock_path).unwrap(), stock);
+    assert_eq!(fs::read_to_string(&rabbit_path).unwrap(), rabbit);
+    assert!(crate::behavior::set(&profile, crate::BehaviorOption::GlobalSchema, true).is_err());
+    assert_eq!(fs::read_to_string(&stock_path).unwrap(), stock);
+    assert_eq!(fs::read_to_string(&rabbit_path).unwrap(), rabbit);
+    write_themes(&profile, Some("paper"), Some("dusk")).unwrap();
+    assert_eq!(read_themes(&profile).unwrap().dark.as_deref(), Some("dusk"));
+    assert_eq!(fs::read_to_string(&rabbit_path).unwrap(), rabbit);
+    let edit = crate::theme::read(&profile, "paper").unwrap();
+    crate::theme::apply(
+        &profile,
+        &edit,
+        &std::collections::BTreeMap::from([("back_color".into(), "0x123456".into())]),
+    )
+    .unwrap();
+    assert_eq!(fs::read_to_string(&rabbit_path).unwrap(), rabbit);
+    // Restore a source in the user directory instead of shared data.
+    fs::write(user.join("rabbit.yaml"), RABBIT_FRONTEND_FIXTURE).unwrap();
+    deploy();
+    assert!(crate::behavior::read(&profile).unwrap().global_schema);
+    assert_eq!(fs::read_to_string(&rabbit_path).unwrap(), rabbit);
+}

@@ -52,40 +52,50 @@ impl SessionEngine {
         self.runtime.maintenance_and_wait(false)
     }
 
+    pub(crate) fn rabbit_config_available(&self) -> bool {
+        self.runtime
+            .configured_data_dirs()
+            .is_some_and(|(shared, user)| {
+                weasel_config::frontend_deploy::rabbit_source_available(shared, user)
+                    && user.join("build/rabbit.yaml").is_file()
+            })
+    }
+
     pub(crate) fn deploy_frontend(&mut self) -> io::Result<()> {
         let Some((shared, user)) = self.runtime.configured_data_dirs() else {
             return Ok(());
         };
-        // Older installations without Rabbit retain the original Weasel fallback.
-        if !shared.join("rabbit.yaml").try_exists()? && !user.join("rabbit.yaml").try_exists()? {
-            return Ok(());
-        }
         let (shared, user) = (shared.to_owned(), user.to_owned());
+        let rabbit = weasel_config::frontend_deploy::rabbit_source_available(&shared, &user);
         if !self
             .runtime
             .deploy_config_file("weasel.yaml", "config_version")
             .map_err(io::Error::other)?
-            || !weasel_config::frontend_deploy::compile_rabbit(&shared, &user, |file, key| {
-                self.runtime.deploy_config_file(file, key)
-            })?
+            || (rabbit
+                && !weasel_config::frontend_deploy::compile_rabbit(&shared, &user, |file, key| {
+                    self.runtime.deploy_config_file(file, key)
+                })?)
         {
             return Err(io::Error::other("Rabbit frontend deployment failed"));
+        }
+        if !rabbit {
+            return Ok(());
         }
         let runtime = self.runtime.runtime_ref().map_err(io::Error::other)?;
         let config = runtime
             .open_config_cstr(c"rabbit")
             .map_err(io::Error::other)?
             .ok_or_else(|| io::Error::other("Rabbit frontend configuration missing"))?;
-        if config
-            .string("rabbit_config_version")
-            .map_err(io::Error::other)?
-            .as_deref()
-            != Some("1")
-            || config
+        if !weasel_config::frontend_deploy::rabbit_version_valid(
+            config
+                .string("rabbit_config_version")
+                .map_err(io::Error::other)?
+                .as_deref(),
+            config
                 .string("config_version")
                 .map_err(io::Error::other)?
-                .is_none()
-        {
+                .as_deref(),
+        ) {
             return Err(io::Error::other("Rabbit frontend deployment did not apply"));
         }
         Ok(())

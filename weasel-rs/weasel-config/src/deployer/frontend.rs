@@ -1,24 +1,56 @@
 //! Deploy independent frontend configurations through librime's own compiler.
 use std::{collections::HashSet, fs, io, io::Write, path::Path};
 
-use rime_api::Deployer;
+use rime_api::{Deployer, UserSettings};
 
 use super::profile::Profile;
 use crate::config::{Error, Result};
 
 const GENERATOR: &str = "Weasel::Config";
+
+/// Select the same frontend as the engine, ignoring orphaned compiled overlays.
+pub(crate) fn effective_id(runtime: &mut Deployer, profile: &Profile) -> Result<&'static str> {
+    let paths = profile.settings()?;
+    let user = Path::new(paths.user_data_dir);
+    if crate::frontend_deploy::rabbit_source_available(Path::new(paths.shared_data_dir), user)
+        && user.join("build/rabbit.yaml").is_file()
+    {
+        let settings = runtime.user_settings("rabbit", GENERATOR)?;
+        if crate::frontend_deploy::rabbit_version_valid(
+            settings.string("rabbit_config_version")?.as_deref(),
+            settings.string("config_version")?.as_deref(),
+        ) {
+            return Ok("rabbit");
+        }
+    }
+    Ok("weasel")
+}
+
+pub(crate) fn effective_settings<'a>(
+    runtime: &'a mut Deployer,
+    profile: &Profile,
+) -> Result<UserSettings<'a>> {
+    let id = effective_id(runtime, profile)?;
+    Ok(runtime.user_settings(id, GENERATOR)?)
+}
+
 pub(crate) fn deploy(runtime: &mut Deployer, profile: &Profile) -> Result<bool> {
-    // Run the standard task first so legacy, obsolete user copies are handled
-    // exactly as upstream would handle them before we snapshot the raw source.
+    // Deploy the stock frontend before preparing the unpatched baseline.
     if !runtime.deploy_config_file("weasel.yaml", "config_version")? {
         return Ok(false);
+    }
+    let paths = profile.settings()?;
+    if !crate::frontend_deploy::rabbit_source_available(
+        Path::new(paths.shared_data_dir),
+        Path::new(paths.user_data_dir),
+    ) {
+        return Ok(true);
     }
     if migrate_extensions(runtime, profile)?
         && !runtime.deploy_config_file("weasel.yaml", "config_version")?
     {
         return Ok(false);
     }
-    let paths = profile.settings()?;
     if !crate::frontend_deploy::compile_rabbit(
         Path::new(paths.shared_data_dir),
         Path::new(paths.user_data_dir),
@@ -26,11 +58,13 @@ pub(crate) fn deploy(runtime: &mut Deployer, profile: &Profile) -> Result<bool> 
     )? {
         return Ok(false);
     }
-    let generated = Path::new(profile.settings()?.user_data_dir).join("build/rabbit.yaml");
+    let generated = Path::new(paths.user_data_dir).join("build/rabbit.yaml");
     let compiled = runtime.user_settings("rabbit", GENERATOR)?;
     if !generated.is_file()
-        || compiled.string("rabbit_config_version")?.as_deref() != Some("1")
-        || compiled.string("config_version")?.is_none()
+        || !crate::frontend_deploy::rabbit_version_valid(
+            compiled.string("rabbit_config_version")?.as_deref(),
+            compiled.string("config_version")?.as_deref(),
+        )
     {
         return Err(Error::DeploymentNotApplied {
             patch: "rabbit.yaml",
@@ -146,7 +180,28 @@ fn migrate_extensions(runtime: &mut Deployer, profile: &Profile) -> Result<bool>
 
 /// Save compatible values to upstream and extension-only values to Rabbit.
 /// A literal color in Weasel is deliberately retained as a downgrade fallback.
-pub(crate) fn write_changes(runtime: &mut Deployer, changes: &[(String, String)]) -> Result<()> {
+pub(crate) fn write_changes(
+    runtime: &mut Deployer,
+    profile: &Profile,
+    changes: &[(String, String)],
+) -> Result<()> {
+    if effective_id(runtime, profile)? == "weasel" {
+        // Do not modify inactive Rabbit patches or write incompatible extensions
+        // into the upstream customization when Rabbit cannot be applied.
+        if changes.iter().any(|(key, value)| is_extension(key, value)) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Rabbit configuration is unavailable; restore rabbit.yaml and deploy first",
+            )
+            .into());
+        }
+        let mut settings = runtime.user_settings("weasel", GENERATOR)?;
+        for (key, value) in changes {
+            settings.set_string(key, value)?;
+        }
+        settings.save()?;
+        return Ok(());
+    }
     let stock_presets = {
         let stock = runtime.user_settings("weasel", GENERATOR)?;
         stock

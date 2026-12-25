@@ -8,8 +8,6 @@ use crate::{
     },
 };
 
-const GENERATOR: &str = "Weasel::Config";
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct InputBehavior {
     pub global_ascii: bool,
@@ -40,7 +38,7 @@ fn enabled(settings: &rime_api::UserSettings<'_>, key: &str) -> Result<bool> {
 
 pub(crate) fn read(profile: &Profile) -> Result<InputBehavior> {
     let mut runtime = deployer::open(profile.settings()?)?;
-    let settings = runtime.user_settings("rabbit", GENERATOR)?;
+    let settings = deployer::frontend::effective_settings(&mut runtime, profile)?;
     Ok(InputBehavior {
         global_ascii: enabled(&settings, "global_ascii")?,
         global_schema: enabled(&settings, "global_schema")?,
@@ -51,14 +49,14 @@ pub(crate) fn set(profile: &Profile, option: BehaviorOption, value: bool) -> Res
     let mut runtime = deployer::open(profile.settings()?)?;
     let key = option.key();
     {
-        let settings = runtime.user_settings("rabbit", GENERATOR)?;
+        let settings = deployer::frontend::effective_settings(&mut runtime, profile)?;
         if enabled(&settings, key)? == value {
             return Ok(());
         }
     }
-    deployer::frontend::write_changes(&mut runtime, &[(key.into(), value.to_string())])?;
+    deployer::frontend::write_changes(&mut runtime, profile, &[(key.into(), value.to_string())])?;
     configuration::deploy_saved_patch(&mut runtime, profile, SavedPatch::Frontend, |runtime| {
-        let settings = runtime.user_settings("rabbit", GENERATOR)?;
+        let settings = deployer::frontend::effective_settings(runtime, profile)?;
         Ok(enabled(&settings, key)? == value)
     })
 }

@@ -34,11 +34,16 @@ fn read<'a>(config: &Config<'_>, key: &CStr, buffer: &'a mut [u8; 256]) -> Optio
 
 pub(crate) fn open_frontend(
     runtime: RuntimeRef<'_>,
+    rabbit_available: bool,
 ) -> rime_api::errors::Result<Option<Config<'_>>> {
     // librime may return an empty configuration handle for a missing file.
     // A compiled Rabbit config inherits the upstream version field.
-    if let Some(config) = runtime.open_config_cstr(c"rabbit")?
-        && config.string("config_version")?.is_some()
+    if rabbit_available
+        && let Some(config) = runtime.open_config_cstr(c"rabbit")?
+        && weasel_config::frontend_deploy::rabbit_version_valid(
+            config.string("rabbit_config_version")?.as_deref(),
+            config.string("config_version")?.as_deref(),
+        )
     {
         return Ok(Some(config));
     }
@@ -93,7 +98,7 @@ pub(crate) fn schema(
             if !apply(&config, Layer::Colors, name) {
                 return;
             }
-        } else if let Ok(Some(global)) = open_frontend(runtime)
+        } else if let Ok(Some(global)) = open_frontend(runtime, engine.rabbit_config_available())
             && !apply(&global, Layer::Colors, name)
         {
             return;

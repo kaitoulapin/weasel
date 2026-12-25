@@ -146,7 +146,7 @@ fn invalid(message: &str) -> Error {
 
 pub(crate) fn read(profile: &Profile) -> Result<GlobalStyleEdit> {
     let mut runtime = deployer::open(profile.settings()?)?;
-    let settings = runtime.user_settings("rabbit", "Weasel::Config")?;
+    let settings = deployer::frontend::effective_settings(&mut runtime, profile)?;
     let values = style_fields()
         .map(|field| {
             Ok((
@@ -176,7 +176,7 @@ pub(crate) fn apply(
     }
     let mut runtime = deployer::open(profile.settings()?)?;
     {
-        let settings = runtime.user_settings("rabbit", "Weasel::Config")?;
+        let settings = deployer::frontend::effective_settings(&mut runtime, profile)?;
         // Protect both edited fields and any legacy layout switches we clear.
         for (key, _) in &changes {
             let field = style_fields()
@@ -197,13 +197,13 @@ pub(crate) fn apply(
         // librime configuration scalars use their textual representation; the
         // renderer reads booleans and integers through the typed config API.
     }
-    deployer::frontend::write_changes(&mut runtime, &changes)?;
+    deployer::frontend::write_changes(&mut runtime, profile, &changes)?;
     deployer::configuration::deploy_saved_patch(
         &mut runtime,
         profile,
         deployer::configuration::SavedPatch::Frontend,
         |runtime| {
-            let settings = runtime.user_settings("rabbit", "Weasel::Config")?;
+            let settings = deployer::frontend::effective_settings(runtime, profile)?;
             for (key, value) in &changes {
                 if settings.string(key)?.as_deref() != Some(value) {
                     return Ok(false);

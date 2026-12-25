@@ -54,7 +54,14 @@ pub(crate) fn deploy_saved_patch(
             match patch {
                 SavedPatch::Schemes => refresh_patch_timestamp(&user.join(patch.file()))?,
                 SavedPatch::Frontend => {
+                    let rabbit = crate::frontend_deploy::rabbit_source_available(
+                        Path::new(paths.shared_data_dir),
+                        user,
+                    );
                     for name in ["weasel.custom.yaml", "rabbit.custom.yaml"] {
+                        if name == "rabbit.custom.yaml" && !rabbit {
+                            continue;
+                        }
                         let path = user.join(name);
                         if path.try_exists()? {
                             refresh_patch_timestamp(&path)?;
@@ -103,8 +110,6 @@ fn refresh_patch_timestamp(path: &Path) -> Result<()> {
     Ok(())
 }
 
-const GENERATOR: &str = "Weasel::Config";
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeSlot {
     Light,
@@ -128,8 +133,8 @@ pub struct Themes {
 }
 
 /// Reads deployed themes from the same merged configuration as the panel.
-pub fn themes(runtime: &mut Deployer) -> Result<Themes> {
-    let settings = runtime.user_settings("rabbit", GENERATOR)?;
+pub fn themes(runtime: &mut Deployer, profile: &Profile) -> Result<Themes> {
+    let settings = super::frontend::effective_settings(runtime, profile)?;
     let mut available = Vec::new();
     for id in settings.map_keys("preset_color_schemes")? {
         // Include unnamed presets too; the ID remains a usable label.
@@ -163,7 +168,7 @@ pub fn set_themes(
             .filter_map(|(slot, id)| Some((slot.key(), id?)))
     };
     let changes = {
-        let settings = runtime.user_settings("rabbit", GENERATOR)?;
+        let settings = super::frontend::effective_settings(runtime, profile)?;
         let available = settings.map_keys("preset_color_schemes")?;
         // Validate every choice before staging a change to either slot.
         for (_, id) in requested() {
@@ -182,9 +187,9 @@ pub fn set_themes(
     if changes.is_empty() {
         return Ok(());
     }
-    super::frontend::write_changes(runtime, &changes)?;
+    super::frontend::write_changes(runtime, profile, &changes)?;
     deploy_saved_patch(runtime, profile, SavedPatch::Frontend, |runtime| {
-        let settings = runtime.user_settings("rabbit", GENERATOR)?;
+        let settings = super::frontend::effective_settings(runtime, profile)?;
         for (key, id) in requested() {
             if settings.string(key)?.as_deref() != Some(id) {
                 return Ok(false);

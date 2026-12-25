@@ -85,7 +85,7 @@ pub fn initialize(
     result.frontend_error = engine.deploy_frontend().err();
 
     if let Some(runtime) = engine.runtime()
-        && let Ok(Some(config)) = theme::open_frontend(runtime)
+        && let Ok(Some(config)) = theme::open_frontend(runtime, engine.rabbit_config_available())
     {
         if options.render {
             presentation.dark = options.dark;

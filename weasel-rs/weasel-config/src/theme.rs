@@ -108,31 +108,26 @@ fn prefix(id: &str) -> Result<String> {
     Ok(format!("preset_color_schemes/{id}"))
 }
 
-fn read_snapshot(shared: &Path, user: &Path) -> std::io::Result<String> {
-    match fs::read_to_string(user.join("build/rabbit.yaml")) {
-        Ok(value) => Ok(value),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            match fs::read_to_string(user.join("build/weasel.yaml")) {
-                Ok(value) => Ok(value),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    fs::read_to_string(shared.join("weasel.yaml"))
-                }
-                Err(error) => Err(error),
-            }
+fn read_snapshot(shared: &Path, user: &Path, id: &str) -> std::io::Result<String> {
+    match fs::read_to_string(user.join(format!("build/{id}.yaml"))) {
+        Err(error) if id == "weasel" && error.kind() == std::io::ErrorKind::NotFound => {
+            fs::read_to_string(shared.join("weasel.yaml"))
         }
-        Err(error) => Err(error),
+        result => result,
     }
 }
 
 pub(crate) fn read(profile: &Profile, id: &str) -> Result<ThemeEdit> {
     let paths = profile.settings()?;
+    let mut runtime = deployer::open(profile.settings()?)?;
+    let frontend = deployer::frontend::effective_id(&mut runtime, profile)?;
     let preview_yaml = read_snapshot(
         Path::new(paths.shared_data_dir),
         Path::new(paths.user_data_dir),
+        frontend,
     )?;
-    let mut runtime = deployer::open(paths)?;
     let prefix = prefix(id)?;
-    let settings = runtime.user_settings("rabbit", "Weasel::Config")?;
+    let settings = runtime.user_settings(frontend, "Weasel::Config")?;
     if !settings
         .map_keys("preset_color_schemes")?
         .iter()
@@ -189,7 +184,7 @@ fn apply_changes(
 ) -> Result<()> {
     let prefix = prefix(&edit.id)?;
     {
-        let settings = runtime.user_settings("rabbit", "Weasel::Config")?;
+        let settings = deployer::frontend::effective_settings(runtime, profile)?;
         if !settings
             .map_keys("preset_color_schemes")?
             .iter()
@@ -225,13 +220,13 @@ fn apply_changes(
         .iter()
         .map(|(key, value)| (format!("{prefix}/{key}"), value.clone()))
         .collect::<Vec<_>>();
-    deployer::frontend::write_changes(runtime, &paths)?;
+    deployer::frontend::write_changes(runtime, profile, &paths)?;
     deployer::configuration::deploy_saved_patch(
         runtime,
         profile,
         deployer::configuration::SavedPatch::Frontend,
         |runtime| {
-            let settings = runtime.user_settings("rabbit", "Weasel::Config")?;
+            let settings = deployer::frontend::effective_settings(runtime, profile)?;
             for (key, value) in changes {
                 if settings.string(&format!("{prefix}/{key}"))?.as_deref() != Some(value) {
                     return Ok(false);

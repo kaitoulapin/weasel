@@ -72,7 +72,7 @@ fn number(value: Option<i32>) -> generated::ConfigNumber {
 /// the engine and configuration for the whole borrow.
 pub(super) unsafe fn open_frontend_config<'a>(engine: &'a WeaselEngine) -> Box<WeaselConfig<'a>> {
     let config = engine.runtime().and_then(|runtime| {
-        crate::presentation::theme::open_frontend(runtime)
+        crate::presentation::theme::open_frontend(runtime, engine.rabbit_config_available())
             .ok()
             .flatten()
     });
