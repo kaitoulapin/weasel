@@ -452,6 +452,12 @@ impl WindowGraphics {
             };
         }
         let hr = self.present();
+        #[cfg(feature = "vello")]
+        if hr >= 0 {
+            crate::render_diagnostics::direct2d();
+        } else {
+            crate::render_diagnostics::failed(&format!("Direct2D Present HRESULT {hr:#x}"));
+        }
         RenderOutcome {
             hr,
             stage: RenderStage::Present,

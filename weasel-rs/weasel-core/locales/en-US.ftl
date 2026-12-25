@@ -289,3 +289,13 @@ experimental-gpu-description = Choose the GPU API when Vello is selected. If ini
 experimental-gpu-auto = Automatic
 experimental-gpu-dx12 = Direct3D 12
 experimental-gpu-vulkan = Vulkan
+
+experimental-status = Actual candidate renderer
+experimental-status-description = Most recent presentation by the input method. Open a candidate window to obtain a result.
+experimental-status-unavailable = No live renderer diagnostics
+experimental-status-pending = Waiting for a candidate frame
+experimental-status-d2d-fallback = Direct2D (fallback)
+experimental-status-dx12-composition = Vello · Direct3D 12 (GPU composition)
+experimental-status-dx12-readback = Vello · Direct3D 12 (readback)
+experimental-status-vulkan = Vello · Vulkan (readback)
+experimental-status-failed = Rendering failed

@@ -20,6 +20,7 @@ pub mod preview;
 #[allow(unsafe_code, reason = "Win32 COM and synchronization ownership")]
 pub mod process;
 pub mod registry;
+pub mod render_diagnostics;
 #[cfg(feature = "setup")]
 pub mod setup;
 #[allow(unsafe_code, reason = "Win32 shell execution")]

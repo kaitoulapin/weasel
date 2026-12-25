@@ -2,6 +2,7 @@ use super::{
     TextGraphics, VelloGpuBackend, WindowGraphics, WindowResources,
     bridge::{RenderInputs, RenderOutcome, RenderStage},
 };
+use crate::render_diagnostics::{self, RenderStatusKind};
 use std::ffi::c_void;
 use weasel_core::{
     Style,
@@ -25,18 +26,22 @@ use text_capture::{CaptureServices, Fonts, capture_layout};
 
 pub(super) struct VelloState {
     backend: VelloGpuBackend,
+    actual_api: wgpu::Backend,
     presentation: Option<CompositionPresenter>,
-    presentation_failed: bool,
+    presentation_failure: Option<String>,
     gpu: VelloGpu,
     fonts: Fonts,
 }
 impl VelloState {
     fn new(backend: VelloGpuBackend) -> std::result::Result<Self, String> {
+        let gpu = VelloGpu::new(backend)?;
+        let actual_api = gpu.backend();
         Ok(Self {
             backend,
+            actual_api,
             presentation: None,
-            presentation_failed: false,
-            gpu: VelloGpu::new(backend)?,
+            presentation_failure: None,
+            gpu,
             fonts: Fonts::default(),
         })
     }
@@ -107,12 +112,46 @@ impl WindowGraphics {
     ) -> RenderOutcome {
         // SAFETY: identical synchronous text-format borrows to the native D2D path.
         match unsafe { self.vello_frame(text, scene, style, inputs, backend) } {
-            Ok(hr) => RenderOutcome {
-                hr,
-                stage: RenderStage::Present,
-            },
+            Ok(hr) => {
+                if hr >= 0 {
+                    if let Some(state) = &self.vello {
+                        let direct = self
+                            .resources
+                            .as_ref()
+                            .is_some_and(|window| window.vello_root);
+                        match state.actual_api {
+                            wgpu::Backend::Dx12 if direct => {
+                                render_diagnostics::vello(
+                                    RenderStatusKind::VelloDx12Composition,
+                                    "",
+                                );
+                            }
+                            wgpu::Backend::Dx12 => {
+                                render_diagnostics::vello(
+                                    RenderStatusKind::VelloDx12Readback,
+                                    state.presentation_failure.as_deref().unwrap_or(""),
+                                );
+                            }
+                            wgpu::Backend::Vulkan => {
+                                render_diagnostics::vello(
+                                    RenderStatusKind::VelloVulkanReadback,
+                                    "",
+                                );
+                            }
+                            _ => render_diagnostics::failed("unexpected Vello GPU API"),
+                        }
+                    }
+                } else {
+                    render_diagnostics::vello_failed(&format!("Vello Present HRESULT {hr:#x}"));
+                }
+                RenderOutcome {
+                    hr,
+                    stage: RenderStage::Present,
+                }
+            }
             Err(error) => {
                 eprintln!("Vello experiment: {error}");
+                render_diagnostics::vello_failed(&error);
                 RenderOutcome {
                     hr: E_FAIL.0,
                     stage: RenderStage::Begin,
@@ -210,7 +249,9 @@ impl WindowGraphics {
         }
         // Vulkan Win32 surfaces cannot be bound to a DirectComposition visual.
         // Keep the tested CPU bridge for Vulkan and explicit offscreen captures.
-        if native_target && state.gpu.backend() == wgpu::Backend::Dx12 && !state.presentation_failed
+        if native_target
+            && state.actual_api == wgpu::Backend::Dx12
+            && state.presentation_failure.is_none()
         {
             let direct = (|| -> Result<(), String> {
                 if state.presentation.is_none() {
@@ -249,7 +290,7 @@ impl WindowGraphics {
                 Err(error) => {
                     window.restore_native_root().map_err(|e| e.to_string())?;
                     state.presentation = None;
-                    state.presentation_failed = true;
+                    state.presentation_failure = Some(error.clone());
                     eprintln!("Vello direct presentation unavailable: {error}");
                     if std::env::var_os("WEASEL_RENDER_TEST_DIRECT_PRESENT").is_some() {
                         return Err(error);
@@ -257,7 +298,7 @@ impl WindowGraphics {
                 }
             }
         }
-        if state.gpu.backend() == wgpu::Backend::Dx12
+        if state.actual_api == wgpu::Backend::Dx12
             && std::env::var_os("WEASEL_RENDER_TEST_DIRECT_PRESENT").is_some()
         {
             return Err("DX12 direct presentation was not exercised".into());

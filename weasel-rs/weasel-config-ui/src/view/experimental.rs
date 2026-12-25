@@ -5,8 +5,8 @@ use crate::{
     dropdown::{Choice, Dropdown, KeyAction, PopupOptions, TriggerOptions},
     localization::tr,
 };
-use gpui::{AnyElement, Context, div, prelude::*, px};
-use weasel_config::{RenderBackend, RenderPreferences, VelloGpuBackend};
+use gpui::{AnyElement, Context, Task, div, prelude::*, px};
+use weasel_config::{Config, RenderBackend, RenderPreferences, RenderStatusKind, VelloGpuBackend};
 
 const RENDERERS: [(RenderBackend, &str); 2] = [
     (RenderBackend::D2d, "experimental-d2d"),
@@ -50,6 +50,74 @@ fn enabled(preferences: Option<RenderPreferences>, busy: bool) -> (bool, bool) {
 }
 
 impl Settings {
+    /// Read the diagnostic journal independently of the deployer mutex.
+    /// Poll only while the experimental page is selected.
+    pub(super) fn watch_experimental_status(&mut self, cx: &mut Context<Self>) {
+        self.render_status_task = Task::ready(());
+        self.render_status = None;
+        if self.page != Page::Experimental {
+            return;
+        }
+        self.render_status_task = cx.spawn(async move |this, cx| {
+            loop {
+                let status = cx
+                    .background_executor()
+                    .spawn(async { Config.render_status().ok().flatten() })
+                    .await;
+                if this
+                    .update(cx, |state, cx| {
+                        if state.render_status != status {
+                            state.render_status = status;
+                            cx.notify();
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(1))
+                    .await;
+            }
+        });
+    }
+
+    fn render_status_card(&self, p: &Palette) -> gpui::Div {
+        let value = tr(match self.render_status.as_ref().map(|s| s.kind) {
+            None => "experimental-status-unavailable",
+            Some(RenderStatusKind::Pending) => "experimental-status-pending",
+            Some(RenderStatusKind::Direct2d) => "experimental-d2d",
+            Some(RenderStatusKind::Direct2dFallback) => "experimental-status-d2d-fallback",
+            Some(RenderStatusKind::VelloDx12Composition) => "experimental-status-dx12-composition",
+            Some(RenderStatusKind::VelloDx12Readback) => "experimental-status-dx12-readback",
+            Some(RenderStatusKind::VelloVulkanReadback) => "experimental-status-vulkan",
+            Some(RenderStatusKind::Failed) => "experimental-status-failed",
+        });
+        card(p)
+            .flex_col()
+            .items_start()
+            .child(tr("experimental-status"))
+            .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(value))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(p.muted)
+                    .whitespace_normal()
+                    .child(tr("experimental-status-description")),
+            )
+            .when_some(
+                self.render_status.as_ref().filter(|s| !s.detail.is_empty()),
+                |el, status| {
+                    el.child(
+                        div()
+                            .text_sm()
+                            .text_color(p.muted)
+                            .whitespace_normal()
+                            .child(status.detail.clone()),
+                    )
+                },
+            )
+    }
     fn toggle_render_popup(&mut self, cx: &mut Context<Self>) {
         if !enabled(self.render_preferences, self.busy).0 {
             return;
@@ -260,6 +328,7 @@ impl Settings {
                         cx,
                     )),
             )
+            .child(self.render_status_card(p))
             .child(
                 div()
                     .text_sm()

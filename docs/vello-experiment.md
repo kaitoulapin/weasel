@@ -221,3 +221,16 @@ Vulkan produced all 56 ordinary frames; 55 matched the previous capture
 byte-for-byte and one differed by at most one channel value in one pixel.
 Workspace Clippy, Xmake lint, Cargo fmt, and the no-Vello platform build
 also passed. No installed input method or user configuration was changed.
+
+## Runtime diagnostics
+
+The Experimental page shows the real server's last presented renderer, with an
+independent read-only refresh once per second. Open a candidate window after
+changing a preference. The diagnostic distinguishes Direct2D, Direct2D fallback,
+Vello/DX12 direct composition, Vello/DX12 readback and Vello/Vulkan readback.
+A pending or failed presentation never implies success. The CLI command
+`weasel-config experimental status` reads the same status without taking the
+configuration/deployment lock. A server without diagnostics, or one that has
+exited, reports unavailable. Status transitions and errors are appended to
+`renderer-<session>.log` in the existing log directory. The settings preview is
+not a diagnostic publisher. The input IPC and user data are unchanged.

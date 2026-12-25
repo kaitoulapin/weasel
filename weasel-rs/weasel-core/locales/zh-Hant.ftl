@@ -280,3 +280,13 @@ experimental-gpu-description = 選擇 Vello 時可指定 GPU 圖形介面。初�
 experimental-gpu-auto = 自動
 experimental-gpu-dx12 = Direct3D 12
 experimental-gpu-vulkan = Vulkan
+
+experimental-status = 實際候選視窗繪製器
+experimental-status-description = 顯示輸入法最近一次呈現的結果。請叫出候選視窗以取得狀態。
+experimental-status-unavailable = 未取得執行中的繪製診斷
+experimental-status-pending = 等待候選視窗呈現
+experimental-status-d2d-fallback = Direct2D（退回）
+experimental-status-dx12-composition = Vello · Direct3D 12（GPU 合成）
+experimental-status-dx12-readback = Vello · Direct3D 12（回讀）
+experimental-status-vulkan = Vello · Vulkan（回讀）
+experimental-status-failed = 繪製失敗

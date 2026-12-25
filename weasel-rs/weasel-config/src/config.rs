@@ -122,6 +122,14 @@ impl Config {
         self.run(|profile| crate::behavior::set(profile, option, enabled))
     }
 
+    /// Read the real server's last rendered frame without acquiring the deployer mutex.
+    pub fn render_status(self) -> Result<Option<crate::RenderStatus>> {
+        Ok(weasel_platform::render_diagnostics::read(
+            &crate::deployer::profile::log_dir()?,
+            weasel_platform::process::session_id()?,
+        )?)
+    }
+
     pub fn render_preferences(self) -> Result<crate::RenderPreferences> {
         self.read_profile(crate::experimental::read)
     }

@@ -53,3 +53,6 @@ pub mod maintenance_cli {
     pub use crate::deployer::profile::version;
     pub use weasel_ipc::client::current_user_pipe_name as pipe_name;
 }
+
+#[cfg(all(windows, feature = "config-api"))]
+pub use weasel_platform::render_diagnostics::{RenderStatus, RenderStatusKind};

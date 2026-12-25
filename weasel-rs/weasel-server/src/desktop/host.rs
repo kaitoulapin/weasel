@@ -190,6 +190,16 @@ pub(super) fn run(command_line: &[u16]) -> Result<i32, Box<dyn std::error::Error
         Next::RunWithUpdate => true,
     };
     create_user_dir()?;
+    #[cfg(feature = "vello")]
+    let _renderer_diagnostics = desktop::log_dir()
+        .and_then(|directory| {
+            weasel_platform::render_diagnostics::start(
+                &directory,
+                weasel_platform::process::session_id()?,
+            )
+        })
+        .map_err(|error| log(&format!("renderer diagnostics: {error}")))
+        .ok();
     let mut host = native::create_native_host()?;
     desktop::register_restart();
     let hwnd = host.pin_mut().start_window()?;

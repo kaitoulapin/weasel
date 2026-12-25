@@ -108,6 +108,19 @@ pub fn launch_sibling(root: &std::path::Path, filename: &str, args: &[&str]) -> 
     Ok(())
 }
 
+/// Terminal Services session of the current process, for session-local diagnostics.
+pub fn session_id() -> io::Result<u32> {
+    use windows_sys::Win32::System::{
+        RemoteDesktop::ProcessIdToSessionId, Threading::GetCurrentProcessId,
+    };
+    let mut id = 0;
+    // SAFETY: the output points to valid storage and the process ID is current.
+    if unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut id) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

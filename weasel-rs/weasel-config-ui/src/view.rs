@@ -385,6 +385,10 @@ pub struct Settings {
     render_preferences: Option<weasel_config::RenderPreferences>,
     #[cfg(feature = "vello")]
     experimental_dropdowns: experimental::ExperimentalDropdowns,
+    #[cfg(feature = "vello")]
+    render_status: Option<weasel_config::RenderStatus>,
+    #[cfg(feature = "vello")]
+    render_status_task: Task<()>,
     output_path: Option<PathBuf>,
 }
 
@@ -443,8 +447,14 @@ impl Settings {
             render_preferences: None,
             #[cfg(feature = "vello")]
             experimental_dropdowns: Default::default(),
+            #[cfg(feature = "vello")]
+            render_status: None,
+            #[cfg(feature = "vello")]
+            render_status_task: Task::ready(()),
             output_path: None,
         };
+        #[cfg(feature = "vello")]
+        settings.watch_experimental_status(cx);
         settings.refresh(cx);
         settings
     }
@@ -612,6 +622,8 @@ impl Settings {
     fn select_page(&mut self, page: Page, cx: &mut Context<Self>) {
         self.close_settings_popups(cx);
         self.page = page;
+        #[cfg(feature = "vello")]
+        self.watch_experimental_status(cx);
         self.report = None;
         self.output_path = None;
         match page {

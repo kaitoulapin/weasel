@@ -194,6 +194,15 @@ mod tests {
                 "experimental-gpu-dx12",
                 "experimental-gpu-vulkan",
                 "experimental-saved",
+                "experimental-status",
+                "experimental-status-description",
+                "experimental-status-unavailable",
+                "experimental-status-pending",
+                "experimental-status-d2d-fallback",
+                "experimental-status-dx12-composition",
+                "experimental-status-dx12-readback",
+                "experimental-status-vulkan",
+                "experimental-status-failed",
             ] {
                 assert!(
                     !localizer.lookup_selected(id, None).unwrap().is_empty(),

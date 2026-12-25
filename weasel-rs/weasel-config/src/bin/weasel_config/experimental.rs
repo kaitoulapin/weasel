@@ -5,6 +5,8 @@ use weasel_config::{Config, RenderBackend, VelloGpuBackend};
 
 #[derive(Subcommand)]
 pub(super) enum Experimental {
+    /// Print the actual last-presented renderer and any fallback reason.
+    Status,
     /// Query or select the candidate-window renderer.
     RenderBackend {
         #[command(subcommand)]
@@ -72,6 +74,15 @@ impl From<BackendValue> for RenderBackend {
 impl Experimental {
     pub(super) fn execute(self, config: Config, out: &mut impl Write) -> super::Result<()> {
         match self {
+            Self::Status => match config.render_status()? {
+                Some(status) => {
+                    writeln!(out, "{}", status.kind.as_str())?;
+                    if !status.detail.is_empty() {
+                        writeln!(out, "{}", status.detail)?;
+                    }
+                }
+                None => writeln!(out, "unavailable")?,
+            },
             Self::RenderBackend {
                 command: BackendCommand::Get,
             } => writeln!(out, "{}", config.render_backend()?.as_config())?,

@@ -1,0 +1,371 @@
+//! Read-only diagnostics for the last candidate frame presented by the server.
+//! The journal is separate from the user profile and the input IPC. Records are
+//! written only on transitions, on a background thread. A session-local named
+//! mutex proves the recorded server instance is still alive.
+use crate::process::NamedMutex;
+use std::{
+    fs::File,
+    io::{self, Read, Seek, SeekFrom},
+    path::{Path, PathBuf},
+};
+
+const RECORD_LIMIT: u64 = 8192;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RenderStatusKind {
+    Pending,
+    Direct2d,
+    Direct2dFallback,
+    VelloDx12Composition,
+    VelloDx12Readback,
+    VelloVulkanReadback,
+    Failed,
+}
+
+impl RenderStatusKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Direct2d => "d2d",
+            Self::Direct2dFallback => "d2d-fallback",
+            Self::VelloDx12Composition => "vello-dx12-composition",
+            Self::VelloDx12Readback => "vello-dx12-readback",
+            Self::VelloVulkanReadback => "vello-vulkan-readback",
+            Self::Failed => "failed",
+        }
+    }
+
+    fn parse(value: &str) -> Option<Self> {
+        [
+            Self::Pending,
+            Self::Direct2d,
+            Self::Direct2dFallback,
+            Self::VelloDx12Composition,
+            Self::VelloDx12Readback,
+            Self::VelloVulkanReadback,
+            Self::Failed,
+        ]
+        .into_iter()
+        .find(|kind| kind.as_str() == value)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RenderStatus {
+    pub kind: RenderStatusKind,
+    pub detail: String,
+}
+
+fn journal(directory: &Path, session: u32) -> PathBuf {
+    directory.join(format!("renderer-{session}.log"))
+}
+
+fn marker_name(session: u32, token: &str) -> Vec<u16> {
+    format!(r"Local\Weasel.RenderStatus.{session}.{token}")
+        .encode_utf16()
+        .collect()
+}
+
+fn decode(line: &str) -> Option<(&str, RenderStatus)> {
+    let mut fields = line.splitn(5, '\t');
+    if fields.next()? != "v1" {
+        return None;
+    }
+    let token = fields.next()?;
+    if token.is_empty()
+        || token.len() > 80
+        || !token.bytes().all(|b| b.is_ascii_digit() || b == b'-')
+    {
+        return None;
+    }
+    fields.next()?.parse::<u64>().ok()?;
+    let kind = RenderStatusKind::parse(fields.next()?)?;
+    let detail = fields.next()?.to_owned();
+    Some((token, RenderStatus { kind, detail }))
+}
+
+/// Read at most the tail of the current session's journal. A dead or legacy
+/// server, incomplete record, or missing file never masquerades as a renderer.
+pub fn read(directory: &Path, session: u32) -> io::Result<Option<RenderStatus>> {
+    let mut file = match File::open(journal(directory, session)) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let end = file.metadata()?.len();
+    let offset = end.saturating_sub(RECORD_LIMIT);
+    file.seek(SeekFrom::Start(offset))?;
+    let mut bytes = Vec::new();
+    file.take(end - offset).read_to_end(&mut bytes)?;
+    // Ignore a partially written record and any partial line at the beginning.
+    let Some(last_end) = bytes.iter().rposition(|&byte| byte == b'\n') else {
+        return Ok(None);
+    };
+    let previous = bytes[..last_end].iter().rposition(|&byte| byte == b'\n');
+    if offset != 0 && previous.is_none() {
+        return Ok(None);
+    }
+    let line = &bytes[previous.map_or(0, |i| i + 1)..last_end];
+    let Ok(line) = std::str::from_utf8(line) else {
+        return Ok(None);
+    };
+    let Some((token, status)) = decode(line) else {
+        return Ok(None);
+    };
+    Ok(NamedMutex::exists(&marker_name(session, token))?.then_some(status))
+}
+
+#[cfg(any(feature = "vello", test))]
+mod producer {
+    use super::*;
+    use std::{
+        fs::{self, OpenOptions},
+        io::Write,
+        sync::{Mutex, mpsc},
+        thread::{self, JoinHandle},
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    struct Reporter {
+        tx: mpsc::Sender<RenderStatus>,
+        last: RenderStatus,
+        request: Option<(bool, String)>,
+        fallback: Option<String>,
+    }
+
+    static REPORTER: Mutex<Option<Reporter>> = Mutex::new(None);
+
+    fn with_reporter(action: impl FnOnce(&mut Reporter)) {
+        if let Some(reporter) = REPORTER
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_mut()
+        {
+            action(reporter);
+        }
+    }
+
+    impl Reporter {
+        fn publish(&mut self, kind: RenderStatusKind, detail: &str) {
+            if self.last.kind == kind && self.last.detail == detail {
+                return;
+            }
+            let status = RenderStatus {
+                kind,
+                detail: detail.to_owned(),
+            };
+            let _ = self.tx.send(status.clone());
+            self.last = status;
+        }
+    }
+
+    fn record(file: &mut File, token: &str, status: &RenderStatus) -> io::Result<()> {
+        let time = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        // Bound the one-line diagnostic and exclude control characters.
+        let detail: String = status
+            .detail
+            .chars()
+            .take(1000)
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        let line = format!("v1\t{token}\t{time}\t{}\t{detail}\n", status.kind.as_str());
+        file.write_all(line.as_bytes())
+    }
+
+    pub struct DiagnosticsGuard {
+        worker: Option<JoinHandle<()>>,
+    }
+
+    impl Drop for DiagnosticsGuard {
+        fn drop(&mut self) {
+            // Disconnect before joining. The liveness marker stays owned until
+            // the journal's final queued record has been flushed.
+            REPORTER
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
+            if let Some(worker) = self.worker.take() {
+                let _ = worker.join();
+            }
+        }
+    }
+
+    /// Only the real desktop server opts in; settings previews and render tests
+    /// never publish a production record unless explicitly instrumented.
+    pub fn start(directory: &Path, session: u32) -> io::Result<DiagnosticsGuard> {
+        let mut reporter = REPORTER
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if reporter.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "renderer diagnostics active",
+            ));
+        }
+        fs::create_dir_all(directory)?;
+        let token = format!(
+            "{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        );
+        let marker = NamedMutex::try_create(&marker_name(session, &token))?.ok_or_else(|| {
+            io::Error::new(io::ErrorKind::AlreadyExists, "renderer marker exists")
+        })?;
+        let mut file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(journal(directory, session))?;
+        let initial = RenderStatus {
+            kind: RenderStatusKind::Pending,
+            detail: String::new(),
+        };
+        // Separate any interrupted record left by a previous server.
+        file.write_all(b"\n")?;
+        // A new server starts with an unambiguous, live pending record.
+        record(&mut file, &token, &initial)?;
+        let (tx, rx) = mpsc::channel();
+        let worker = thread::Builder::new()
+            .name("renderer-diagnostics".into())
+            .spawn(move || {
+                let _marker = marker;
+                while let Ok(status) = rx.recv() {
+                    if record(&mut file, &token, &status).is_err() {
+                        break;
+                    }
+                }
+            })?;
+        *reporter = Some(Reporter {
+            tx,
+            last: initial,
+            request: None,
+            fallback: None,
+        });
+        Ok(DiagnosticsGuard {
+            worker: Some(worker),
+        })
+    }
+
+    pub(crate) fn request(enabled: bool, gpu: &str) {
+        with_reporter(|reporter| {
+            let changed = reporter
+                .request
+                .as_ref()
+                .is_none_or(|(old, api)| *old != enabled || (enabled && api != gpu));
+            if changed
+                || reporter.fallback.is_some()
+                || reporter.last.kind == RenderStatusKind::Failed
+            {
+                reporter.request = Some((enabled, gpu.to_owned()));
+                reporter.fallback = None;
+                reporter.publish(RenderStatusKind::Pending, "");
+            }
+        });
+    }
+
+    pub(crate) fn vello_failed(detail: &str) {
+        with_reporter(|reporter| {
+            reporter.fallback = Some(detail.to_owned());
+            reporter.publish(RenderStatusKind::Failed, detail);
+        });
+    }
+
+    pub(crate) fn direct2d() {
+        with_reporter(|reporter| {
+            if reporter.last.kind == RenderStatusKind::Direct2dFallback {
+                return;
+            }
+            if let Some(detail) = reporter.fallback.clone() {
+                reporter.publish(RenderStatusKind::Direct2dFallback, &detail);
+            } else {
+                reporter.publish(RenderStatusKind::Direct2d, "");
+            }
+        });
+    }
+
+    pub(crate) fn vello(kind: RenderStatusKind, detail: &str) {
+        with_reporter(|reporter| {
+            reporter.fallback = None;
+            reporter.publish(kind, detail);
+        });
+    }
+
+    pub(crate) fn failed(detail: &str) {
+        with_reporter(|reporter| reporter.publish(RenderStatusKind::Failed, detail));
+    }
+}
+
+#[cfg(feature = "vello")]
+pub use producer::start;
+#[cfg(feature = "vello")]
+pub(crate) use producer::{direct2d, failed, request, vello, vello_failed};
+
+#[cfg(test)]
+mod tests {
+    use super::producer::{direct2d, failed, request, start, vello, vello_failed};
+    use super::{RenderStatus, RenderStatusKind, journal, read};
+    use std::{
+        thread,
+        time::{Duration, Instant},
+    };
+
+    fn await_kind(
+        directory: &std::path::Path,
+        session: u32,
+        kind: RenderStatusKind,
+    ) -> RenderStatus {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            if let Some(status) = read(directory, session).unwrap()
+                && status.kind == kind
+            {
+                return status;
+            }
+            assert!(Instant::now() < deadline, "missing diagnostic {kind:?}");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn tracks_presented_frames_fallback_recovery_and_server_lifetime() {
+        let root = tempfile::tempdir().unwrap();
+        let session = 42;
+        assert_eq!(read(root.path(), session).unwrap(), None);
+        let guard = start(root.path(), session).unwrap();
+        await_kind(root.path(), session, RenderStatusKind::Pending);
+        request(false, "auto");
+        direct2d();
+        await_kind(root.path(), session, RenderStatusKind::Direct2d);
+        request(true, "vulkan");
+        await_kind(root.path(), session, RenderStatusKind::Pending);
+        vello(RenderStatusKind::VelloVulkanReadback, "");
+        await_kind(root.path(), session, RenderStatusKind::VelloVulkanReadback);
+        request(true, "dx12");
+        vello_failed("adapter unavailable");
+        direct2d();
+        let status = await_kind(root.path(), session, RenderStatusKind::Direct2dFallback);
+        assert_eq!(status.detail, "adapter unavailable");
+        let log = journal(root.path(), session);
+        let len = std::fs::metadata(&log).unwrap().len();
+        for _ in 0..100 {
+            direct2d();
+        }
+        thread::sleep(Duration::from_millis(30));
+        assert_eq!(std::fs::metadata(&log).unwrap().len(), len);
+        request(true, "dx12");
+        await_kind(root.path(), session, RenderStatusKind::Pending);
+        vello(RenderStatusKind::VelloDx12Composition, "");
+        await_kind(root.path(), session, RenderStatusKind::VelloDx12Composition);
+        vello(RenderStatusKind::VelloDx12Readback, "composition failed");
+        await_kind(root.path(), session, RenderStatusKind::VelloDx12Readback);
+        failed("present failed");
+        await_kind(root.path(), session, RenderStatusKind::Failed);
+        drop(guard);
+        assert_eq!(read(root.path(), session).unwrap(), None);
+    }
+}
