@@ -70,6 +70,7 @@ pub(super) mod generated {
 
         fn exists(self: &WeaselConfig) -> bool;
         fn vello_requested(self: &WeaselConfig) -> bool;
+        fn vello_gpu_backend(self: &WeaselConfig) -> String;
         fn integer(self: &WeaselConfig, key: &[u8]) -> ConfigNumber;
         fn boolean(self: &WeaselConfig, key: &[u8]) -> ConfigNumber;
         fn string(self: &WeaselConfig, key: &[u8], buffer: &mut [u8]) -> bool;

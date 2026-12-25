@@ -17,6 +17,7 @@ use weasel_core::{
     candidate::layout::Rect,
     candidate::path::rounded_path,
     candidate::scene::{DrawCommand, DrawKind},
+    render_backend::VelloGpuBackend,
 };
 
 pub struct Shadow {
@@ -148,14 +149,55 @@ pub struct VelloGpu {
     queue: wgpu::Queue,
     renderer: Renderer,
 }
+fn gpu_backends(backend: VelloGpuBackend) -> wgpu::Backends {
+    match backend {
+        VelloGpuBackend::Auto => {
+            let supported = wgpu::Backends::DX12 | wgpu::Backends::VULKAN;
+            wgpu::Backends::from_env().unwrap_or(supported) & supported
+        }
+        VelloGpuBackend::Dx12 => wgpu::Backends::DX12,
+        VelloGpuBackend::Vulkan => wgpu::Backends::VULKAN,
+    }
+}
+
 impl VelloGpu {
-    pub fn new() -> Result<Self, String> {
-        let mut context = vello::util::RenderContext::new();
-        let id =
-            pollster::block_on(context.device(None)).ok_or("No compatible Vello GPU device")?;
-        let handle = &context.devices[id];
-        let device = handle.device.clone();
-        let queue = handle.queue.clone();
+    pub fn new(backend: VelloGpuBackend) -> Result<Self, String> {
+        let backends = gpu_backends(backend);
+        if backends.is_empty() {
+            return Err("No supported Vello GPU API selected".into());
+        }
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            display: None,
+            backends,
+            flags: wgpu::InstanceFlags::from_build_config().with_env(),
+            memory_budget_thresholds: wgpu::MemoryBudgetThresholds::default(),
+            backend_options: wgpu::BackendOptions::from_env_or_default(),
+        });
+        // Unlike wgpu's example helper, return an error rather than panicking
+        // when a debug adapter name does not match an available device.
+        let adapter = if let Ok(name) = std::env::var("WGPU_ADAPTER_NAME") {
+            let name = name.to_lowercase();
+            pollster::block_on(instance.enumerate_adapters(backends))
+                .into_iter()
+                .find(|adapter| adapter.get_info().name.to_lowercase().contains(&name))
+                .ok_or("No matching Vello GPU adapter")?
+        } else {
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::from_env().unwrap_or_default(),
+                ..Default::default()
+            }))
+            .map_err(|error| error.to_string())?
+        };
+        let optional_features = wgpu::Features::CLEAR_TEXTURE | wgpu::Features::PIPELINE_CACHE;
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("Rabbit Vello"),
+            required_features: adapter.features() & optional_features,
+            required_limits: wgpu::Limits::default(),
+            ..Default::default()
+        }))
+        .map_err(|error| error.to_string())?;
+        let adapter = device.adapter_info();
+        eprintln!("Vello GPU: {:?} ({})", adapter.backend, adapter.name);
         let renderer = Renderer::new(
             &device,
             RendererOptions {
@@ -285,8 +327,16 @@ mod tests {
     use super::*;
     use weasel_core::candidate::path::Corners;
     #[test]
+    fn explicit_gpu_backend_masks_select_only_the_requested_api() {
+        assert_eq!(gpu_backends(VelloGpuBackend::Dx12), wgpu::Backends::DX12);
+        assert_eq!(
+            gpu_backends(VelloGpuBackend::Vulkan),
+            wgpu::Backends::VULKAN
+        );
+    }
+    #[test]
     fn gpu_render_produces_real_premultiplied_pixels() {
-        let mut gpu = VelloGpu::new().expect("GPU-adapter creation");
+        let mut gpu = VelloGpu::new(VelloGpuBackend::Auto).expect("GPU-adapter creation");
         let mut scene = VelloScene::default();
         scene.geometry(
             &DrawCommand {

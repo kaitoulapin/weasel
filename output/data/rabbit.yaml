@@ -5,6 +5,7 @@ rabbit_config_version: "1"
 global_schema: true  # 跨会话共享最近选择的输入方案
 experimental:
   render_backend: d2d
+  vello_gpu_backend: auto
 __patch:
   - weasel.custom:/patch?
   - rabbit.custom:/patch?

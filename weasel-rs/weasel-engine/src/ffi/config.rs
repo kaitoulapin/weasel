@@ -30,12 +30,35 @@ impl<'a> WeaselConfig<'a> {
         self.get().is_some()
     }
 
+    fn rabbit_config(&self) -> Option<&Config<'a>> {
+        let config = self.get()?;
+        weasel_config::frontend_deploy::rabbit_version_valid(
+            config
+                .string("rabbit_config_version")
+                .ok()
+                .flatten()
+                .as_deref(),
+            config.string("config_version").ok().flatten().as_deref(),
+        )
+        .then_some(config)
+    }
+
     pub(super) fn vello_requested(&self) -> bool {
         use weasel_core::render_backend::RenderBackend;
         let value = self
-            .get()
+            .rabbit_config()
             .and_then(|config| config.string(RenderBackend::KEY).ok().flatten());
         RenderBackend::from_config(value.as_deref()) == RenderBackend::Vello
+    }
+
+    pub(super) fn vello_gpu_backend(&self) -> String {
+        use weasel_core::render_backend::VelloGpuBackend;
+        let value = self
+            .rabbit_config()
+            .and_then(|config| config.string(VelloGpuBackend::KEY).ok().flatten());
+        VelloGpuBackend::from_config(value.as_deref())
+            .as_config()
+            .into()
     }
 
     pub(super) fn integer(&self, key: &[u8]) -> generated::ConfigNumber {

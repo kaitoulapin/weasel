@@ -367,22 +367,33 @@ impl WindowGraphics {
         {
             let override_backend = std::env::var_os("WEASEL_RENDER_BACKEND");
             let strict = override_backend.as_ref().is_some_and(|v| v == "vello");
-            if strict
-                || (override_backend.is_none()
-                    && super::vello_requested()
-                    && !matches!(
+            let requested = super::vello_requested();
+            let backend = if strict {
+                Some(requested.unwrap_or_default())
+            } else if override_backend.is_none() {
+                requested
+            } else {
+                None
+            };
+            if backend.is_none() {
+                self.vello = None;
+            }
+            if let Some(backend) = backend.filter(|_| {
+                strict
+                    || !matches!(
                         scene.direction,
                         TextDirection::VerticalLtr | TextDirection::VerticalRtl
-                    ))
-            {
+                    )
+            }) {
                 // SAFETY: same native format lifetime as the D2D path.
-                let outcome = unsafe { self.draw_scene_vello(text, scene, style, inputs) };
+                let outcome = unsafe { self.draw_scene_vello(text, scene, style, inputs, backend) };
                 if strict || outcome.hr >= 0 || outcome.stage != RenderStage::Begin {
                     return outcome;
                 }
-                // A user-selected experimental renderer must never break typing.
-                // Disable a failed GPU backend until the preference is reloaded.
-                super::set_vello_requested(false);
+                // Release the failed GPU owner and disable only this preference
+                // until frontend configuration is reloaded.
+                self.vello = None;
+                super::disable_failed_vello(backend);
             }
         }
         let Some(window) = &self.resources else {

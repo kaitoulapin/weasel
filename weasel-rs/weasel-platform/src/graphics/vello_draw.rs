@@ -1,5 +1,5 @@
 use super::{
-    TextGraphics, WindowGraphics,
+    TextGraphics, VelloGpuBackend, WindowGraphics,
     bridge::{RenderInputs, RenderOutcome, RenderStage},
 };
 use std::{
@@ -204,13 +204,15 @@ impl IDWriteTextRenderer_Impl for Capture_Impl {
     }
 }
 pub(super) struct VelloState {
+    backend: VelloGpuBackend,
     gpu: VelloGpu,
     fonts: Fonts,
 }
 impl VelloState {
-    fn new() -> std::result::Result<Self, String> {
+    fn new(backend: VelloGpuBackend) -> std::result::Result<Self, String> {
         Ok(Self {
-            gpu: VelloGpu::new()?,
+            backend,
+            gpu: VelloGpu::new(backend)?,
             fonts: Arc::default(),
         })
     }
@@ -222,9 +224,10 @@ impl WindowGraphics {
         scene: &RenderScene,
         style: &Style,
         inputs: &RenderInputs,
+        backend: VelloGpuBackend,
     ) -> RenderOutcome {
         // SAFETY: identical synchronous text-format borrows to the native D2D path.
-        match unsafe { self.vello_frame(text, scene, style, inputs) } {
+        match unsafe { self.vello_frame(text, scene, style, inputs, backend) } {
             Ok(hr) => RenderOutcome {
                 hr,
                 stage: RenderStage::Present,
@@ -244,9 +247,16 @@ impl WindowGraphics {
         scene: &RenderScene,
         style: &Style,
         inputs: &RenderInputs,
+        backend: VelloGpuBackend,
     ) -> std::result::Result<i32, String> {
-        if self.vello.is_none() {
-            self.vello = Some(VelloState::new()?);
+        if !self
+            .vello
+            .as_ref()
+            .is_some_and(|state| state.backend == backend)
+        {
+            // Drop the old GPU owner before initializing a different API.
+            self.vello = None;
+            self.vello = Some(VelloState::new(backend)?);
         }
         let state = self.vello.as_mut().ok_or("Missing Vello state")?;
         let window = self

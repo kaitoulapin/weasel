@@ -192,9 +192,14 @@ class preview_owner::implementation {
     std::array<char, color_format_buffer_size> backend{};
     api->config_get_string(&config, "experimental/render_backend",
                            backend.data(), backend.size());
+    std::array<char, color_format_buffer_size> gpu_backend{};
+    api->config_get_string(&config, "experimental/vello_gpu_backend",
+                           gpu_backend.data(), gpu_backend.size());
     ui_.set_vello_requested(
         std::string_view(backend.begin(), std::ranges::find(backend, '\0')) ==
-        "vello");
+            "vello",
+        std::string_view(gpu_backend.begin(),
+                         std::ranges::find(gpu_backend, '\0')));
 
     const std::string prefix =
         std::string("preset_color_schemes/") + preset + "/";

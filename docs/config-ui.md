@@ -53,7 +53,9 @@ Settings. Run the UI tests with
 - **Experimental features:** choose the Rabbit candidate-window rendering
   backend (Direct2D or Vello, if compiled in). The selection is saved to
   `rabbit.custom.yaml` and the service resumes with the new preference.
-  Unsupported rendering falls back to Direct2D. The theme preview reads
+  Vello offers a second choice of Automatic, Direct3D 12 or Vulkan; it is
+  disabled when Direct2D is selected. Unsupported rendering or GPU initialization
+  failure falls back to Direct2D. The theme preview reads
   the same compiled Rabbit configuration.
 - **Dictionaries:** the list loads when you open the page and can also be
   refreshed manually. Use the actions next to a dictionary to back it up,

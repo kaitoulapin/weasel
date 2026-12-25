@@ -1062,7 +1062,7 @@ fn missing_rabbit_source_uses_stock_settings_and_preserves_inactive_patch() {
 
 #[test]
 fn experimental_backend_is_a_rabbit_only_patch() {
-    use crate::RenderBackend;
+    use crate::{RenderBackend, VelloGpuBackend};
     let _runtime = RUNTIME_TEST.lock().unwrap();
     let root = tempfile::tempdir().unwrap();
     let shared = root.path().join("shared");
@@ -1089,12 +1089,12 @@ fn experimental_backend_is_a_rabbit_only_patch() {
         assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
     }
     assert_eq!(
-        crate::experimental::render_backend(&profile).unwrap(),
+        crate::experimental::read(&profile).unwrap().renderer,
         RenderBackend::D2d
     );
     crate::experimental::set_render_backend(&profile, RenderBackend::Vello).unwrap();
     assert_eq!(
-        crate::experimental::render_backend(&profile).unwrap(),
+        crate::experimental::read(&profile).unwrap().renderer,
         RenderBackend::Vello
     );
     assert!(
@@ -1106,9 +1106,83 @@ fn experimental_backend_is_a_rabbit_only_patch() {
         fs::read_to_string(user.join("weasel.custom.yaml")).unwrap(),
         original
     );
+    assert_eq!(
+        crate::experimental::read(&profile).unwrap().gpu,
+        VelloGpuBackend::Auto
+    );
+    for gpu in [
+        VelloGpuBackend::Dx12,
+        VelloGpuBackend::Vulkan,
+        VelloGpuBackend::Auto,
+    ] {
+        crate::experimental::set_vello_gpu_backend(&profile, gpu).unwrap();
+        let preferences = crate::experimental::read(&profile).unwrap();
+        assert_eq!(preferences.gpu, gpu);
+        assert_eq!(preferences.renderer, RenderBackend::Vello);
+    }
+    assert!(
+        fs::read_to_string(user.join("rabbit.custom.yaml"))
+            .unwrap()
+            .contains("experimental/vello_gpu_backend")
+    );
+    crate::experimental::set_vello_gpu_backend(&profile, VelloGpuBackend::Vulkan).unwrap();
+    assert!(
+        crate::experimental::read(&profile)
+            .unwrap()
+            .rabbit_available
+    );
+    let rabbit_patch = fs::read(user.join("rabbit.custom.yaml")).unwrap();
+    let source = shared.join("rabbit.yaml");
+    let source_bytes = fs::read(&source).unwrap();
+    fs::remove_file(&source).unwrap();
+    // An orphaned compiled overlay must not activate experimental settings.
+    let unavailable = crate::experimental::read(&profile).unwrap();
+    assert_eq!(unavailable, crate::RenderPreferences::default());
+    for renderer in [RenderBackend::D2d, RenderBackend::Vello] {
+        assert!(matches!(
+            crate::experimental::set_render_backend(&profile, renderer),
+            Err(Error::RabbitUnavailable)
+        ));
+    }
+    for gpu in [
+        VelloGpuBackend::Auto,
+        VelloGpuBackend::Dx12,
+        VelloGpuBackend::Vulkan,
+    ] {
+        assert!(matches!(
+            crate::experimental::set_vello_gpu_backend(&profile, gpu),
+            Err(Error::RabbitUnavailable)
+        ));
+    }
+    assert_eq!(
+        fs::read(user.join("rabbit.custom.yaml")).unwrap(),
+        rabbit_patch
+    );
+    assert_eq!(
+        fs::read_to_string(user.join("weasel.custom.yaml")).unwrap(),
+        original
+    );
+    fs::write(source, source_bytes).unwrap();
+    {
+        let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
+        assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+    }
+    assert!(
+        crate::experimental::read(&profile)
+            .unwrap()
+            .rabbit_available
+    );
+    assert_eq!(
+        crate::experimental::read(&profile).unwrap().renderer,
+        RenderBackend::Vello
+    );
     crate::experimental::set_render_backend(&profile, RenderBackend::D2d).unwrap();
     assert_eq!(
-        crate::experimental::render_backend(&profile).unwrap(),
+        crate::experimental::read(&profile).unwrap().gpu,
+        VelloGpuBackend::Vulkan
+    );
+    assert_eq!(
+        crate::experimental::read(&profile).unwrap().renderer,
         RenderBackend::D2d
     );
     assert_eq!(

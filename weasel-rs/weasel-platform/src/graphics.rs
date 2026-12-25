@@ -170,7 +170,7 @@ pub mod bridge {
     }
 
     extern "Rust" {
-        fn set_vello_requested(enabled: bool);
+        fn set_vello_requested(enabled: bool, gpu_backend: &str);
         fn recovery_plan(stage: RecoveryStage, hr: i32, attached: bool) -> RecoveryPlan;
         unsafe fn removed_reason(address: usize) -> i32;
         unsafe fn highlight_overflow(
@@ -613,18 +613,38 @@ impl WindowGraphics {
 }
 
 #[cfg(feature = "vello")]
-static VELLO_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+use weasel_core::render_backend::VelloGpuBackend;
 
-pub fn set_vello_requested(enabled: bool) {
+#[cfg(feature = "vello")]
+static VELLO_REQUESTED: std::sync::Mutex<Option<VelloGpuBackend>> = std::sync::Mutex::new(None);
+
+pub fn set_vello_requested(enabled: bool, gpu_backend: &str) {
     #[cfg(feature = "vello")]
-    VELLO_REQUESTED.store(enabled, std::sync::atomic::Ordering::Relaxed);
+    {
+        *VELLO_REQUESTED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            enabled.then(|| VelloGpuBackend::from_config(Some(gpu_backend)));
+    }
     #[cfg(not(feature = "vello"))]
-    let _ = enabled;
+    let _ = (enabled, gpu_backend);
 }
 
 #[cfg(feature = "vello")]
-fn vello_requested() -> bool {
-    VELLO_REQUESTED.load(std::sync::atomic::Ordering::Relaxed)
+fn vello_requested() -> Option<VelloGpuBackend> {
+    *VELLO_REQUESTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[cfg(feature = "vello")]
+fn disable_failed_vello(backend: VelloGpuBackend) {
+    let mut requested = VELLO_REQUESTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if *requested == Some(backend) {
+        *requested = None;
+    }
 }
 
 #[cfg(test)]

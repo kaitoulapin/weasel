@@ -122,11 +122,30 @@ impl Config {
         self.run(|profile| crate::behavior::set(profile, option, enabled))
     }
 
+    pub fn render_preferences(self) -> Result<crate::RenderPreferences> {
+        self.read_profile(crate::experimental::read)
+    }
+
     pub fn render_backend(self) -> Result<crate::RenderBackend> {
-        self.read_profile(crate::experimental::render_backend)
+        self.render_preferences()
+            .map(|preferences| preferences.renderer)
+    }
+
+    pub fn vello_gpu_backend(self) -> Result<crate::VelloGpuBackend> {
+        self.render_preferences().map(|preferences| preferences.gpu)
+    }
+
+    pub fn set_vello_gpu_backend(self, backend: crate::VelloGpuBackend) -> Result<()> {
+        if !self.render_preferences()?.rabbit_available {
+            return Err(Error::RabbitUnavailable);
+        }
+        self.run(|profile| crate::experimental::set_vello_gpu_backend(profile, backend))
     }
 
     pub fn set_render_backend(self, backend: crate::RenderBackend) -> Result<()> {
+        if !self.render_preferences()?.rabbit_available {
+            return Err(Error::RabbitUnavailable);
+        }
         self.run(|profile| crate::experimental::set_render_backend(profile, backend))
     }
 

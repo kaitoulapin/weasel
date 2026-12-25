@@ -24,7 +24,8 @@ mod style;
 #[cfg(all(windows, feature = "config-api"))]
 pub use behavior::{BehaviorOption, InputBehavior};
 #[cfg(all(windows, feature = "config-api"))]
-pub use weasel_core::render_backend::RenderBackend;
+pub use experimental::RenderPreferences;
+pub use weasel_core::render_backend::{RenderBackend, VelloGpuBackend};
 #[cfg(all(windows, feature = "config-api"))]
 mod theme;
 

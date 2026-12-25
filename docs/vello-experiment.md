@@ -74,6 +74,20 @@ custom file. Unavailable Vello builds cannot select it. Unsupported vertical
 writing falls back to D2D for normal user requests; GPU initialization failures
 disable the experimental backend until configuration reload. The strict
 environment override remains intentionally failure-reporting for tests.
+The settings page also exposes **Vello GPU API** when Vello is selected:
+Automatic, Direct3D 12 and Vulkan. The corresponding CLI commands are
+`weasel-config experimental vello-gpu-backend get` and
+`weasel-config experimental vello-gpu-backend set auto|dx12|vulkan`.
+The independent `experimental/vello_gpu_backend` preference defaults to
+`auto` and is written only to `rabbit.custom.yaml`. Changing renderer does
+not erase that preference. Explicit GPU API choices restrict the wgpu
+instance to that backend, even if the debug `WGPU_BACKEND` environment
+variable requests another API; Automatic can use either API and honors the
+debug override. A missing adapter or GPU initialization error falls back
+to Direct2D (strict test overrides fail instead). Changing the GPU API
+creates a fresh GPU owner on the next draw, after releasing the old one.
+No process-wide environment variables are changed.
+
 The settings integration adds a five-language Experimental features page,
 a typed CLI get/set command, and a separate experimental configuration module.
 The isolated profile test switches D2D -> Vello -> D2D without changing
@@ -81,3 +95,12 @@ weasel.custom.yaml. Eight user-selected Vello captures matched the strict Vello
 captures byte-for-byte. All 24 vertical-writing frames matched D2D exactly.
 The 46 default native rendering tests, 38 UI tests, 28 configuration tests,
 20 CLI tests and workspace Clippy passed on Windows x64.
+
+GPU selection regression (Windows x64, Intel Arc Graphics): forced DX12 and
+Vulkan each rendered eight real frames with exact pixel equality to their
+respective pre-selection baselines. The optional test fixture
+WEASEL_RENDER_TEST_GPU_SWITCH exercises Vulkan -> DX12 -> Vulkan -> DX12
+-> Vulkan on the same native candidate window. A deliberately unavailable
+Automatic GPU API (WGPU_BACKEND=gl) falls back to Direct2D; all 56 full
+fixture fingerprints match Direct2D exactly. Explicit GPU settings ignore
+this conflicting environment backend mask.

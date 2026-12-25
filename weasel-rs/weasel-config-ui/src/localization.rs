@@ -189,6 +189,11 @@ mod tests {
                 "experimental-d2d",
                 "experimental-vello",
                 "experimental-vello-unavailable",
+                "experimental-gpu-backend",
+                "experimental-gpu-description",
+                "experimental-gpu-auto",
+                "experimental-gpu-dx12",
+                "experimental-gpu-vulkan",
                 "experimental-saved",
             ] {
                 assert!(

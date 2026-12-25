@@ -70,8 +70,9 @@ void UI::Update(const Context& ctx, const Status& status) {
     panel->Refresh();
 }
 
-void UI::set_vello_requested(bool enabled) {
-  graphics::set_vello_requested(enabled);
+void UI::set_vello_requested(bool enabled, std::string_view gpu_backend) {
+  graphics::set_vello_requested(
+      enabled, rust::Str(gpu_backend.data(), gpu_backend.size()));
 }
 
 void UI::Refresh() {

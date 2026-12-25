@@ -55,7 +55,10 @@ void native_engine_handler::apply_base_layer(const WeaselConfig* config,
                                              const char* name) {
   const bool base = layer == WeaselStyleLayer::Base;
   if (base) {
-    ui_->set_vello_requested(config->vello_requested());
+    const auto gpu_backend = config->vello_gpu_backend();
+    ui_->set_vello_requested(
+        config->vello_requested(),
+        std::string_view(gpu_backend.data(), gpu_backend.size()));
     base_style_ = capture_style(ui_->style());
   }
   resolve_snapshot(engine::style_reader(config), base_style_, base, name,

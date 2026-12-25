@@ -229,8 +229,8 @@ enum Update {
     Preferences(PreferenceSnapshot),
     Behavior(weasel_config::InputBehavior),
     BehaviorSaved(weasel_config::InputBehavior),
-    Experimental(weasel_config::RenderBackend),
-    ExperimentalSaved(weasel_config::RenderBackend),
+    Experimental(weasel_config::RenderPreferences),
+    ExperimentalSaved(weasel_config::RenderPreferences),
     UserDirectory(PathBuf),
     DisplayLanguage {
         preference: Option<weasel_config::UiLanguage>,
@@ -343,7 +343,7 @@ pub struct Settings {
     folder_launch: FolderLaunch,
     preferences: PreferenceState,
     behavior: Option<weasel_config::InputBehavior>,
-    render_backend: Option<weasel_config::RenderBackend>,
+    render_preferences: Option<weasel_config::RenderPreferences>,
     output_path: Option<PathBuf>,
 }
 
@@ -398,7 +398,7 @@ impl Settings {
             folder_launch: FolderLaunch::default(),
             preferences: PreferenceState::default(),
             behavior: None,
-            render_backend: None,
+            render_preferences: None,
             output_path: None,
         };
         settings.refresh(cx);
@@ -480,8 +480,8 @@ impl Settings {
                     }
                     Ok(Update::Behavior(behavior)) => state.behavior = Some(behavior),
                     Ok(Update::BehaviorSaved(behavior)) => { state.behavior = Some(behavior); state.report = Some(Ok(tr("behavior-saved"))); },
-                    Ok(Update::Experimental(backend)) => state.render_backend = Some(backend),
-                    Ok(Update::ExperimentalSaved(backend)) => { state.render_backend = Some(backend); state.report = Some(Ok(tr("experimental-saved"))); },
+                    Ok(Update::Experimental(backend)) => state.render_preferences = Some(backend),
+                    Ok(Update::ExperimentalSaved(backend)) => { state.render_preferences = Some(backend); state.report = Some(Ok(tr("experimental-saved"))); },
                     Ok(Update::UserDirectory(path)) => state.directory_changed(path),
                     Ok(Update::DisplayLanguage { preference, effective }) => state.language_changed(preference, effective, cx),
                     Ok(Update::AutomaticUpdateChecks(enabled)) => state.update_checks_changed(enabled),
@@ -562,7 +562,7 @@ impl Settings {
             }
             Page::Behavior => self.run(cx, |config| config.input_behavior().map(Update::Behavior)),
             Page::Experimental => self.run(cx, |config| {
-                config.render_backend().map(Update::Experimental)
+                config.render_preferences().map(Update::Experimental)
             }),
             Page::Schemes => self.run(cx, |config| config.switcher_details().map(Update::Schemes)),
             Page::Themes => self.run(cx, |config| config.themes().map(Update::Themes)),

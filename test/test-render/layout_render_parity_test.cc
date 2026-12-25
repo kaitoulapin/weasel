@@ -30,9 +30,11 @@ TEST(LayoutRenderParity, MixedScriptsAndComments) {
   const auto* dump_dir = std::getenv("WEASEL_RENDER_DUMP_DIR");
   const bool configured_vello =
       std::getenv("WEASEL_RENDER_TEST_CONFIGURED") != nullptr;
-  graphics::set_vello_requested(configured_vello);
+  const auto* gpu_backend = std::getenv("WEASEL_RENDER_TEST_GPU_BACKEND");
+  graphics::set_vello_requested(configured_vello,
+                                gpu_backend ? gpu_backend : "auto");
   const auto reset_backend =
-      wil::scope_exit([] { graphics::set_vello_requested(false); });
+      wil::scope_exit([] { graphics::set_vello_requested(false, "auto"); });
   for (int variant = 0; variant != (dump_dir ? 2 : 4); ++variant) {
     for (int mode = 0; mode != (dump_dir ? 2 : 7); ++mode) {
       for (const bool dark : {false, true}) {
@@ -143,6 +145,18 @@ TEST(LayoutRenderParity, MixedScriptsAndComments) {
         ASSERT_TRUE(renderer.draw(device, *frame, variant == 3 && mode == 0,
                                   variant == 1 ? 2 : -1,
                                   variant == 3 ? 0.7f : 1.0f));
+        // Optional real-GPU smoke test: recreate the Vello GPU owner on the
+        // very same candidate window, without changing the native host.
+        if (variant == 0 && mode == 0 && !dark &&
+            std::getenv("WEASEL_RENDER_TEST_GPU_SWITCH")) {
+          for (const auto* api : {"dx12", "vulkan", "dx12"}) {
+            graphics::set_vello_requested(true, api);
+            ASSERT_TRUE(renderer.draw(device, *frame, false, -1, 1.0f));
+          }
+          graphics::set_vello_requested(configured_vello,
+                                        gpu_backend ? gpu_backend : "auto");
+          ASSERT_TRUE(renderer.draw(device, *frame, false, -1, 1.0f));
+        }
         device.dc->SetTarget(nullptr);
         ASSERT_TRUE(SUCCEEDED(
             readback->CopyFromBitmap(nullptr, target.Get(), nullptr)));
