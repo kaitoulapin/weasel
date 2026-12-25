@@ -60,6 +60,7 @@ fn ready(lease: Lease) -> FrameReady {
 }
 fn offer() -> SurfaceOffer {
     SurfaceOffer {
+        extent: None,
         stream: Some(stream()),
         kind: TransportKind::Dx12Surface as i32,
         slots: vec![
@@ -102,6 +103,7 @@ fn protobuf_roundtrips_all_messages_and_raw_utf16() {
     };
     roundtrip(Payload::Offer(offer()));
     roundtrip(Payload::Connect(Connect {
+        extent: None,
         stream: Some(stream()),
         transport: TransportKind::Dx12Surface as i32,
         gpu: GpuApi::Dx12 as i32,
@@ -274,6 +276,7 @@ fn hide_and_generation_changes_never_resurrect_a_window() {
     request(&mut r, &mut p, 4);
     assert!(p.can_apply(&ready(lease(&mut r, 4))).unwrap());
     let mut other = PresenterState::new(SurfaceOffer {
+        extent: None,
         stream: Some(StreamId {
             surface_generation: 5,
             ..stream()
@@ -621,6 +624,7 @@ fn transport_layout_and_mapping_capacity_are_checked_before_publication() {
 #[test]
 fn direct2d_negotiates_only_its_own_transports_and_declares_actual_renderer() {
     let mut connect = Connect {
+        extent: None,
         stream: Some(stream()),
         transport: TransportKind::SharedBgra as i32,
         gpu: GpuApi::Auto as i32,
@@ -663,4 +667,115 @@ fn direct2d_negotiates_only_its_own_transports_and_declares_actual_renderer() {
     roundtrip(Payload::Ready(frame.clone()));
     frame.actual_gpu = GpuApi::Vulkan as i32;
     assert!(!frame.valid());
+}
+
+#[test]
+fn persistent_surface_negotiates_one_bounded_handle_and_no_pixel_slots() {
+    let extent = SurfaceExtent {
+        width: 2048,
+        height: 128,
+    };
+    let mut connect = Connect {
+        stream: Some(stream()),
+        transport: TransportKind::PersistentSurface as i32,
+        gpu: GpuApi::Dx12 as i32,
+        renderer: RendererKind::Vello as i32,
+        byte_capacity: 0,
+        d2d_cpu_first: false,
+        extent: Some(extent),
+    };
+    assert!(connect.valid());
+    roundtrip(Payload::Connect(connect));
+    connect.gpu = GpuApi::Vulkan as i32;
+    assert!(!connect.valid());
+    connect.gpu = GpuApi::Auto as i32;
+    connect.renderer = RendererKind::Direct2d as i32;
+    assert!(connect.valid());
+    connect.d2d_cpu_first = true;
+    assert!(!connect.valid());
+    connect.d2d_cpu_first = false;
+    connect.extent = Some(SurfaceExtent {
+        width: 8192,
+        height: 8192,
+    });
+    assert!(!connect.valid());
+    connect.extent = None;
+    assert!(!connect.valid());
+    let mut direct = offer();
+    direct.kind = TransportKind::PersistentSurface as i32;
+    direct.extent = Some(extent);
+    assert!(!direct.valid());
+    direct.slots.truncate(1);
+    assert!(direct.valid());
+    roundtrip(Payload::Offer(direct.clone()));
+    let key = id(1, 1);
+    let mut frame = ready(Lease {
+        id: Some(key),
+        slot: 0,
+    });
+    frame.actual_gpu = GpuApi::Dx12 as i32;
+    assert!(direct.supports_frame(&frame));
+    frame.actual_gpu = GpuApi::Vulkan as i32;
+    assert!(!direct.supports_frame(&frame));
+    frame.actual_gpu = GpuApi::Auto as i32;
+    frame.actual_renderer = RendererKind::Direct2d as i32;
+    assert!(direct.supports_frame(&frame));
+    frame.width = 2049;
+    assert!(!direct.supports_frame(&frame));
+    assert!(RendererPool::new(direct.clone()).is_err());
+    assert!(PresenterState::new(direct).is_err());
+    roundtrip(Payload::SurfacePresented(key));
+    roundtrip(Payload::SurfaceHeartbeat(stream()));
+}
+
+#[test]
+fn persistent_surface_revision_and_heartbeat_state_is_validated() {
+    use super::persistent::PersistentStream;
+    let mut direct = offer();
+    direct.kind = TransportKind::PersistentSurface as i32;
+    direct.extent = Some(SurfaceExtent {
+        width: 256,
+        height: 128,
+    });
+    direct.slots.truncate(1);
+    let mut state = PersistentStream::new(direct).unwrap();
+    assert!(!state.heartbeat(stream()));
+    let first = id(1, 1);
+    let second = id(2, 2);
+    assert_eq!(state.request(&snapshot(first)), Ok(first));
+    assert!(state.heartbeat(stream()));
+    assert_eq!(
+        state.request(&snapshot(second)),
+        Err(StateError::WrongSlotState)
+    );
+    let frame = |id| FrameReady {
+        actual_gpu: GpuApi::Dx12 as i32,
+        ..ready(Lease {
+            id: Some(id),
+            slot: 0,
+        })
+    };
+    assert_eq!(
+        state.complete(&frame(second)),
+        Err(StateError::WrongSlotState)
+    );
+    assert_eq!(state.complete(&frame(first)), Ok(()));
+    assert_eq!(state.presented(first), Ok(true));
+    assert_eq!(state.request(&snapshot(second)), Ok(second));
+    assert_eq!(state.complete(&frame(second)), Ok(()));
+    assert_eq!(state.presented(first), Ok(false));
+    assert_eq!(state.presented(second), Ok(true));
+    assert_eq!(state.presented(id(3, 3)), Err(StateError::StaleRevision));
+    let other = StreamId {
+        connection_epoch: 10,
+        ..stream()
+    };
+    assert!(!state.heartbeat(other));
+    assert_eq!(
+        state.presented(FrameId {
+            stream: Some(other),
+            ..second
+        }),
+        Err(StateError::WrongStream)
+    );
 }

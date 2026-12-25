@@ -28,7 +28,7 @@ pub struct RendererPool {
 }
 impl RendererPool {
     pub fn new(offer: SurfaceOffer) -> Result<Self, StateError> {
-        if !offer.valid() {
+        if !offer.valid() || offer.kind == TransportKind::PersistentSurface as i32 {
             return Err(StateError::InvalidMessage);
         }
         Ok(Self {
@@ -174,7 +174,7 @@ pub struct PresenterState {
 }
 impl PresenterState {
     pub fn new(offer: SurfaceOffer) -> Result<Self, StateError> {
-        if !offer.valid() {
+        if !offer.valid() || offer.kind == TransportKind::PersistentSurface as i32 {
             return Err(StateError::InvalidMessage);
         }
         Ok(Self {

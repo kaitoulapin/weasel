@@ -785,3 +785,58 @@ API must retain the existing SharedBgra compatibility transport. The
 public API entry point must be loaded conditionally if supporting older
 Windows. The current D2D/DX12 surface prototypes and Vello compatibility
 paths remain unchanged.
+
+### Persistent GPU composition transport integration
+
+The independent TIP now negotiates the additive PersistentSurface mode for
+Direct2D hardware-first on Windows 11 and Vello DX12 (including automatic
+Vello preference with an initial DX12 attempt). CPU-first Direct2D and
+Vulkan retain the existing SharedBgra path. A failed surface connection
+reconnects with SharedBgra and reports the actual backend; local legacy
+fallback is still separately controlled by the existing strict option.
+Unsupported Windows versions skip the D2D Composition Swapchain attempt,
+and capability failure is briefly backed off per TIP process/backend.
+
+The authenticated offer contains one read-only composition handle and
+bounded two-dimensional capacity. IPC validates generation, frame and
+input revision, actual pixel extent, transport, and presentation report.
+The dedicated GPU executor retains one compatible device across sessions,
+and owns each persistent target until its connection closes. D2D registers
+two GPU-only buffers with IPresentationManager and awaits the system's
+available events; DX12 uses public wgpu SurfaceHandle and automatic
+swap-chain buffer ownership. Vello rasterizes only the actual frame size;
+the GPU premultiplication pass clears transparent unused capacity. The old
+double-slot release protocol is not used to claim retirement of either GPU
+surface. A small heartbeat detects dead connections without rendering.
+
+The TIP owner keeps its native candidate HWND and the shared logical hit
+geometry. It binds a persistent visual only after a matching FrameReady,
+then keeps it attached for all revisions within capacity. New producer
+submission can update that attached surface before the owner consumes the
+matching metadata, so the existing pending-frame policy disables pointer
+actions until the matching revision has been applied. FrameReady and
+SurfacePresented describe submission and owner attachment, not scanout
+timing. Capacity growth retains the old live connection until the new surface
+is ready and attached. Explicit hide and legacy/copy fallback detach the
+shared surface. No D2D staging-map, CPU pixel payload or TIP pixel upload is
+used on the persistent path; DWM or driver copies are not excluded.
+
+Actual x64 renderer and production Rust TIP-adapter fixture on Windows 11
+26300 / Intel Arc:
+- D2D and DX12: real candidate pixels, exact host geometry, strict hide,
+  two connections per renderer, capacity growth and shrink passed.
+- First request-to-submission: D2D 84.94 ms; DX12 3.196 s. Warm reconnect:
+  D2D 3.25 ms; DX12 8.32 ms. These isolated runs start without prewarm and
+  do not measure input-to-photon latency.
+- Forced protocol capability rejection: both D2D and DX12 correctly
+  reconnected to the BGRA transport, presented two real revisions and
+  reported readback (not GPU composition); four connections passed.
+- Continuous candidate width changes (120 per backend), one stable
+  authenticated stream and visual per backend: 613 D2D / 614 DX12
+  desktop marker samples; zero white gaps and zero unexpected colors.
+  The local compatibility target was staged once; the GPU surface stayed
+  attached. This test is not a proof that every desktop transition is
+  flicker-free.
+- The new code is still experimental; no installed input method or user
+  profile was changed by the fixtures.
+- Final IPC/platform/render ordinary tests: 31/47/11 passed, strict Clippy passed. x86 independent-presenter Cargo target checked; ARM64 native toolchain is unavailable on this laptop (link-cplusplus cannot locate cl.exe), so ARM64 requires CI. The Vello retained-area pixel regression also passed.

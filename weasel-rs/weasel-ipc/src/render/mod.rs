@@ -1,4 +1,5 @@
 //! Separate render protocol; not used by the synchronous input pipe.
+pub mod persistent;
 pub mod slots;
 #[cfg(test)]
 mod tests;

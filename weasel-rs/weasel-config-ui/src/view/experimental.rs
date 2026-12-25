@@ -113,6 +113,9 @@ impl Settings {
             Some(RenderStatusKind::Pending) => "experimental-status-pending",
             Some(RenderStatusKind::Direct2d) => "experimental-d2d",
             Some(RenderStatusKind::Direct2dFallback) => "experimental-status-d2d-fallback",
+            Some(RenderStatusKind::Direct2dIndependentComposition) => {
+                "experimental-status-d2d-composition"
+            }
             Some(RenderStatusKind::Direct2dIndependent) => "experimental-status-d2d-independent",
             Some(RenderStatusKind::VelloDx12Composition) => "experimental-status-dx12-composition",
             Some(RenderStatusKind::VelloDx12Readback) => "experimental-status-dx12-readback",

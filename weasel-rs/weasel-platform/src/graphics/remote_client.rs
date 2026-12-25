@@ -35,7 +35,7 @@ use weasel_ipc::render::{
     transport::{Reader, Writer},
     wire::{
         Connect, Envelope, FrameId, FrameReady, FrameRelease, GpuApi, MAX_SURFACE_BYTES, Payload,
-        ReleaseKind, RenderSnapshot, StreamId, TransportKind,
+        ReleaseKind, RenderSnapshot, StreamId, SurfaceExtent, TransportKind,
     },
 };
 use windows::Win32::Graphics::{
@@ -60,6 +60,34 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(5);
 // Power-of-two buckets absorb small candidate-size changes without reopening
 // mappings. The negotiated capacity remains bounded by the wire limit.
 const MIN_SLOT_BYTES: u64 = 256 * 1024;
+#[cfg(not(test))]
+static SURFACE_BACKOFF: Mutex<[Option<Instant>; 2]> = Mutex::new([None, None]);
+fn prefer_surface(mode: u8) -> bool {
+    if mode == 1 && !crate::system::version().is_ok_and(|(_, _, build)| build >= 22000) {
+        return false;
+    }
+    if !matches!(mode, 1..=3) {
+        return false;
+    }
+    #[cfg(not(test))]
+    if SURFACE_BACKOFF
+        .try_lock()
+        .ok()
+        .and_then(|state| state[usize::from(mode != 1)])
+        .is_some_and(|failure| failure.elapsed() < Duration::from_secs(30))
+    {
+        return false;
+    }
+    true
+}
+fn surface_failure(mode: u8) {
+    #[cfg(not(test))]
+    if let Ok(mut state) = SURFACE_BACKOFF.try_lock() {
+        state[usize::from(mode != 1)] = Some(Instant::now());
+    }
+    #[cfg(test)]
+    let _ = mode;
+}
 
 fn slot_capacity(width: i32, height: i32) -> Option<u64> {
     if !(1..=8192).contains(&width) || !(1..=8192).contains(&height) {
@@ -73,7 +101,12 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 type FrameSlot = Arc<Mutex<Option<Image>>>;
 struct Image {
     ready: FrameReady,
-    pixels: Vec<u8>,
+    data: ImageData,
+}
+
+enum ImageData {
+    Bgra(Vec<u8>),
+    Surface(Arc<OwnedHandle>),
 }
 
 fn expected_renderer() -> io::Result<std::path::PathBuf> {
@@ -131,6 +164,7 @@ fn authenticate(pipe: &NamedPipeClient, expected: &Path) -> io::Result<()> {
 struct Connection {
     stream: StreamId,
     byte_capacity: u64,
+    extent: Option<SurfaceExtent>,
     requests: watch::Sender<Option<RenderSnapshot>>,
     presented: watch::Sender<Option<PresentationReport>>,
     result: FrameSlot,
@@ -141,6 +175,7 @@ impl Connection {
         hwnd: isize,
         mode: u8,
         byte_capacity: u64,
+        extent: Option<SurfaceExtent>,
         #[cfg(test)] expected: Option<std::path::PathBuf>,
         #[cfg(test)] endpoint: Option<String>,
     ) -> Option<Self> {
@@ -179,6 +214,7 @@ impl Connection {
             stream,
             mode,
             byte_capacity,
+            extent,
             rx,
             presented: presented_rx,
             result: result.clone(),
@@ -201,6 +237,7 @@ impl Connection {
         Some(Self {
             stream,
             byte_capacity,
+            extent,
             requests,
             presented,
             result,
@@ -211,11 +248,13 @@ impl Connection {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PresentationReport {
     id: FrameId,
+    surface: bool,
     error: Option<weasel_ipc::render::wire::CopyRejectReason>,
 }
 impl PresentationReport {
     fn payload(self) -> Payload {
         match self.error {
+            None if self.surface => Payload::SurfacePresented(self.id),
             None => Payload::CopyPresented(self.id),
             Some(reason) => Payload::CopyRejected(weasel_ipc::render::wire::CopyRejection {
                 id: Some(self.id),
@@ -230,6 +269,7 @@ struct Context {
     stream: StreamId,
     mode: u8,
     byte_capacity: u64,
+    extent: Option<SurfaceExtent>,
     rx: watch::Receiver<Option<RenderSnapshot>>,
     presented: watch::Receiver<Option<PresentationReport>>,
     result: FrameSlot,
@@ -372,11 +412,17 @@ async fn run(mut context: Context) -> Result<(), String> {
         4 => GpuApi::Vulkan,
         _ => GpuApi::Auto,
     };
+    let direct = context.extent.is_some();
     let connect = Connect {
+        extent: context.extent,
         stream: Some(context.stream),
-        transport: TransportKind::SharedBgra as i32,
+        transport: if direct {
+            TransportKind::PersistentSurface
+        } else {
+            TransportKind::SharedBgra
+        } as i32,
         gpu: gpu as i32,
-        byte_capacity: context.byte_capacity,
+        byte_capacity: if direct { 0 } else { context.byte_capacity },
         d2d_cpu_first: context.mode == 9,
         renderer: if matches!(context.mode, 1 | 9) {
             weasel_ipc::render::wire::RendererKind::Direct2d
@@ -398,7 +444,8 @@ async fn run(mut context: Context) -> Result<(), String> {
     };
     if !offer.valid()
         || offer.stream != Some(context.stream)
-        || offer.kind != TransportKind::SharedBgra as i32
+        || offer.kind != connect.transport
+        || offer.extent != connect.extent
     {
         return Err("unexpected authenticated offer".into());
     }
@@ -408,7 +455,9 @@ async fn run(mut context: Context) -> Result<(), String> {
     for slot in &offer.slots {
         let value = usize::try_from(slot.recipient_handle).map_err(|_| "handle width")?;
         // SAFETY: this authenticated slot transfers one owned kernel handle.
-        handles.push(unsafe { OwnedHandle::from_raw_handle(value as *mut c_void) });
+        handles.push(Arc::new(unsafe {
+            OwnedHandle::from_raw_handle(value as *mut c_void)
+        }));
     }
     let mut closed = context.rx.clone();
     let mut last_report = None;
@@ -436,7 +485,11 @@ async fn run(mut context: Context) -> Result<(), String> {
                     flush_report(&mut context.presented, &mut last_report, &mut writer).await?;
                     if changed.is_err() { return Ok(()); }
                 }
-                _ = tokio::time::sleep(IDLE_TIMEOUT) => return Err("idle".into()),
+                _ = tokio::time::sleep(IDLE_TIMEOUT) => {
+                    if !direct { return Err("idle".into()); }
+                    writer.send(&Envelope::new(Payload::SurfaceHeartbeat(context.stream)), CONNECT_TIMEOUT)
+                        .await.map_err(|e|format!("{e:?}"))?;
+                },
             }
         };
         writer
@@ -458,49 +511,55 @@ async fn run(mut context: Context) -> Result<(), String> {
         };
         if !offer.supports_frame(&ready)
             || ready.lease.and_then(|l| l.id) != snapshot.id
-            || ready.stride != ready.width * 4
+            || ready.stride != if direct { 0 } else { ready.width * 4 }
             || ready.actual_renderer != connect.renderer
             || (gpu != GpuApi::Auto && ready.actual_gpu != gpu as i32)
         {
             return Err("invalid frame".into());
         }
         let lease = ready.lease.ok_or("missing lease")?;
-        let bytes = ready.stride as usize * ready.height as usize;
-        // SAFETY: mapping handle is received from authenticated peer and extent
-        // is bounded by slot capacity. Copy before releasing; no borrowed pixels
-        // enter the UI, no compositor ever reads or attaches this mapping.
-        let view = unsafe {
-            MapViewOfFile(
-                handles[lease.slot as usize].as_raw_handle(),
-                FILE_MAP_READ,
-                0,
-                0,
-                bytes,
-            )
+        let data = if direct {
+            ImageData::Surface(handles[0].clone())
+        } else {
+            let bytes = ready.stride as usize * ready.height as usize;
+            // SAFETY: mapping handle is received from authenticated peer and extent
+            // is bounded by slot capacity. Copy before releasing; no borrowed pixels
+            // enter the UI, no compositor ever reads or attaches this mapping.
+            let view = unsafe {
+                MapViewOfFile(
+                    handles[lease.slot as usize].as_raw_handle(),
+                    FILE_MAP_READ,
+                    0,
+                    0,
+                    bytes,
+                )
+            };
+            if view.Value.is_null() {
+                return Err(io::Error::last_os_error().to_string());
+            }
+            // SAFETY: successful mapping covers bytes; read is exclusive until release.
+            let pixels =
+                unsafe { std::slice::from_raw_parts(view.Value.cast::<u8>(), bytes).to_vec() };
+            // SAFETY: this exact view is owned and no references remain.
+            unsafe {
+                UnmapViewOfFile(view);
+            }
+            writer
+                .send(
+                    &Envelope::new(Payload::Release(FrameRelease {
+                        lease: Some(lease),
+                        kind: ReleaseKind::Discarded as i32,
+                    })),
+                    CONNECT_TIMEOUT,
+                )
+                .await
+                .map_err(|e| format!("{e:?}"))?;
+            ImageData::Bgra(pixels)
         };
-        if view.Value.is_null() {
-            return Err(io::Error::last_os_error().to_string());
-        }
-        // SAFETY: successful mapping covers bytes; read is exclusive until release.
-        let pixels = unsafe { std::slice::from_raw_parts(view.Value.cast::<u8>(), bytes).to_vec() };
-        // SAFETY: this exact view is owned and no references remain.
-        unsafe {
-            UnmapViewOfFile(view);
-        }
-        writer
-            .send(
-                &Envelope::new(Payload::Release(FrameRelease {
-                    lease: Some(lease),
-                    kind: ReleaseKind::Discarded as i32,
-                })),
-                CONNECT_TIMEOUT,
-            )
-            .await
-            .map_err(|e| format!("{e:?}"))?;
         // Superseded frames never enter the owner thread's presentation cache.
         if context.rx.borrow().as_ref().and_then(|s| s.id) == snapshot.id {
             if let Ok(mut slot) = context.result.lock() {
-                *slot = Some(Image { ready, pixels });
+                *slot = Some(Image { ready, data });
             }
             // SAFETY: no pointer, ownership or callback crosses this asynchronous
             // notification. A destroyed/reused HWND cannot access our state.
@@ -524,6 +583,9 @@ struct Key {
 #[derive(Default)]
 pub(super) struct RemotePresenter {
     connection: Option<Connection>,
+    retiring: Option<Connection>,
+    shown_stream: Option<StreamId>,
+    force_copy: bool,
     key: Option<Key>,
     id: u64,
     image: Option<Image>,
@@ -534,6 +596,8 @@ pub(super) struct RemotePresenter {
     pub(in crate::graphics) expected: Option<std::path::PathBuf>,
     #[cfg(test)]
     pub(in crate::graphics) endpoint: Option<String>,
+    #[cfg(test)]
+    pub(in crate::graphics) test_direct: bool,
 }
 impl RemotePresenter {
     #[cfg(test)]
@@ -566,6 +630,9 @@ impl RemotePresenter {
         };
         if self.key.is_some_and(|key| key.mode != mode) {
             self.connection = None;
+            self.retiring = None;
+            self.shown_stream = None;
+            self.force_copy = false;
             self.key = None;
             self.image = None;
             self.last_connection = None;
@@ -579,14 +646,34 @@ impl RemotePresenter {
             self.image = None;
             return RemoteFrameState::Failed;
         };
+        let direct_allowed = prefer_surface(backend_mode) && !self.force_copy;
+        #[cfg(test)]
+        let direct_allowed = direct_allowed && self.test_direct;
+        let direct_extent = direct_allowed.then(|| {
+            let work_size = (
+                (work.right.saturating_sub(work.left)).max(0) as u32,
+                (work.bottom.saturating_sub(work.top)).max(0) as u32,
+            );
+            let (width, height) = super::independent_surface_capacity(
+                size.width as u32,
+                size.height as u32,
+                work_size,
+            );
+            SurfaceExtent { width, height }
+        });
         // A larger frame needs a new authenticated stream and mapping pair.
         // Keep the high-water capacity when shrinking to avoid reconnect churn.
-        if self
-            .connection
-            .as_ref()
-            .is_some_and(|c| c.byte_capacity < byte_capacity)
-        {
-            self.connection = None;
+        if self.connection.as_ref().is_some_and(|c| match c.extent {
+            Some(extent) => !extent.contains(size.width as u32, size.height as u32),
+            None => c.byte_capacity < byte_capacity,
+        }) {
+            let old = self.connection.take();
+            if old
+                .as_ref()
+                .is_some_and(|c| c.extent.is_some() && Some(c.stream) == self.shown_stream)
+            {
+                self.retiring = old;
+            }
             self.key = None;
             self.image = None;
             self.last_connection = None;
@@ -594,16 +681,24 @@ impl RemotePresenter {
         if let Some(connection) = self.connection.as_ref() {
             let failed = connection.failed.load(Ordering::Acquire);
             if failed || connection.requests.is_closed() {
+                let failed_direct = connection.extent.is_some();
+                if self.shown_stream == Some(connection.stream) && failed_direct {
+                    self.shown = false;
+                    self.blanked = false;
+                }
                 self.connection = None;
                 self.key = None;
                 self.image = None;
-                if failed {
+                if failed && failed_direct {
+                    surface_failure(backend_mode);
+                    self.force_copy = true;
+                    self.last_connection = None;
+                } else if failed {
                     self.last_connection = Some(Instant::now());
                     return RemoteFrameState::Failed;
+                } else {
+                    self.last_connection = None;
                 }
-                // Idle expiration is not a render failure; reconnect while
-                // retaining the visible image.
-                self.last_connection = None;
             }
         }
         if self.connection.is_none() {
@@ -618,6 +713,7 @@ impl RemotePresenter {
                 hwnd,
                 backend_mode,
                 byte_capacity,
+                if self.force_copy { None } else { direct_extent },
                 #[cfg(test)]
                 self.expected.clone(),
                 #[cfg(test)]
@@ -713,6 +809,7 @@ impl RemotePresenter {
             if let Some(id) = image.ready.lease.and_then(|lease| lease.id) {
                 let report = PresentationReport {
                     id,
+                    surface: connection.extent.is_some(),
                     error: Some(weasel_ipc::render::wire::CopyRejectReason::Geometry),
                 };
                 if *connection.presented.borrow() != Some(report) {
@@ -736,10 +833,14 @@ impl RemotePresenter {
     }
     pub(super) fn mark_blank(&mut self) {
         self.shown = false;
+        self.shown_stream = None;
+        self.retiring = None;
         self.blanked = true;
     }
     pub(super) fn mark_local(&mut self) {
         self.shown = false;
+        self.shown_stream = None;
+        self.retiring = None;
         self.blanked = false;
     }
     pub(super) fn present(&mut self, window: &mut WindowResources) -> bool {
@@ -748,42 +849,49 @@ impl RemotePresenter {
         };
         // SAFETY: the completed owned BGRA image is independent of remote
         // mappings. The presentation target belongs to this owner UI thread.
-        let result = unsafe {
-            let bitmap = window.context.CreateBitmap(
-                D2D_SIZE_U {
-                    width: image.ready.width,
-                    height: image.ready.height,
-                },
-                Some(image.pixels.as_ptr().cast()),
-                image.ready.stride,
-                &D2D1_BITMAP_PROPERTIES1 {
-                    pixelFormat: D2D1_PIXEL_FORMAT {
-                        format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                        alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+        let result = match &image.data {
+            ImageData::Surface(handle) => {
+                window.attach_remote_surface(connection.stream, handle.clone())
+            }
+            // SAFETY: owned premultiplied BGRA extent validated by the protocol; UI-thread context.
+            ImageData::Bgra(pixels) => unsafe {
+                let bitmap = window.context.CreateBitmap(
+                    D2D_SIZE_U {
+                        width: image.ready.width,
+                        height: image.ready.height,
                     },
-                    dpiX: 96.0,
-                    dpiY: 96.0,
-                    ..Default::default()
-                },
-            );
-            bitmap.and_then(|bitmap| {
-                let target: &ID2D1RenderTarget = &window.context;
-                target.BeginDraw();
-                target.Clear(None);
-                target.DrawBitmap(
-                    &bitmap,
-                    None,
-                    1.0,
-                    D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
-                    None,
+                    Some(pixels.as_ptr().cast()),
+                    image.ready.stride,
+                    &D2D1_BITMAP_PROPERTIES1 {
+                        pixelFormat: D2D1_PIXEL_FORMAT {
+                            format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                            alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                        },
+                        dpiX: 96.0,
+                        dpiY: 96.0,
+                        ..Default::default()
+                    },
                 );
-                target.EndDraw(None, None)?;
-                window.present_composition(0)
-            })
+                bitmap.and_then(|bitmap| {
+                    let target: &ID2D1RenderTarget = &window.context;
+                    target.BeginDraw();
+                    target.Clear(None);
+                    target.DrawBitmap(
+                        &bitmap,
+                        None,
+                        1.0,
+                        D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+                        None,
+                    );
+                    target.EndDraw(None, None)?;
+                    window.present_composition(0)
+                })
+            },
         };
         if let Some(id) = image.ready.lease.and_then(|lease| lease.id) {
             let report = PresentationReport {
                 id,
+                surface: connection.extent.is_some(),
                 error: if result.is_ok() {
                     None
                 } else {
@@ -796,7 +904,21 @@ impl RemotePresenter {
         }
         if result.is_ok() {
             self.shown = true;
+            self.shown_stream = Some(connection.stream);
+            self.retiring = None;
             self.blanked = false;
+        } else if connection.extent.is_some() {
+            if let Some((mode, _)) = self
+                .key
+                .and_then(|k| weasel_core::render_backend::decode_independent_mode(k.mode))
+            {
+                surface_failure(mode);
+            }
+            self.force_copy = true;
+            self.connection = None;
+            self.key = None;
+            self.image = None;
+            self.last_connection = None;
         }
         result.is_ok()
     }
@@ -835,7 +957,11 @@ mod tests {
             input_revision: 3,
         };
         let (tx, mut reports) = watch::channel(None);
-        tx.send_replace(Some(PresentationReport { id, error: None }));
+        tx.send_replace(Some(PresentationReport {
+            id,
+            surface: false,
+            error: None,
+        }));
         drop(tx);
         let (client, server) = tokio::io::duplex(1024);
         let mut writer = Writer::new(client);
@@ -852,6 +978,13 @@ mod tests {
                 .payload,
             Some(Payload::CopyPresented(id))
         );
-        assert_eq!(last, Some(PresentationReport { id, error: None }));
+        assert_eq!(
+            last,
+            Some(PresentationReport {
+                id,
+                surface: false,
+                error: None
+            })
+        );
     }
 }

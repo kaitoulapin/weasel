@@ -194,7 +194,7 @@ impl RemoteWorker {
             }
             Destination::Bgra(mapping) => {
                 let Some((metadata, pixels)) =
-                    super::bgra_executor::render(self.backend, lease, snapshot)?
+                    super::executor::render(self.backend, lease, snapshot)?
                 else {
                     return Ok(None);
                 };

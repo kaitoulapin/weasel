@@ -8,6 +8,8 @@ enum TransportKind {
   TRANSPORT_KIND_DX12_SURFACE = 1;
   TRANSPORT_KIND_SHARED_BGRA = 2;
   TRANSPORT_KIND_D2D_SURFACE = 3;
+  // One stable composition surface; its native API owns buffer retirement.
+  TRANSPORT_KIND_PERSISTENT_SURFACE = 4;
 }
 
 enum ReleaseKind {
@@ -229,10 +231,16 @@ message SlotOffer {
   fixed64 byte_capacity = 3;
 }
 
+message SurfaceExtent {
+  uint32 width = 1;
+  uint32 height = 2;
+}
+
 message SurfaceOffer {
   StreamId stream = 1;
   TransportKind kind = 2;
   repeated SlotOffer slots = 3;
+  SurfaceExtent extent = 4;
 }
 
 // Sent by the presenter to request renderer-owned resources. Never includes a native handle.
@@ -256,6 +264,7 @@ message Connect {
   RendererKind renderer = 5;
   // Direct2D only; absent means hardware-first.
   bool d2d_cpu_first = 6;
+  SurfaceExtent extent = 7;
 }
 
 message Lease {
@@ -306,5 +315,8 @@ message Envelope {
     // Submitted to local swapchain after copying shared BGRA. Not slot retirement.
     FrameId copy_presented = 10;
     CopyRejection copy_rejected = 11;
+    // Attached/submitted persistent surface revision; not GPU buffer retirement.
+    FrameId surface_presented = 12;
+    StreamId surface_heartbeat = 13;
   }
 }

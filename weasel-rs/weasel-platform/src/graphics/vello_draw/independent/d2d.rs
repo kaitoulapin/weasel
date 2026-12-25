@@ -22,6 +22,8 @@ use windows::{
     core::Interface,
 };
 
+use super::flexible_surface::FlexibleSurface;
+
 struct Surfaces {
     width: u32,
     height: u32,
@@ -324,6 +326,36 @@ impl OffscreenD2d {
         unsafe { target.chain.Present(0, DXGI_PRESENT(0)).ok() }.map_err(|e| e.to_string())
     }
 
+    pub(super) fn open_flexible(
+        &self,
+        handle: &std::os::windows::io::OwnedHandle,
+        capacity: (u32, u32),
+    ) -> Result<FlexibleSurface, String> {
+        FlexibleSurface::new(&self.device, &self.drawing.context, handle, capacity)
+    }
+    pub(super) fn present_flexible(
+        &mut self,
+        target: &mut FlexibleSurface,
+        text: &TextGraphics,
+        icons: &mut StatusIcons,
+        frame: &super::PreparedFrame,
+    ) -> Result<(), String> {
+        let super::PreparedScene::Direct2d(scene) = &frame.scene else {
+            return Err("invalid Direct2D scene".into());
+        };
+        let bitmap = target.begin()?;
+        // SAFETY: this bitmap belongs to our live device context; OS buffer availability is checked.
+        unsafe {
+            self.drawing.context.SetTarget(bitmap);
+        }
+        let result = self.draw_scene(text, icons, scene, frame.frame.style(), frame.scale);
+        // SAFETY: draw_scene balances EndDraw on all Result paths.
+        unsafe {
+            self.drawing.context.SetTarget(None::<&ID2D1Image>);
+        }
+        result?;
+        target.present(frame.metadata.width, frame.metadata.height)
+    }
     pub(super) fn render(
         &mut self,
         text: &TextGraphics,

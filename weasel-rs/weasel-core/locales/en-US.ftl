@@ -304,6 +304,7 @@ experimental-status-unavailable = No live renderer diagnostics
 experimental-status-pending = Waiting for a candidate frame
 experimental-status-d2d-fallback = Direct2D (fallback)
 experimental-status-d2d-independent = Direct2D · Independent (readback)
+experimental-status-d2d-composition = Direct2D · Independent (GPU composition)
 experimental-status-dx12-composition = Vello · Direct3D 12 (GPU composition)
 experimental-status-dx12-readback = Vello · Direct3D 12 (readback)
 experimental-status-vulkan = Vello · Vulkan (readback)

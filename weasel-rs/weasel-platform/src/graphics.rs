@@ -3,7 +3,7 @@
 //! the loader lock. CXX exposes temporary borrowed interface addresses for
 //! the remaining C++ draw adapter; it never transfers raw ownership.
 #[cfg(feature = "independent-presenter")]
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::{marker::PhantomData, rc::Rc};
 // The native static archive includes the shared rendering/model exports.
 pub use weasel_core as render_core;
@@ -334,6 +334,12 @@ struct SharedResources {
 }
 
 fn create_direct3d_device_for(kind: D3D_DRIVER_TYPE) -> Result<ID3D11Device> {
+    create_direct3d_device_flags(kind, D3D11_CREATE_DEVICE_BGRA_SUPPORT)
+}
+fn create_direct3d_device_flags(
+    kind: D3D_DRIVER_TYPE,
+    flags: D3D11_CREATE_DEVICE_FLAG,
+) -> Result<ID3D11Device> {
     const LEVELS: [D3D_FEATURE_LEVEL; 7] = [
         D3D_FEATURE_LEVEL_11_1,
         D3D_FEATURE_LEVEL_11_0,
@@ -350,7 +356,7 @@ fn create_direct3d_device_for(kind: D3D_DRIVER_TYPE) -> Result<ID3D11Device> {
             None::<&IDXGIAdapter>,
             kind,
             HMODULE::default(),
-            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            flags,
             Some(&LEVELS),
             D3D11_SDK_VERSION,
             Some(&mut device),
@@ -375,8 +381,14 @@ fn create_independent_direct3d_device(
         return create_direct3d_device();
     }
     // The standalone worker does not load vendor drivers in the TSF host.
-    create_direct3d_device_for(D3D_DRIVER_TYPE_HARDWARE)
-        .or_else(|_| create_direct3d_device_for(D3D_DRIVER_TYPE_WARP))
+    create_direct3d_device_flags(
+        D3D_DRIVER_TYPE_HARDWARE,
+        D3D11_CREATE_DEVICE_BGRA_SUPPORT
+            | D3D11_CREATE_DEVICE_SINGLETHREADED
+            | D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS,
+    )
+    .or_else(|_| create_direct3d_device_for(D3D_DRIVER_TYPE_HARDWARE))
+    .or_else(|_| create_direct3d_device_for(D3D_DRIVER_TYPE_WARP))
 }
 impl SharedResources {
     fn create() -> Result<Self> {
@@ -499,6 +511,12 @@ struct D2dDrawing {
     brush: ID2D1SolidColorBrush,
 }
 
+#[cfg(feature = "independent-presenter")]
+struct RemoteContent {
+    stream: weasel_ipc::render::wire::StreamId,
+    _surface: windows::core::IUnknown,
+    _handle: std::sync::Arc<std::os::windows::io::OwnedHandle>,
+}
 struct WindowResources {
     drawing: D2dDrawing,
     #[cfg(feature = "independent-presenter")]
@@ -509,6 +527,8 @@ struct WindowResources {
     staged: Cell<bool>,
     #[cfg(feature = "independent-presenter")]
     remote_capacity: Option<(u32, u32)>,
+    #[cfg(feature = "independent-presenter")]
+    remote_content: RefCell<Option<RemoteContent>>,
     swap_chain: IDXGISwapChain1,
     buffer: Option<BackBuffer>,
     composition: IDCompositionDevice,
@@ -638,6 +658,8 @@ impl WindowResources {
                 staged: Cell::new(false),
                 #[cfg(feature = "independent-presenter")]
                 remote_capacity: None,
+                #[cfg(feature = "independent-presenter")]
+                remote_content: RefCell::new(None),
                 swap_chain,
                 buffer: Some(buffer),
                 composition: shared.composition.clone(),
@@ -694,15 +716,52 @@ impl WindowResources {
         Ok(())
     }
     #[cfg(feature = "independent-presenter")]
+    fn attach_remote_surface(
+        &self,
+        stream: weasel_ipc::render::wire::StreamId,
+        handle: std::sync::Arc<std::os::windows::io::OwnedHandle>,
+    ) -> Result<()> {
+        use std::os::windows::io::AsRawHandle;
+        if self
+            .remote_content
+            .borrow()
+            .as_ref()
+            .is_some_and(|content| content.stream == stream)
+        {
+            self.staged.set(false);
+            return Ok(());
+        }
+        // SAFETY: authenticated read-only composition handle; graphics and HWND
+        // are confined to the current owner thread. Keep the wrapper and handle
+        // until a replacement visual has been successfully committed.
+        unsafe {
+            let surface =
+                self.composition
+                    .CreateSurfaceFromHandle(windows::Win32::Foundation::HANDLE(
+                        handle.as_raw_handle(),
+                    ))?;
+            self.visual.SetContent(&surface)?;
+            self.composition.Commit()?;
+            self.remote_content.replace(Some(RemoteContent {
+                stream,
+                _surface: surface,
+                _handle: handle,
+            }));
+            self.staged.set(false);
+            Ok(())
+        }
+    }
+    #[cfg(feature = "independent-presenter")]
     fn present_composition(&self, interval: u32) -> Result<()> {
         // SAFETY: EndDraw completed; stage the new content only after a
         // successful submission. Existing visual owns the previous surface.
         unsafe {
             self.swap_chain.Present(interval, DXGI_PRESENT(0)).ok()?;
-            if self.staged.get() {
+            if self.staged.get() || self.remote_content.borrow().is_some() {
                 self.visual.SetContent(&self.swap_chain)?;
                 self.composition.Commit()?;
                 self.staged.set(false);
+                self.remote_content.replace(None);
             }
         }
         Ok(())
@@ -725,6 +784,7 @@ impl WindowResources {
             {
                 self.staged.set(false);
                 self.remote_capacity = None;
+                self.remote_content.replace(None);
             }
             #[cfg(feature = "vello-base")]
             if self.vello_root {
@@ -865,12 +925,23 @@ impl WindowGraphics {
             }
             let was_shown = self.remote.shown();
             let staged = self.resources.as_ref().is_some_and(|w| w.staged.get());
+            let before_surface = self
+                .resources
+                .as_ref()
+                .and_then(|w| w.remote_content.borrow().as_ref().map(|c| c.stream));
             if let Some(window) = &mut self.resources
                 && self.remote.present(window)
             {
+                let after_surface = window.remote_content.borrow().as_ref().map(|c| c.stream);
+                let direct = after_surface.is_some();
+                let staged = if direct {
+                    before_surface != after_surface
+                } else {
+                    staged || before_surface.is_some()
+                };
                 if staged || !was_shown {
                     self.trace_remote(format_args!(
-                        "presented staged={staged} previous_visible={was_shown}"
+                        "presented direct={direct} staged={staged} previous_visible={was_shown}"
                     ));
                 }
                 return true;

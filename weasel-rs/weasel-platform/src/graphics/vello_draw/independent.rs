@@ -27,10 +27,12 @@ use windows::Win32::{
     System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
 };
 
-mod bgra_executor;
 mod connection;
 mod d2d;
 mod endpoint;
+mod executor;
+mod flexible_surface;
+mod persistent;
 pub use crate::graphics::remote_model::{SnapshotInput, encode_snapshot};
 use crate::graphics::remote_model::{checked_rect, model};
 pub use endpoint::{
@@ -425,6 +427,44 @@ impl IndependentRenderer {
             return Err("composition requires Direct2D device".into());
         };
         device.present_composition(target, &self.text, &mut self.icons, frame)
+    }
+    fn open_flexible(
+        &self,
+        handle: &std::os::windows::io::OwnedHandle,
+        capacity: (u32, u32),
+    ) -> Result<flexible_surface::FlexibleSurface, String> {
+        let RenderDevice::Direct2d(device) = &self.device else {
+            return Err("D2D surface requires Direct2D".into());
+        };
+        device.open_flexible(handle, capacity)
+    }
+    fn present_flexible(
+        &mut self,
+        target: &mut flexible_surface::FlexibleSurface,
+        frame: &PreparedFrame,
+    ) -> Result<(), String> {
+        let RenderDevice::Direct2d(device) = &mut self.device else {
+            return Err("D2D surface requires Direct2D".into());
+        };
+        device.present_flexible(target, &self.text, &mut self.icons, frame)
+    }
+    fn present_retained(
+        &mut self,
+        target: &mut GpuPresenter,
+        frame: &PreparedFrame,
+        capacity: (u32, u32),
+    ) -> Result<(), String> {
+        let (RenderDevice::Vello(gpu), PreparedScene::Vello(scene)) =
+            (&mut self.device, &frame.scene)
+        else {
+            return Err("DX12 surface requires Vello".into());
+        };
+        target.draw_retained(
+            gpu,
+            scene,
+            (frame.metadata.width, frame.metadata.height),
+            capacity,
+        )
     }
     /// # Safety
     /// The handle is an authenticated duplicated DirectComposition kernel

@@ -295,6 +295,7 @@ experimental-status-unavailable = 未获取到运行中的渲染诊断
 experimental-status-pending = 等待候选窗呈现
 experimental-status-d2d-fallback = Direct2D（回退）
 experimental-status-d2d-independent = Direct2D · 独立渲染（回读）
+experimental-status-d2d-composition = Direct2D · 独立渲染（GPU 合成）
 experimental-status-dx12-composition = Vello · Direct3D 12（GPU 合成）
 experimental-status-dx12-readback = Vello · Direct3D 12（回读）
 experimental-status-vulkan = Vello · Vulkan（回读）

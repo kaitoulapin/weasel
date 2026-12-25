@@ -203,6 +203,7 @@ mod tests {
                 "experimental-status-unavailable",
                 "experimental-status-pending",
                 "experimental-status-d2d-fallback",
+                "experimental-status-d2d-composition",
                 "experimental-status-dx12-composition",
                 "experimental-status-dx12-readback",
                 "experimental-status-vulkan",

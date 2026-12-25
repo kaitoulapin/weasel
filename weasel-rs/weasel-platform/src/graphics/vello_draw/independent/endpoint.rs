@@ -139,7 +139,11 @@ fn authenticated_peer(
 }
 fn resource(connect: &Connect) -> io::Result<OwnedHandle> {
     match TransportKind::try_from(connect.transport) {
-        Ok(TransportKind::Dx12Surface | TransportKind::D2dSurface) => {
+        Ok(
+            TransportKind::Dx12Surface
+            | TransportKind::D2dSurface
+            | TransportKind::PersistentSurface,
+        ) => {
             // SAFETY: creates a new process-owned non-inheritable surface handle.
             let raw = unsafe {
                 DCompositionCreateSurfaceHandle(
@@ -227,7 +231,12 @@ impl Drop for RemoteTransfer<'_> {
         }
     }
 }
-async fn accept_candidate(pipe: NamedPipeServer, sid: String, session: u32) -> Result<(), String> {
+async fn accept_candidate(
+    pipe: NamedPipeServer,
+    sid: String,
+    session: u32,
+    allow_persistent: bool,
+) -> Result<(), String> {
     let peer = authenticated_peer(&pipe, &sid, session).map_err(|e| e.to_string())?;
     let (read, write) = split(pipe);
     let mut reader = Reader::new(read);
@@ -261,6 +270,34 @@ async fn accept_candidate(pipe: NamedPipeServer, sid: String, session: u32) -> R
             },
         ),
     };
+    if kind == TransportKind::PersistentSurface {
+        if !allow_persistent {
+            return Err("fixture surface capability unavailable".into());
+        }
+        let handle = resource(&connect).map_err(|e| e.to_string())?;
+        let mut transfer = RemoteTransfer {
+            peer: &peer,
+            pending: Vec::with_capacity(1),
+        };
+        let offer = SurfaceOffer {
+            stream: connect.stream,
+            kind: connect.transport,
+            extent: connect.extent,
+            slots: vec![SlotOffer {
+                slot: 0,
+                recipient_handle: transfer
+                    .duplicate_read(&handle, COMPOSITIONOBJECT_READ as u32)
+                    .map_err(|e| e.to_string())?,
+                byte_capacity: 0,
+            }],
+        };
+        writer
+            .send(&Envelope::new(Payload::Offer(offer.clone())), HANDSHAKE)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        transfer.commit();
+        return super::persistent::serve(reader, writer, offer, handle, backend).await;
+    }
     let handles = [
         resource(&connect).map_err(|e| e.to_string())?,
         resource(&connect).map_err(|e| e.to_string())?,
@@ -292,6 +329,7 @@ async fn accept_candidate(pipe: NamedPipeServer, sid: String, session: u32) -> R
         });
     }
     let remote_offer = SurfaceOffer {
+        extent: None,
         stream: connect.stream,
         kind: connect.transport,
         slots: remote_slots,
@@ -302,6 +340,7 @@ async fn accept_candidate(pipe: NamedPipeServer, sid: String, session: u32) -> R
         .map_err(|e| format!("{e:?}"))?;
     transfer.commit();
     let local_offer = SurfaceOffer {
+        extent: None,
         stream: connect.stream,
         kind: connect.transport,
         slots: local_slots,
@@ -313,7 +352,7 @@ async fn accept_candidate(pipe: NamedPipeServer, sid: String, session: u32) -> R
 /// Starts the per-user, per-logon-session renderer endpoint. The first pipe
 /// instance prevents duplicate renderers. Only this process allocates surfaces.
 pub fn run_endpoint() -> Result<(), String> {
-    run_endpoint_named(endpoint_name().map_err(|e| e.to_string())?, None)
+    run_endpoint_named(endpoint_name().map_err(|e| e.to_string())?, None, true)
 }
 
 /// Warm the configured device asynchronously after the authenticated endpoint is bound.
@@ -321,6 +360,7 @@ pub fn run_managed_endpoint(mode: u8) -> Result<(), String> {
     run_endpoint_named(
         endpoint_name().map_err(|e| e.to_string())?,
         RendererBackend::from_render_mode(mode),
+        true,
     )
 }
 /// An isolated same-user endpoint for real-process developer fixtures.
@@ -341,9 +381,14 @@ pub fn run_warm_fixture_endpoint(nonce: u64, mode: u8) -> Result<(), String> {
             endpoint_name().map_err(|e| e.to_string())?
         ),
         RendererBackend::from_render_mode(mode),
+        std::env::var_os("WEASEL_TEST_DISABLE_PERSISTENT").is_none(),
     )
 }
-fn run_endpoint_named(name: String, initial: Option<RendererBackend>) -> Result<(), String> {
+fn run_endpoint_named(
+    name: String,
+    initial: Option<RendererBackend>,
+    allow_persistent: bool,
+) -> Result<(), String> {
     let _sta = crate::process::Sta::new().map_err(|e| format!("endpoint COM STA: {e:#x}"))?;
     let sid = current_sid().map_err(|e| e.to_string())?;
     let session = crate::process::session_id().map_err(|e| e.to_string())?;
@@ -357,7 +402,7 @@ fn run_endpoint_named(name: String, initial: Option<RendererBackend>) -> Result<
         let permits = std::sync::Arc::new(Semaphore::new(MAX_CONNECTIONS));
         let mut listener = acl.create(&name, true).map_err(|e| e.to_string())?;
         if let Some(backend) = initial {
-            super::bgra_executor::prewarm(backend);
+            super::executor::prewarm(backend);
         }
         loop {
             listener.connect().await.map_err(|e| e.to_string())?;
@@ -371,7 +416,9 @@ fn run_endpoint_named(name: String, initial: Option<RendererBackend>) -> Result<
             // them to another runtime thread or hold them across shutdown.
             let _task = tokio::task::spawn_local(async move {
                 let _permit = permit;
-                if let Err(error) = accept_candidate(connected, peer_sid, session).await {
+                if let Err(error) =
+                    accept_candidate(connected, peer_sid, session, allow_persistent).await
+                {
                     eprintln!("independent renderer: {error}");
                 }
             });

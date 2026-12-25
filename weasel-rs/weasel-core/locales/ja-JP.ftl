@@ -295,6 +295,7 @@ experimental-status-unavailable = 動作中のレンダラー診断はありま�
 experimental-status-pending = 候補ウィンドウの描画待ち
 experimental-status-d2d-fallback = Direct2D（フォールバック）
 experimental-status-d2d-independent = Direct2D · 独立レンダリング（読み戻し）
+experimental-status-d2d-composition = Direct2D · 独立レンダリング（GPU 合成）
 experimental-status-dx12-composition = Vello · Direct3D 12（GPU 合成）
 experimental-status-dx12-readback = Vello · Direct3D 12（読み戻し）
 experimental-status-vulkan = Vello · Vulkan（読み戻し）

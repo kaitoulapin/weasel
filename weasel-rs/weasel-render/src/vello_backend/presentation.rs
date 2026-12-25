@@ -13,7 +13,11 @@ fn vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
 
 @fragment
 fn fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-    let rgba = textureLoad(source, vec2<i32>(position.xy), 0);
+    let pixel = vec2<i32>(position.xy);
+    if any(pixel >= vec2<i32>(textureDimensions(source))) {
+        return vec4<f32>(0.0);
+    }
+    let rgba = textureLoad(source, pixel, 0);
     return vec4<f32>(rgba.rgb * rgba.a, rgba.a);
 }
 ";
@@ -165,7 +169,24 @@ impl GpuPresenter {
         width: u32,
         height: u32,
     ) -> Result<(), String> {
+        self.draw_retained(gpu, scene, (width, height), (width, height))
+    }
+
+    /// Keep the composition surface capacity stable, but only run Vello on
+    /// actual frame pixels; the premultiplication pass clears unused capacity.
+    pub fn draw_retained(
+        &mut self,
+        gpu: &mut VelloGpu,
+        scene: &VelloScene,
+        extent: (u32, u32),
+        capacity: (u32, u32),
+    ) -> Result<(), String> {
+        let (width, height) = capacity;
         validate_dimensions(gpu, width, height)?;
+        validate_dimensions(gpu, extent.0, extent.1)?;
+        if extent.0 > width || extent.1 > height {
+            return Err("Vello frame exceeds surface capacity".into());
+        }
         let device = gpu.device.clone();
         checked(&device, || {
             if self.needs_configure || self.config.width != width || self.config.height != height {
@@ -194,7 +215,7 @@ impl GpuPresenter {
                 }
                 status => return Err(format!("Vello surface acquisition: {status:?}")),
             };
-            let texture = gpu.render_texture(scene, width, height)?;
+            let texture = gpu.render_texture(scene, extent.0, extent.1)?;
             self.conversion.encode(gpu, &texture, &frame.texture);
             gpu.queue.present(frame);
             Ok(())
@@ -257,5 +278,33 @@ mod tests {
         let expected = gpu.read_pixels(&input, true).unwrap();
         let actual = gpu.read_pixels(&target, false).unwrap();
         assert_eq!(actual, expected);
+        // A retained surface must not stretch, repeat edge colors or expose
+        // uninitialized pixels beyond this candidate's actual raster extent.
+        let retained = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Retained capacity"),
+            size: wgpu::Extent3d {
+                width: 32,
+                height: 20,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Bgra8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        Premultiply::new(&gpu.device, retained.format()).encode(&gpu, &input, &retained);
+        let larger = gpu.read_pixels(&retained, false).unwrap();
+        for y in 0..20usize {
+            for x in 0..32usize {
+                let pixel = &larger[(y * 32 + x) * 4..(y * 32 + x + 1) * 4];
+                if x < 24 && y < 12 {
+                    assert_eq!(pixel, &expected[(y * 24 + x) * 4..(y * 24 + x + 1) * 4]);
+                } else {
+                    assert_eq!(pixel, &[0, 0, 0, 0]);
+                }
+            }
+        }
     }
 }

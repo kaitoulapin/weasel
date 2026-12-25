@@ -326,6 +326,7 @@ fn actual_independent_candidate_worker() {
                 .unwrap()
                 .unwrap();
             let offer = SurfaceOffer {
+                extent: None,
                 stream: Some(stream()),
                 kind: kind as i32,
                 slots: handles
@@ -519,6 +520,7 @@ fn actual_renderer_binary_bootstrap() {
             writer
                 .send(
                     &Envelope::new(Payload::Connect(Connect {
+                        extent: None,
                         stream: Some(stream()),
                         transport: kind as i32,
                         gpu: gpu as i32,
@@ -700,25 +702,37 @@ fn actual_renderer_binary_bootstrap() {
 #[test]
 #[ignore = "requires staged actual renderer and interactive desktop"]
 fn actual_tip_copy_presenter() {
-    tip_copy_presenter(false, false);
+    tip_copy_presenter(false, false, false, false);
 }
 
 #[cfg(feature = "independent-presenter")]
 #[test]
 #[ignore = "requires staged actual renderer and interactive desktop"]
 fn actual_tip_copy_presenter_resizes_slots() {
-    tip_copy_presenter(true, false);
+    tip_copy_presenter(true, false, false, false);
 }
 
 #[cfg(feature = "independent-presenter")]
 #[test]
 #[ignore = "requires staged actual renderer and interactive desktop"]
 fn actual_tip_strict_backends() {
-    tip_copy_presenter(true, true);
+    tip_copy_presenter(true, true, false, false);
 }
 
 #[cfg(feature = "independent-presenter")]
-fn tip_copy_presenter(resize_slots: bool, strict: bool) {
+#[test]
+#[ignore = "requires staged actual renderer and interactive desktop"]
+fn actual_tip_persistent_surface() {
+    tip_copy_presenter(false, true, true, false);
+}
+#[cfg(feature = "independent-presenter")]
+#[test]
+#[ignore = "requires staged renderer with capability-rejection fixture"]
+fn actual_tip_persistent_surface_fallback() {
+    tip_copy_presenter(false, true, true, true);
+}
+#[cfg(feature = "independent-presenter")]
+fn tip_copy_presenter(resize_slots: bool, strict: bool, persistent: bool, force_fallback: bool) {
     use crate::graphics::{
         bridge::RemoteDrawRequest, independent::IndependentRenderer, remote_identity::endpoint_name,
     };
@@ -736,6 +750,8 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool) {
             .arg("--fixture")
             .arg(nonce.to_string())
             .arg(std::env::var("WEASEL_TEST_RENDERER_PREWARM_MODE").unwrap_or_else(|_| "0".into()))
+            .env_remove("WEASEL_TEST_DISABLE_PERSISTENT")
+            .envs(force_fallback.then_some(("WEASEL_TEST_DISABLE_PERSISTENT", "1")))
             .env("TEMP", diagnostic_root.path())
             .spawn()
             .unwrap(),
@@ -825,6 +841,18 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool) {
             crate::render_diagnostics::RenderStatusKind::VelloVulkanReadback,
         ),
     ] {
+        if persistent && !matches!(base_mode, 1 | 3) {
+            continue;
+        }
+        let expected_status = if persistent && !force_fallback {
+            if base_mode == 1 {
+                crate::render_diagnostics::RenderStatusKind::Direct2dIndependentComposition
+            } else {
+                crate::render_diagnostics::RenderStatusKind::VelloDx12Composition
+            }
+        } else {
+            expected_status
+        };
         if only.as_deref().is_some_and(|v| !gpu.starts_with(v)) {
             continue;
         }
@@ -896,6 +924,7 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool) {
         );
         window.remote.expected = Some(binary.clone());
         window.remote.endpoint = Some(name.clone());
+        window.remote.test_direct = persistent;
         // SAFETY: owned candidate HWND, no activation or external input.
         unsafe {
             SetWindowPos(
@@ -960,10 +989,26 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool) {
             };
             assert_ne!(result, windows_sys::Win32::Foundation::WAIT_FAILED);
         }
-        assert!(
-            window.remote_frame(&prepared.frame, request()),
-            "remote message must present latest frame"
-        );
+        if force_fallback {
+            until(
+                || window.remote_frame(&prepared.frame, request()),
+                "capability rejection fell back to authenticated copy transport",
+            );
+            assert!(
+                window
+                    .resources
+                    .as_ref()
+                    .unwrap()
+                    .remote_content
+                    .borrow()
+                    .is_none()
+            );
+        } else {
+            assert!(
+                window.remote_frame(&prepared.frame, request()),
+                "remote message must present latest frame"
+            );
+        }
         println!("{gpu}: first presentation {:?}", began.elapsed());
         until(
             || window.remote_frame(&prepared.frame, request()),
@@ -1030,6 +1075,7 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool) {
                     samples
                 });
                 let mut last_chain = window.handles().swap_chain;
+                let initial_stream = window.remote.allocation().unwrap().0;
                 let mut changed = 0;
                 let mut events = Vec::new();
                 for revision in 2..2 + count {
@@ -1082,6 +1128,25 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool) {
                     }
                     last_chain = chain;
                     assert!(window.remote_frame(&frame, request()));
+                    if persistent && !force_fallback {
+                        assert_eq!(
+                            window.remote.allocation().unwrap().0,
+                            initial_stream,
+                            "persistent surface reallocated within capacity"
+                        );
+                        assert_eq!(
+                            window
+                                .resources
+                                .as_ref()
+                                .unwrap()
+                                .remote_content
+                                .borrow()
+                                .as_ref()
+                                .unwrap()
+                                .stream,
+                            initial_stream
+                        );
+                    }
                     // SAFETY: fixture owns this non-activating HWND.
                     unsafe {
                         assert_ne!(
@@ -1132,6 +1197,13 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool) {
                     "{gpu}: stress {count} resizes, chain changes {changed}, samples {}, white {white}, gaps {gaps}, other {other}",
                     samples.len()
                 );
+                if persistent && !force_fallback {
+                    assert_eq!(
+                        (white, other),
+                        (0, 0),
+                        "persistent candidate marker blinked"
+                    );
+                }
             });
             continue;
         }
@@ -1173,6 +1245,101 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool) {
             || window.remote_frame(&prepared.frame, request()),
             "second copied revision",
         );
+        if persistent && !force_fallback {
+            let original_stream = window.remote.allocation().unwrap().0;
+            let before_surface = window
+                .resources
+                .as_ref()
+                .unwrap()
+                .remote_content
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .stream;
+            assert_eq!(before_surface, original_stream);
+            let small_layout = prepared.frame.layout().clone();
+            let mut large = small_layout.clone();
+            large.size.width += 200;
+            let mut oversized = large.clone();
+            oversized.size.height = 700;
+            let mut grown_stream = None;
+            for (revision, layout) in [
+                (3, large.clone()),
+                (4, small_layout.clone()),
+                (5, oversized),
+                (6, large),
+                (7, small_layout),
+            ] {
+                let frame = weasel_core::candidate::frame::make_candidate_frame(
+                    prepared.frame.content().clone(),
+                    prepared.frame.status().clone(),
+                    prepared.frame.style().clone(),
+                    layout,
+                    revision,
+                    1.0,
+                    false,
+                );
+                let size = frame.layout().size;
+                assert_eq!(
+                    window.prepare_remote_frame(&frame, request()),
+                    crate::graphics::bridge::RemoteFrameState::Pending
+                );
+                for _ in 0..4 {
+                    thread::sleep(Duration::from_millis(20));
+                    assert!(
+                        desktop_contains_green_and_dark(&prepared.metadata),
+                        "previous surface disappeared during pending update"
+                    );
+                }
+                until(
+                    || {
+                        window.prepare_remote_frame(&frame, request())
+                            == crate::graphics::bridge::RemoteFrameState::Ready
+                    },
+                    "persistent revision ready",
+                );
+                assert_eq!(window.resize(size.width as u32, size.height as u32), 0);
+                // SAFETY: test-owned window only.
+                unsafe {
+                    SetWindowPos(
+                        host.0,
+                        std::ptr::null_mut(),
+                        0,
+                        0,
+                        size.width,
+                        size.height,
+                        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                }
+                assert!(window.remote_frame(&frame, request()));
+                until(
+                    || desktop_contains_green_and_dark(&prepared.metadata),
+                    "persistent candidate pixels",
+                );
+                let stream = window.remote.allocation().unwrap().0;
+                let content_stream = window
+                    .resources
+                    .as_ref()
+                    .unwrap()
+                    .remote_content
+                    .borrow()
+                    .as_ref()
+                    .unwrap()
+                    .stream;
+                assert_eq!(stream, content_stream);
+                if revision < 5 {
+                    assert_eq!(stream, original_stream);
+                } else if revision == 5 {
+                    assert_ne!(stream, original_stream);
+                    grown_stream = Some(stream);
+                } else {
+                    assert_eq!(Some(stream), grown_stream);
+                }
+            }
+            println!(
+                "{gpu}: persistent surface retained across size changes and replaced only on capacity growth"
+            );
+        }
         if resize_slots {
             let (original_stream, original_capacity) = window.remote.allocation().unwrap();
             assert_eq!(original_capacity, 256 * 1024);

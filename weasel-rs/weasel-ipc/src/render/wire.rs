@@ -99,9 +99,28 @@ impl RenderSnapshot {
     }
 }
 
+impl SurfaceExtent {
+    pub fn valid(self) -> bool {
+        (1..=8192).contains(&self.width)
+            && (1..=8192).contains(&self.height)
+            && u64::from(self.width) * u64::from(self.height) * 4 <= MAX_SURFACE_BYTES
+    }
+    pub fn contains(self, width: u32, height: u32) -> bool {
+        width > 0 && height > 0 && width <= self.width && height <= self.height
+    }
+}
 impl SurfaceOffer {
     pub fn valid(&self) -> bool {
+        if self.kind == TransportKind::PersistentSurface as i32 {
+            return self.stream.is_some_and(StreamId::valid)
+                && self.extent.is_some_and(SurfaceExtent::valid)
+                && self.slots.len() == 1
+                && self.slots[0].slot == 0
+                && self.slots[0].recipient_handle != 0
+                && self.slots[0].byte_capacity == 0;
+        }
         self.stream.is_some_and(StreamId::valid)
+            && self.extent.is_none()
             && self.slots.len() == SLOT_COUNT
             && self.slots[0].slot == 0
             && self.slots[1].slot == 1
@@ -129,6 +148,15 @@ impl SurfaceOffer {
             return false;
         }
         match TransportKind::try_from(self.kind) {
+            Ok(TransportKind::PersistentSurface) => {
+                lease.slot == 0
+                    && frame.stride == 0
+                    && self
+                        .extent
+                        .is_some_and(|size| size.contains(frame.width, frame.height))
+                    && (frame.actual_renderer == RendererKind::Direct2d as i32
+                        || frame.actual_gpu == GpuApi::Dx12 as i32)
+            }
             Ok(TransportKind::Dx12Surface) => {
                 frame.stride == 0 && frame.actual_renderer == RendererKind::Vello as i32
             }
@@ -150,11 +178,27 @@ impl Connect {
     pub fn valid(&self) -> bool {
         self.stream.is_some_and(StreamId::valid)
             && (!self.d2d_cpu_first || self.renderer == RendererKind::Direct2d as i32)
+            && ((self.transport == TransportKind::PersistentSurface as i32)
+                == self.extent.is_some())
             && match (
                 TransportKind::try_from(self.transport),
                 GpuApi::try_from(self.gpu),
                 RendererKind::try_from(self.renderer),
             ) {
+                (
+                    Ok(TransportKind::PersistentSurface),
+                    Ok(GpuApi::Auto | GpuApi::Dx12),
+                    Ok(RendererKind::Vello),
+                )
+                | (
+                    Ok(TransportKind::PersistentSurface),
+                    Ok(GpuApi::Auto),
+                    Ok(RendererKind::Direct2d),
+                ) => {
+                    !self.d2d_cpu_first
+                        && self.byte_capacity == 0
+                        && self.extent.is_some_and(SurfaceExtent::valid)
+                }
                 (
                     Ok(TransportKind::Dx12Surface),
                     Ok(GpuApi::Auto | GpuApi::Dx12),
@@ -229,9 +273,9 @@ impl Envelope {
                         )
                 }
                 Payload::Hide(v) => v.valid(),
-                Payload::Close(v) => v.valid(),
+                Payload::Close(v) | Payload::SurfaceHeartbeat(v) => v.valid(),
                 Payload::Connect(v) => v.valid(),
-                Payload::CopyPresented(v) => v.valid(),
+                Payload::CopyPresented(v) | Payload::SurfacePresented(v) => v.valid(),
                 Payload::CopyRejected(v) => {
                     v.id.is_some_and(FrameId::valid)
                         && matches!(
