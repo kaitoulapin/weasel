@@ -60,7 +60,11 @@ void WeaselPanel::ShowWindow(int nCmdShow) {
   if (IsLoaderLockHeld())
     return;
   if (nCmdShow == SW_HIDE) {
-    interaction_->unpresented();
+    if (!m_preview_mode &&
+        graphics::independent_remote_mode(m_style.independent_render_mode))
+      interaction_->unpresented();
+    else
+      interaction_->cancel_press();
     native_host_->cancel_click();
     state_->reset_bar();
     native_host_->show(SW_HIDE);
