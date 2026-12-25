@@ -87,6 +87,7 @@ release-notes.html
 .clangd
 .vs
 /.idea
+/.vscode/
 /ipch
 *.user
 *.suo
