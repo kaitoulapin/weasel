@@ -7,7 +7,6 @@
 
 namespace weasel::native_preview {
 struct change;
-struct pick_result;
 
 // Owns the editor subclass, COM apartment and real candidate renderer.
 // All calls and destruction stay on the creating UI thread.
@@ -31,8 +30,6 @@ class preview_owner {
       std::intptr_t owner) noexcept;
 };
 
-bool on_ui_thread(std::intptr_t window) noexcept;
 std::unique_ptr<preview_owner> create_preview(std::intptr_t editor,
                                               std::intptr_t owner) noexcept;
-pick_result pick_color() noexcept;
 }  // namespace weasel::native_preview

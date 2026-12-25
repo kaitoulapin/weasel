@@ -1,4 +1,4 @@
-//! Native candidate preview and desktop picker ABI.
+//! Native candidate preview and Rust desktop picker.
 use std::{
     collections::BTreeMap,
     ffi::{CString, NulError},
@@ -19,18 +19,11 @@ mod bridge {
         value: &'a str,
     }
 
-    #[cxx_name = "pick_result"]
-    struct PickResult {
-        status: i32,
-        color: u32,
-    }
-
     unsafe extern "C++" {
         include!("preview.h");
 
         #[cxx_name = "preview_owner"]
         type Preview;
-        fn on_ui_thread(window: isize) -> bool;
         fn create_preview(editor: isize, owner: isize) -> UniquePtr<Preview>;
         fn update(
             self: Pin<&mut Preview>,
@@ -40,7 +33,6 @@ mod bridge {
             global_style: bool,
             colors: &mut [u32],
         ) -> bool;
-        fn pick_color() -> PickResult;
     }
 }
 
@@ -91,12 +83,7 @@ impl From<NulError> for PreviewError {
 
 #[inline]
 pub fn pick_desktop_color() -> Result<Option<u32>, PreviewError> {
-    let result = bridge::pick_color();
-    match result.status {
-        1 => Ok(Some(result.color)),
-        0 => Ok(None),
-        _ => Err(PreviewError::PickerFailed),
-    }
+    crate::desktop_picker::pick().map_err(|_| PreviewError::PickerFailed)
 }
 
 pub struct NativePreview {
@@ -108,7 +95,7 @@ pub struct NativePreview {
 impl NativePreview {
     #[inline]
     pub fn new(window: isize, owner: isize) -> Result<Self, PreviewError> {
-        if !bridge::on_ui_thread(window) {
+        if !crate::window::is_current_thread_window(window) {
             return Err(PreviewError::WrongThread);
         }
         let handle = bridge::create_preview(window, owner);

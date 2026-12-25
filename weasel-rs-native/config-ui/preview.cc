@@ -315,7 +315,7 @@ preview_owner::preview_owner(HWND editor)
     : impl_(std::make_unique<implementation>(editor)) {}
 preview_owner::~preview_owner() = default;
 
-bool on_ui_thread(std::intptr_t window) noexcept {
+static bool on_ui_thread(std::intptr_t window) noexcept {
   // HWND is an opaque pointer-sized Windows handle.
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
   const auto hwnd = reinterpret_cast<HWND>(window);

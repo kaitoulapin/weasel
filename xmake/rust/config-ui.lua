@@ -56,7 +56,7 @@ rule("weasel.config-ui")
     }
     if testing then
       -- Shared catalog tests belong to the core crate, not the GPUI adapter.
-      table.join2(args, {"-p", "weasel-config-ui", "-p", "weasel-core",
+      table.join2(args, {"-p", "weasel-config-ui", "-p", "weasel-core", "-p", "weasel-platform",
                          "--features", "weasel-core/localization"})
     end
     os.execv(cargo.program, args, {envs = table.join(buildtarget:toolchain("msvc"):runenvs(), {

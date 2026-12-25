@@ -1,3 +1,6 @@
+#[cfg(feature = "desktop-picker")]
+pub(crate) mod owned;
+
 use std::{
     os::windows::io::{AsRawHandle, OwnedHandle},
     ptr::null_mut,
@@ -11,6 +14,19 @@ use windows_sys::Win32::{
         TranslateMessage,
     },
 };
+
+/// Query a borrowed HWND without owning or mutating it.
+#[cfg(feature = "preview")]
+pub(crate) fn is_current_thread_window(window: isize) -> bool {
+    use windows_sys::Win32::{
+        System::Threading::GetCurrentThreadId, UI::WindowsAndMessaging::GetWindowThreadProcessId,
+    };
+    // SAFETY: read-only OS queries validate the numeric HWND.
+    window != 0
+        && unsafe {
+            GetWindowThreadProcessId(window as _, std::ptr::null_mut()) == GetCurrentThreadId()
+        }
+}
 
 pub fn wait_with_sent_messages(thread: &OwnedHandle) {
     let handle = thread.as_raw_handle();

@@ -6,6 +6,9 @@ pub mod console;
 #[cfg(feature = "desktop")]
 #[allow(unsafe_code, reason = "Win32 initialization and executable resources")]
 pub mod desktop;
+#[cfg(feature = "desktop-picker")]
+#[allow(unsafe_code, reason = "Win32 GDI snapshot and picker message handling")]
+pub mod desktop_picker;
 #[cfg(feature = "preview")]
 pub mod preview;
 #[allow(unsafe_code, reason = "Win32 COM and synchronization ownership")]
