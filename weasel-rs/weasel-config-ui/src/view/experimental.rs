@@ -1,19 +1,95 @@
 //! Rabbit-only experimental feature controls.
-use super::{ButtonStyle, Settings, Update, button, card};
-use crate::{appearance::Palette, localization::tr};
-use gpui::{Context, div, prelude::*};
-use weasel_config::{RenderBackend, VelloGpuBackend};
+use super::{Page, Settings, Update, card};
+use crate::{
+    appearance::Palette,
+    dropdown::{Choice, Dropdown, KeyAction, PopupOptions, TriggerOptions},
+    localization::tr,
+};
+use gpui::{AnyElement, Context, div, prelude::*, px};
+use weasel_config::{RenderBackend, RenderPreferences, VelloGpuBackend};
+
+const RENDERERS: [(RenderBackend, &str); 2] = [
+    (RenderBackend::D2d, "experimental-d2d"),
+    (RenderBackend::Vello, "experimental-vello"),
+];
+const GPU_APIS: [(VelloGpuBackend, &str); 3] = [
+    (VelloGpuBackend::Auto, "experimental-gpu-auto"),
+    (VelloGpuBackend::Dx12, "experimental-gpu-dx12"),
+    (VelloGpuBackend::Vulkan, "experimental-gpu-vulkan"),
+];
+
+#[derive(Default)]
+pub(super) struct ExperimentalDropdowns {
+    renderer: Dropdown,
+    gpu: Dropdown,
+}
+
+fn selected<T: PartialEq>(items: &[(T, &str)], value: Option<T>) -> Option<usize> {
+    let value = value?;
+    items.iter().position(|(item, _)| *item == value)
+}
+
+fn label<T>(items: &[(T, &str)], index: Option<usize>) -> String {
+    index.map_or_else(|| tr("behavior-not-loaded"), |i| tr(items[i].1))
+}
+
+fn choices<T>(items: &[(T, &str)]) -> Vec<Choice> {
+    items
+        .iter()
+        .map(|(_, key)| Choice {
+            label: tr(key),
+            detail: None,
+        })
+        .collect()
+}
+
+fn enabled(preferences: Option<RenderPreferences>, busy: bool) -> (bool, bool) {
+    let renderer = !busy && preferences.is_some_and(|p| p.rabbit_available);
+    let gpu = renderer && preferences.is_some_and(|p| p.renderer == RenderBackend::Vello);
+    (renderer, gpu)
+}
 
 impl Settings {
-    fn choose_render_backend(&mut self, backend: RenderBackend, cx: &mut Context<Self>) {
-        if self.busy
-            || !self
-                .render_preferences
-                .is_some_and(|settings| settings.rabbit_available)
+    fn toggle_render_popup(&mut self, cx: &mut Context<Self>) {
+        if !enabled(self.render_preferences, self.busy).0 {
+            return;
+        }
+        self.experimental_dropdowns.gpu.close();
+        self.experimental_dropdowns.renderer.toggle(selected(
+            &RENDERERS,
+            self.render_preferences.map(|p| p.renderer),
+        ));
+        cx.notify();
+    }
+
+    fn toggle_gpu_popup(&mut self, cx: &mut Context<Self>) {
+        if !enabled(self.render_preferences, self.busy).1 {
+            return;
+        }
+        self.experimental_dropdowns.renderer.close();
+        self.experimental_dropdowns
+            .gpu
+            .toggle(selected(&GPU_APIS, self.render_preferences.map(|p| p.gpu)));
+        cx.notify();
+    }
+
+    pub(super) fn close_experimental_popup(&mut self, cx: &mut Context<Self>) {
+        let renderer = self.experimental_dropdowns.renderer.close();
+        let gpu = self.experimental_dropdowns.gpu.close();
+        if renderer || gpu {
+            cx.notify();
+        }
+    }
+
+    fn choose_renderer(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.close_experimental_popup(cx);
+        let Some(&(backend, _)) = RENDERERS.get(index) else {
+            return;
+        };
+        if !enabled(self.render_preferences, self.busy).0
             || self
                 .render_preferences
-                .is_some_and(|settings| settings.renderer == backend)
-            || (backend == RenderBackend::Vello && !cfg!(feature = "vello"))
+                .is_some_and(|p| p.renderer == backend)
         {
             return;
         }
@@ -23,14 +99,13 @@ impl Settings {
         });
     }
 
-    fn choose_vello_gpu_backend(&mut self, gpu: VelloGpuBackend, cx: &mut Context<Self>) {
-        if self.busy
-            || !cfg!(feature = "vello")
-            || !self.render_preferences.is_some_and(|settings| {
-                settings.rabbit_available
-                    && settings.renderer == RenderBackend::Vello
-                    && settings.gpu != gpu
-            })
+    fn choose_gpu(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.close_experimental_popup(cx);
+        let Some(&(gpu, _)) = GPU_APIS.get(index) else {
+            return;
+        };
+        if !enabled(self.render_preferences, self.busy).1
+            || self.render_preferences.is_some_and(|p| p.gpu == gpu)
         {
             return;
         }
@@ -40,50 +115,106 @@ impl Settings {
         });
     }
 
-    pub(super) fn experimental_page(&self, p: &Palette, cx: &Context<Self>) -> gpui::Div {
-        let available = cfg!(feature = "vello");
-        let current = self.render_preferences.map(|settings| settings.renderer);
-        let gpu = self.render_preferences.map(|settings| settings.gpu);
-        let rabbit_available = self
-            .render_preferences
-            .is_some_and(|settings| settings.rabbit_available);
-        let gpu_enabled =
-            available && rabbit_available && current == Some(RenderBackend::Vello) && !self.busy;
-        let gpu_choice = |backend, id, label| {
-            button(
-                id,
-                if gpu == Some(backend) {
-                    format!("✓ {}", tr(label))
-                } else {
-                    tr(label)
-                },
-                ButtonStyle {
-                    enabled: gpu_enabled,
-                    primary: current == Some(RenderBackend::Vello) && gpu == Some(backend),
-                },
-                p,
-                move |state, cx| state.choose_vello_gpu_backend(backend, cx),
-                cx,
-            )
+    pub(super) fn experimental_popup_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        let renderer = self.experimental_dropdowns.renderer.is_open();
+        let action = if renderer {
+            self.experimental_dropdowns
+                .renderer
+                .key(key, RENDERERS.len())
+        } else {
+            self.experimental_dropdowns.gpu.key(key, GPU_APIS.len())
         };
-        let choice = |backend, id, label| {
-            button(
-                id,
-                if current == Some(backend) {
-                    format!("✓ {}", tr(label))
+        match action {
+            KeyAction::Ignored => false,
+            KeyAction::Tab => {
+                cx.notify();
+                false
+            }
+            KeyAction::Changed => {
+                cx.notify();
+                true
+            }
+            KeyAction::Selected(index) => {
+                if renderer {
+                    self.choose_renderer(index, cx);
                 } else {
-                    tr(label)
-                },
-                ButtonStyle {
-                    enabled: !self.busy
-                        && rabbit_available
-                        && (backend == RenderBackend::D2d || available),
-                    primary: current == Some(backend),
+                    self.choose_gpu(index, cx);
+                }
+                true
+            }
+        }
+    }
+
+    pub(super) fn experimental_popup(&self, p: &Palette, cx: &Context<Self>) -> Option<AnyElement> {
+        if self.page != Page::Experimental {
+            return None;
+        }
+        let preference = self.render_preferences?;
+        let (renderer_enabled, gpu_enabled) = enabled(Some(preference), self.busy);
+        if renderer_enabled && self.experimental_dropdowns.renderer.is_open() {
+            self.experimental_dropdowns.renderer.popup(
+                PopupOptions {
+                    id: "experimental-render-popup",
+                    choices: choices(&RENDERERS),
+                    selected: selected(&RENDERERS, Some(preference.renderer)),
                 },
                 p,
-                move |state, cx| state.choose_render_backend(backend, cx),
+                Self::choose_renderer,
+                Self::close_experimental_popup,
                 cx,
             )
+        } else if gpu_enabled && self.experimental_dropdowns.gpu.is_open() {
+            self.experimental_dropdowns.gpu.popup(
+                PopupOptions {
+                    id: "experimental-gpu-popup",
+                    choices: choices(&GPU_APIS),
+                    selected: selected(&GPU_APIS, Some(preference.gpu)),
+                },
+                p,
+                Self::choose_gpu,
+                Self::close_experimental_popup,
+                cx,
+            )
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn experimental_page(&self, p: &Palette, cx: &Context<Self>) -> gpui::Div {
+        let (renderer_enabled, gpu_enabled) = enabled(self.render_preferences, self.busy);
+        let renderer = selected(&RENDERERS, self.render_preferences.map(|v| v.renderer));
+        let gpu = selected(&GPU_APIS, self.render_preferences.map(|v| v.gpu));
+        let unavailable = self.render_preferences.is_some_and(|v| !v.rabbit_available);
+        let side = |title, description, rabbit_unavailable| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(tr(title))
+                        .child(div().flex_none().child("🐰")),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(p.muted)
+                        .whitespace_normal()
+                        .child(tr(description)),
+                )
+                .when(rabbit_unavailable, |el| {
+                    el.child(
+                        div()
+                            .text_sm()
+                            .text_color(p.muted)
+                            .child(tr("rabbit-unavailable")),
+                    )
+                })
         };
         div()
             .flex()
@@ -91,103 +222,43 @@ impl Settings {
             .gap_2()
             .child(
                 card(p)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(tr("experimental-render-backend"))
-                                    .child("🐰"),
-                            )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(p.muted)
-                                    .whitespace_normal()
-                                    .child(tr("experimental-render-description")),
-                            )
-                            .when(
-                                self.render_preferences.is_some() && !rabbit_available,
-                                |el| {
-                                    el.child(
-                                        div()
-                                            .text_sm()
-                                            .text_color(p.muted)
-                                            .child(tr("rabbit-unavailable")),
-                                    )
-                                },
-                            )
-                            .when(!available, |el| {
-                                el.child(
-                                    div()
-                                        .text_sm()
-                                        .text_color(p.muted)
-                                        .child(tr("experimental-vello-unavailable")),
-                                )
-                            }),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .gap_2()
-                            .child(choice(
-                                RenderBackend::D2d,
-                                "backend-d2d",
-                                "experimental-d2d",
-                            ))
-                            .child(choice(
-                                RenderBackend::Vello,
-                                "backend-vello",
-                                "experimental-vello",
-                            )),
-                    ),
+                    .child(side(
+                        "experimental-render-backend",
+                        "experimental-render-description",
+                        unavailable,
+                    ))
+                    .child(self.experimental_dropdowns.renderer.trigger(
+                        TriggerOptions {
+                            id: "experimental-render-expand",
+                            title: tr("experimental-render-backend"),
+                            value: label(&RENDERERS, renderer),
+                            width: px(184.),
+                            enabled: renderer_enabled,
+                        },
+                        p,
+                        Self::toggle_render_popup,
+                        cx,
+                    )),
             )
             .child(
                 card(p)
-                    .flex_col()
-                    .items_start()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(tr("experimental-gpu-backend"))
-                            .child("🐰"),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(p.muted)
-                            .whitespace_normal()
-                            .child(tr("experimental-gpu-description")),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .gap_2()
-                            .child(gpu_choice(
-                                VelloGpuBackend::Auto,
-                                "gpu-auto",
-                                "experimental-gpu-auto",
-                            ))
-                            .child(gpu_choice(
-                                VelloGpuBackend::Dx12,
-                                "gpu-dx12",
-                                "experimental-gpu-dx12",
-                            ))
-                            .child(gpu_choice(
-                                VelloGpuBackend::Vulkan,
-                                "gpu-vulkan",
-                                "experimental-gpu-vulkan",
-                            )),
-                    ),
+                    .child(side(
+                        "experimental-gpu-backend",
+                        "experimental-gpu-description",
+                        false,
+                    ))
+                    .child(self.experimental_dropdowns.gpu.trigger(
+                        TriggerOptions {
+                            id: "experimental-gpu-expand",
+                            title: tr("experimental-gpu-backend"),
+                            value: label(&GPU_APIS, gpu),
+                            width: px(184.),
+                            enabled: gpu_enabled,
+                        },
+                        p,
+                        Self::toggle_gpu_popup,
+                        cx,
+                    )),
             )
             .child(
                 div()
@@ -195,5 +266,28 @@ impl Settings {
                     .text_color(p.muted)
                     .child(format!("🐰 {}", tr("rabbit-extension"))),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gpu_choice_requires_vello_and_rabbit_configuration() {
+        let mut preferences = RenderPreferences::default();
+        assert_eq!(enabled(None, false), (false, false));
+        assert_eq!(enabled(Some(preferences), false), (false, false));
+        preferences.rabbit_available = true;
+        assert_eq!(enabled(Some(preferences), false), (true, false));
+        preferences.renderer = RenderBackend::Vello;
+        preferences.gpu = VelloGpuBackend::Vulkan;
+        assert_eq!(enabled(Some(preferences), false), (true, true));
+        assert_eq!(enabled(Some(preferences), true), (false, false));
+        assert_eq!(selected(&RENDERERS, Some(preferences.renderer)), Some(1));
+        assert_eq!(selected(&GPU_APIS, Some(preferences.gpu)), Some(2));
+        preferences.renderer = RenderBackend::D2d;
+        assert_eq!(enabled(Some(preferences), false), (true, false));
+        assert_eq!(selected(&GPU_APIS, Some(preferences.gpu)), Some(2));
     }
 }

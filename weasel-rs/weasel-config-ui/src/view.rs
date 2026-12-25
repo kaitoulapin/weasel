@@ -383,6 +383,8 @@ pub struct Settings {
     behavior: Option<weasel_config::InputBehavior>,
     #[cfg(feature = "vello")]
     render_preferences: Option<weasel_config::RenderPreferences>,
+    #[cfg(feature = "vello")]
+    experimental_dropdowns: experimental::ExperimentalDropdowns,
     output_path: Option<PathBuf>,
 }
 
@@ -439,10 +441,34 @@ impl Settings {
             behavior: None,
             #[cfg(feature = "vello")]
             render_preferences: None,
+            #[cfg(feature = "vello")]
+            experimental_dropdowns: Default::default(),
             output_path: None,
         };
         settings.refresh(cx);
         settings
+    }
+
+    fn close_settings_popups(&mut self, cx: &mut Context<Self>) {
+        self.close_language_popup(cx);
+        #[cfg(feature = "vello")]
+        self.close_experimental_popup(cx);
+    }
+
+    fn settings_popup_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        #[cfg(feature = "vello")]
+        if self.page == Page::Experimental {
+            return self.experimental_popup_key(key, cx);
+        }
+        self.language_popup_key(key, cx)
+    }
+
+    fn settings_popup(&self, p: &Palette, cx: &Context<Self>) -> Option<AnyElement> {
+        #[cfg(feature = "vello")]
+        if self.page == Page::Experimental {
+            return self.experimental_popup(p, cx);
+        }
+        self.language_popup(p, cx)
     }
 
     fn run(
@@ -453,7 +479,7 @@ impl Settings {
         if self.busy {
             return;
         }
-        self.close_language_popup(cx);
+        self.close_settings_popups(cx);
         self.report = None;
         self.output_path = None;
         self.busy = true;
@@ -584,7 +610,7 @@ impl Settings {
     }
 
     fn select_page(&mut self, page: Page, cx: &mut Context<Self>) {
-        self.close_language_popup(cx);
+        self.close_settings_popups(cx);
         self.page = page;
         self.report = None;
         self.output_path = None;
@@ -1824,7 +1850,7 @@ impl Render for Settings {
             .text_size(px(14.))
             .on_key_down(
                 cx.listener(|state, event: &gpui::KeyDownEvent, window, cx| {
-                    if state.language_popup_key(event.keystroke.key.as_str(), cx) {
+                    if state.settings_popup_key(event.keystroke.key.as_str(), cx) {
                         cx.stop_propagation();
                         return;
                     }
@@ -1838,7 +1864,7 @@ impl Render for Settings {
                     }
                 }),
             )
-            .on_scroll(cx.listener(|state, _, _, cx| state.close_language_popup(cx)))
+            .on_scroll(cx.listener(|state, _, _, cx| state.close_settings_popups(cx)))
             .child(nav)
             .child(
                 frame.child(
@@ -1847,7 +1873,7 @@ impl Render for Settings {
                         .view(page_name, content, &p, page_inset),
                 ),
             )
-            .when_some(self.language_popup(&p, cx), |el, popup| el.child(popup))
+            .when_some(self.settings_popup(&p, cx), |el, popup| el.child(popup))
     }
 }
 

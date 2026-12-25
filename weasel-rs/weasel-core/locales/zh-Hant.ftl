@@ -274,7 +274,6 @@ experimental-render-backend = 候選視窗渲染後端
 experimental-render-description = Direct2D 為預設後端。Vello 尚處於實驗階段，不支援的繪製將回退至 Direct2D。
 experimental-d2d = Direct2D（預設）
 experimental-vello = Vello
-experimental-vello-unavailable = 目前安裝套件未包含 Vello。
 experimental-saved = 渲染後端已儲存。
 experimental-gpu-backend = Vello GPU 圖形介面
 experimental-gpu-description = 選擇 Vello 時可指定 GPU 圖形介面。初始化失敗時回退至 Direct2D。

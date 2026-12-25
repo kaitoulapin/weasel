@@ -283,7 +283,6 @@ experimental-render-backend = Candidate rendering backend
 experimental-render-description = Direct2D is the default. Vello is experimental; unsupported rendering falls back to Direct2D.
 experimental-d2d = Direct2D (default)
 experimental-vello = Vello
-experimental-vello-unavailable = Vello is not included in this build.
 experimental-saved = Rendering backend saved.
 experimental-gpu-backend = Vello GPU API
 experimental-gpu-description = Choose the GPU API when Vello is selected. If initialization fails, rendering falls back to Direct2D.

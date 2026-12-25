@@ -274,7 +274,6 @@ experimental-render-backend = 候補ウィンドウの描画バックエンド
 experimental-render-description = 既定は Direct2D です。Vello が対応していない描画は Direct2D にフォールバックします。
 experimental-d2d = Direct2D（既定）
 experimental-vello = Vello
-experimental-vello-unavailable = このビルドには Vello が含まれていません。
 experimental-saved = 描画バックエンドを保存しました。
 experimental-gpu-backend = Vello の GPU API
 experimental-gpu-description = Vello の選択時に GPU API を指定できます。初期化に失敗した場合は Direct2D に戻ります。

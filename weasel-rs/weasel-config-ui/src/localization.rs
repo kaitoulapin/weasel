@@ -188,7 +188,6 @@ mod tests {
                 "experimental-render-description",
                 "experimental-d2d",
                 "experimental-vello",
-                "experimental-vello-unavailable",
                 "experimental-gpu-backend",
                 "experimental-gpu-description",
                 "experimental-gpu-auto",

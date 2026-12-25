@@ -274,7 +274,6 @@ experimental-render-backend = 후보 창 렌더링 백엔드
 experimental-render-description = Direct2D가 기본값입니다. Vello에서 지원하지 않는 렌더링은 Direct2D로 대체됩니다.
 experimental-d2d = Direct2D(기본값)
 experimental-vello = Vello
-experimental-vello-unavailable = 이 빌드에는 Vello가 포함되지 않았습니다.
 experimental-saved = 렌더링 백엔드를 저장했습니다.
 experimental-gpu-backend = Vello GPU API
 experimental-gpu-description = Vello를 선택하면 GPU API를 지정할 수 있습니다. 초기화에 실패하면 Direct2D로 전환됩니다.
