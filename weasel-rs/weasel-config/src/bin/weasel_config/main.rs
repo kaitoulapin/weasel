@@ -1,6 +1,7 @@
 #![windows_subsystem = "console"]
 #![forbid(unsafe_code)]
 
+mod bundle;
 mod dictionary;
 mod folders;
 mod maintenance;

@@ -25,6 +25,34 @@ function Assert-File([string]$Path) {
   }
 }
 
+function Assert-BundleManifest([string]$Root, [string]$Flavor) {
+  $manifest = Join-Path $Root 'rabbit-bundle.manifest'
+  Assert-File $manifest
+  $lines = @(Get-Content -LiteralPath $manifest)
+  if ($lines[0] -cne 'rabbit-bundle-v1') { throw 'Unknown bundle manifest version' }
+  $expected = @{}
+  foreach ($file in Get-ChildItem -LiteralPath (Join-Path $Root 'data') -File -Recurse) {
+    $relative = $file.FullName.Substring($Root.Length + 1).Replace('\', '/')
+    $expected[$relative] = $file.FullName
+  }
+  if ($Flavor -eq 'ice') {
+    $expected['docs/COPYING-rime-ice.txt'] = Join-Path $Root 'docs/COPYING-rime-ice.txt'
+  }
+  $seen = @{}
+  foreach ($line in ($lines | Select-Object -Skip 1)) {
+    if ($line -notmatch '^([0-9a-f]{64})\t(.+)$') { throw "Malformed bundle manifest row: $line" }
+    $hash, $relative = $Matches[1], $Matches[2]
+    if (!$expected.ContainsKey($relative) -or $seen.ContainsKey($relative)) {
+      throw "Unexpected or duplicate managed resource: $relative"
+    }
+    if ((Get-FileHash -LiteralPath $expected[$relative] -Algorithm SHA256).Hash -ine $hash) {
+      throw "Bundle inventory hash differs: $relative"
+    }
+    $seen[$relative] = $true
+  }
+  if ($seen.Count -ne $expected.Count) { throw 'Bundle inventory omits packaged data' }
+}
+
 function Assert-Machine([string]$Path, [int]$Machine) {
   Assert-File $Path
   $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($Path))
@@ -63,6 +91,7 @@ try {
     foreach ($file in 'data\default.yaml', 'data\weasel.yaml', 'data\rabbit.yaml', 'data\opencc\s2t.json', 'install.bat', 'uninstall.bat') {
       Assert-File (Join-Path $root $file)
     }
+    Assert-BundleManifest $root $flavor
     if (!(Select-String -LiteralPath (Join-Path $root 'data\default.yaml') -Pattern '^  page_size: 6(?:\s|$)' -Quiet)) {
       throw 'Rabbit six-candidate default is missing'
     }

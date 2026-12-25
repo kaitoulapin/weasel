@@ -5,9 +5,15 @@ mod desktop;
 mod elevation;
 #[allow(
     unsafe_code,
+    reason = "Win32 handle-based authenticated resource removal"
+)]
+mod owned_file;
+#[allow(
+    unsafe_code,
     reason = "native TSF registration and system file ownership"
 )]
 mod registration;
+pub use owned_file::{OwnedFileOutcome, remove_empty_owned_directory, remove_owned_file};
 
 fn terminated(value: &std::ffi::OsStr) -> std::io::Result<Vec<u16>> {
     use std::os::windows::ffi::OsStrExt;

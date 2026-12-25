@@ -139,6 +139,11 @@ function Assert-InstalledDocs([string]$Directory) {
 }
 
 function Assert-InstalledCli([string]$Directory) {
+  foreach ($manifest in 'rabbit-bundle.manifest', '.rabbit-bundle-installed.manifest') {
+    if (!(Test-Path -LiteralPath (Join-Path $Directory $manifest) -PathType Leaf)) {
+      throw "Missing installed bundle ownership inventory: $manifest"
+    }
+  }
   foreach ($file in @('data\rime_ice.schema.yaml', 'data\rime_ice.dict.yaml', 'data\lua\lunar.db', 'data\lua\rabbit\smart_corner_quotes.lua', 'data\weasel.yaml', 'data\rabbit.yaml')) {
     if (!(Test-Path -LiteralPath (Join-Path $Directory $file) -PathType Leaf)) {
       throw ('Missing bundled Rime Ice or Rabbit resource: ' + $file)
@@ -319,6 +324,8 @@ try {
   New-ItemProperty $updatePreferences -Name CheckForUpdates -PropertyType DWord -Value 0 -Force | Out-Null
 
   $installDirectory = (Get-ItemProperty $registryPath).WeaselRoot
+  $unmanagedData = Join-Path $installDirectory 'data\weasel-ci-unmanaged.txt'
+  Set-Content -LiteralPath $unmanagedData -Value 'unmanaged fixture'
   $plum = Join-Path $installDirectory 'rime-install.exe'
   Assert-InstalledDocs $installDirectory
   Assert-InstalledCli $installDirectory
@@ -519,6 +526,14 @@ try {
         Assert-MachinePath $pathWithoutWeasel
         if (!(Test-Path -LiteralPath (Join-Path $customUserDir 'build\default.yaml'))) {
           throw 'Uninstall removed the custom user data directory.'
+        }
+        foreach ($owned in 'data\default.yaml', 'data\rime_ice.schema.yaml', '.rabbit-bundle-installed.manifest') {
+          if (Test-Path -LiteralPath (Join-Path $installDirectory $owned)) {
+            throw "Uninstall left managed resource: $owned"
+          }
+        }
+        if (!(Test-Path -LiteralPath $unmanagedData -PathType Leaf)) {
+          throw 'Bundle cleanup removed an unmanaged shared-data file.'
         }
         if (Test-Path -LiteralPath (Join-Path $installDirectory 'weasel-config.exe')) {
           throw 'Uninstall did not remove the installed CLI.'

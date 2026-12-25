@@ -3,7 +3,7 @@
 use clap::Subcommand;
 use weasel_config::language_profile;
 
-use super::{Result, portable, profile::ProfileLanguage};
+use super::{Result, bundle, portable, profile::ProfileLanguage};
 
 #[derive(Subcommand)]
 pub(super) enum SetupCommand {
@@ -27,6 +27,15 @@ pub(super) enum SetupCommand {
     /// Stop the portable server using the desktop user token.
     #[command(hide = true)]
     PortableStop,
+    /// Reconcile the package-owned shared resources before deployment.
+    #[command(hide = true)]
+    BundlePrune,
+    /// Remove retired resources while retaining the currently extracted package.
+    #[command(hide = true)]
+    BundleRetire,
+    /// Remove authenticated package resources before Inno finishes uninstalling.
+    #[command(hide = true)]
+    BundleUninstall,
 }
 
 use ffi::{Privilege, Registration};
@@ -82,7 +91,10 @@ impl SetupCommand {
             Self::PortableInstall { .. }
             | Self::PortableUninstall
             | Self::PortableCheck
-            | Self::PortableStop => {
+            | Self::PortableStop
+            | Self::BundlePrune
+            | Self::BundleRetire
+            | Self::BundleUninstall => {
                 unreachable!("portable orchestration stays in the original user process")
             }
         }
@@ -94,6 +106,9 @@ impl SetupCommand {
             Self::PortableUninstall => return portable::uninstall(elevated),
             Self::PortableCheck => return portable::check(elevated),
             Self::PortableStop => return portable::stop(elevated),
+            Self::BundlePrune => return bundle::execute(bundle::Mode::Prune),
+            Self::BundleRetire => return bundle::execute(bundle::Mode::Retire),
+            Self::BundleUninstall => return bundle::execute(bundle::Mode::Uninstall),
             _ => {}
         }
         if portable_context {
@@ -140,7 +155,10 @@ impl SetupCommand {
             Self::PortableInstall { .. }
             | Self::PortableUninstall
             | Self::PortableCheck
-            | Self::PortableStop => {
+            | Self::PortableStop
+            | Self::BundlePrune
+            | Self::BundleRetire
+            | Self::BundleUninstall => {
                 unreachable!("portable commands are dispatched above")
             }
         };

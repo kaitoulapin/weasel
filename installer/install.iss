@@ -258,14 +258,16 @@ Source: "LICENSE.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "README.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "COPYING-plum-rs.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 #if WEASEL_FLAVOR == "ice"
-Source: "COPYING-rime-ice.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "COPYING-rime-ice.txt"; DestDir: "{app}\docs"; Flags: ignoreversion uninsneveruninstall
 #endif
 Source: "COPYING-WinSparkle.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "COPYING-WinSparkle-expat.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "COPYING-WIL.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\resource\shortcut-icons\*.ico"; DestDir: "{app}\icons"; Flags: ignoreversion
 Source: "..\resource\shortcut-icons\fluent\LICENSE"; DestDir: "{app}\docs"; DestName: "COPYING-FluentSystemIcons.txt"; Flags: ignoreversion
-Source: "data\*"; DestDir: "{app}\data"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Managed data is uninstalled by the manifest-aware helper, not by blind path deletion.
+Source: "data\*"; DestDir: "{app}\data"; Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
+Source: "rabbit-bundle.manifest"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
 Type: files; Name: "{app}\WeaselSetup.exe"
@@ -851,8 +853,10 @@ begin
   Root := ExpandConstant('{app}');
   Profile := ProfileName(ProfileCombo.ItemIndex);
   Log('Selected Weasel input profile: ' + Profile);
-  SetupFailed := not RunProcess(Root, 'weasel-config.exe',
-                                'setup install --language ' + Profile);
+  SetupFailed := not RunProcess(Root, 'weasel-config.exe', 'setup bundle-prune');
+  if not SetupFailed then
+    SetupFailed := not RunProcess(Root, 'weasel-config.exe',
+                                  'setup install --language ' + Profile);
   if not SetupFailed then
     SetupFailed := not ApplyUserPreferences(Root);
   if not SetupFailed then
@@ -910,6 +914,10 @@ begin
     Root := ExpandConstant('{app}');
     StopServer(Root);
     if not RunProcess(Root, 'weasel-config.exe', 'setup uninstall') then begin
+      SuppressibleMsgBox(CustomMessage('OperationFailed'), mbError, MB_OK, IDOK);
+      Abort;
+    end;
+    if not RunProcess(Root, 'weasel-config.exe', 'setup bundle-uninstall') then begin
       SuppressibleMsgBox(CustomMessage('OperationFailed'), mbError, MB_OK, IDOK);
       Abort;
     end;

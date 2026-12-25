@@ -20,7 +20,7 @@ use weasel_platform::{
 };
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
-use super::{Result, profile::ProfileLanguage, setup::SetupCommand};
+use super::{Result, bundle, profile::ProfileLanguage, setup::SetupCommand};
 
 fn same_directory(left: &Path, right: &Path) -> bool {
     // Canonicalize the existing directories so aliases and trailing
@@ -217,6 +217,7 @@ pub(super) fn install(language: Option<ProfileLanguage>, elevated: bool) -> Resu
     if registered {
         stop_server(&root)?;
     }
+    bundle::run(&root, bundle::Mode::Prune)?;
     SetupCommand::Install { language }.execute(false, true)?;
     preferences::set_user_dir(&data)?;
     preferences::set_automatic_update_checks(false)?;
@@ -231,9 +232,10 @@ pub(super) fn uninstall(elevated: bool) -> Result<i32> {
     check_registration(&root, true)?;
     let data = root.join("userdata");
     stop_server(&root)?;
+    bundle::run(&root, bundle::Mode::Retire)?;
     SetupCommand::Uninstall.execute(false, true)?;
     // Do not reset an alternative data directory that the user configured
-    // after installation, and never delete any files in either location.
+    // after installation; the bundle helper never deletes either user data directory.
     let current = preferences::user_dir()?;
     if current == data || same_directory(&current, &data) {
         preferences::reset_user_dir()?;

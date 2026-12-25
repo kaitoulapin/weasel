@@ -73,6 +73,9 @@ setlocal DisableDelayedExpansion
 "%~dp0weasel-config.exe" setup portable-stop
 set "result=%errorlevel%"
 if not "%result%"=="0" goto done
+"%~dp0weasel-config.exe" setup bundle-retire
+set "result=%errorlevel%"
+if not "%result%"=="0" goto done
 "%~dp0weasel-config.exe" setup --portable-context uninstall
 set "result=%errorlevel%"
 if not "%result%"=="0" goto done

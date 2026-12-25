@@ -201,3 +201,30 @@ Change the base version in `VERSION`, then run `xmake sync-version` to update
 the Cargo workspace. Git history supplies the executable/installer build number.
 Release maintainers can run ``pwsh update/bump-version.ps1 -tag <version> -updatelog``
 to prepare VERSION, appcasts and the changelog without committing or tagging.
+## Bundled scheme ownership and upgrades
+
+Origin and Ice share the same installation identity. Xmake generates
+`rabbit-bundle.manifest` from the actual staged resources (relative paths
+and SHA256), including the Ice-only license. Installation stores the
+previous inventory separately as `.rabbit-bundle-installed.manifest`, so
+overlaying an archive cannot overwrite the ownership history.
+
+The installer and portable helper retire only files absent from the new
+manifest whose bytes match the previous inventory or the checked-in
+historical release allowlist. The historical allowlist is derived from
+Origin 1b6592b, Ice 6540735 and the pinned Rime Ice archive, including both
+the original and Rabbit-patched T9 schema. Unknown files and modified
+obsolete resources are retained. Cleanup never traverses user data,
+junctions or symlinks; the Windows adapter verifies and marks for deletion
+the same open file handle. A configured user directory overlapping managed
+resources fails closed rather than deleting it.
+
+Installer uninstall also removes the current package-owned resources.
+New installer entries use `uninsneveruninstall` for scheme data so cleanup
+is hash-aware; older Inno records still have their original uninstall
+semantics. Portable uninstall instead unregisters the frontend and prunes
+retired resources while retaining the current extracted bundle and userdata.
+
+The full payload should be extracted/copied before running setup. The
+helper refuses an incomplete current inventory before pruning. Do not
+manually edit the generated manifests.
