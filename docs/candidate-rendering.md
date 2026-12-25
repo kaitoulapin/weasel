@@ -47,3 +47,23 @@ the existing TSF integration rather than requiring a new frontend protocol.
 fake measurements, reverse placement, stale candidate clicks and reentrant
 window teardown on each supported architecture. The settings-specific
 preview tests remain in `TestThemePreview`.
+
+
+## Stable line boxes
+
+The default row height in both horizontal and vertical candidate lists
+(including fullscreen variants) is derived from the configured font sizes,
+not the glyphs or the font selected by fallback. Each row reserves the
+largest style ascent and descent and aligns all visible text roles to the
+same first-line baseline, including rows without a comment. Wrapped text
+can extend its row. For vertical candidate lists, horizontal ink overhang
+is still reserved so italic or fallback glyphs are not horizontally clipped.
+
+Explicit nonzero `linespacing` and `baseline` retain their existing alignment
+and measurement behavior; true vertical writing (`vertical_text`) is
+unchanged. The candidate width still follows actual text measurements.
+
+The native rendering test covers mixed Chinese, Latin and color-emoji
+fallback, changing comments and highlighted candidates, fullscreen font
+fitting, wrapped candidates, ink extents and a hidden real candidate
+window.

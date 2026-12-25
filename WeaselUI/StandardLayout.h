@@ -105,7 +105,8 @@ class StandardLayout : public Layout {
   std::vector<SIZE> _candidateTextSizes;
   std::vector<SIZE> _candidateCommentSizes;
 
-  // Style-owned line boxes for horizontal candidates, shared by every row.
+  // Style-owned line boxes for horizontally written candidates, shared by every
+  // row.
   text_line_metrics _candidateLabelLineMetrics{0, 0};
   text_line_metrics _candidateTextLineMetrics{0, 0};
   text_line_metrics _candidateCommentLineMetrics{0, 0};

@@ -13,21 +13,12 @@ void HorizontalLayout::DoLayout() {
   int base_offset = _CalcMarkMetrics(false);
 
   // Explicit linespacing/baseline keeps the legacy per-role alignment.
-  const bool auto_line_box = !(_style.linespacing && _style.baseline);
-  const int shared_baseline =
-      auto_line_box ? max_value(_candidateLabelLineMetrics.baseline,
-                                _candidateTextLineMetrics.baseline,
-                                _candidateCommentLineMetrics.baseline)
-                    : 0;
-  const int label_below =
-      _candidateLabelLineMetrics.height - _candidateLabelLineMetrics.baseline;
-  const int text_below =
-      _candidateTextLineMetrics.height - _candidateTextLineMetrics.baseline;
-  const int comment_below = _candidateCommentLineMetrics.height -
-                            _candidateCommentLineMetrics.baseline;
-  const int shared_below =
-      auto_line_box ? max_value(label_below, text_below, comment_below) : 0;
-  const int stable_row_height = shared_baseline + shared_below;
+  const bool auto_line_box = uses_automatic_line_box(_style);
+  const auto line_box =
+      shared_line_box(_candidateLabelLineMetrics, _candidateTextLineMetrics,
+                      _candidateCommentLineMetrics);
+  const int shared_baseline = auto_line_box ? line_box.baseline : 0;
+  const int stable_row_height = auto_line_box ? line_box.height : 0;
 
   // calc page indicator
   int pgw = 0, pgh = 0;

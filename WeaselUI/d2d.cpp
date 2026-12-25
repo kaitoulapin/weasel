@@ -1,4 +1,5 @@
 #include "d2d.h"
+#include "layout_metrics.h"
 #include <Dwmapi.h>
 #include <ShellScalingApi.h>
 #include <wincodec.h>
@@ -538,8 +539,7 @@ PtTextFormat D2D::GetOrCreateTextFormat(const std::wstring& face,
   if (m_style.linespacing && m_style.baseline) {
     pFormat->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM,
                             point * linespacing, point * baseline);
-  } else if (m_style.layout_type == UIStyle::LAYOUT_HORIZONTAL ||
-             m_style.layout_type == UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN) {
+  } else if (uses_automatic_line_box(m_style)) {
     const auto metrics = GetLineMetrics(pFormat);
     pFormat->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM,
                             static_cast<float>(metrics.height),
@@ -854,7 +854,11 @@ void D2D::GetTextSize(const std::wstring& text,
     // one-sided overhang, otherwise its excess is only half-covered.
     const float vertical_overhang = std::max<float>(
         0.0f, std::max<float>(overhangMetrics.top, overhangMetrics.bottom));
-    if (vertical_overhang > 0)
+    // For automatically sized candidate rows, fallback glyph ink is allowed
+    // to overhang the style's typographic line box without changing row height.
+    // Preserve horizontal overhang above, and legacy vertical padding for
+    // explicit line spacing and true vertical writing.
+    if (!uses_automatic_line_box(m_style) && vertical_overhang > 0)
       lpSize->cy += 2 * (LONG)std::ceil(vertical_overhang);
   }
 }

@@ -70,16 +70,14 @@ void StandardLayout::RecalculateSizes() {
   _candidateLabelSizes.clear();
   _candidateTextSizes.clear();
   _candidateCommentSizes.clear();
-  const bool stable_horizontal =
-      _style.layout_type == UIStyle::LAYOUT_HORIZONTAL ||
-      _style.layout_type == UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN;
-  _candidateLabelLineMetrics = stable_horizontal && labelFontValid
+  const bool auto_line_box = uses_automatic_line_box(_style);
+  _candidateLabelLineMetrics = auto_line_box && labelFontValid
                                    ? _metrics.line_metrics(text_role::label)
                                    : text_line_metrics{0, 0};
-  _candidateTextLineMetrics = stable_horizontal && textFontValid
+  _candidateTextLineMetrics = auto_line_box && textFontValid
                                   ? _metrics.line_metrics(text_role::candidate)
                                   : text_line_metrics{0, 0};
-  _candidateCommentLineMetrics = stable_horizontal && cmtFontValid
+  _candidateCommentLineMetrics = auto_line_box && cmtFontValid
                                      ? _metrics.line_metrics(text_role::comment)
                                      : text_line_metrics{0, 0};
   for (size_t i = 0; i < candidates.size(); ++i) {

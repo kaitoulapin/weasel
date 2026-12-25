@@ -12,6 +12,20 @@ namespace weasel {
          layout == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN;
 }
 
+[[nodiscard]] constexpr bool uses_automatic_line_box(const UIStyle& style) {
+  if (style.linespacing && style.baseline)
+    return false;
+  switch (style.layout_type) {
+    case UIStyle::LAYOUT_VERTICAL:
+    case UIStyle::LAYOUT_HORIZONTAL:
+    case UIStyle::LAYOUT_VERTICAL_FULLSCREEN:
+    case UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN:
+      return true;
+    default:
+      return false;
+  }
+}
+
 enum class text_role { preedit, label, candidate, comment };
 
 struct font_points {

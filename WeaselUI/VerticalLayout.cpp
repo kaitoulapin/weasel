@@ -10,6 +10,16 @@ void weasel::VerticalLayout::DoLayout() {
 
   int base_offset = _CalcMarkMetrics(false);
 
+  // Same style-owned baseline as horizontal candidates. Explicit user line
+  // spacing retains the existing per-role alignment and overhang behavior.
+  const bool auto_line_box = uses_automatic_line_box(_style);
+  const auto line_box =
+      shared_line_box(_candidateLabelLineMetrics, _candidateTextLineMetrics,
+                      _candidateCommentLineMetrics);
+  const auto role_offset = [&](text_line_metrics role) {
+    return auto_line_box ? line_box.baseline - role.baseline : 0;
+  };
+
   // calc page indicator
   int pgw = 0, pgh = 0;
   _CalcPageIndicator(false, pgw, pgh);
@@ -39,24 +49,27 @@ void weasel::VerticalLayout::DoLayout() {
     if (i > 0)
       height += _style.candidate_spacing;
 
-    int w = real_margin_x + base_offset, h = 0;
+    int w = real_margin_x + base_offset;
+    int h = auto_line_box ? line_box.height : 0;
     int candidate_width = base_offset, comment_width = 0;
     /* Label */
     const auto& labelSize = _candidateLabelSizes[i];
-    ::SetRect(&_candidateLabelRects[i], w, height, w + labelSize.cx,
-              height + labelSize.cy);
+    const int label_offset = role_offset(_candidateLabelLineMetrics);
+    ::SetRect(&_candidateLabelRects[i], w, height + label_offset,
+              w + labelSize.cx, height + label_offset + labelSize.cy);
     ::OffsetRect(&_candidateLabelRects[i], offsetX, offsetY);
     w += (labelSize.cx + space) * labelFontValid;
-    h = max_value(h, labelSize.cy);
+    h = max_value(h, label_offset + labelSize.cy);
     candidate_width += (labelSize.cx + space) * labelFontValid;
 
     /* Text */
     const auto& textSize = _candidateTextSizes[i];
-    ::SetRect(&_candidateTextRects[i], w, height, w + textSize.cx,
-              height + textSize.cy);
+    const int text_offset = role_offset(_candidateTextLineMetrics);
+    ::SetRect(&_candidateTextRects[i], w, height + text_offset, w + textSize.cx,
+              height + text_offset + textSize.cy);
     ::OffsetRect(&_candidateTextRects[i], offsetX, offsetY);
     w += textSize.cx * textFontValid;
-    h = max_value(h, textSize.cy);
+    h = max_value(h, text_offset + textSize.cy);
     candidate_width += textSize.cx * textFontValid;
     max_candidate_width = max_value(max_candidate_width, candidate_width);
 
@@ -69,15 +82,16 @@ void weasel::VerticalLayout::DoLayout() {
       comment_shift_width = max_value(comment_shift_width, w);
 
       const auto& commentSize = _candidateCommentSizes[i];
-      ::SetRect(&_candidateCommentRects[i], 0, height, commentSize.cx,
-                height + commentSize.cy);
+      const int comment_offset = role_offset(_candidateCommentLineMetrics);
+      ::SetRect(&_candidateCommentRects[i], 0, height + comment_offset,
+                commentSize.cx, height + comment_offset + commentSize.cy);
       ::OffsetRect(&_candidateCommentRects[i], offsetX, offsetY);
       w += commentSize.cx * cmtFontValid;
-      h = max_value(h, commentSize.cy);
+      h = max_value(h, comment_offset + commentSize.cy);
       comment_width += commentSize.cx * cmtFontValid;
       max_comment_width = max_value(max_comment_width, comment_width);
     }
-    if (_style.align_type != UIStyle::ALIGN_TOP) {
+    if (!auto_line_box && _style.align_type != UIStyle::ALIGN_TOP) {
       int ol = 0, ot = 0, oc = 0;
       if (_style.align_type == UIStyle::ALIGN_CENTER) {
         ol = (h - rect_height(_candidateLabelRects[i])) / 2;
@@ -93,19 +107,25 @@ void weasel::VerticalLayout::DoLayout() {
       ::OffsetRect(&_candidateCommentRects[i], 0, oc);
     }
 
-    int hlTop = _candidateTextRects[i].top;
-    int hlBot = _candidateTextRects[i].bottom;
-    if (rect_height(_candidateLabelRects[i]) > 0) {
-      hlTop = min_value(_candidateLabelRects[i].top, hlTop);
-      hlBot = max_value(_candidateLabelRects[i].bottom,
-                        _candidateTextRects[i].bottom);
+    if (auto_line_box) {
+      // Wrapped text may extend the row, preserving its first-line baseline.
+      ::SetRect(&_candidateRects[i], real_margin_x + offsetX, height + offsetY,
+                width - real_margin_x + offsetX, height + offsetY + h);
+    } else {
+      int hlTop = _candidateTextRects[i].top;
+      int hlBot = _candidateTextRects[i].bottom;
+      if (rect_height(_candidateLabelRects[i]) > 0) {
+        hlTop = min_value(_candidateLabelRects[i].top, hlTop);
+        hlBot = max_value(_candidateLabelRects[i].bottom,
+                          _candidateTextRects[i].bottom);
+      }
+      if (rect_height(_candidateCommentRects[i]) > 0) {
+        hlTop = min_value(hlTop, _candidateCommentRects[i].top);
+        hlBot = max_value(hlBot, _candidateCommentRects[i].bottom);
+      }
+      ::SetRect(&_candidateRects[i], real_margin_x + offsetX, hlTop,
+                width - real_margin_x + offsetX, hlBot);
     }
-    if (rect_height(_candidateCommentRects[i]) > 0) {
-      hlTop = min_value(hlTop, _candidateCommentRects[i].top);
-      hlBot = max_value(hlBot, _candidateCommentRects[i].bottom);
-    }
-    ::SetRect(&_candidateRects[i], real_margin_x + offsetX, hlTop,
-              width - real_margin_x + offsetX, hlBot);
 
     width = max_value(width, w);
     height += h;
@@ -118,11 +138,16 @@ void weasel::VerticalLayout::DoLayout() {
 
   /* Align comments */
   for (auto i = 0; i < candidates_count && i < max_candidate_count; ++i) {
-    int hlTop = _candidateTextRects[i].top;
-    int hlBot = _candidateTextRects[i].bottom;
-
     ::OffsetRect(&_candidateCommentRects[i],
                  real_margin_x + comment_shift_width, 0);
+    if (auto_line_box) {
+      // Preserve the reserved vertical extent that was computed above.
+      _candidateRects[i].left = real_margin_x + offsetX;
+      _candidateRects[i].right = width - real_margin_x + offsetX;
+      continue;
+    }
+    int hlTop = _candidateTextRects[i].top;
+    int hlBot = _candidateTextRects[i].bottom;
     if (rect_height(_candidateLabelRects[i]) > 0) {
       hlTop = min_value(_candidateLabelRects[i].top, hlTop);
       hlBot = max_value(_candidateLabelRects[i].bottom,
