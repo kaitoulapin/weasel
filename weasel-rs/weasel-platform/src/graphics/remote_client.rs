@@ -282,7 +282,7 @@ unsafe extern "system" fn run_callback(instance: PTP_CALLBACK_INSTANCE, raw: *mu
     }));
 }
 
-fn client_trace(mode: u8, error: &str) {
+pub(super) fn client_trace(mode: u8, error: &str) {
     use std::io::Write;
     static WRITER: Mutex<()> = Mutex::new(());
     let Ok(_guard) = WRITER.lock() else {
@@ -314,11 +314,12 @@ fn client_trace(mode: u8, error: &str) {
             .collect();
         let time = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
+            .unwrap_or_default();
         let _ = writeln!(
             output,
-            "{time} pid={} gpu_preference={mode} {error}",
+            "{}.{:03} pid={} gpu_preference={mode} {error}",
+            time.as_secs(),
+            time.subsec_millis(),
             std::process::id()
         );
     }

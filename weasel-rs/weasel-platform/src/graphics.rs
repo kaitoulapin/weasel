@@ -693,6 +693,8 @@ pub struct WindowGraphics {
     icons: icon::StatusIcons,
     #[cfg(feature = "independent-presenter")]
     remote: remote_client::RemotePresenter,
+    #[cfg(feature = "independent-presenter")]
+    remote_trace: Option<(u8, u64, isize)>,
     #[cfg(feature = "vello-base")]
     vello: Option<vello_draw::VelloState>,
     _thread: PhantomData<Rc<()>>,
@@ -703,6 +705,8 @@ pub fn new_window_graphics() -> Box<WindowGraphics> {
         icons: icon::StatusIcons::default(),
         #[cfg(feature = "independent-presenter")]
         remote: Default::default(),
+        #[cfg(feature = "independent-presenter")]
+        remote_trace: None,
         #[cfg(feature = "vello-base")]
         vello: None,
         _thread: PhantomData,
@@ -718,6 +722,19 @@ pub fn strict_remote_mode(mode: u8) -> bool {
             .is_some_and(|(_, strict)| strict)
 }
 impl WindowGraphics {
+    #[cfg(feature = "independent-presenter")]
+    fn trace_remote(&self, event: impl std::fmt::Display) {
+        Self::trace_remote_context(self.remote_trace, event);
+    }
+    #[cfg(feature = "independent-presenter")]
+    fn trace_remote_context(context: Option<(u8, u64, isize)>, event: impl std::fmt::Display) {
+        if let Some((mode, revision, hwnd)) = context {
+            remote_client::client_trace(
+                mode,
+                &format!("trace hwnd={hwnd:x} revision={revision} {event}"),
+            );
+        }
+    }
     pub fn prepare_remote_frame(
         &mut self,
         frame: &weasel_core::candidate::frame::CandidateFrame,
@@ -726,11 +743,32 @@ impl WindowGraphics {
         #[cfg(feature = "independent-presenter")]
         {
             let strict = strict_remote_mode(request.mode);
+            self.remote_trace = strict.then_some((request.mode, frame.revision(), request.hwnd));
+            #[cfg(test)]
+            if self.remote.endpoint.is_some() {
+                self.remote_trace = None;
+            }
+            let was_shown = self.remote.shown();
             let state = self.remote.prepare(frame, request);
+            if was_shown && state == bridge::RemoteFrameState::Inactive {
+                self.trace_remote(format_args!(
+                    "inactive hidden={} composing={} candidates={}",
+                    frame.hidden(),
+                    frame.status().composing,
+                    frame.content().candidates.len()
+                ));
+            }
             if strict
                 && (state == bridge::RemoteFrameState::Failed
                     || (state == bridge::RemoteFrameState::Pending && !self.remote.shown()))
             {
+                if self.remote.needs_blank() {
+                    self.trace_remote(if state == bridge::RemoteFrameState::Failed {
+                        "request failed; clearing"
+                    } else {
+                        "first frame pending; clearing"
+                    });
+                }
                 self.remote_clear();
             }
             state
@@ -752,12 +790,20 @@ impl WindowGraphics {
             if self.prepare_remote_frame(frame, request) != bridge::RemoteFrameState::Ready {
                 return false;
             }
+            let was_shown = self.remote.shown();
+            let staged = self.resources.as_ref().is_some_and(|w| w.staged.get());
             if let Some(window) = &mut self.resources
                 && self.remote.present(window)
             {
+                if staged || !was_shown {
+                    self.trace_remote(format_args!(
+                        "presented staged={staged} previous_visible={was_shown}"
+                    ));
+                }
                 return true;
             }
             if strict {
+                self.trace_remote("presentation failed; clearing");
                 self.remote_clear();
             }
         }
@@ -770,6 +816,7 @@ impl WindowGraphics {
         if self.remote.needs_blank()
             && let Some(window) = &mut self.resources
         {
+            Self::trace_remote_context(self.remote_trace, "explicit transparent clear");
             // SAFETY: owner thread, no active native draw. Blank only on
             // first/policy transition, explicit failure or hide, not each
             // pending candidate revision.
@@ -787,10 +834,12 @@ impl WindowGraphics {
     pub fn remote_hide(&mut self) {
         #[cfg(feature = "independent-presenter")]
         {
+            self.trace_remote(format_args!("hide shown={}", self.remote.shown()));
             if self.remote.shown() {
                 self.remote_clear();
             }
             self.remote = Default::default();
+            self.remote_trace = None;
         }
     }
     pub fn rebuild(
@@ -817,6 +866,8 @@ impl WindowGraphics {
         if width == 0 || height == 0 {
             return E_INVALIDARG.0;
         }
+        #[cfg(feature = "independent-presenter")]
+        self.trace_remote(format_args!("resize {width}x{height}"));
         code(
             self.resources
                 .as_mut()
@@ -833,7 +884,12 @@ impl WindowGraphics {
     pub fn clear(&mut self) {
         #[cfg(feature = "independent-presenter")]
         {
+            self.trace_remote(format_args!(
+                "release window resources shown={}",
+                self.remote.shown()
+            ));
             self.remote = Default::default();
+            self.remote_trace = None;
         }
         #[cfg(feature = "vello-base")]
         {
