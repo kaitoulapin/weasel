@@ -1027,7 +1027,14 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool) {
             large_layout.size.width = 750;
             large_layout.size.height = 150;
             let mut grown_stream = None;
-            for (revision, layout) in [(3, large_layout), (4, small_layout)] {
+            let mut expanded = large_layout.clone();
+            expanded.size.width += 12;
+            for (revision, layout) in [
+                (3, large_layout),
+                (4, small_layout.clone()),
+                (5, expanded),
+                (6, small_layout),
+            ] {
                 let frame = weasel_core::candidate::frame::make_candidate_frame(
                     prepared.frame.content().clone(),
                     prepared.frame.status().clone(),
@@ -1061,8 +1068,19 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool) {
                 // Only now allocate the new target; DComp must still show the
                 // old swap chain until the new one has submitted pixels.
                 assert_eq!(window.resize(size.width as u32, size.height as u32), 0);
-                assert_ne!(window.handles().swap_chain, before);
-                assert!(window.resources.as_ref().unwrap().staged.get());
+                let resources = window.resources.as_ref().unwrap();
+                if revision == 3 {
+                    assert_ne!(window.handles().swap_chain, before);
+                    assert!(resources.staged.get());
+                    assert!(resources.remote_capacity.is_some_and(|(w, h)| w >= size.width as u32 && h >= size.height as u32));
+                } else {
+                    assert_eq!(
+                        window.handles().swap_chain,
+                        before,
+                        "shrinking must retain the composition surface"
+                    );
+                    assert!(!resources.staged.get());
+                }
                 thread::sleep(Duration::from_millis(20));
                 assert!(
                     desktop_contains_green_and_dark(&prepared.metadata),
@@ -1089,8 +1107,8 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool) {
                 let (stream, capacity) = window.remote.allocation().unwrap();
                 assert_eq!(capacity, 512 * 1024);
                 assert_ne!(stream, original_stream);
-                if revision == 4 {
-                    // Shrinking keeps the same negotiated stream; no churn.
+                if revision > 3 {
+                    // Shrinking or growing within capacity keeps the same stream.
                     assert_eq!(stream, grown_stream.expect("grown stream"));
                 }
                 grown_stream = Some(stream);

@@ -507,6 +507,8 @@ struct WindowResources {
     dxgi_device: IDXGIDevice,
     #[cfg(feature = "independent-presenter")]
     staged: Cell<bool>,
+    #[cfg(feature = "independent-presenter")]
+    remote_capacity: Option<(u32, u32)>,
     swap_chain: IDXGISwapChain1,
     buffer: Option<BackBuffer>,
     composition: IDCompositionDevice,
@@ -548,6 +550,41 @@ fn create_composition_swap_chain(
     };
     // SAFETY: factory and device are live on the owning UI thread.
     unsafe { factory.CreateSwapChainForComposition(device, &description, None::<&IDXGIOutput>) }
+}
+/// Reserve the primary direction within the current work area, with a
+/// bounded secondary growth bucket. The actual HWND and hit geometry never
+/// include this transparent capacity. No oversized allocation on large panels.
+#[cfg(feature = "independent-presenter")]
+fn independent_surface_capacity(width: u32, height: u32, work: (u32, u32)) -> (u32, u32) {
+    const MAX_DIM: u32 = 8192;
+    const MAX_PIXELS: u64 = 16 * 1024 * 1024;
+    let bucket = |n: u32| {
+        n.checked_next_power_of_two()
+            .unwrap_or(n)
+            .min(MAX_DIM)
+            .max(n)
+    };
+    let (w, h) = if width >= height {
+        (bucket(width.max(work.0.min(MAX_DIM))), bucket(height))
+    } else {
+        (bucket(width), bucket(height.max(work.1.min(MAX_DIM))))
+    };
+    if u64::from(w) * u64::from(h) <= MAX_PIXELS {
+        (w, h)
+    } else {
+        (width, height)
+    }
+}
+#[cfg(all(test, feature = "independent-presenter"))]
+mod capacity_tests {
+    use super::independent_surface_capacity as capacity;
+    #[test]
+    fn retained_capacity_covers_normal_width_changes_without_large_allocations() {
+        assert_eq!(capacity(696, 159, (2880, 1800)), (4096, 256));
+        assert_eq!(capacity(159, 696, (2880, 1800)), (256, 2048));
+        assert_eq!(capacity(4096, 4096, (8192, 8192)), (4096, 4096));
+        assert_eq!(capacity(8192, 1024, (8192, 8192)), (8192, 1024));
+    }
 }
 impl WindowResources {
     fn create(
@@ -599,6 +636,8 @@ impl WindowResources {
                 dxgi_device: shared.dxgi_device.clone(),
                 #[cfg(feature = "independent-presenter")]
                 staged: Cell::new(false),
+                #[cfg(feature = "independent-presenter")]
+                remote_capacity: None,
                 swap_chain,
                 buffer: Some(buffer),
                 composition: shared.composition.clone(),
@@ -620,15 +659,29 @@ impl WindowResources {
     }
 
     #[cfg(feature = "independent-presenter")]
-    fn stage_resize(&mut self, width: u32, height: u32) -> Result<()> {
-        // Do not resize a swap chain which is still visible in DComp. Prepare
-        // a replacement target; the previous visual retains its old content.
-        let chain =
-            create_composition_swap_chain(&self.dxgi_factory, &self.dxgi_device, width, height)?;
+    fn stage_resize(&mut self, width: u32, height: u32, work: (u32, u32)) -> Result<()> {
+        // Resizing the candidate HWND need not replace the composition surface.
+        // Clear and redraw the retained backing buffer; transparent unused
+        // space stays transparent. Rebind the target released by C++ OnResize.
+        if let Some((w, h)) = self.remote_capacity
+            && width <= w
+            && height <= h
+            && let Some(buffer) = &self.buffer
+        {
+            // SAFETY: the retained bitmap belongs to this device context and STA.
+            unsafe {
+                self.context.SetTarget(&buffer.bitmap);
+            }
+            return Ok(());
+        }
+        // Only growth beyond the retained capacity creates a staged chain.
+        let (w, h) = independent_surface_capacity(width, height, work);
+        let chain = create_composition_swap_chain(&self.dxgi_factory, &self.dxgi_device, w, h)?;
         let buffer = BackBuffer::attach(&self.context, &chain)?;
         self.swap_chain = chain;
         self.buffer = Some(buffer);
         self.staged.set(true);
+        self.remote_capacity = Some((w, h));
         Ok(())
     }
     #[cfg(feature = "independent-presenter")]
@@ -660,7 +713,10 @@ impl WindowResources {
             self.buffer = Some(BackBuffer::attach(&self.context, &self.swap_chain)?);
             self.visual.SetContent(&self.swap_chain)?;
             #[cfg(feature = "independent-presenter")]
-            self.staged.set(false);
+            {
+                self.staged.set(false);
+                self.remote_capacity = None;
+            }
             #[cfg(feature = "vello-base")]
             if self.vello_root {
                 return Ok(());
@@ -695,6 +751,8 @@ pub struct WindowGraphics {
     remote: remote_client::RemotePresenter,
     #[cfg(feature = "independent-presenter")]
     remote_trace: Option<(u8, u64, isize)>,
+    #[cfg(feature = "independent-presenter")]
+    remote_work: (u32, u32),
     #[cfg(feature = "vello-base")]
     vello: Option<vello_draw::VelloState>,
     _thread: PhantomData<Rc<()>>,
@@ -707,6 +765,8 @@ pub fn new_window_graphics() -> Box<WindowGraphics> {
         remote: Default::default(),
         #[cfg(feature = "independent-presenter")]
         remote_trace: None,
+        #[cfg(feature = "independent-presenter")]
+        remote_work: (0, 0),
         #[cfg(feature = "vello-base")]
         vello: None,
         _thread: PhantomData,
@@ -744,6 +804,10 @@ impl WindowGraphics {
         {
             let strict = strict_remote_mode(request.mode);
             self.remote_trace = strict.then_some((request.mode, frame.revision(), request.hwnd));
+            self.remote_work = (
+                request.work.right.saturating_sub(request.work.left).max(0) as u32,
+                request.work.bottom.saturating_sub(request.work.top).max(0) as u32,
+            );
             #[cfg(test)]
             if self.remote.endpoint.is_some() {
                 self.remote_trace = None;
@@ -875,7 +939,7 @@ impl WindowGraphics {
                 .and_then(|resource| {
                     #[cfg(feature = "independent-presenter")]
                     if self.remote.ready() {
-                        return resource.stage_resize(width, height);
+                        return resource.stage_resize(width, height, self.remote_work);
                     }
                     resource.resize(width, height)
                 }),

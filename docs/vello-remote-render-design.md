@@ -691,3 +691,23 @@ idle; DX12: 3.03 s for a request overlapping startup, 6.12 ms after idle.
 These timings are host request-to-presentation, not keyboard latency. The
 DX12 idle sample retained 436.7 MiB total working set, 414.9 MiB private commit
 and 297.9 MiB shared GPU memory (0 dedicated); counters are not additive.
+
+### Independent presentation capacity experiment
+
+Two real recordings showed complete removal of the candidate layer during
+continuous composition; the preedit itself remained visible. Strict client traces
+reported successful presentation, with no hide/clear/device failure between
+opening and closing the panel. The 120 FPS DX12 sample had a two-frame gap
+at 10.358–10.375 s, near revision 39 (1432→1464 pixel width), out of
+35 staged swap-chain replacements. The Vulkan sample showed the same symptom.
+This narrows the remaining defect to the common HWND/DComp resize/presentation
+transition, not a specific rendering backend.
+
+The isolated experiment reserves a bounded swap-chain capacity in the primary
+direction, with secondary-axis growth buckets, distinct from the actual HWND
+size and authoritative frame/hit geometry. The transparent unused part of the
+target is cleared on each draw. A resize inside capacity preserves the same
+composition visual and swap chain; only growth beyond capacity stages a new
+chain. Legacy rendering retains the exact-size path. This tests swap-chain churn
+with the original HWND positioning order unchanged; real-session comparison
+is still required before declaring the reported flicker resolved.
