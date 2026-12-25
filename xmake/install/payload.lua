@@ -5,8 +5,9 @@ function tsf_files(arch)
   return {"weasel.dll", "weaselx64.dll", "weaselARM64.dll", "weaselARM64X.dll"}
 end
 
-function build(root, arch)
+function build(root, arch, vello)
   tsf_files(arch)
+  assert(vello == "y" or vello == "n", "--vello must be y or n")
   import("librime_head", {rootdir = path.join(root, "xmake", "packages")})
   local revision = librime_head.resolve()
   print("Building with Rabbit librime " .. revision)
@@ -14,8 +15,9 @@ function build(root, arch)
     os.execv(os.programfile(), args, {curdir = root, envs = {WEASEL_LIBRIME_REVISION = revision}})
   end
   local function configure_and_build(target_arch, target)
-    print("Configuring Weasel for " .. target_arch)
-    xmake({"f", "-p", "windows", "-a", target_arch, "-m", "release", "--toolchain=msvc", "--tests=n", "-y"})
+    local renderer = target and "n" or vello
+    print("Configuring Weasel for " .. target_arch .. " (Vello: " .. renderer .. ")")
+    xmake({"f", "-p", "windows", "-a", target_arch, "-m", "release", "--toolchain=msvc", "--tests=n", "--vello=" .. renderer, "-y"})
     print("Building Weasel for " .. target_arch)
     xmake(target and {"build", target} or {"build"})
   end

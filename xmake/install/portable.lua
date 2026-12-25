@@ -10,7 +10,7 @@ task("portable")
     import("install_data", {rootdir = path.join(root, "xmake", "install")})
     local arch = option.get("arch")
     local flavors = install_data.flavors(option.get("flavor"))
-    payload.build(root, arch)
+    payload.build(root, arch, option.get("vello"))
     local archives = path.join(root, "output", "archives")
     local staging = os.tmpfile()
     os.mkdir(archives)
@@ -52,6 +52,7 @@ task("portable")
     options = {
       {nil, "arch", "kv", "x64", "Target architecture: x64, arm64."},
       {nil, "flavor", "kv", "ice", "Input scheme bundle: origin, ice, all."},
+      {nil, "vello", "kv", "n", "Include the experimental Vello renderer: y, n."},
       {nil, "sevenzip", "kv", nil, "Path to 7z.exe or the 7-Zip installation directory."},
     }
   }

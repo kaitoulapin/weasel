@@ -99,6 +99,21 @@ pixels and horizontal/rotated decoration rectangles; all 10 render-crate tests a
 (two pre-existing disabled native tests). Strict Clippy passes for the
 render and platform crates with Vello enabled.
 
+## Packaging
+
+The installer and portable tasks reconfigure every architecture. Pass the
+Vello option to the packaging task itself; earlier `xmake f --vello=y`
+configuration does not carry over. For example:
+
+```powershell
+xmake installer --arch=x64 --flavor=ice --vello=y
+xmake portable --arch=x64 --flavor=origin --vello=y
+```
+
+Both tasks default to `--vello=n`. The selected package architecture builds
+Server, Settings, and CLI with matching features; TSF-only cross-architecture
+builds do not compile Vello. Direct2D remains the runtime default.
+
 ## Settings and CLI
 
 Choose the renderer from **Experimental features** in Settings, or use
