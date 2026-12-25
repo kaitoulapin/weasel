@@ -423,7 +423,7 @@ mod tests {
         graphics.configure_fonts(
             &style,
             &style,
-            weasel_core::candidate_chrome::FontSizes {
+            weasel_core::candidate::chrome::FontSizes {
                 candidate: 14,
                 label: 0,
                 comment: 0,

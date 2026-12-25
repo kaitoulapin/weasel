@@ -1,7 +1,7 @@
 //! WIC conversion of existing status icons. The caller still owns HICON;
 //! GetIconInfo transfers two temporary HBITMAPs, tied to this RAII guard.
 use super::{WindowGraphics, WindowResources, code};
-use weasel_core::candidate_layout::Rect;
+use weasel_core::candidate::layout::Rect;
 use windows::{
     Win32::{
         Foundation::{E_INVALIDARG, E_POINTER, S_FALSE},
@@ -117,7 +117,7 @@ impl WindowGraphics {
 // Status icon file/library selection lives beside the WIC cache. Resource IDs
 // are generated from the same manifest as the native executable resources.
 use std::{ffi::OsString, os::windows::ffi::OsStringExt, path::PathBuf};
-use weasel_core::{Style, candidate_scene::IconRole, icon_ids};
+use weasel_core::{Style, candidate::scene::IconRole, icon_ids};
 use windows_sys::Win32::{
     System::LibraryLoader::GetModuleHandleW,
     UI::WindowsAndMessaging::{

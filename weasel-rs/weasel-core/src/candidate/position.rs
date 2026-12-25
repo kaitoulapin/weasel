@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 //! Candidate panel placement in screen pixels. The host supplies the actual
 //! window size, nearest monitor work area and current device DPI.
-use crate::candidate_frame::CandidateFrame;
+use crate::candidate::frame::CandidateFrame;
 use crate::ffi::layout_bridge::generated::PointerPoint;
 pub use crate::ffi::layout_bridge::generated::{PanelPosition, PanelPositionInput};
 
@@ -74,8 +74,8 @@ mod tests {
     use super::*;
     use crate::{
         Style,
-        candidate_frame::{FrameContent, FrameLayout, FrameStatus, make_candidate_frame},
-        candidate_layout::{Extent, Rect},
+        candidate::frame::{FrameContent, FrameLayout, FrameStatus, make_candidate_frame},
+        candidate::layout::{Extent, Rect},
     };
     fn frame(style: Style) -> Box<CandidateFrame> {
         make_candidate_frame(

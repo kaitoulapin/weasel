@@ -150,23 +150,23 @@ pub mod bridge {
     unsafe extern "C++" {
         include!("weasel_layout_bridge.h");
         #[namespace = "weasel::layout_data"]
-        type Rect = weasel_core::candidate_layout::Rect;
+        type Rect = weasel_core::candidate::layout::Rect;
         #[namespace = "weasel::layout_data"]
-        type Corners = weasel_core::candidate_path::Corners;
+        type Corners = weasel_core::candidate::path::Corners;
         #[namespace = "weasel::layout_data"]
-        type TextDirection = weasel_core::candidate_scene::TextDirection;
+        type TextDirection = weasel_core::candidate::scene::TextDirection;
         #[namespace = "weasel::layout_data"]
-        type RenderScene = weasel_core::candidate_scene::RenderScene;
+        type RenderScene = weasel_core::candidate::scene::RenderScene;
         #[namespace = "weasel::style_data"]
         type Style = weasel_core::Style;
         #[namespace = "weasel::layout_data"]
-        type FrameContent = weasel_core::candidate_frame::FrameContent;
+        type FrameContent = weasel_core::candidate::frame::FrameContent;
         #[namespace = "weasel::layout_data"]
-        type FrameStatus = weasel_core::candidate_frame::FrameStatus;
+        type FrameStatus = weasel_core::candidate::frame::FrameStatus;
         #[namespace = "weasel::layout_data"]
-        type FrameLayout = weasel_core::candidate_frame::FrameLayout;
+        type FrameLayout = weasel_core::candidate::frame::FrameLayout;
         #[namespace = "weasel::layout_data"]
-        type FontSizes = weasel_core::candidate_chrome::FontSizes;
+        type FontSizes = weasel_core::candidate::chrome::FontSizes;
     }
 
     extern "Rust" {

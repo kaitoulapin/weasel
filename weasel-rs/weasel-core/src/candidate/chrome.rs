@@ -2,7 +2,7 @@
 //! Geometry shared by all candidate layouts. Inputs are already measured in
 //! physical pixels; there are no window handles, DirectWrite objects or I/O.
 
-use crate::candidate_layout::{Extent, Rect};
+use crate::candidate::layout::{Extent, Rect};
 pub use crate::ffi::layout_bridge::generated::{
     BlockPlacement, ChromeOptions, MarkGeometry, PageButtons, SegmentRects, TextSegments,
 };

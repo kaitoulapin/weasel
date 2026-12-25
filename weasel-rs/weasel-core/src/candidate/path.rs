@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 //! The same closed, winding rounded-rectangle path for every render backend.
-use crate::candidate_layout::Rect;
+use crate::candidate::layout::Rect;
 pub use crate::ffi::layout_bridge::generated::{Corners, PathPoint, PathSegment, RoundedPath};
 
 const CORNER_CONTROL: f32 = 0.382;

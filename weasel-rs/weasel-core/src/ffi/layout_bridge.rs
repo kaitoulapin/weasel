@@ -516,27 +516,27 @@ pub mod generated {
     }
 }
 
-use crate::candidate_layout::{
+use crate::candidate::layout::{
     finish_horizontal, finish_vertical, finish_vertical_text, place_horizontal, place_vertical,
     place_vertical_text,
 };
 
-use crate::candidate_chrome::{
+use crate::candidate::chrome::{
     inline_block, mark_geometry, page_buttons, page_extent, status_icon, text_extent,
     text_segment_rects,
 };
 
-use crate::candidate_chrome::{corner_policy, fit_fonts, panel_insets};
+use crate::candidate::chrome::{corner_policy, fit_fonts, panel_insets};
 
-use crate::candidate_frame::{
+use crate::candidate::frame::{
     CandidateFrame, InteractionState, make_candidate_frame, make_candidate_frame_reusing_style,
     new_interaction,
 };
 
-use crate::candidate_scene::build_render_scene;
+use crate::candidate::scene::build_render_scene;
 
-use crate::candidate_position::position_panel;
+use crate::candidate::position::position_panel;
 
-use crate::candidate_path::rounded_path;
+use crate::candidate::path::rounded_path;
 
-use crate::candidate_label::format_candidate_label;
+use crate::candidate::label::format_candidate_label;

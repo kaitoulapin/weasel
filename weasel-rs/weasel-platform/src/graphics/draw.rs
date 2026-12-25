@@ -3,9 +3,9 @@
 use super::bridge::{FillSettings, LayoutHandle};
 use super::{TextGraphics, WindowGraphics, WindowResources, code};
 use weasel_core::{
-    candidate_layout::Rect,
-    candidate_path::{Corners, rounded_path},
-    candidate_scene::TextDirection,
+    candidate::layout::Rect,
+    candidate::path::{Corners, rounded_path},
+    candidate::scene::TextDirection,
 };
 use windows::{
     Win32::{
@@ -44,7 +44,7 @@ pub(super) fn path(
     corners: Corners,
 ) -> Result<ID2D1PathGeometry> {
     let data = rounded_path(rect, radius, corners);
-    let point = |p: weasel_core::candidate_path::PathPoint| Vector2 { x: p.x, y: p.y };
+    let point = |p: weasel_core::candidate::path::PathPoint| Vector2 { x: p.x, y: p.y };
     let base: &ID2D1Factory = factory;
     // SAFETY: path and its sink are created on the current UI thread. All
     // path points live until the SDK copies the value.
@@ -329,7 +329,7 @@ impl WindowGraphics {
 use super::bridge::{RenderInputs, RenderOutcome, RenderStage};
 use weasel_core::{
     Style,
-    candidate_scene::{DrawKind, RenderScene, TextRole},
+    candidate::scene::{DrawKind, RenderScene, TextRole},
 };
 
 struct ActiveDraw {

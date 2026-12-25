@@ -1,13 +1,13 @@
 #![forbid(unsafe_code)]
 use weasel_core::{
     Style,
-    candidate_chrome::{self as chrome, *},
-    candidate_frame::{
+    candidate::chrome::{self as chrome, *},
+    candidate::frame::{
         FrameCandidateGeometry, FrameContent, FrameLayout, FrameRange, FrameStatus, FrameText,
         FrameTextGeometry,
     },
-    candidate_label::format_candidate_label,
-    candidate_layout::{self as placement, *},
+    candidate::label::format_candidate_label,
+    candidate::layout::{self as placement, *},
 };
 
 const MAX_CANDIDATES: usize = 100;
@@ -904,7 +904,7 @@ pub fn build_layout(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use weasel_core::candidate_frame::{FrameAttribute, FrameRange};
+    use weasel_core::candidate::frame::{FrameAttribute, FrameRange};
     #[derive(Default)]
     struct Measurements {
         resizes: usize,

@@ -90,7 +90,7 @@ floor; it is not a timing gate in CI.
 ## Rust layout and renderer-neutral contract
 
 The layout solver is now in the safe, platform-independent Rust core
-(`candidate_layout` and `candidate_chrome`). All candidate arrangements
+(`candidate::layout` and `candidate::chrome`). All candidate arrangements
 use the same typed, measured-value contract. The native adapter supplies
 DirectWrite text extents, line boxes, cached column floors, and the existing
 shape-containment query. The Rust solver handles natural widths, row/column
@@ -163,7 +163,7 @@ configuration was changed.
 
 ## Rust-owned candidate frames and interaction
 
-Each published frame is now an immutable Rust snapshot (`candidate_frame`
+Each published frame is now an immutable Rust snapshot (`candidate::frame`
 in `weasel-core`) containing the original UTF-16 text and attributes,
 status, the existing typed style snapshot, complete measured geometry,
 revision, DPI, visibility, and both normal and reversed presentation

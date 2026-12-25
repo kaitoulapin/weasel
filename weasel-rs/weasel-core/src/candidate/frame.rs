@@ -8,7 +8,7 @@ pub use crate::ffi::layout_bridge::generated::{
     FrameLayout, FramePresentation, FrameRange, FrameStatus, FrameText, FrameTextGeometry,
     HoverDecision, PointerPoint,
 };
-use crate::{Style, candidate_layout::Rect};
+use crate::{Style, candidate::layout::Rect};
 use std::sync::Arc;
 
 impl Default for FrameRange {
@@ -553,7 +553,7 @@ impl InteractionState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::candidate_layout::Extent;
+    use crate::candidate::layout::Extent;
 
     #[derive(Clone)]
     struct Fixture {

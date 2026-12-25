@@ -4,8 +4,8 @@ use super::{
     bridge::{CursorLocation, DpiInfo, MonitorArea},
 };
 use weasel_core::{
-    candidate_frame::PointerPoint,
-    candidate_layout::{Extent, Rect},
+    candidate::frame::PointerPoint,
+    candidate::layout::{Extent, Rect},
 };
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},

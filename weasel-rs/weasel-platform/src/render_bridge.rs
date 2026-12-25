@@ -2,9 +2,9 @@
 //! depends only on its safe trait and on Core's owned value models.
 use weasel_core::{
     Style,
-    candidate_chrome::FontSizes,
-    candidate_frame::{FrameContent, FrameLayout, FrameStatus, PointerPoint},
-    candidate_layout::{Extent, LineMetrics, Rect},
+    candidate::chrome::FontSizes,
+    candidate::frame::{FrameContent, FrameLayout, FrameStatus, PointerPoint},
+    candidate::layout::{Extent, LineMetrics, Rect},
 };
 use weasel_render::{LayoutMetrics, MeasureRole, capture_region};
 
@@ -30,21 +30,21 @@ mod bridge {
         include!("weasel_style_bridge.h");
         include!("render_metrics_adapter.h");
         #[namespace = "weasel::layout_data"]
-        type Extent = weasel_core::candidate_layout::Extent;
+        type Extent = weasel_core::candidate::layout::Extent;
         #[namespace = "weasel::layout_data"]
-        type Rect = weasel_core::candidate_layout::Rect;
+        type Rect = weasel_core::candidate::layout::Rect;
         #[namespace = "weasel::layout_data"]
-        type LineMetrics = weasel_core::candidate_layout::LineMetrics;
+        type LineMetrics = weasel_core::candidate::layout::LineMetrics;
         #[namespace = "weasel::layout_data"]
-        type FontSizes = weasel_core::candidate_chrome::FontSizes;
+        type FontSizes = weasel_core::candidate::chrome::FontSizes;
         #[namespace = "weasel::layout_data"]
-        type FrameContent = weasel_core::candidate_frame::FrameContent;
+        type FrameContent = weasel_core::candidate::frame::FrameContent;
         #[namespace = "weasel::layout_data"]
-        type FrameStatus = weasel_core::candidate_frame::FrameStatus;
+        type FrameStatus = weasel_core::candidate::frame::FrameStatus;
         #[namespace = "weasel::layout_data"]
-        type PointerPoint = weasel_core::candidate_frame::PointerPoint;
+        type PointerPoint = weasel_core::candidate::frame::PointerPoint;
         #[namespace = "weasel::layout_data"]
-        type FrameLayout = weasel_core::candidate_frame::FrameLayout;
+        type FrameLayout = weasel_core::candidate::frame::FrameLayout;
         #[namespace = "weasel::style_data"]
         type Style = weasel_core::Style;
         type MetricsAdapter;

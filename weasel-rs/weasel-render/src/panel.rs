@@ -2,8 +2,8 @@
 //! Candidate-window presentation state and policies, independent of HWND.
 use weasel_core::{
     Style,
-    candidate_frame::{FrameLayout, PointerPoint},
-    candidate_layout::{Extent, Rect},
+    candidate::frame::{FrameLayout, PointerPoint},
+    candidate::layout::{Extent, Rect},
 };
 
 const CARET_GAP: i32 = 6;

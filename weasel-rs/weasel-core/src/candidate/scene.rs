@@ -7,8 +7,8 @@ pub use crate::ffi::layout_bridge::generated::{
     DrawCommand, DrawKind, IconRole, RenderScene, TextDirection, TextRole,
 };
 use crate::{
-    candidate_frame::{CandidateFrame, FrameTextGeometry},
-    candidate_layout::Rect,
+    candidate::frame::{CandidateFrame, FrameTextGeometry},
+    candidate::layout::Rect,
     ffi::layout_bridge::generated::Corners,
 };
 
@@ -295,7 +295,7 @@ impl SceneBuilder<'_> {
                 {
                     // An empty source label may still format to nonempty text.
                     if role == TextRole::Label {
-                        let label = crate::candidate_label::format_candidate_label(
+                        let label = crate::candidate::label::format_candidate_label(
                             &text.text,
                             &self.frame.style().label_text_format,
                         );
@@ -505,7 +505,7 @@ mod tests {
     use super::*;
     use crate::{
         Style,
-        candidate_frame::{
+        candidate::frame::{
             FrameCandidateGeometry, FrameContent, FrameLayout, FrameRange, FrameStatus, FrameText,
             make_candidate_frame,
         },

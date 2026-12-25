@@ -2,7 +2,7 @@
 //! GDI selections, bitmaps, device contexts and the clipboard are scoped.
 use super::PanelHost;
 use std::ptr::null_mut;
-use weasel_core::candidate_layout::Rect;
+use weasel_core::candidate::layout::Rect;
 use windows_sys::Win32::{
     Foundation::POINT,
     Graphics::Gdi::*,

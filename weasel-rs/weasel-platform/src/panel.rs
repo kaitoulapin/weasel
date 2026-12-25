@@ -63,11 +63,11 @@ pub mod bridge {
     unsafe extern "C++" {
         include!("weasel_layout_bridge.h");
         #[namespace = "weasel::layout_data"]
-        type Rect = weasel_core::candidate_layout::Rect;
+        type Rect = weasel_core::candidate::layout::Rect;
         #[namespace = "weasel::layout_data"]
-        type Extent = weasel_core::candidate_layout::Extent;
+        type Extent = weasel_core::candidate::layout::Extent;
         #[namespace = "weasel::layout_data"]
-        type PointerPoint = weasel_core::candidate_frame::PointerPoint;
+        type PointerPoint = weasel_core::candidate::frame::PointerPoint;
         include!("panel_dispatch.h");
         type PanelDispatch;
         fn dispatch(self: &PanelDispatch, event: Event, hwnd: isize, wparam: usize, lparam: isize);

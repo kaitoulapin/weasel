@@ -8,10 +8,10 @@ use crate::graphics::{
 };
 use weasel_core::{
     Style,
-    candidate_chrome::FontSizes,
-    candidate_frame::{FrameContent, FrameLayout, FrameStatus},
-    candidate_layout::{Extent, LineMetrics, Rect},
-    candidate_path::Corners,
+    candidate::chrome::FontSizes,
+    candidate::frame::{FrameContent, FrameLayout, FrameStatus},
+    candidate::layout::{Extent, LineMetrics, Rect},
+    candidate::path::Corners,
 };
 use weasel_render::{LayoutMetrics, MeasureRole};
 use windows::{
