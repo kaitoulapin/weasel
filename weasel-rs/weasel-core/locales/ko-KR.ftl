@@ -255,6 +255,7 @@ native-deploy-success = 배포 완료
 native-deploy-failure = 오류가 발생했습니다. 로그를 확인하세요 %TEMP%\rime.weasel\rime.weasel.*.INFO
 
 rabbit-extension = Rabbit 전용 확장
+rabbit-unavailable = Rabbit 설정을 사용할 수 없습니다. rabbit.yaml을 복원하고 다시 배포하면 이 옵션을 활성화할 수 있습니다.
 
 page-behavior = 입력 동작
 section-behavior = 세션 설정

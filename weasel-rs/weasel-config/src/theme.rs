@@ -38,6 +38,7 @@ pub struct ThemeEdit {
     pub name: String,
     pub format: ColorFormat,
     pub colors: Vec<ThemeColorValue>,
+    pub rabbit_available: bool,
     /// Immutable snapshot of the merged YAML, consumed only by the native
     /// preview's independent config object (not the live Rime service).
     pub preview_yaml: String,
@@ -47,7 +48,8 @@ impl ThemeEdit {
     /// Accept the same literal formats as the candidate window and unmodified
     /// dynamic color references. Empty text is a draft reset, not a patch.
     pub fn valid_color(&self, value: &str) -> bool {
-        valid_color(value, self.format)
+        (self.rabbit_available || !SYSTEM_COLORS.contains(&value))
+            && valid_color(value, self.format)
     }
     /// Decode a literal in this preset's channel order (system tokens are
     /// resolved by the native preview rather than converted to fixed values).
@@ -70,6 +72,9 @@ impl ThemeEdit {
                 .iter()
                 .find(|color| color.key == *key)
                 .ok_or_else(|| invalid("unknown color key"))?;
+            if !self.rabbit_available && SYSTEM_COLORS.contains(&value.as_str()) {
+                return Err(Error::RabbitUnavailable);
+            }
             if !self.valid_color(value) {
                 return Err(invalid("invalid color value"));
             }
@@ -155,6 +160,7 @@ pub(crate) fn read(profile: &Profile, id: &str) -> Result<ThemeEdit> {
         })
         .collect::<Result<Vec<_>>>()?;
     Ok(ThemeEdit {
+        rabbit_available: frontend == "rabbit",
         id: id.to_owned(),
         name,
         format,
@@ -262,6 +268,7 @@ mod tests {
     #[test]
     fn patches_are_limited_to_the_selected_preset_colors() {
         let edit = ThemeEdit {
+            rabbit_available: true,
             id: "test".into(),
             name: "Test".into(),
             format: ColorFormat::Abgr,

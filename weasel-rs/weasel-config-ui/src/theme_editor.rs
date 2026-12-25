@@ -537,9 +537,13 @@ impl ThemeEditor {
                                 if global {
                                     if let Some(edit) = &mut state.edit {
                                         edit.preview_yaml = theme.preview_yaml;
+                                        edit.rabbit_available = theme.rabbit_available;
                                     }
                                     state.style.load(style);
                                 } else {
+                                    if let Some(snapshot) = &mut state.style.snapshot {
+                                        snapshot.rabbit_available = style.rabbit_available;
+                                    }
                                     state.edit = Some(theme);
                                     state.select(state.selected);
                                 }
@@ -1007,6 +1011,7 @@ impl Render for ThemeEditor {
             }))
             .on_key_down(cx.listener(Self::input_key));
             let mut system = div().flex().flex_col().gap_1();
+            let system_enabled = !self.busy && edit.rabbit_available;
             for (i, token) in SYSTEM_COLORS.into_iter().enumerate() {
                 let label = format!("{} 🐰", tr(&theme_system_id(token)));
                 let selected = self.input.value() == token;
@@ -1029,8 +1034,12 @@ impl Render for ThemeEditor {
                         .border_1()
                         .border_color(p.outline)
                         .bg(colors.background)
-                        .text_color(colors.foreground)
-                        .when(!self.busy, |el| {
+                        .text_color(if edit.rabbit_available {
+                            colors.foreground
+                        } else {
+                            p.disabled_text
+                        })
+                        .when(system_enabled, |el| {
                             el.focusable()
                                 .tab_stop(true)
                                 .focus_visible(|style| {
@@ -1044,7 +1053,12 @@ impl Render for ThemeEditor {
                                 .hover(|style| style.bg(colors.pointer_over))
                                 .active(|style| style.bg(colors.pressed))
                                 .on_click(cx.listener(move |state, _, _, cx| {
-                                    if !state.busy {
+                                    if !state.busy
+                                        && state
+                                            .edit
+                                            .as_ref()
+                                            .is_some_and(|edit| edit.rabbit_available)
+                                    {
                                         state.set_value(token.to_owned(), cx);
                                     }
                                 }))
@@ -1067,7 +1081,7 @@ impl Render for ThemeEditor {
                                         .child(token),
                                 ),
                         )
-                        .when_some(swatch, |row, color| {
+                        .when_some(swatch.filter(|_| edit.rabbit_available), |row, color| {
                             row.child(
                                 div()
                                     .size(px(28.))
@@ -1170,12 +1184,14 @@ impl Render for ThemeEditor {
                 .when(
                     !self.input.value().is_empty() && !edit.valid_color(self.input.value()),
                     |el| {
-                        el.child(
-                            div()
-                                .text_sm()
-                                .text_color(p.error)
-                                .child(tr("theme-color-invalid")),
-                        )
+                        el.child(div().text_sm().text_color(p.error).child(tr(
+                            if !edit.rabbit_available && SYSTEM_COLORS.contains(&self.input.value())
+                            {
+                                "rabbit-unavailable"
+                            } else {
+                                "theme-color-invalid"
+                            },
+                        )))
                     },
                 )
                 .child(
@@ -1184,6 +1200,14 @@ impl Render for ThemeEditor {
                         .text_color(p.muted)
                         .child(tr("theme-system-colors")),
                 )
+                .when(!edit.rabbit_available, |el| {
+                    el.child(
+                        div()
+                            .text_sm()
+                            .text_color(p.muted)
+                            .child(tr("rabbit-unavailable")),
+                    )
+                })
                 .child(system);
             let editor_pane = div()
                 .flex_1()

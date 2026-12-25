@@ -264,6 +264,7 @@ native-deploy-success = Deployed
 native-deploy-failure = There is an error, please check the logs %TEMP%\rime.weasel\rime.weasel.*.INFO
 
 rabbit-extension = Rabbit-exclusive extension
+rabbit-unavailable = Rabbit configuration is unavailable. Restore rabbit.yaml and redeploy to enable these options.
 
 page-behavior = Input Behavior
 section-behavior = Session preferences

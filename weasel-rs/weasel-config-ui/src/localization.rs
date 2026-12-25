@@ -180,6 +180,7 @@ mod tests {
                 "behavior-global-schema-description",
                 "behavior-saved",
                 "behavior-not-loaded",
+                "rabbit-unavailable",
             ] {
                 assert!(
                     !localizer.lookup_selected(id, None).unwrap().is_empty(),

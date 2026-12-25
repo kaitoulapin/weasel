@@ -1,6 +1,6 @@
 //! Input-policy settings are independent of style presets and scheme ordering.
 use crate::{
-    config::Result,
+    config::{Error, Result},
     deployer::{
         self,
         configuration::{self, SavedPatch},
@@ -12,6 +12,14 @@ use crate::{
 pub struct InputBehavior {
     pub global_ascii: bool,
     pub global_schema: bool,
+    /// Whether the deployed Rabbit overlay is active.
+    pub rabbit_available: bool,
+}
+
+impl InputBehavior {
+    pub fn supports(self, option: BehaviorOption) -> bool {
+        option == BehaviorOption::GlobalAscii || self.rabbit_available
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,8 +46,10 @@ fn enabled(settings: &rime_api::UserSettings<'_>, key: &str) -> Result<bool> {
 
 pub(crate) fn read(profile: &Profile) -> Result<InputBehavior> {
     let mut runtime = deployer::open(profile.settings()?)?;
-    let settings = deployer::frontend::effective_settings(&mut runtime, profile)?;
+    let id = deployer::frontend::effective_id(&mut runtime, profile)?;
+    let settings = runtime.user_settings(id, "Weasel::Config")?;
     Ok(InputBehavior {
+        rabbit_available: id == "rabbit",
         global_ascii: enabled(&settings, "global_ascii")?,
         global_schema: enabled(&settings, "global_schema")?,
     })
@@ -49,7 +59,11 @@ pub(crate) fn set(profile: &Profile, option: BehaviorOption, value: bool) -> Res
     let mut runtime = deployer::open(profile.settings()?)?;
     let key = option.key();
     {
-        let settings = deployer::frontend::effective_settings(&mut runtime, profile)?;
+        let id = deployer::frontend::effective_id(&mut runtime, profile)?;
+        if option == BehaviorOption::GlobalSchema && id != "rabbit" {
+            return Err(Error::RabbitUnavailable);
+        }
+        let settings = runtime.user_settings(id, "Weasel::Config")?;
         if enabled(&settings, key)? == value {
             return Ok(());
         }

@@ -16,6 +16,9 @@ impl Settings {
         let Some(current) = self.behavior else {
             return;
         };
+        if !current.supports(option) {
+            return;
+        }
         let enabled = match option {
             BehaviorOption::GlobalAscii => !current.global_ascii,
             BehaviorOption::GlobalSchema => !current.global_schema,
@@ -55,6 +58,7 @@ impl Settings {
             ),
         ] {
             let label = tr(title);
+            let unavailable = rabbit && values.is_some_and(|v| !v.rabbit_available);
             rows = rows.child(
                 card(p)
                     .child(
@@ -78,7 +82,15 @@ impl Settings {
                                     .text_color(p.muted)
                                     .whitespace_normal()
                                     .child(tr(description)),
-                            ),
+                            )
+                            .when(unavailable, |el| {
+                                el.child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(p.muted)
+                                        .child(tr("rabbit-unavailable")),
+                                )
+                            }),
                     )
                     .child(fluent_toggle(
                         id,
@@ -94,7 +106,7 @@ impl Settings {
                                 None => "behavior-not-loaded",
                             }),
                             checked,
-                            enabled: !self.busy && checked.is_some(),
+                            enabled: !self.busy && checked.is_some() && !unavailable,
                         },
                         p,
                         action,

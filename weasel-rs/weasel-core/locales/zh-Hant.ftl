@@ -255,6 +255,7 @@ native-deploy-success = 部署完成
 native-deploy-failure = 有錯誤，請查看日誌 %TEMP%\rime.weasel\rime.weasel.*.INFO
 
 rabbit-extension = Rabbit 專屬擴充
+rabbit-unavailable = Rabbit 設定不可用。請還原 rabbit.yaml 並重新部署，以啟用這些選項。
 
 page-behavior = 輸入行為
 section-behavior = 工作階段偏好

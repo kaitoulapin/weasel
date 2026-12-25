@@ -189,11 +189,7 @@ pub(crate) fn write_changes(
         // Do not modify inactive Rabbit patches or write incompatible extensions
         // into the upstream customization when Rabbit cannot be applied.
         if changes.iter().any(|(key, value)| is_extension(key, value)) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "Rabbit configuration is unavailable; restore rabbit.yaml and deploy first",
-            )
-            .into());
+            return Err(Error::RabbitUnavailable);
         }
         let mut settings = runtime.user_settings("weasel", GENERATOR)?;
         for (key, value) in changes {

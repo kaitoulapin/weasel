@@ -34,6 +34,8 @@ pub enum Error {
     Rime(#[from] rime_api::errors::Error),
     #[error(transparent)]
     Clock(#[from] std::time::SystemTimeError),
+    #[error("Rabbit configuration is unavailable; restore rabbit.yaml and deploy first")]
+    RabbitUnavailable,
     #[error("unknown theme {0:?}")]
     UnknownTheme(String),
     #[error("{patch} was saved, but librime reported deployment failure; check the log")]

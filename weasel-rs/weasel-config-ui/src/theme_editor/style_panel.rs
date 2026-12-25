@@ -76,6 +76,7 @@ fn boolean_switch(
         |state, cx| {
             if !state.busy
                 && state.global_mode()
+                && state.style.field_enabled()
                 && state
                     .style
                     .field()
@@ -163,6 +164,14 @@ impl StyleEditor {
 
     pub(super) fn field(&self) -> Option<StyleField> {
         self.fields.get(self.selected).copied()
+    }
+
+    pub(super) fn field_enabled(&self) -> bool {
+        self.field().is_some_and(|field| {
+            self.snapshot
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.supports(field))
+        })
     }
 
     fn select(&mut self, index: usize) {
@@ -380,7 +389,17 @@ impl StyleEditor {
             .text_color(p.muted)
             .whitespace_normal()
             .child(field.key);
-        let input = if matches!(field.kind, StyleKind::Integer | StyleKind::Text) {
+        let available = snapshot.supports(field);
+        let busy = busy || !available;
+        let input = if !available && matches!(field.kind, StyleKind::Integer | StyleKind::Text) {
+            Some(
+                div()
+                    .text_sm()
+                    .text_color(p.disabled_text)
+                    .child(self.input.value().to_owned())
+                    .into_any_element(),
+            )
+        } else if matches!(field.kind, StyleKind::Integer | StyleKind::Text) {
             let focused = self.focus.is_focused(window) && window.is_window_active();
             let view = cx.weak_entity();
             Some(
@@ -395,7 +414,7 @@ impl StyleEditor {
                     p,
                     move |action, window, cx| {
                         view.update(cx, |state, cx| {
-                            if state.busy || !state.global_mode() {
+                            if state.busy || !state.global_mode() || !state.style.field_enabled() {
                                 return false;
                             }
                             let handled = state.style.pointer(action, window, cx);
@@ -415,7 +434,7 @@ impl StyleEditor {
                 })
                 .when(field.kind == StyleKind::Text, |el| el.w_full())
                 .on_click(cx.listener(|state, _, window, cx| {
-                    if !state.busy {
+                    if !state.busy && state.style.field_enabled() {
                         let index = state.style.input.value().len();
                         state.style.pointer(
                             PointerAction::Down {
@@ -431,7 +450,7 @@ impl StyleEditor {
                     }
                 }))
                 .on_key_down(cx.listener(|state, event: &KeyDownEvent, window, cx| {
-                    if state.busy {
+                    if state.busy || !state.style.field_enabled() {
                         return;
                     }
                     match state.style.input_key(event, cx) {
@@ -518,6 +537,14 @@ impl StyleEditor {
                     .child(control),
             );
         }
+        if !available {
+            card = card.child(
+                div()
+                    .text_sm()
+                    .text_color(p.muted)
+                    .child(tr("rabbit-unavailable")),
+            );
+        }
         if field.key == "style/label_format" {
             card = card.child(
                 div()
@@ -579,7 +606,7 @@ impl StyleEditor {
 
 impl ThemeEditor {
     fn toggle_style_dropdown(&mut self, cx: &mut Context<Self>) {
-        if self.busy || !self.global_mode() {
+        if self.busy || !self.global_mode() || !self.style.field_enabled() {
             return;
         }
         if let Some(StyleField {
@@ -603,7 +630,7 @@ impl ThemeEditor {
 
     fn choose_style_dropdown(&mut self, index: usize, cx: &mut Context<Self>) {
         self.close_style_dropdown(cx);
-        if self.busy || !self.global_mode() {
+        if self.busy || !self.global_mode() || !self.style.field_enabled() {
             return;
         }
         if let Some(StyleField {
@@ -621,7 +648,7 @@ impl ThemeEditor {
     }
 
     pub(super) fn style_dropdown_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
-        if !self.global_mode() || self.busy {
+        if !self.global_mode() || self.busy || !self.style.field_enabled() {
             return false;
         }
         let Some(StyleField {

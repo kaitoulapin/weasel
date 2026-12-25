@@ -17,7 +17,10 @@ impl ThemeEditor {
         if self.busy {
             return None;
         }
-        if self.global_mode() && self.style.focus_handle().is_focused(window) {
+        if self.global_mode()
+            && self.style.field_enabled()
+            && self.style.focus_handle().is_focused(window)
+        {
             let field = self.style.field()?;
             if matches!(
                 field.kind,

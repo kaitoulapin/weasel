@@ -217,6 +217,7 @@ mod tests {
     #[test]
     fn color_list_distinguishes_inherited_and_dynamic_values() {
         let edit = ThemeEdit {
+            rabbit_available: true,
             id: "paper".into(),
             name: "Paper".into(),
             format: weasel_core::ColorFormat::Rgba,

@@ -899,6 +899,7 @@ fn input_behavior_routes_rabbit_and_upstream_settings_independently() {
     assert_eq!(
         crate::behavior::read(&profile).unwrap(),
         crate::InputBehavior {
+            rabbit_available: true,
             global_ascii: false,
             global_schema: true
         }
@@ -908,6 +909,7 @@ fn input_behavior_routes_rabbit_and_upstream_settings_independently() {
     assert_eq!(
         crate::behavior::read(&profile).unwrap(),
         crate::InputBehavior {
+            rabbit_available: true,
             global_ascii: true,
             global_schema: false
         }
@@ -947,6 +949,21 @@ fn missing_rabbit_source_uses_stock_settings_and_preserves_inactive_patch() {
         assert_eq!(themes.dark.as_deref(), Some("paper"));
         assert_eq!(themes.available.len(), 2);
         let style = crate::style::read(&profile).unwrap();
+        assert!(!style.rabbit_available);
+        let extension = crate::style::style_fields()
+            .find(|field| field.rabbit_extension())
+            .unwrap();
+        assert!(!style.supports(extension));
+        for value in ["true", "false"] {
+            assert!(matches!(
+                crate::style::apply(
+                    &profile,
+                    &style,
+                    &std::collections::BTreeMap::from([(extension.key.into(), value.into())])
+                ),
+                Err(Error::RabbitUnavailable)
+            ));
+        }
         assert_eq!(style.values["style/font_point"].as_deref(), Some("23"));
         assert_eq!(
             style.values["style/display_tray_icon"].as_deref(),
@@ -954,8 +971,28 @@ fn missing_rabbit_source_uses_stock_settings_and_preserves_inactive_patch() {
         );
         let theme = crate::theme::read(&profile, "paper").unwrap();
         assert_eq!(theme.name, "Paper");
+        assert!(!theme.rabbit_available);
+        assert!(matches!(
+            crate::theme::apply(
+                &profile,
+                &theme,
+                &std::collections::BTreeMap::from([("back_color".into(), "system.accent".into())])
+            ),
+            Err(Error::RabbitUnavailable)
+        ));
+        assert!(!theme.valid_color("system.accent"));
+        assert!(theme.valid_color("0x123456"));
         assert!(!theme.preview_yaml.contains("rabbit_config_version"));
-        assert!(!crate::behavior::read(&profile).unwrap().global_schema);
+        let behavior = crate::behavior::read(&profile).unwrap();
+        assert!(!behavior.global_schema);
+        assert!(!behavior.supports(crate::BehaviorOption::GlobalSchema));
+        assert!(behavior.supports(crate::BehaviorOption::GlobalAscii));
+        for value in [true, false] {
+            assert!(matches!(
+                crate::behavior::set(&profile, crate::BehaviorOption::GlobalSchema, value),
+                Err(Error::RabbitUnavailable)
+            ));
+        }
     };
     deploy();
     assert!(!compiled.exists());
@@ -970,6 +1007,13 @@ fn missing_rabbit_source_uses_stock_settings_and_preserves_inactive_patch() {
         Some("paper")
     );
     assert!(crate::behavior::read(&profile).unwrap().global_schema);
+    assert!(crate::behavior::read(&profile).unwrap().rabbit_available);
+    assert!(crate::style::read(&profile).unwrap().rabbit_available);
+    assert!(
+        crate::theme::read(&profile, "paper")
+            .unwrap()
+            .rabbit_available
+    );
     // An empty or invalid compiled overlay must not mask the stock settings.
     fs::write(&compiled, "{}\n").unwrap();
     assert_stock();
@@ -994,6 +1038,20 @@ fn missing_rabbit_source_uses_stock_settings_and_preserves_inactive_patch() {
         &std::collections::BTreeMap::from([("back_color".into(), "0x123456".into())]),
     )
     .unwrap();
+    assert_eq!(fs::read_to_string(&rabbit_path).unwrap(), rabbit);
+    let style = crate::style::read(&profile).unwrap();
+    crate::style::apply(
+        &profile,
+        &style,
+        &std::collections::BTreeMap::from([("style/font_point".into(), "24".into())]),
+    )
+    .unwrap();
+    assert_eq!(
+        crate::style::read(&profile).unwrap().values["style/font_point"].as_deref(),
+        Some("24")
+    );
+    crate::behavior::set(&profile, crate::BehaviorOption::GlobalAscii, true).unwrap();
+    assert!(crate::behavior::read(&profile).unwrap().global_ascii);
     assert_eq!(fs::read_to_string(&rabbit_path).unwrap(), rabbit);
     // Restore a source in the user directory instead of shared data.
     fs::write(user.join("rabbit.yaml"), RABBIT_FRONTEND_FIXTURE).unwrap();

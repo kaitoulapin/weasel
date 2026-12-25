@@ -112,16 +112,24 @@ const LEGACY_LAYOUT: [(&str, &str); 3] = [
 #[derive(Debug, Clone)]
 pub struct GlobalStyleEdit {
     pub values: BTreeMap<String, Option<String>>,
+    pub rabbit_available: bool,
     legacy_layout: BTreeMap<String, Option<String>>,
 }
 
 impl GlobalStyleEdit {
+    pub fn supports(&self, field: StyleField) -> bool {
+        !field.rabbit_extension() || self.rabbit_available
+    }
+
     pub fn changes(&self, draft: &BTreeMap<String, String>) -> Result<Vec<(String, String)>> {
         let mut changes = Vec::new();
         for (key, value) in draft {
             let field = style_fields()
                 .find(|field| field.key == key)
                 .ok_or_else(|| invalid("unknown global style field"))?;
+            if !self.supports(field) {
+                return Err(Error::RabbitUnavailable);
+            }
             if !field.valid(value) {
                 return Err(invalid("invalid global style value"));
             }
@@ -146,7 +154,8 @@ fn invalid(message: &str) -> Error {
 
 pub(crate) fn read(profile: &Profile) -> Result<GlobalStyleEdit> {
     let mut runtime = deployer::open(profile.settings()?)?;
-    let settings = deployer::frontend::effective_settings(&mut runtime, profile)?;
+    let id = deployer::frontend::effective_id(&mut runtime, profile)?;
+    let settings = runtime.user_settings(id, "Weasel::Config")?;
     let values = style_fields()
         .map(|field| {
             Ok((
@@ -160,6 +169,7 @@ pub(crate) fn read(profile: &Profile) -> Result<GlobalStyleEdit> {
         .map(|(key, _)| Ok(((*key).into(), settings.string(key)?)))
         .collect::<Result<_>>()?;
     Ok(GlobalStyleEdit {
+        rabbit_available: id == "rabbit",
         values,
         legacy_layout,
     })
