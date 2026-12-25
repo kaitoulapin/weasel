@@ -46,7 +46,10 @@ The value boundary and measurement interface let the Rust layout solver remain s
 `test-render` exercises all seven layout configurations, detached geometry,
 fake measurements, reverse placement, stale candidate clicks and reentrant
 window teardown on each supported architecture. The settings-specific
-preview tests remain in `TestThemePreview`.
+preview tests run through `weasel-config-ui-test`. A Rust-only local
+renderer owns the same measured frame, DirectWrite formats, drawing and
+DirectComposition surface; a Rust callback on PanelHost owns its presentation.
+The CXX dispatch adapter is only compiled for legacy native consumers.
 
 
 ## Stable line boxes

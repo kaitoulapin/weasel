@@ -1229,3 +1229,9 @@ mod tests {
         assert!(!window.begin_draw());
     }
 }
+
+#[cfg(feature = "preview-pixel-test")]
+pub mod pixel_test;
+
+#[cfg(feature = "graphics")]
+pub mod local;

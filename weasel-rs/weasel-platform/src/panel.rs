@@ -69,8 +69,11 @@ pub mod bridge {
         type Extent = weasel_core::candidate::layout::Extent;
         #[namespace = "weasel::layout_data"]
         type PointerPoint = weasel_core::candidate::frame::PointerPoint;
+        #[cfg(feature = "native-bridge")]
         include!("panel_dispatch.h");
+        #[cfg(feature = "native-bridge")]
         type PanelDispatch;
+        #[cfg(feature = "native-bridge")]
         fn dispatch(self: &PanelDispatch, event: Event, hwnd: isize, wparam: usize, lparam: isize);
     }
     extern "Rust" {
@@ -90,6 +93,7 @@ pub mod bridge {
 
         type PanelHost;
         fn new_panel_host() -> Box<PanelHost>;
+        #[cfg(feature = "native-bridge")]
         fn create(
             self: &PanelHost,
             parent: isize,
@@ -112,9 +116,12 @@ pub mod bridge {
     }
 }
 
-use bridge::{Event, PanelDispatch};
+use bridge::Event;
+#[cfg(feature = "native-bridge")]
+use bridge::PanelDispatch;
 mod coordinates;
-use coordinates::{Drag, cursor_location, icon_size, monitor_area, window_dpi};
+use coordinates::Drag;
+pub use coordinates::{cursor_location, icon_size, monitor_area, window_dpi};
 mod capture;
 const CLASS: windows::core::PCWSTR = windows::core::w!("WeaselPanel");
 const REFRESH: u32 = WM_APP + 1;
@@ -208,11 +215,13 @@ impl Drop for DpiScope {
     }
 }
 
+type Handler = Rc<dyn Fn(Event, isize, usize, isize)>;
+
 struct State {
     thread: u32,
     hwnd: Cell<HWND>,
     lease: RefCell<Option<ClassLease>>,
-    dispatch: RefCell<Option<cxx::SharedPtr<PanelDispatch>>>,
+    dispatch: RefCell<Option<Handler>>,
     creating: Cell<bool>,
     destroying: Cell<bool>,
     pending: Cell<bool>,
@@ -229,8 +238,8 @@ impl State {
         // Clone callback before calling C++; reentrant destruction may clear
         // the slot and release the last external panel owner.
         let dispatch = self.dispatch.borrow().clone();
-        if let Some(owner) = dispatch.and_then(|p| (!p.is_null()).then_some(p)) {
-            owner.dispatch(event, hwnd as isize, wparam, lparam);
+        if let Some(handler) = dispatch {
+            handler(event, hwnd as isize, wparam, lparam);
         }
     }
     fn cancel(&self, id: usize, slot: &Cell<bool>) {
@@ -298,14 +307,27 @@ impl PanelHost {
         // SAFETY: IsWindow validates the numeric HWND.
         !hwnd.is_null() && unsafe { IsWindow(hwnd) } != 0
     }
+    #[cfg(feature = "native-bridge")]
     pub fn create(
         &self,
         parent: isize,
         preview: bool,
         dispatch: cxx::SharedPtr<PanelDispatch>,
     ) -> bool {
+        if dispatch.is_null() {
+            return false;
+        }
+        self.create_with_handler(
+            parent,
+            preview,
+            Rc::new(move |event, hwnd, wparam, lparam| {
+                dispatch.dispatch(event, hwnd, wparam, lparam)
+            }),
+        )
+    }
+    pub fn create_with_handler(&self, parent: isize, preview: bool, dispatch: Handler) -> bool {
         let state = self.0.clone();
-        if !state.correct_thread() || dispatch.is_null() || state.destroying.get() {
+        if !state.correct_thread() || state.destroying.get() {
             return false;
         }
         if !state.hwnd.get().is_null() {

@@ -1,6 +1,7 @@
 pub mod archive;
 pub mod candidate;
 pub mod render_backend;
+pub mod theme;
 /// Compile-time Win32 group icon identifiers shared with C++ and RC.
 pub mod icon_ids {
     include!(concat!(env!("OUT_DIR"), "/icon_ids.rs"));
@@ -19,4 +20,4 @@ mod style;
 #[cfg(feature = "native-localization")]
 pub use ffi::localization::{NativeMessage, native_text};
 pub use language::{UiLanguage, resolve_ui_language};
-pub use style::{ColorFormat, Style, parse_color};
+pub use style::{ColorFormat, Config as StyleConfig, Style, apply_style, parse_color};

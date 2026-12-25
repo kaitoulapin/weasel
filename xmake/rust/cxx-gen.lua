@@ -17,14 +17,14 @@ function generate(crate, source_file, bridge)
   local header = path.join(output, "weasel_" .. bridge .. "_bridge.h")
   local cpp = path.join(output, "weasel_" .. bridge .. "_bridge.cc")
   local stamp = path.join(output, ".fingerprint")
-  local fingerprint = version .. ":" .. hash.sha256(source)
+  local fingerprint = version .. ":native-bridge:" .. hash.sha256(source)
   if not os.isfile(runtime_header) or not os.isfile(header) or not os.isfile(cpp) or not os.isfile(stamp) or io.readfile(stamp) ~= fingerprint then
     os.mkdir(path.directory(runtime_header))
     local runtime_text = os.iorunv(program, {"--header"})
     io.writefile(runtime_header, runtime_text)
-    local header_text = os.iorunv(program, {source, "--header"})
+    local header_text = os.iorunv(program, {source, "--cfg", 'feature="native-bridge"', "--header"})
     io.writefile(header, header_text)
-    local cpp_text = os.iorunv(program, {source})
+    local cpp_text = os.iorunv(program, {source, "--cfg", 'feature="native-bridge"'})
     io.writefile(cpp, cpp_text)
     io.writefile(stamp, fingerprint)
   end
@@ -40,7 +40,6 @@ function generate_for(target, rule_name)
     layout = {"weasel-core", "ffi/layout_bridge.rs"},
     server = {"weasel-server", "ffi/startup.rs"},
     desktop = {"weasel-server", "desktop/bridge.rs"},
-    preview = {"weasel-platform", "preview.rs"},
     graphics = {"weasel-platform", "graphics.rs"},
     panel = {"weasel-platform", "panel.rs"},
     render = {"weasel-platform", "render_bridge.rs"}

@@ -16,6 +16,10 @@ pub mod desktop_picker;
 )]
 pub mod graphics;
 #[cfg(feature = "preview")]
+#[allow(
+    unsafe_code,
+    reason = "detached librime configuration and Win32 window ownership"
+)]
 pub mod preview;
 #[allow(unsafe_code, reason = "Win32 COM and synchronization ownership")]
 pub mod process;
@@ -41,7 +45,7 @@ pub mod window;
 
 // The host imports the native PanelDispatch implementation; its integration
 // tests run via Xmake test-render, which links the generated CXX bridge.
-#[cfg(all(feature = "graphics", not(test)))]
+#[cfg(all(feature = "graphics", any(not(test), feature = "preview")))]
 #[allow(
     unsafe_code,
     reason = "Win32 candidate window ownership and CXX callback boundary"
@@ -49,6 +53,6 @@ pub mod window;
 pub mod panel;
 
 // The CXX metrics adapter is linked in the native integration test target.
-#[cfg(all(feature = "graphics", not(test)))]
+#[cfg(all(feature = "native-bridge", not(test)))]
 #[allow(unsafe_code, reason = "generated CXX measurement adapter boundary")]
 mod render_bridge;

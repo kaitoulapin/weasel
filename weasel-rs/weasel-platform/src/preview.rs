@@ -1,40 +1,7 @@
 //! Native candidate preview and Rust desktop picker.
-use std::{
-    collections::BTreeMap,
-    ffi::{CString, NulError},
-    fmt,
-    marker::PhantomData,
-    rc::Rc,
-};
-
-#[allow(
-    unsafe_code,
-    reason = "CXX trusted native declarations; generated glue only"
-)]
-#[cxx::bridge(namespace = "weasel::native_preview")]
-mod bridge {
-    #[cxx_name = "change"]
-    struct Change<'a> {
-        key: &'a str,
-        value: &'a str,
-    }
-
-    unsafe extern "C++" {
-        include!("preview.h");
-
-        #[cxx_name = "preview_owner"]
-        type Preview;
-        fn create_preview(editor: isize, owner: isize) -> UniquePtr<Preview>;
-        fn update(
-            self: Pin<&mut Preview>,
-            yaml: &str,
-            preset: &str,
-            changes: &[Change],
-            global_style: bool,
-            colors: &mut [u32],
-        ) -> bool;
-    }
-}
+use std::{collections::BTreeMap, ffi::NulError, fmt};
+mod config;
+mod host;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PreviewScope {
@@ -86,29 +53,12 @@ pub fn pick_desktop_color() -> Result<Option<u32>, PreviewError> {
     crate::desktop_picker::pick().map_err(|_| PreviewError::PickerFailed)
 }
 
-pub struct NativePreview {
-    handle: cxx::UniquePtr<bridge::Preview>,
-    // Creation, all rendering calls and destruction occur on the GPUI thread.
-    _ui_thread: PhantomData<Rc<()>>,
-}
+pub struct NativePreview(host::Host);
 
 impl NativePreview {
-    #[inline]
     pub fn new(window: isize, owner: isize) -> Result<Self, PreviewError> {
-        if !crate::window::is_current_thread_window(window) {
-            return Err(PreviewError::WrongThread);
-        }
-        let handle = bridge::create_preview(window, owner);
-        if handle.is_null() {
-            return Err(PreviewError::CreateFailed);
-        }
-        Ok(Self {
-            handle,
-            _ui_thread: PhantomData,
-        })
+        host::Host::new(window, owner).map(Self)
     }
-
-    #[inline]
     pub fn update(
         &mut self,
         yaml: &str,
@@ -117,31 +67,7 @@ impl NativePreview {
         scope: PreviewScope,
         color_count: usize,
     ) -> Result<Vec<u32>, PreviewError> {
-        // Preserve the existing NUL-error semantics of the librime C API.
-        for value in [yaml, preset].into_iter().chain(
-            changes
-                .iter()
-                .flat_map(|(key, value)| [key.as_str(), value.as_str()]),
-        ) {
-            if value.as_bytes().contains(&0) {
-                CString::new(value)?;
-            }
-        }
-        let changes = changes
-            .iter()
-            .map(|(key, value)| bridge::Change { key, value })
-            .collect::<Vec<_>>();
-        let mut colors = vec![0; color_count];
-        if self.handle.pin_mut().update(
-            yaml,
-            preset,
-            &changes,
-            scope == PreviewScope::GlobalStyle,
-            &mut colors,
-        ) {
-            Ok(colors)
-        } else {
-            Err(PreviewError::ResolveFailed)
-        }
+        self.0
+            .update(config::resolve(yaml, preset, changes, scope, color_count)?)
     }
 }

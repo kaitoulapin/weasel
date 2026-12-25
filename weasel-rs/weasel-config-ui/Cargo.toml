@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [features]
+preview-pixel-test = ["weasel-platform/preview-pixel-test"]
 vello = ["weasel-platform/vello"]
 independent-rendering-settings = ["vello", "weasel-config/independent-rendering-settings"]
 

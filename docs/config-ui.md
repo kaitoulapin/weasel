@@ -27,13 +27,14 @@ xmake build weasel-config-ui
 ```
 
 For the installed profile, place `weasel-config-ui.exe` beside the matching
-`rime.dll` and the installation's `data` directory. The native preview is statically linked
-into the settings executable. Xmake stages the DLL and
+`rime.dll` and the installation's `data` directory. The candidate preview is implemented in Rust and uses the same
+render and platform libraries as the input frontend. It runs in the
+settings process without a native C++ preview archive or extra process. Xmake stages the DLL and
 OpenCC data from its SDK and the bundled scheme installer from plum-rs.
 No configuration CLI executable is required: the UI links the
 `weasel-config` Rust library directly. Ordinary x64 or ARM64 `xmake build` also builds
 Settings. Run the UI tests with
-`xmake build weasel-config-ui-test`, which also builds the native preview.
+`xmake build weasel-config-ui-test`, which also exercises real preview creation and configuration.
 
 - **Maintenance:** redeploy and synchronize user data, open folders, and change the user data directory or display language. Changing the directory never moves user data; restart Weasel before using it. Display language takes effect after restarting Settings. The automatic check for updates switch shares the WinSparkle preference; restart Weasel to apply changes.
 - **Input schemes:** enable schemes, reorder the switcher, and apply once.
@@ -120,3 +121,29 @@ no arguments (or an unrecognized page) open Maintenance. Subsequent launches
 activate the existing window; valid --page arguments navigate it to that page.
 If a configuration operation is in progress, navigation waits for it to finish.
 Launching without arguments preserves the current page and unsaved edits.
+
+
+### Preview pixel regression
+
+The migration from `9cd4240` was compared on the same Windows x64 machine
+and identical DPI/font settings using the real Direct2D composition back
+buffer after EndDraw, before Present. Alpha is retained; the test-only
+feature is never used by the installer. Every case compares the 22 resolved
+theme colors, frame extent and every premultiplied BGRA byte.
+
+| Fixture | Extent | Different BGRA bytes |
+| --- | --- | ---: |
+| Horizontal | 832 × 202 | 0 |
+| Vertical | 356 × 446 | 0 |
+| Vertical text | 461 × 350 | 0 |
+| Inline preedit | 832 × 141 | 0 |
+| Vertical without shadow | 300 × 386 | 0 |
+| Unknown layout spelling (legacy fallback) | 300 × 386 | 0 |
+
+The baseline files remain under `build/preview-parity`. With the same SDK,
+Cargo target/profile, font files, DPI and GPU driver, run
+`cargo test -p weasel-config-ui --features preview-pixel-test --release preview_backbuffer_parity -- --ignored --nocapture`
+from the Rust workspace with `WEASEL_PREVIEW_PARITY` set to that directory
+and the normal SDK runtime environment. The fixture records a reference
+only when explicitly run with `WEASEL_PREVIEW_RECORD=1`. Desktop composite
+capture is not assumed to work on a locked session.

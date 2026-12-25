@@ -8,23 +8,7 @@ use weasel_core::{ColorFormat, parse_color};
 use crate::config::{Error, Result};
 use crate::deployer::{self, profile::Profile};
 
-pub const SYSTEM_COLORS: [&str; 9] = [
-    "system.accent",
-    "system.accent_light1",
-    "system.accent_light2",
-    "system.accent_light3",
-    "system.accent_dark1",
-    "system.accent_dark2",
-    "system.accent_dark3",
-    "system.foreground",
-    "system.background",
-];
-
-pub fn color_keys() -> impl Iterator<Item = &'static str> {
-    include_str!("../../../include/WeaselThemeColorKeys.inc")
-        .lines()
-        .filter_map(|line| line.strip_prefix("THEME_COLOR(")?.strip_suffix(')'))
-}
+pub use weasel_core::theme::{SYSTEM_COLORS, color_keys};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThemeColorValue {

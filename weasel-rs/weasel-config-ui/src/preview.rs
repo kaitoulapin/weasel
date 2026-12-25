@@ -58,7 +58,7 @@ mod tests {
     };
 
     #[test]
-    fn static_bridge_resolves_colors_and_global_style() {
+    fn rust_preview_resolves_colors_and_global_style() {
         struct Owner(HWND);
         impl Drop for Owner {
             fn drop(&mut self) {
@@ -69,6 +69,7 @@ mod tests {
         let class = "STATIC".encode_utf16().chain([0]).collect::<Vec<_>>();
         // SAFETY: the built-in static class name is NUL-terminated and the
         // window has no parent, menu, or creation data.
+        // SAFETY: built-in window class, valid terminated name, no external owner.
         let owner = Owner(unsafe {
             CreateWindowExW(
                 0,
@@ -110,5 +111,242 @@ mod tests {
             )
             .unwrap();
         assert_eq!(colors[0], 0xff332211);
+    }
+    #[test]
+    fn rust_preview_validation_and_editor_lifetime() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        let class = "STATIC".encode_utf16().chain([0]).collect::<Vec<_>>();
+        // SAFETY: built-in class, no external parent and the test owns the returned window.
+        let editor = unsafe {
+            CreateWindowExW(
+                0,
+                class.as_ptr(),
+                null(),
+                WS_OVERLAPPED,
+                100,
+                200,
+                640,
+                480,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null(),
+            )
+        };
+        assert!(!editor.is_null());
+        struct Owner(HWND);
+        impl Drop for Owner {
+            fn drop(&mut self) {
+                if !self.0.is_null() {
+                    // SAFETY: the fixture exclusively owns this HWND on its thread.
+                    unsafe {
+                        DestroyWindow(self.0);
+                    }
+                }
+            }
+        }
+        let mut owner = Owner(editor);
+        let yaml = "style:\n  font_face: Microsoft YaHei\n  font_point: 14\n  layout:\n    type: horizontal\npreset_color_schemes:\n  light:\n    color_format: rgba\n    back_color: 0x112233FF\n    text_color: 0x000000FF\n  other:\n    back_color: 0xFF010203\n";
+        let count = color_keys().count();
+        assert!(NativePreview::new(0, 0).is_err());
+        let mut preview = NativePreview::new(editor as isize, 0).unwrap();
+        for (key, value, valid) in [
+            ("style/layout/border", "+3", true),
+            ("style/layout/border", "+", false),
+            ("style/layout/border", "4097", false),
+            ("style/font_point", "257", false),
+            ("style/layout/type", "horizontal", true),
+            ("style/layout/type", "horizontal+fullscreen", true),
+            ("style/layout/type", "unknown", false),
+            ("style/label_format", "%s. %%", true),
+            ("style/label_format", "%", false),
+            ("style/label_format", "%s%s", false),
+            ("style/color_scheme", "other", false),
+            ("style/font_face", "abc\0def", false),
+        ] {
+            let draft = BTreeMap::from([(key.to_owned(), value.to_owned())]);
+            assert_eq!(
+                preview
+                    .update(yaml, "light", &draft, PreviewScope::GlobalStyle, count)
+                    .is_ok(),
+                valid,
+                "{key}: {value}"
+            );
+        }
+        let draft = BTreeMap::from([("back_color".to_owned(), "0xABCDEF80".to_owned())]);
+        assert_eq!(
+            preview
+                .update(yaml, "light", &draft, PreviewScope::PresetColors, count)
+                .unwrap()[0],
+            0x80efcdab
+        );
+        assert_eq!(
+            preview
+                .update(
+                    yaml,
+                    "light",
+                    &BTreeMap::new(),
+                    PreviewScope::PresetColors,
+                    count
+                )
+                .unwrap()[0],
+            0xff332211
+        );
+        assert_eq!(
+            preview
+                .update(
+                    yaml,
+                    "other",
+                    &BTreeMap::new(),
+                    PreviewScope::PresetColors,
+                    count
+                )
+                .unwrap()[0],
+            0xff010203
+        );
+        assert!(
+            preview
+                .update(
+                    yaml,
+                    "light",
+                    &BTreeMap::new(),
+                    PreviewScope::PresetColors,
+                    count - 1
+                )
+                .is_err()
+        );
+        assert!(
+            preview
+                .update(
+                    "abc\0def",
+                    "light",
+                    &BTreeMap::new(),
+                    PreviewScope::PresetColors,
+                    count
+                )
+                .is_err()
+        );
+        // SAFETY: the fixture owns the editor, and destruction must synchronously detach its preview.
+        unsafe {
+            DestroyWindow(editor);
+        }
+        owner.0 = null_mut();
+        assert!(
+            preview
+                .update(
+                    yaml,
+                    "light",
+                    &BTreeMap::new(),
+                    PreviewScope::PresetColors,
+                    count
+                )
+                .is_err()
+        );
+    }
+
+    #[cfg(feature = "preview-pixel-test")]
+    #[test]
+    #[ignore = "captures the actual premultiplied Direct2D back buffer"]
+    fn preview_backbuffer_parity() {
+        use std::{fs, path::PathBuf, thread::sleep, time::Duration};
+        use weasel_platform::graphics::pixel_test;
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        let reference = std::env::var_os("WEASEL_PREVIEW_PARITY")
+            .map(PathBuf::from)
+            .expect("baseline directory");
+        let record = std::env::var_os("WEASEL_PREVIEW_RECORD").is_some();
+        fs::create_dir_all(&reference).unwrap();
+        let class = "STATIC".encode_utf16().chain([0]).collect::<Vec<_>>();
+        struct Owner(HWND);
+        impl Drop for Owner {
+            fn drop(&mut self) {
+                // SAFETY: the test owns this window on the creating thread.
+                unsafe {
+                    DestroyWindow(self.0);
+                }
+            }
+        }
+        // SAFETY: built-in window class, valid terminated name, no external owner.
+        let owner = Owner(unsafe {
+            CreateWindowExW(
+                WS_EX_NOACTIVATE,
+                class.as_ptr(),
+                null(),
+                WS_POPUP,
+                100,
+                500,
+                640,
+                100,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null(),
+            )
+        });
+        assert!(!owner.0.is_null());
+        // SAFETY: the fixture owns the nonactivating HWND.
+        unsafe {
+            ShowWindow(owner.0, SW_SHOWNOACTIVATE);
+        }
+        let mut preview = NativePreview::new(owner.0 as isize, 0).unwrap();
+        for (name, kind, inline, shadow) in [
+            ("horizontal", "horizontal", false, 8),
+            ("vertical", "vertical", false, 8),
+            ("vertical-text", "vertical_text", false, 8),
+            ("inline", "horizontal", true, 8),
+            ("no-shadow", "vertical", false, 0),
+            ("fullscreen-preview", "horizontal_fullscreen", false, 0),
+        ] {
+            let yaml = format!(
+                "style:\n  font_face: Microsoft YaHei UI, Segoe UI Emoji, Segoe UI\n  font_point: 14\n  label_font_point: 10\n  comment_font_point: 10\n  color_scheme: light\n  inline_preedit: {inline}\n  mark_text: '│'\n  layout:\n    type: {kind}\n    margin_x: 12\n    margin_y: 9\n    spacing: 8\n    candidate_spacing: 7\n    hilite_spacing: 4\n    hilite_padding: 4\n    corner_radius: 6\n    round_corner: 4\n    shadow_radius: {shadow}\n    shadow_offset_x: 2\n    shadow_offset_y: 3\npreset_color_schemes:\n  light:\n    back_color: 0xffeeeeee\n    text_color: 0xff101010\n    candidate_text_color: 0xff101010\n    hilited_candidate_back_color: 0xffd6a080\n    hilited_candidate_text_color: 0xff101010\n    shadow_color: 0x80000000\n    border_color: 0xff808080\n"
+            );
+            pixel_test::start();
+            let colors = preview
+                .update(
+                    &yaml,
+                    "light",
+                    &BTreeMap::new(),
+                    PreviewScope::PresetColors,
+                    color_keys().count(),
+                )
+                .unwrap();
+            let mut msg = MSG::default();
+            for _ in 0..30 {
+                // SAFETY: pump messages only on this fixture thread.
+                unsafe {
+                    while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                        TranslateMessage(&msg);
+                        DispatchMessageW(&msg);
+                    }
+                }
+                sleep(Duration::from_millis(10));
+            }
+            let (w, h, bytes) = pixel_test::finish().expect("actual Direct2D frame");
+            assert!(
+                bytes
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|p| p[3] > 200 && p[0] < 40 && p[1] < 40 && p[2] < 40),
+                "candidate text missing"
+            );
+            let mut result = Vec::new();
+            result.extend(w.to_le_bytes());
+            result.extend(h.to_le_bytes());
+            for color in colors {
+                result.extend(color.to_le_bytes());
+            }
+            result.extend(bytes);
+            let path = reference.join(format!("gpu-{name}.bin"));
+            if record {
+                fs::write(path, &result).unwrap();
+            } else {
+                let baseline = fs::read(path).unwrap();
+                assert_eq!(baseline.len(), result.len(), "{name} dimensions differ");
+                let differences = baseline.iter().zip(&result).filter(|(a, b)| a != b).count();
+                assert_eq!(differences, 0, "{name}: differing bytes");
+            }
+            println!("{name}: {w}x{h}, {} bytes", result.len());
+        }
     }
 }

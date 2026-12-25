@@ -9,8 +9,10 @@ crate-type = ["rlib", "staticlib"]
 
 [features]
 setup = ["dep:windows", "windows/Win32_System_Com", "windows/Win32_System_Ole", "windows/Win32_System_Variant", "windows/Win32_UI_Shell", "windows/Win32_UI_TextServices", "windows-sys/Win32_System_LibraryLoader", "windows-sys/Win32_System_Environment", "windows-sys/Win32_Storage_FileSystem"]
-preview = ["dep:cxx", "desktop-picker", "graphics"]
+preview = ["desktop-picker", "graphics", "dep:librime-sys", "windows/UI_ViewManagement", "windows/Foundation"]
+preview-pixel-test = ["preview"]
 graphics = ["graphics-base"]
+native-bridge = ["graphics"]
 graphics-base = ["windows-sys/Win32_System_DataExchange", "windows-sys/Win32_System_Ole", "windows-sys/Win32_Graphics_Gdi", "windows-sys/Win32_UI_HiDpi", "windows-sys/Win32_UI_Input_KeyboardAndMouse", "windows-sys/Win32_System_LibraryLoader", "dep:cxx", "dep:windows-numerics", "dep:windows", "dep:weasel-core", "dep:weasel-render", "windows/Win32_Graphics_Direct2D", "windows/Win32_Graphics_Direct2D_Common", "windows/Win32_Graphics_Direct3D", "windows/Win32_Graphics_Direct3D11", "windows/Win32_Graphics_DirectComposition", "windows/Win32_Graphics_DirectWrite", "windows/Win32_Graphics_Dxgi", "windows/Win32_Graphics_Dxgi_Common", "windows/Win32_Graphics_Imaging", "windows/Win32_Graphics_Gdi", "windows/Win32_UI_WindowsAndMessaging", "windows/Win32_System_Com"]
 vello = ["graphics", "vello-base"]
 vello-base = ["graphics-base", "weasel-render/vello", "dep:windows-core", "windows/Win32_Security", "windows/Win32_Graphics_CompositionSwapchain"]
@@ -38,6 +40,7 @@ windows = { version = "0.101.0", optional = true, features = ["Win32_Foundation"
 windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_System_RemoteDesktop", "Win32_System_Com", "Win32_System_Registry", "Win32_Globalization", "Win32_System_SystemInformation", "Win32_System_Console", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_Ime", "Win32_UI_Controls", "Win32_System_Diagnostics_Debug", "Win32_System_Recovery"] }
 weasel-ipc = { version = "0.18.0", path = "../weasel-ipc", features = ["render-protocol"], optional = true }
 tokio = { version = "1.55.0", default-features = false, features = ["rt", "sync", "net", "io-util", "time", "macros"], optional = true }
+librime-sys = { version = "=0.5.0-xbuild.6", package = "librime-sys-xbuild", optional = true }
 
 [dev-dependencies]
 tempfile = "3.27.0"

@@ -71,7 +71,6 @@ end
 if is_arch("x64", "arm64") then
   includes("xmake/rust/config-ui.lua", "xmake/rust/renderer.lua")
   if has_config("tests") then
-    includes("test/TestThemePreview")
   end
 end
 

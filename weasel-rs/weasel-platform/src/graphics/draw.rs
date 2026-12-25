@@ -476,6 +476,8 @@ impl WindowGraphics {
                 stage: RenderStage::End,
             };
         }
+        #[cfg(feature = "preview-pixel-test")]
+        super::pixel_test::capture(self);
         let hr = self.present();
         #[cfg(feature = "vello-base")]
         if hr >= 0 {

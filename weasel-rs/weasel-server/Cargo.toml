@@ -28,7 +28,7 @@ weasel-platform = { path = "../weasel-platform", features = ["desktop"] }
 native-host = ["dep:cxx", "dep:weasel-platform", "weasel-ipc/native-server", "weasel-ipc/native-client", "dep:windows-sys"]
 # Engine dispatch and archive tests do not link the native candidate window.
 native-engine = ["native-host", "dep:weasel-engine"]
-desktop-host = ["native-host", "dep:tray-icon", "dep:uuid", "dep:weasel-core", "weasel-platform/desktop", "weasel-platform/updates", "weasel-platform/graphics"]
+desktop-host = ["native-host", "dep:tray-icon", "dep:uuid", "dep:weasel-core", "weasel-platform/desktop", "weasel-platform/updates", "weasel-platform/native-bridge"]
 vello = ["desktop-host", "weasel-platform/vello"]
 independent-rendering = ["desktop-host", "weasel-engine?/independent-rendering", "weasel-platform/renderer-supervisor", "weasel-platform/independent-presenter"]
 test-archive = ["native-engine", "weasel-engine/test-archive"]

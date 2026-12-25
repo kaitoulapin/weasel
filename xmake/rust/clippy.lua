@@ -26,7 +26,6 @@ target("weasel-rust-clippy")
     }
     if ui then
       cargo_dir = path.absolute(path.join(ui:objectdir(), "config-ui-cargo"))
-      envs.WEASEL_PREVIEW_LINK_INPUTS = path.join(cargo_dir, "preview-link-inputs.txt")
     else
       table.join2(args, {"--exclude", "weasel-config-ui"})
     end

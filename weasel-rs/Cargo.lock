@@ -6163,6 +6163,7 @@ name = "weasel-platform"
 version = "0.18.0"
 dependencies = [
  "cxx",
+ "librime-sys-xbuild",
  "tempfile",
  "tokio",
  "weasel-core",
