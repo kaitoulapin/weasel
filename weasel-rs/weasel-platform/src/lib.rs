@@ -10,7 +10,6 @@ pub mod desktop;
 pub mod preview;
 #[allow(unsafe_code, reason = "Win32 COM and synchronization ownership")]
 pub mod process;
-#[allow(unsafe_code, reason = "Win32 registry value access")]
 pub mod registry;
 #[cfg(feature = "setup")]
 pub mod setup;

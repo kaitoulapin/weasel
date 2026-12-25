@@ -1,7 +1,7 @@
 use std::{io, path::PathBuf};
 use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 use windows_sys::Win32::System::SystemInformation::{
-    GetSystemDirectoryW, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, OSVERSIONINFOW,
+    GetSystemDirectoryW, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64,
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, IsWow64Process2};
 
@@ -45,24 +45,35 @@ pub fn native_package_arch_matches() -> io::Result<bool> {
     })
 }
 
-#[link(name = "ntdll")]
-unsafe extern "system" {
-    fn RtlGetVersion(version: *mut OSVERSIONINFOW) -> i32;
-}
-
 pub fn version() -> io::Result<(u32, u32, u32)> {
-    let mut version = OSVERSIONINFOW {
-        dwOSVersionInfoSize: u32::try_from(std::mem::size_of::<OSVERSIONINFOW>())
-            .expect("version structure size"),
-        ..Default::default()
-    };
-    // SAFETY: structure initialized with correct size; reports the actual OS version.
-    if unsafe { RtlGetVersion(&mut version) } < 0 {
+    let version = windows_version::OsVersion::current();
+    if version.major == 0 {
         return Err(io::Error::other("could not determine Windows version"));
     }
-    Ok((
-        version.dwMajorVersion,
-        version.dwMinorVersion,
-        version.dwBuildNumber,
-    ))
+    Ok((version.major, version.minor, version.build))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
+
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        fn RtlGetVersion(version: *mut OSVERSIONINFOW) -> i32;
+    }
+
+    #[test]
+    fn matches_legacy_system_version() {
+        let mut old = OSVERSIONINFOW {
+            dwOSVersionInfoSize: std::mem::size_of::<OSVERSIONINFOW>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: the structure has the size expected by RtlGetVersion.
+        assert!(unsafe { RtlGetVersion(&mut old) } >= 0);
+        assert_eq!(
+            version().unwrap(),
+            (old.dwMajorVersion, old.dwMinorVersion, old.dwBuildNumber)
+        );
+    }
 }
