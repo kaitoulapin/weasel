@@ -38,10 +38,7 @@ flowchart TD
   existing Windows message loop. This change does not introduce a new
   worker thread, process, IPC round trip or renderer implementation.
 
-The value boundary and measurement interface allow layouts and window
-positioning to be ported separately to Rust, with deterministic fake
-measurement tests and unchanged D2D pixel output as reference. Preserve
-the existing TSF integration rather than requiring a new frontend protocol.
+The value boundary and measurement interface let the Rust layout solver remain separate from native window positioning. Deterministic measurement fixtures and unchanged D2D pixel output guard the existing TSF integration.
 
 `test-render` exercises all seven layout configurations, detached geometry,
 fake measurements, reverse placement, stale candidate clicks and reentrant
@@ -85,3 +82,77 @@ their actual extent exceeds the representative column floor.
 The opt-in `StableCellWidthBenchmark.DISABLED_MixedCandidateMeasurement`
 compares natural six-candidate measurement with and without a cached column
 floor; it is not a timing gate in CI.
+
+
+## Rust layout and renderer-neutral contract
+
+The layout solver is now in the safe, platform-independent Rust core
+(`candidate_layout` and `candidate_chrome`). All candidate arrangements
+use the same typed, measured-value contract. The native adapter supplies
+DirectWrite text extents, line boxes, cached column floors, and the existing
+shape-containment query. The Rust solver handles natural widths, row/column
+wrapping, right-to-left placement, preedit/auxiliary geometry, paging, icons,
+mark geometry, rounding policy, shadow insets and fullscreen font fitting.
+The native adapter still orchestrates font measurement and resizing, shape queries, fullscreen frame centering and the existing Win32 projection. The C++ solver classes now adapt these values to the existing
+immutable frame; no parallel production geometry implementation is retained.
+
+```mermaid
+flowchart TD
+    model["Engine / TSF / Settings"] --> adapter["Native frame adapter"]
+    measurement["DirectWrite metrics and native shape queries"] --> adapter
+    adapter -->|"CXX · measured values"| solver["Rust layout core"]
+    solver -->|"CXX · geometry values"| adapter
+    adapter --> frame["CandidateFrame · revision and geometry"]
+    frame --> renderer["D2D / DWrite renderer (current)"]
+    frame --> window["Native HWND host"]
+    frame -.-> alternative["Optional renderer (future)"]
+    window --> event["Revision-tagged candidate event"]
+    event --> model
+```
+
+Following the model/backend separation in
+[rime.toy](https://github.com/fxliang/rime.toy), this boundary deliberately
+keeps window presentation separate from candidate geometry. It does not add
+another process, change the TSF protocol, or require a particular renderer.
+There is no Vello dependency yet. A future renderer can consume the same
+immutable geometry and a font/glyph provider without owning the input model.
+
+The deterministic native migration matrix freezes the original geometry at
+`1b6592b`: 2,304 configurations spanning ordinary horizontal and vertical
+lists, true vertical writing and column wrapping; four DPI scales, three
+alignments, explicit and automatic baselines, empty/single/six/100-candidate
+pages, mark and comment visibility, preedit, auxiliary and status icons.
+The real DirectWrite geometry fixture covers all seven arrangements.
+The offscreen GPU fixture renders mixed scripts, color emoji and comments in
+both light and dark themes; its BGRA fingerprints can be compared between
+builds without assuming identical fonts or drivers on different machines.
+
+
+### Migration verification
+
+Reference: `1b6592b` (original C++ layout), compiled in a detached worktree
+using the same x64 Release MSVC toolchain as the Rust layout. On Windows,
+Intel Core Ultra 5 125H (14 cores / 18 threads), Intel Arc graphics,
+MSVC 14.44.35207, Rust 1.100.1, Xmake-managed LLVM 23.1.4:
+
+* 2,304 deterministic fake-measurement configurations matched the original
+  geometry fingerprints; all seven DirectWrite geometry fingerprints matched.
+* All 14 offscreen BGRA fingerprints and dimensions matched, including color
+  emoji, mixed scripts, two themes, and three fullscreen arrangements.
+* The table reports the median microseconds per whole layout operation
+  (including real DirectWrite measurement), from seven alternating pairs
+  after one warm-up, with 100 operations per sample. There is no absolute
+  performance gate because font rendering and machine load dominate this
+  small computation.
+
+| Layout | Original C++ (µs) | Rust layout (µs) |
+| --- | ---: | ---: |
+| Vertical list | 517.43 | 502.44 |
+| Horizontal list | 250.97 | 252.04 |
+| Vertical writing | 524.57 | 529.06 |
+| Wrapped vertical writing | 558.49 | 595.19 |
+
+The sample ranges overlapped; the wrapped case had a higher median, not a
+verified statistically significant regression. These measurements are not
+end-to-end keystroke latency. No TSF protocol, renderer or installed user
+configuration was changed.

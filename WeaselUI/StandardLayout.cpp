@@ -1,4 +1,5 @@
 #include "StandardLayout.h"
+#include <array>
 
 import weasel.geometry;
 
@@ -34,26 +35,141 @@ SIZE StandardLayout::_GetPreeditSize(const Text& text) {
       beforesz = _metrics.measure(before_str, text_role::preedit);
       hilitedsz = _metrics.measure(hilited_str, text_role::preedit);
       aftersz = _metrics.measure(after_str, text_role::preedit);
-      auto width_max = 0, height_max = 0;
-      if (_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
-          _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN) {
-        width_max = max_value(width_max, beforesz.cx, hilitedsz.cx, aftersz.cx);
-        height_max += beforesz.cy + (beforesz.cy > 0) * _style.hilite_spacing;
-        height_max += hilitedsz.cy + (hilitedsz.cy > 0) * _style.hilite_spacing;
-        height_max += aftersz.cy;
-      } else {
-        height_max =
-            max_value(height_max, beforesz.cy, hilitedsz.cy, aftersz.cy);
-        width_max += beforesz.cx + (beforesz.cx > 0) * _style.hilite_spacing;
-        width_max += hilitedsz.cx + (hilitedsz.cx > 0) * _style.hilite_spacing;
-        width_max += aftersz.cx;
-      }
-      size.cx = width_max;
-      size.cy = height_max;
+      const auto measured = layout_data::text_extent(
+          {{beforesz.cx, beforesz.cy},
+           {hilitedsz.cx, hilitedsz.cy},
+           {aftersz.cx, aftersz.cy}},
+          _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
+              _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN,
+          _style.hilite_spacing);
+      size = {measured.width, measured.height};
     } else
       size = _metrics.measure(preedit, text_role::preedit);
   }
   return size;
+}
+
+namespace {
+layout_data::Extent to_extent(SIZE value) {
+  return {value.cx, value.cy};
+}
+
+layout_data::Rect to_layout_rect(RECT value) {
+  return {value.left, value.top, value.right, value.bottom};
+}
+
+RECT from_layout_rect(layout_data::Rect value) {
+  return {value.left, value.top, value.right, value.bottom};
+}
+
+layout_data::LineMetrics to_line_metrics(text_line_metrics value) {
+  return {value.height, value.baseline};
+}
+
+layout_data::Alignment to_alignment(UIStyle::LayoutAlignType value) {
+  switch (value) {
+    case UIStyle::ALIGN_CENTER:
+      return layout_data::Alignment::Center;
+    case UIStyle::ALIGN_BOTTOM:
+      return layout_data::Alignment::Bottom;
+    default:
+      return layout_data::Alignment::Top;
+  }
+}
+}  // namespace
+
+layout_data::PlacementOptions StandardLayout::placement_options(
+    int width,
+    int height,
+    int base_offset,
+    int minimum_text_width,
+    int minimum_comment_width) const {
+  return {
+      .initial_extent = {width, height},
+      .offset_x = offsetX,
+      .offset_y = offsetY,
+      .margin_x = real_margin_x,
+      .margin_y = real_margin_y,
+      .spacing = _style.spacing,
+      .candidate_spacing = _style.candidate_spacing,
+      .hilite_spacing = _style.hilite_spacing,
+      .max_width = _style.max_width,
+      .max_height = _style.max_height,
+      .mark_gap = base_offset,
+      .highlighted = static_cast<std::size_t>(id),
+      .reserve_mark_space = _style.reserve_mark_space,
+      .automatic_line_box = uses_automatic_line_box(_style),
+      .alignment = to_alignment(_style.align_type),
+      .label_line = to_line_metrics(_candidateLabelLineMetrics),
+      .candidate_line = to_line_metrics(_candidateTextLineMetrics),
+      .comment_line = to_line_metrics(_candidateCommentLineMetrics),
+      .label_enabled = labelFontValid != 0,
+      .text_enabled = textFontValid != 0,
+      .minimum_text_width = minimum_text_width,
+      .minimum_comment_width = minimum_comment_width,
+      .right_to_left = _style.vertical_right_to_left,
+      .vertical_text_left_to_right = _style.vertical_text_left_to_right,
+      .vertical_text_wrap = _style.vertical_text_with_wrap,
+      .rtl_origin_present =
+          (!IsInlinePreedit() && !_context.preedit.str.empty()) ||
+          !_context.aux.str.empty(),
+      .rtl_origin = !IsInlinePreedit() && !_context.preedit.str.empty()
+                        ? _preeditRect.left
+                        : _auxiliaryRect.left,
+  };
+}
+
+layout_data::Placement StandardLayout::place_candidates(
+    const layout_data::PlacementOptions& options,
+    placement_kind kind) const {
+  std::array<layout_data::MeasuredCandidate, max_candidate_count> measured{};
+  const auto count = static_cast<std::size_t>(candidates_count);
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto color = i == options.highlighted
+                           ? _style.hilited_comment_text_color
+                           : _style.comment_text_color;
+    measured.at(i) = {
+        .label = to_extent(_candidateLabelSizes.at(i)),
+        .text = to_extent(_candidateTextSizes.at(i)),
+        .comment = to_extent(_candidateCommentSizes.at(i)),
+        .comment_visible =
+            !comments.at(i).str.empty() && cmtFontValid && (color & 0xff000000),
+        .previous_comment = to_layout_rect(_candidateCommentRects[i]),
+    };
+  }
+  const rust::Slice<const layout_data::MeasuredCandidate> input{measured.data(),
+                                                                count};
+  switch (kind) {
+    case placement_kind::vertical:
+      return layout_data::place_vertical(options, input);
+    case placement_kind::vertical_text:
+      return layout_data::place_vertical_text(options, input);
+    default:
+      return layout_data::place_horizontal(options, input);
+  }
+}
+
+void StandardLayout::apply_placement(const layout_data::Placement& placement) {
+  std::size_t i = 0;
+  for (const auto& candidate : placement.candidates) {
+    _candidateRects[i] = from_layout_rect(candidate.bounds);
+    _candidateLabelRects[i] = from_layout_rect(candidate.label);
+    _candidateTextRects[i] = from_layout_rect(candidate.text);
+    _candidateCommentRects[i] = from_layout_rect(candidate.comment);
+    ++i;
+  }
+}
+
+void StandardLayout::relocate_vertical_text_header(
+    const layout_data::Placement& placement) {
+  if (_style.vertical_text_left_to_right || placement.candidates.empty())
+    return;
+  const auto right = placement.candidates.front().bounds.right;
+  if (!IsInlinePreedit() && !_context.preedit.str.empty())
+    ::OffsetRect(&_preeditRect, right + _style.spacing - _preeditRect.left, 0);
+  if (!_context.aux.str.empty())
+    ::OffsetRect(&_auxiliaryRect, right + _style.spacing - _auxiliaryRect.left,
+                 0);
 }
 
 void StandardLayout::RecalculateSizes() {
@@ -106,91 +222,68 @@ void StandardLayout::RecalculateSizes() {
   }
 }
 
-void StandardLayout::_UpdateStatusIconLayout(int* width, int* height) {
-  // rule 1. status icon is middle-aligned with preedit text or auxiliary text,
-  // whichever comes first rule 2. there is a spacing between preedit/aux text
-  // and the status icon rule 3. status icon is right aligned in WeaselPanel,
-  // when [margin_x + width(preedit/aux) + spacing + width(icon) + margin_x] <
-  // style.min_width
-  if (ShouldDisplayStatusIcon()) {
-    if (_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
-        _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN) {
-      int top = 0, middle = 0;
-      if (!rect_is_null(_preeditRect)) {
-        top = _preeditRect.bottom + _style.spacing;
-        middle = (_preeditRect.left + _preeditRect.right) / 2;
-      } else if (!rect_is_null(_auxiliaryRect)) {
-        top = _auxiliaryRect.bottom + _style.spacing;
-        middle = (_auxiliaryRect.left + _auxiliaryRect.right) / 2;
-      }
-      if (top && middle) {
-        int bottom_alignment = *height - real_margin_y - status_icon_size;
-        if (top > bottom_alignment) {
-          *height = top + status_icon_size + real_margin_y;
-        } else {
-          top = bottom_alignment;
-        }
-        ::SetRect(&_statusIconRect, middle - status_icon_size / 2 + 1, top,
-                  middle + status_icon_size / 2 + 1,
-                  top + status_icon_size + 1);
-      } else {
-        ::SetRect(&_statusIconRect, 0, 0, status_icon_size, status_icon_size);
-        ::OffsetRect(&_statusIconRect, offsetX, offsetY);
-        *width = status_icon_size;
-        *height =
-            (_style.vertical_text_with_wrap ? offsetY : 0) + status_icon_size;
-      }
-    } else {
-      int left = 0, middle = 0;
-      if (!rect_is_null(_preeditRect)) {
-        left = _preeditRect.right + _style.spacing;
-        middle = (_preeditRect.top + _preeditRect.bottom) / 2;
-      } else if (!rect_is_null(_auxiliaryRect)) {
-        left = _auxiliaryRect.right + _style.spacing;
-        middle = (_auxiliaryRect.top + _auxiliaryRect.bottom) / 2;
-      }
-      if (left && middle) {
-        int right_alignment = *width - real_margin_x - status_icon_size;
-        if (left > right_alignment) {
-          *width = left + status_icon_size + real_margin_x;
-        } else {
-          left = right_alignment;
-        }
-        ::SetRect(&_statusIconRect, left, middle - status_icon_size / 2 + 1,
-                  left + status_icon_size, middle + status_icon_size / 2 + 1);
-      } else {
-        ::SetRect(&_statusIconRect, 0, 0, status_icon_size, status_icon_size);
-        ::OffsetRect(&_statusIconRect, offsetX, offsetY);
-        *width = *height = status_icon_size;
-      }
-    }
-  }
-  if (is_fullscreen_layout(_style.layout_type))
-    ::OffsetRect(&_statusIconRect, -_style.border, -_style.border);
+layout_data::ChromeOptions StandardLayout::chrome_options(bool vertical) const {
+  return {
+      .vertical_text = vertical,
+      .wrapped = vertical && _style.vertical_text_with_wrap,
+      .fullscreen = is_fullscreen_layout(_style.layout_type),
+      .show_icon = ShouldDisplayStatusIcon(),
+      .icon_size = status_icon_size,
+      .offset_x = offsetX,
+      .offset_y = offsetY,
+      .margin_x = real_margin_x,
+      .margin_y = real_margin_y,
+      .spacing = _style.spacing,
+      .hilite_spacing = _style.hilite_spacing,
+      .hilite_padding_x = _style.hilite_padding_x,
+      .hilite_padding_y = _style.hilite_padding_y,
+      .border = _style.border,
+  };
+}
+
+void StandardLayout::_UpdateStatusIconLayout(int& width, int& height) {
+  const bool vertical =
+      _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
+      _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN;
+  const auto result = layout_data::status_icon(
+      chrome_options(vertical), {width, height}, to_layout_rect(_preeditRect),
+      to_layout_rect(_auxiliaryRect), to_layout_rect(_statusIconRect));
+  width = result.extent.width;
+  height = result.extent.height;
+  _statusIconRect = from_layout_rect(result.rect);
 }
 
 void StandardLayout::_CalcPageIndicator(bool vertical_text_layout,
                                         int& pgw,
                                         int& pgh) {
-  SIZE pgszl{}, pgszr{};
-  if (!IsInlinePreedit()) {
-    pgszl = _metrics.measure(_pre, text_role::preedit);
-    pgszr = _metrics.measure(_next, text_role::preedit);
+  SIZE previous{}, next{};
+  if (vertical_text_layout && _style.vertical_text_with_wrap) {
+    previous = _pagePrevSize;
+    next = _pageNextSize;
+  } else if (!IsInlinePreedit()) {
+    previous = _metrics.measure(_pre, text_role::preedit);
+    next = _metrics.measure(_next, text_role::preedit);
   }
   if (!_pageEnabled) {
-    pgw = 0;
-    pgh = 0;
+    pgw = pgh = 0;
     return;
   }
-  if (vertical_text_layout) {
-    pgh = pgszl.cy + pgszr.cy + _style.hilite_spacing +
-          _style.hilite_padding_y * 2;
-    pgw = max_value(pgszl.cx, pgszr.cx);
-  } else {
-    pgw = pgszl.cx + pgszr.cx + _style.hilite_spacing +
-          _style.hilite_padding_x * 2;
-    pgh = max_value(pgszl.cy, pgszr.cy);
-  }
+  const auto area =
+      layout_data::page_extent(chrome_options(vertical_text_layout),
+                               to_extent(previous), to_extent(next));
+  pgw = area.width;
+  pgh = area.height;
+}
+
+void StandardLayout::layout_page_buttons(bool vertical, int pgw, int pgh) {
+  if (!_pageEnabled || !candidates_count || _style.inline_preedit)
+    return;
+  const auto buttons = layout_data::page_buttons(
+      chrome_options(vertical), to_extent(_contentSize),
+      to_layout_rect(_preeditRect), {pgw, pgh}, to_extent(_pagePrevSize),
+      to_extent(_pageNextSize));
+  _prePageRect = from_layout_rect(buttons.previous);
+  _nextPageRect = from_layout_rect(buttons.next);
 }
 
 bool StandardLayout::IsInlinePreedit() const {
@@ -218,167 +311,61 @@ bool StandardLayout::_IsHighlightOverCandidateWindow(const RECT& rc) {
                                      _style.round_corner);
 }
 
-void StandardLayout::_PrepareRoundInfo() {
-  const int tmp[6] = {
-      UIStyle::LAYOUT_VERTICAL,      UIStyle::LAYOUT_HORIZONTAL,
-      UIStyle::LAYOUT_VERTICAL_TEXT, UIStyle::LAYOUT_VERTICAL,
-      UIStyle::LAYOUT_HORIZONTAL,    UIStyle::LAYOUT_VERTICAL_TEXT};
-  int style_layout = _style.layout_type;
-  if (style_layout < UIStyle::LAYOUT_VERTICAL ||
-      style_layout >= UIStyle::LAYOUT_TYPE_LAST) {
-    style_layout = UIStyle::LAYOUT_VERTICAL;
-  }
-  int layout_type = tmp[style_layout];
-  bool textHemispherical = false, cand0Hemispherical = false;
-  if (!_style.inline_preedit) {
-    RECT textRect(_preeditRect);
-    ::InflateRect(&textRect, _style.hilite_padding_x, _style.hilite_padding_y);
-    textHemispherical = _IsHighlightOverCandidateWindow(textRect);
-    const bool hilite_rd_info[3][2][4] = {
-        // vertical
-        {{textHemispherical, textHemispherical && (!candidates_count), false,
-          false},
-         {true, true, true, true}},
-        // horizontal
-        {{textHemispherical, textHemispherical && (!candidates_count), false,
-          false},
-         {true, true, true, true}},
-        // vertical text
-        {{textHemispherical && (!candidates_count), false, textHemispherical,
-          false},
-         {true, true, true, true}}};
+namespace {
+layout_data::Corners layout_corners(corner_rounding value) {
+  return {value.top_left, value.bottom_left, value.top_right,
+          value.bottom_right, value.hemispherical};
+}
 
-    _textRoundInfo.top_left =
-        hilite_rd_info[layout_type][!textHemispherical][0];
-    _textRoundInfo.bottom_left =
-        hilite_rd_info[layout_type][!textHemispherical][1];
-    _textRoundInfo.top_right =
-        hilite_rd_info[layout_type][!textHemispherical][2];
-    _textRoundInfo.bottom_right =
-        hilite_rd_info[layout_type][!textHemispherical][3];
-    _textRoundInfo.hemispherical = textHemispherical;
-    if (_style.vertical_text_left_to_right &&
-        _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT) {
-      std::swap(_textRoundInfo.top_left, _textRoundInfo.top_right);
-    }
-  }
+corner_rounding native_corners(layout_data::Corners value) {
+  return {value.top_left, value.bottom_left, value.top_right,
+          value.bottom_right, value.hemispherical};
+}
+}  // namespace
 
-  if (candidates_count) {
-    RECT cand0Rect(_candidateRects[0]);
-    ::InflateRect(&cand0Rect, _style.hilite_padding_x, _style.hilite_padding_y);
-    cand0Hemispherical = _IsHighlightOverCandidateWindow(cand0Rect);
-    if (textHemispherical || cand0Hemispherical) {
-      // if (current_hemispherical_dome_status) _textRoundInfo.hemispherical =
-      // true;
-      //  level 0: m_style.layout_type == UIStyle::LAYOUT_HORIZONTAL
-      //  level 1: m_style.inline_preedit
-      //  level 2: BackType
-      //  level 3: top_left, bottom_left,
-      //  top_right, bottom_right
-      const static bool is_to_round_corner[3][2][5][4] = {
-          // LAYOUT_VERTICAL
-          {// not inline_preedit
-           {
-               {false, false, false, false},  // FIRST_CAND
-               {false, false, false, false},  // MID_CAND
-               {false, true, false, true},    // LAST_CAND
-               {false, true, false, true},    // ONLY_CAND
-           },
-           // inline_preedit
-           {
-               {true, false, true, false},    // FIRST_CAND
-               {false, false, false, false},  // MID_CAND
-               {false, true, false, true},    // LAST_CAND
-               {true, true, true, true},      // ONLY_CAND
-           }},
-          // LAYOUT_HORIZONTAL
-          {// not inline_preedit
-           {
-               {false, true, false, false},   // FIRST_CAND
-               {false, false, false, false},  // MID_CAND
-               {false, false, false, true},   // LAST_CAND
-               {false, true, false, true},    // ONLY_CAND
-           },
-           // inline_preedit
-           {
-               {true, true, false, false},    // FIRST_CAND
-               {false, false, false, false},  // MID_CAND
-               {false, false, true, true},    // LAST_CAND
-               {true, true, true, true},      // ONLY_CAND
-           }},
-          // LAYOUT_VERTICAL_TEXT
-          {// not inline_preedit
-           {
-               {false, false, false, false},  // FIRST_CAND
-               {false, false, false, false},  // MID_CAND
-               {true, true, false, false},    // LAST_CAND
-               {false, false, true, true},    // ONLY_CAND
-           },
-           // inline_preedit
-           {
-               {false, false, true, true},    // FIRST_CAND
-               {false, false, false, false},  // MID_CAND
-               {true, true, false, false},    // LAST_CAND
-               {true, true, true, true},      // ONLY_CAND
-           }},
-      };
-      for (auto i = 0; i < candidates_count; i++) {
-        RECT hilite_rect(_candidateRects[i]);
-        ::InflateRect(&hilite_rect, _style.hilite_padding_x,
-                      _style.hilite_padding_y);
-        bool current_hemispherical_dome_status =
-            _IsHighlightOverCandidateWindow(hilite_rect);
-        int type = 0;               // default FIRST_CAND
-        if (candidates_count == 1)  // ONLY_CAND
-          type = 3;
-        else if (i != 0 && i != candidates_count - 1)  // MID_CAND
-          type = 1;
-        else if (i == candidates_count - 1)  // LAST_CAND
-          type = 2;
-        _roundInfo[i].top_left =
-            is_to_round_corner[layout_type][_style.inline_preedit][type][0];
-        _roundInfo[i].bottom_left =
-            is_to_round_corner[layout_type][_style.inline_preedit][type][1];
-        _roundInfo[i].top_right =
-            is_to_round_corner[layout_type][_style.inline_preedit][type][2];
-        _roundInfo[i].bottom_right =
-            is_to_round_corner[layout_type][_style.inline_preedit][type][3];
-        _roundInfo[i].hemispherical = current_hemispherical_dome_status;
-      }
-      // fix round info for vetical text layout when vertical_text_left_to_right
-      // is set
-      if (_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT &&
-          _style.vertical_text_left_to_right) {
-        if (_style.inline_preedit) {
-          if (candidates_count > 1) {
-            _roundInfo[candidates_count - 1].top_left =
-                !_roundInfo[candidates_count - 1].top_left;
-            _roundInfo[candidates_count - 1].top_right =
-                !_roundInfo[candidates_count - 1].top_right;
-            _roundInfo[candidates_count - 1].bottom_left =
-                !_roundInfo[candidates_count - 1].bottom_left;
-            _roundInfo[candidates_count - 1].bottom_right =
-                !_roundInfo[candidates_count - 1].bottom_right;
-            _roundInfo[0].top_left = !_roundInfo[0].top_left;
-            _roundInfo[0].top_right = !_roundInfo[0].top_right;
-            _roundInfo[0].bottom_left = !_roundInfo[0].bottom_left;
-            _roundInfo[0].bottom_right = !_roundInfo[0].bottom_right;
-          }
-        } else {
-          if (candidates_count > 1) {
-            _roundInfo[candidates_count - 1].top_left =
-                !_roundInfo[candidates_count - 1].top_left;
-            _roundInfo[candidates_count - 1].top_right =
-                !_roundInfo[candidates_count - 1].top_right;
-            _roundInfo[candidates_count - 1].bottom_left =
-                !_roundInfo[candidates_count - 1].bottom_left;
-            _roundInfo[candidates_count - 1].bottom_right =
-                !_roundInfo[candidates_count - 1].bottom_right;
-          }
-        }
-      }
-    }
+void StandardLayout::_PrepareRoundInfo(
+    const layout_data::Placement& placement) {
+  const auto overflows = [&](RECT rect) {
+    ::InflateRect(&rect, _style.hilite_padding_x, _style.hilite_padding_y);
+    return _IsHighlightOverCandidateWindow(rect);
+  };
+  const bool text_overflow = !_style.inline_preedit && overflows(_preeditRect);
+  const bool first_overflow = candidates_count && overflows(_candidateRects[0]);
+  const bool vertical_text =
+      _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
+      _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN;
+  const bool horizontal =
+      _style.layout_type == UIStyle::LAYOUT_HORIZONTAL ||
+      _style.layout_type == UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN;
+  const layout_data::RoundingOptions options{
+      .layout = vertical_text ? layout_data::WritingLayout::VerticalText
+                : horizontal  ? layout_data::WritingLayout::HorizontalList
+                              : layout_data::WritingLayout::VerticalList,
+      .inline_preedit = _style.inline_preedit,
+      .reverse_vertical_text =
+          _style.vertical_text_left_to_right &&
+          _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT,
+      .vertical_text_left_to_right = _style.vertical_text_left_to_right,
+      .vertical_text_wrap = vertical_text && _style.vertical_text_with_wrap,
+      .text_overflow = text_overflow,
+      .first_overflow = first_overflow,
+  };
+  std::array<layout_data::RoundingInput, max_candidate_count> candidates{};
+  const auto count = static_cast<std::size_t>(candidates_count);
+  for (std::size_t i = 0; i < count; ++i) {
+    candidates.at(i) = {
+        .row = placement.candidates.at(i).row,
+        .overflow =
+            (text_overflow || first_overflow) && overflows(_candidateRects[i]),
+        .corners = layout_corners(_roundInfo[i]),
+    };
   }
+  const rust::Slice<layout_data::RoundingInput> inputs{candidates.data(),
+                                                       count};
+  _textRoundInfo = native_corners(layout_data::corner_policy(
+      options, layout_corners(_textRoundInfo), inputs));
+  for (std::size_t i = 0; i < count; ++i)
+    _roundInfo[i] = native_corners(candidates.at(i).corners);
 }
 
 void StandardLayout::_PrecomputePreeditRects(const RECT& baseRect,
@@ -399,104 +386,48 @@ void StandardLayout::_PrecomputePreeditRects(const RECT& baseRect,
   if (range.start >= range.end)
     return;
 
-  SIZE beforesz{}, hilitedsz{}, aftersz{};
-
-  int x = baseRect.left, y = baseRect.top;
-
-  // Before part
-  if (range.start > 0) {
-    beforesz =
-        _metrics.measure(text.str.substr(0, range.start), text_role::preedit);
-    if (beforesz.cx > 0 && beforesz.cy > 0) {
-      if (_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
-          _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN)
-        beforeRect = RECT(baseRect.left, y, baseRect.right, y + beforesz.cy);
-      else
-        beforeRect = RECT(x, baseRect.top, x + beforesz.cx, baseRect.bottom);
-
-      if (_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
-          _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN)
-        y += beforesz.cy + _style.hilite_spacing;
-      else
-        x += beforesz.cx + _style.hilite_spacing;
-    }
-  }
-
-  // Highlighted part
-  {
-    hilitedsz =
-        _metrics.measure(text.str.substr(range.start, range.end - range.start),
-                         text_role::preedit);
-    if (hilitedsz.cx > 0 && hilitedsz.cy > 0) {
-      if (_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
-          _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN)
-        hiliteRect = RECT(baseRect.left, y, baseRect.right, y + hilitedsz.cy);
-      else
-        hiliteRect = RECT(x, baseRect.top, x + hilitedsz.cx, baseRect.bottom);
-
-      if (_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
-          _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN)
-        y += hilitedsz.cy + _style.hilite_spacing;
-      else
-        x += hilitedsz.cx + _style.hilite_spacing;
-    }
-  }
-
-  // After part
-  if (range.end < static_cast<int>(text.str.length())) {
-    aftersz = _metrics.measure(text.str.substr(range.end), text_role::preedit);
-    if (aftersz.cx > 0 && aftersz.cy > 0) {
-      if (_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
-          _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN)
-        afterRect = RECT(baseRect.left, y, baseRect.right, y + aftersz.cy);
-      else
-        afterRect = RECT(x, baseRect.top, x + aftersz.cx, baseRect.bottom);
-    }
-  }
+  layout_data::TextSegments segments{};
+  if (range.start > 0)
+    segments.before = to_extent(
+        _metrics.measure(text.str.substr(0, range.start), text_role::preedit));
+  segments.highlighted = to_extent(
+      _metrics.measure(text.str.substr(range.start, range.end - range.start),
+                       text_role::preedit));
+  if (range.end < static_cast<int>(text.str.length()))
+    segments.after = to_extent(
+        _metrics.measure(text.str.substr(range.end), text_role::preedit));
+  const bool vertical =
+      _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
+      _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN;
+  const auto rects = layout_data::text_segment_rects(
+      to_layout_rect(baseRect), segments, vertical, _style.hilite_spacing);
+  beforeRect = from_layout_rect(rects.before);
+  hiliteRect = from_layout_rect(rects.highlighted);
+  afterRect = from_layout_rect(rects.after);
 }
 
 int StandardLayout::_CalcMarkMetrics(bool vertical_text_layout) {
-  if (!(_style.hilited_mark_color & 0xff000000) || !candidates_count) {
-    mark_width = 0;
-    mark_height = 0;
-    mark_gap = 0;
+  const bool enabled = (_style.hilited_mark_color & 0xff000000) != 0;
+  const bool wrapped = vertical_text_layout && _style.vertical_text_with_wrap;
+  if (!enabled || !candidates_count) {
+    // The old wrapped layout retains its initial mark fields for empty pages.
+    if (wrapped)
+      return enabled ? mark_gap : 0;
+    mark_width = mark_height = mark_gap = 0;
     return 0;
   }
-  SIZE sg{};
-  if (_style.mark_text.empty())
-    sg = _metrics.measure(L"|", text_role::mark);
-  else
-    sg = _markTextSize;
-  mark_width = sg.cx;
-  mark_height = sg.cy;
-  if (_style.mark_text.empty()) {
-    if (vertical_text_layout) {
-      mark_height = mark_width / 7;
-      if (_style.linespacing && _style.baseline)
-        mark_height =
-            (int)((float)mark_height / ((float)_style.linespacing / 100.0f));
-      mark_height = max_value(mark_height, 6);
-    } else {
-      mark_width = mark_height / 7;
-      if (_style.linespacing && _style.baseline)
-        mark_width =
-            (int)((float)mark_width / ((float)_style.linespacing / 100.0f));
-      mark_width = max_value(mark_width, 6);
-    }
-  }
-  mark_gap = (_style.mark_text.empty())
-                 ? (vertical_text_layout ? mark_height : mark_width)
-                 : (vertical_text_layout ? mark_height : mark_width) +
-                       _style.hilite_spacing;
+  const auto size =
+      _style.mark_text.empty() ? _metrics.measure(L"|", text_role::mark)
+      : wrapped ? _metrics.measure(_style.mark_text, text_role::mark)
+                : _markTextSize;
+  const auto mark = layout_data::mark_geometry(
+      to_extent(size), !_style.mark_text.empty(), vertical_text_layout,
+      _style.linespacing && _style.baseline, _style.linespacing,
+      _style.hilite_spacing);
+  mark_width = mark.width;
+  mark_height = mark.height;
+  mark_gap = mark.gap;
   return mark_gap;
-}
-
-// CalcPageIndicator moved to StandardStandardLayout
-
-int StandardLayout::_CalcStatusIconOffset(int extent) const {
-  if (!ShouldDisplayStatusIcon())
-    return 0;
-  return (status_icon_size >= extent) ? (status_icon_size - extent) / 2 : 0;
 }
 
 void StandardLayout::_LayoutInlineRect(const SIZE& size,
@@ -508,26 +439,10 @@ void StandardLayout::_LayoutInlineRect(const SIZE& size,
                                        int& width,
                                        int& height,
                                        RECT& rect) {
-  if (vertical_text_layout) {
-    int szx = is_preedit ? max_value(size.cx, pgw) : size.cx;
-    int szy = is_preedit ? pgh : size.cy;
-    int xoffset = _CalcStatusIconOffset(szx);
-    ::SetRect(&rect, width + xoffset, base_coord, width + xoffset + size.cx,
-              base_coord + size.cy);
-    width += size.cx + xoffset * 2 + _style.spacing;
-    height = max_value(height, offsetY + real_margin_y + size.cy + szy);
-    if (ShouldDisplayStatusIcon() && is_preedit)
-      height += status_icon_size;
-  } else {
-    int szx = is_preedit ? pgw : size.cx;
-    int szy = is_preedit ? max_value(size.cy, pgh) : size.cy;
-    int yoffset = _CalcStatusIconOffset(szy);
-    ::SetRect(&rect, base_coord, height + yoffset, base_coord + size.cx,
-              height + yoffset + size.cy);
-    height += size.cy + 2 * yoffset + _style.spacing;
-    width =
-        max_value(width, real_margin_x * 2 + size.cx + (is_preedit ? szx : 0));
-    if (ShouldDisplayStatusIcon() && is_preedit)
-      width += status_icon_size;
-  }
+  const auto result = layout_data::inline_block(
+      chrome_options(vertical_text_layout), {width, height}, to_extent(size),
+      {pgw, pgh}, base_coord, is_preedit);
+  width = result.extent.width;
+  height = result.extent.height;
+  rect = from_layout_rect(result.rect);
 }

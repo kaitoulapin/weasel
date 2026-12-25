@@ -11,7 +11,7 @@
 #include <vector>
 
 namespace weasel {
-// Existing layout solver; its implementation is the next migration boundary.
+// Native solver adapter: geometry policies are supplied by the Rust core.
 class Layout;  // NOLINT(readability-identifier-naming)
 class layout_metrics;
 

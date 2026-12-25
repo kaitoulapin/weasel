@@ -1,5 +1,4 @@
 #include "VHorizontalLayout.h"
-#include <vector>
 
 import weasel.geometry;
 
@@ -31,132 +30,14 @@ void VHorizontalLayout::DoLayout() {
     _LayoutInlineRect(_auxSize, true, false, pgw, pgh, h, width, height,
                       _auxiliaryRect);
   }
-  /* Candidates */
-  std::vector<int> wids(candidates_count);
-  int w = width;
-  int max_comment_heihgt = 0, max_content_height = 0;
-  if (candidates_count) {
-    for (auto i = 0; i < candidates_count && i < max_candidate_count; ++i) {
-      int wid = 0;
-      h = offsetY + real_margin_y + base_offset;
-      /* Label */
-      const auto& labelSize = _candidateLabelSizes[i];
-      ::SetRect(&_candidateLabelRects[i], w, h, w + labelSize.cx,
-                h + labelSize.cy);
-      h += labelSize.cy * labelFontValid;
-      max_content_height = max_value(max_content_height, h);
-      wid = max_value(wid, labelSize.cx);
-
-      /* Text */
-      h += _style.hilite_spacing * labelFontValid;
-      const auto& textSize = _candidateTextSizes[i];
-      ::SetRect(&_candidateTextRects[i], w, h, w + textSize.cx,
-                h + textSize.cy);
-      h += textSize.cy * textFontValid;
-      max_content_height = max_value(max_content_height, h);
-      wid = max_value(wid, textSize.cx);
-
-      /* Comment */
-      bool cmtFontNotTrans =
-          (i == id && (_style.hilited_comment_text_color & 0xff000000)) ||
-          (i != id && (_style.comment_text_color & 0xff000000));
-      if (!comments.at(i).str.empty() && cmtFontValid && cmtFontNotTrans) {
-        h += _style.hilite_spacing;
-        const auto& commentSize = _candidateCommentSizes[i];
-        ::SetRect(&_candidateCommentRects[i], w, 0, w + commentSize.cx,
-                  commentSize.cy);
-        h += commentSize.cy * cmtFontValid;
-        wid = max_value(wid, commentSize.cx);
-      } else /* Used for highlighted candidate calculation below */
-      {
-        ::SetRect(&_candidateCommentRects[i], w, 0, w, 0);
-        wid = max_value(wid, textSize.cx);
-      }
-      wids[i] = wid;
-      max_comment_heihgt =
-          max_value(max_comment_heihgt, rect_height(_candidateCommentRects[i]));
-      w += wid + _style.candidate_spacing;
-    }
-    w -= _style.candidate_spacing;
-  }
-
-  width = max_value(width, w);
-  width += real_margin_x;
-
-  // reposition candidates
-  if (candidates_count) {
-    for (auto i = 0; i < candidates_count && i < max_candidate_count; ++i) {
-      int ol = 0, ot = 0, oc = 0;
-      if (_style.align_type == UIStyle::ALIGN_CENTER) {
-        ol = (wids[i] - rect_width(_candidateLabelRects[i])) / 2;
-        ot = (wids[i] - rect_width(_candidateTextRects[i])) / 2;
-        oc = (wids[i] - rect_width(_candidateCommentRects[i])) / 2;
-      } else if ((_style.align_type == UIStyle::ALIGN_BOTTOM) &&
-                 _style.vertical_text_left_to_right) {
-        ol = (wids[i] - rect_width(_candidateLabelRects[i]));
-        ot = (wids[i] - rect_width(_candidateTextRects[i]));
-        oc = (wids[i] - rect_width(_candidateCommentRects[i]));
-      } else if ((_style.align_type == UIStyle::ALIGN_TOP) &&
-                 (!_style.vertical_text_left_to_right)) {
-        ol = (wids[i] - rect_width(_candidateLabelRects[i]));
-        ot = (wids[i] - rect_width(_candidateTextRects[i]));
-        oc = (wids[i] - rect_width(_candidateCommentRects[i]));
-      }
-      // offset rects
-      ::OffsetRect(&_candidateLabelRects[i], ol, 0);
-      ::OffsetRect(&_candidateTextRects[i], ot, 0);
-      ::OffsetRect(&_candidateCommentRects[i], oc,
-                   max_content_height + _style.hilite_spacing);
-      // define  _candidateRects
-      _candidateRects[i].left =
-          min_value(_candidateLabelRects[i].left, _candidateTextRects[i].left,
-                    _candidateCommentRects[i].left);
-      _candidateRects[i].right =
-          max_value(_candidateLabelRects[i].right, _candidateTextRects[i].right,
-                    _candidateCommentRects[i].right);
-      _candidateRects[i].top = _candidateLabelRects[i].top - base_offset;
-      _candidateRects[i].bottom =
-          _candidateCommentRects[i].top + max_comment_heihgt;
-    }
-    height = max_value(
-        height, offsetY + rect_height(_candidateRects[0]) + real_margin_y);
-    if ((_candidateRects[0].top - real_margin_y + height) >
-        _candidateRects[0].bottom)
-      for (auto i = 0; i < candidates_count && i < max_candidate_count; ++i)
-        _candidateRects[i].bottom =
-            (_candidateRects[0].top - offsetY - real_margin_y + height);
-    if (!_style.vertical_text_left_to_right) {
-      // re position right to left
-      int base_left;
-      if ((!IsInlinePreedit() && !_context.preedit.str.empty()))
-        base_left = _preeditRect.left;
-      else if (!_context.aux.str.empty())
-        base_left = _auxiliaryRect.left;
-      else
-        base_left = _candidateRects[0].left;
-      for (int i = candidates_count - 1; i >= 0; i--) {
-        int offset;
-        if (i == candidates_count - 1)
-          offset = base_left - _candidateRects[i].left;
-        else
-          offset = _candidateRects[i + 1].right + _style.candidate_spacing -
-                   _candidateRects[i].left;
-        ::OffsetRect(&_candidateRects[i], offset, 0);
-        ::OffsetRect(&_candidateLabelRects[i], offset, 0);
-        ::OffsetRect(&_candidateTextRects[i], offset, 0);
-        ::OffsetRect(&_candidateCommentRects[i], offset, 0);
-      }
-      if (!IsInlinePreedit() && !_context.preedit.str.empty())
-        ::OffsetRect(
-            &_preeditRect,
-            _candidateRects[0].right + _style.spacing - _preeditRect.left, 0);
-      if (!_context.aux.str.empty())
-        ::OffsetRect(
-            &_auxiliaryRect,
-            _candidateRects[0].right + _style.spacing - _auxiliaryRect.left, 0);
-    }
-  } else
+  auto placement =
+      place_candidates(placement_options(width, height, base_offset),
+                       placement_kind::vertical_text);
+  width = placement.extent.width;
+  height = placement.extent.height;
+  if (!candidates_count)
     width -= _style.spacing;
+  relocate_vertical_text_header(placement);
 
   height += real_margin_y;
 
@@ -164,36 +45,15 @@ void VHorizontalLayout::DoLayout() {
     width = max_value(width, _style.min_width);
     height = max_value(height, _style.min_height);
   }
-  _UpdateStatusIconLayout(&width, &height);
-  // candidate rectangle always align to bottom side, margin_y to the bottom
-  // edge
-  for (auto i = 0; i < candidates_count && i < max_candidate_count; ++i) {
-    int bottom = max_value(_candidateRects[i].bottom, height - real_margin_y);
-    ::OffsetRect(&_candidateCommentRects[i], 0,
-                 bottom - _candidateCommentRects[i].bottom);
-    _candidateRects[i].bottom = bottom;
-  }
+  _UpdateStatusIconLayout(width, height);
+  layout_data::finish_vertical_text(placement, height, real_margin_y);
+  apply_placement(placement);
 
   _highlightRect = _candidateRects[id];
   set_size(_contentSize, width + offsetX, height + offsetY);
 
   // calc page indicator
-  if (_pageEnabled && candidates_count && !_style.inline_preedit) {
-    int _prey = _contentSize.cy - offsetY - real_margin_y +
-                _style.hilite_padding_y - pgh;
-    int _prex =
-        (_preeditRect.left + _preeditRect.right) / 2 - _pagePrevSize.cx / 2;
-    ::SetRect(&_prePageRect, _prex, _prey, _prex + _pagePrevSize.cx,
-              _prey + _pagePrevSize.cy);
-    ::SetRect(&_nextPageRect, _prex,
-              _prePageRect.bottom + _style.hilite_spacing,
-              _prex + _pageNextSize.cx,
-              _prePageRect.bottom + _style.hilite_spacing + _pageNextSize.cy);
-    if (ShouldDisplayStatusIcon()) {
-      ::OffsetRect(&_prePageRect, 0, -status_icon_size);
-      ::OffsetRect(&_nextPageRect, 0, -status_icon_size);
-    }
-  }
+  layout_page_buttons(true, pgw, pgh);
 
   ::SetRect(&_contentRect, 0, 0, _contentSize.cx, _contentSize.cy);
   // background rect prepare for hemispherical calculation
@@ -209,7 +69,7 @@ void VHorizontalLayout::DoLayout() {
                           _auxHiliteRect, _auxAfterRect);
 
   // prepare round info
-  _PrepareRoundInfo();
+  _PrepareRoundInfo(placement);
 
   // truely draw content size calculation
   deflate_rect(_contentRect, offsetX, offsetY);
@@ -219,238 +79,26 @@ void VHorizontalLayout::DoLayoutWithWrap() {
   int height = offsetY, width = offsetX + real_margin_x;
   int h = offsetY + real_margin_y;
 
-  if ((_style.hilited_mark_color & 0xff000000) && candidates_count) {
-    SIZE sg{};
-    if (_style.mark_text.empty())
-      sg = _metrics.measure(L"|", text_role::mark);
-    else
-      sg = _metrics.measure(_style.mark_text, text_role::mark);
-
-    mark_width = sg.cx;
-    mark_height = sg.cy;
-    if (_style.mark_text.empty()) {
-      mark_height = mark_width / 7;
-      if (_style.linespacing && _style.baseline)
-        mark_height =
-            (int)((float)mark_height / ((float)_style.linespacing / 100.0f));
-      mark_height = max_value(mark_height, 6);
-    }
-    mark_gap = (_style.mark_text.empty()) ? mark_height
-                                          : mark_height + _style.hilite_spacing;
-  }
-  int base_offset = ((_style.hilited_mark_color & 0xff000000)) ? mark_gap : 0;
-
-  // calc page indicator
-  int pgh = _pageEnabled
-                ? _pagePrevSize.cy + _pageNextSize.cy + _style.hilite_spacing +
-                      _style.hilite_padding_y * 2
-                : 0;
-  int pgw = _pageEnabled ? max_value(_pagePrevSize.cx, _pageNextSize.cx) : 0;
-
-  /* Preedit */
-  if (!IsInlinePreedit() && !_context.preedit.str.empty()) {
-    size_t szx = max_value(_preeditSize.cx, pgw), szy = pgh;
-    // icon size wider then preedit text
-    int xoffset = ((size_t)status_icon_size >= szx && ShouldDisplayStatusIcon())
-                      ? (int)(status_icon_size - szx) / 2
-                      : 0;
-    ::SetRect(&_preeditRect, width + xoffset, h,
-              width + xoffset + _preeditSize.cx, h + _preeditSize.cy);
-    width += _preeditSize.cx + xoffset * 2 + _style.spacing;
-    height = static_cast<int>(max_value(
-        (size_t)height, offsetY + real_margin_y + _preeditSize.cy + szy));
-    if (ShouldDisplayStatusIcon())
-      height += status_icon_size;
-  }
-  /* Auxiliary */
-  if (!_context.aux.str.empty()) {
-    // icon size wider then auxiliary text
-    int xoffset = (status_icon_size >= _auxSize.cx && ShouldDisplayStatusIcon())
-                      ? (status_icon_size - _auxSize.cx) / 2
-                      : 0;
-    ::SetRect(&_auxiliaryRect, width + xoffset, h,
-              width + xoffset + _auxSize.cx, h + _auxSize.cy);
-    width += _auxSize.cx + xoffset * 2 + _style.spacing;
-    height = max_value(height, offsetY + real_margin_y + _auxSize.cy);
-  }
-  // candidates
-  int col_cnt = 0;
-  int max_height_of_cols = 0;
-  std::vector<int> width_of_cols(candidates_count);
-  std::vector<int> col_of_candidate(candidates_count);
-  std::vector<int> minleft_of_cols(candidates_count);
+  const int base_offset = _CalcMarkMetrics(true);
+  int pgw = 0, pgh = 0;
+  _CalcPageIndicator(true, pgw, pgh);
+  if (!IsInlinePreedit() && !_context.preedit.str.empty())
+    _LayoutInlineRect(_preeditSize, true, true, pgw, pgh, h, width, height,
+                      _preeditRect);
+  if (!_context.aux.str.empty())
+    _LayoutInlineRect(_auxSize, true, false, pgw, pgh, h, width, height,
+                      _auxiliaryRect);
+  auto placement =
+      place_candidates(placement_options(width, height, base_offset),
+                       placement_kind::vertical_text);
   if (candidates_count) {
-    h = offsetY + real_margin_y;
-    for (auto i = 0; i < candidates_count && i < max_candidate_count; i++) {
-      int current_cand_height = 0;
-      if (i > 0)
-        h += _style.candidate_spacing;
-      if (id == i)
-        h += base_offset;
-      /* Label */
-      const auto& labelSize = _candidateLabelSizes[i];
-      ::SetRect(&_candidateLabelRects[i], width, h, width + labelSize.cx,
-                h + labelSize.cy * labelFontValid);
-      h += labelSize.cy * labelFontValid;
-      current_cand_height += labelSize.cy * labelFontValid;
-
-      /* Text */
-      h += _style.hilite_spacing;
-      const auto& textSize = _candidateTextSizes[i];
-      ::SetRect(&_candidateTextRects[i], width, h, width + textSize.cx,
-                h + textSize.cy * textFontValid);
-      h += textSize.cy * textFontValid;
-      current_cand_height +=
-          (textSize.cy + _style.hilite_spacing) * textFontValid;
-
-      /* Comment */
-      bool cmtFontNotTrans =
-          (i == id && (_style.hilited_comment_text_color & 0xff000000)) ||
-          (i != id && (_style.comment_text_color & 0xff000000));
-      if (!comments.at(i).str.empty() && cmtFontValid && cmtFontNotTrans) {
-        const auto& commentSize = _candidateCommentSizes[i];
-        h += _style.hilite_spacing;
-        ::SetRect(&_candidateCommentRects[i], width, h, width + commentSize.cx,
-                  h + commentSize.cy * cmtFontValid);
-        h += commentSize.cy * cmtFontValid;
-        current_cand_height +=
-            (commentSize.cy + _style.hilite_spacing) * cmtFontValid;
-      } else
-        ::SetRect(&_candidateCommentRects[i], width, h, width + textSize.cx, h);
-      int base_top = (i == id) ? _candidateLabelRects[i].top - base_offset
-                               : _candidateLabelRects[i].top;
-      if (_style.max_height > 0 && (base_top > real_margin_y + offsetY) &&
-          (_candidateCommentRects[i].bottom - offsetY + real_margin_y >
-           _style.max_height)) {
-        max_height_of_cols =
-            max_value(max_height_of_cols, _candidateCommentRects[i - 1].bottom);
-        h = offsetY + real_margin_y + (i == id ? base_offset : 0);
-        int ofy = h - _candidateLabelRects[i].top;
-        int ofx = width_of_cols[col_cnt] + _style.candidate_spacing;
-        ::OffsetRect(&_candidateLabelRects[i], ofx, ofy);
-        ::OffsetRect(&_candidateTextRects[i], ofx, ofy);
-        ::OffsetRect(&_candidateCommentRects[i], ofx, ofy);
-        max_height_of_cols =
-            max_value(max_height_of_cols, _candidateCommentRects[i].bottom);
-        minleft_of_cols[col_cnt] = width;
-        width += ofx;
-        h += current_cand_height;
-        col_cnt++;
-      } else
-        max_height_of_cols = max_value(max_height_of_cols, h);
-      minleft_of_cols[col_cnt] = width;
-      width_of_cols[col_cnt] =
-          max_value(width_of_cols[col_cnt], rect_width(_candidateLabelRects[i]),
-                    rect_width(_candidateTextRects[i]),
-                    rect_width(_candidateCommentRects[i]));
-      col_of_candidate[i] = col_cnt;
-    }
-
-    for (auto i = 0; i < candidates_count && i < max_candidate_count; ++i) {
-      int base_top = (i == id) ? _candidateLabelRects[i].top - base_offset
-                               : _candidateLabelRects[i].top;
-      ::SetRect(&_candidateRects[i], minleft_of_cols[col_of_candidate[i]],
-                base_top,
-                minleft_of_cols[col_of_candidate[i]] +
-                    width_of_cols[col_of_candidate[i]],
-                _candidateCommentRects[i].bottom);
-      int ol = 0, ot = 0, oc = 0;
-      if (_style.align_type == UIStyle::ALIGN_CENTER) {
-        ol = (width_of_cols[col_of_candidate[i]] -
-              rect_width(_candidateLabelRects[i])) /
-             2;
-        ot = (width_of_cols[col_of_candidate[i]] -
-              rect_width(_candidateTextRects[i])) /
-             2;
-        oc = (width_of_cols[col_of_candidate[i]] -
-              rect_width(_candidateCommentRects[i])) /
-             2;
-      } else if ((_style.align_type == UIStyle::ALIGN_BOTTOM) &&
-                 _style.vertical_text_left_to_right) {
-        ol = (width_of_cols[col_of_candidate[i]] -
-              rect_width(_candidateLabelRects[i]));
-        ot = (width_of_cols[col_of_candidate[i]] -
-              rect_width(_candidateTextRects[i]));
-        oc = (width_of_cols[col_of_candidate[i]] -
-              rect_width(_candidateCommentRects[i]));
-      } else if ((_style.align_type == UIStyle::ALIGN_TOP) &&
-                 (!_style.vertical_text_left_to_right)) {
-        ol = (width_of_cols[col_of_candidate[i]] -
-              rect_width(_candidateLabelRects[i]));
-        ot = (width_of_cols[col_of_candidate[i]] -
-              rect_width(_candidateTextRects[i]));
-        oc = (width_of_cols[col_of_candidate[i]] -
-              rect_width(_candidateCommentRects[i]));
-      }
-      ::OffsetRect(&_candidateLabelRects[i], ol, 0);
-      ::OffsetRect(&_candidateTextRects[i], ot, 0);
-      ::OffsetRect(&_candidateCommentRects[i], oc, 0);
-      if ((i < candidates_count - 1 &&
-           col_of_candidate[i] < col_of_candidate[i + 1]) ||
-          (i == candidates_count - 1))
-        _candidateRects[i].bottom = max_value(height, max_height_of_cols);
-    }
-    width = minleft_of_cols[col_cnt] + width_of_cols[col_cnt] - offsetX;
-    height = max_value(height, max_height_of_cols);
-    _highlightRect = _candidateRects[id];
-  } else
+    width = placement.extent.width;
+    height = placement.extent.height;
+  } else {
     width -= _style.spacing + offsetX;
-  // reposition if not left to right
-  std::vector<int> first_cand_of_cols(candidates_count);
-  std::vector<int> offset_of_cols(candidates_count);
-  if (!_style.vertical_text_left_to_right) {
-    // re position right to left
-    int base_left;
-    if ((!IsInlinePreedit() && !_context.preedit.str.empty()))
-      base_left = _preeditRect.left;
-    else if (!_context.aux.str.empty())
-      base_left = _auxiliaryRect.left;
-    else if (candidates_count)
-      base_left = _candidateRects[0].left;
-    if (candidates_count) {
-      // calc offset for each col
-      for (auto col_t = 0; col_t <= col_cnt; col_t++) {
-        for (auto i = 0; i < candidates_count; i++) {
-          if (col_of_candidate[i] == col_t) {
-            first_cand_of_cols[col_t] = i;
-            break;
-          }
-        }
-      }
-      for (auto i = col_cnt; i >= 0; i--) {
-        int offset;
-        if (i == col_cnt)
-          offset = base_left - _candidateRects[first_cand_of_cols[i]].left;
-        else
-          offset = _candidateRects[first_cand_of_cols[i + 1]].right +
-                   _style.candidate_spacing -
-                   _candidateRects[first_cand_of_cols[i]].left;
-        offset_of_cols[i] = offset;
-        ::OffsetRect(&_candidateRects[first_cand_of_cols[i]], offset_of_cols[i],
-                     0);
-      }
-      for (auto i = 0; i < candidates_count; i++) {
-        if (i != first_cand_of_cols[col_of_candidate[i]])
-          ::OffsetRect(&_candidateRects[i], offset_of_cols[col_of_candidate[i]],
-                       0);
-        ::OffsetRect(&_candidateLabelRects[i],
-                     offset_of_cols[col_of_candidate[i]], 0);
-        ::OffsetRect(&_candidateTextRects[i],
-                     offset_of_cols[col_of_candidate[i]], 0);
-        ::OffsetRect(&_candidateCommentRects[i],
-                     offset_of_cols[col_of_candidate[i]], 0);
-      }
-      _highlightRect = _candidateRects[id];
-      if (!IsInlinePreedit() && !_context.preedit.str.empty())
-        ::OffsetRect(
-            &_preeditRect,
-            _candidateRects[0].right + _style.spacing - _preeditRect.left, 0);
-      if (!_context.aux.str.empty())
-        ::OffsetRect(
-            &_auxiliaryRect,
-            _candidateRects[0].right + _style.spacing - _auxiliaryRect.left, 0);
-    }
   }
+  relocate_vertical_text_header(placement);
+  apply_placement(placement);
 
   width += real_margin_x;
   height += real_margin_y;
@@ -459,94 +107,17 @@ void VHorizontalLayout::DoLayoutWithWrap() {
     height = max_value(height, _style.min_height);
   }
   _highlightRect = _candidateRects[id];
-  _UpdateStatusIconLayout(&width, &height);
+  _UpdateStatusIconLayout(width, height);
   set_size(_contentSize, width + 2 * offsetX, height + offsetY);
   ::SetRect(&_contentRect, 0, 0, _contentSize.cx, _contentSize.cy);
 
   // calc page indicator
-  if (_pageEnabled && candidates_count && !_style.inline_preedit) {
-    int _prey = _contentSize.cy - offsetY - real_margin_y +
-                _style.hilite_padding_y - pgh;
-    int _prex =
-        (_preeditRect.left + _preeditRect.right) / 2 - _pagePrevSize.cx / 2;
-    ::SetRect(&_prePageRect, _prex, _prey, _prex + _pagePrevSize.cx,
-              _prey + _pagePrevSize.cy);
-    ::SetRect(&_nextPageRect, _prex,
-              _prePageRect.bottom + _style.hilite_spacing,
-              _prex + _pageNextSize.cx,
-              _prePageRect.bottom + _style.hilite_spacing + _pageNextSize.cy);
-    if (ShouldDisplayStatusIcon()) {
-      ::OffsetRect(&_prePageRect, 0, -status_icon_size);
-      ::OffsetRect(&_nextPageRect, 0, -status_icon_size);
-    }
-  }
+  layout_page_buttons(true, pgw, pgh);
 
   // prepare temp rect _bgRect for roundinfo calculation
   _bgRect = _contentRect;
   deflate_rect(_bgRect, offsetX + 1, offsetY + 1);
-  _PrepareRoundInfo();
-  if (_style.vertical_text_left_to_right) {
-    for (auto i = 0; i < candidates_count; i++) {
-      _roundInfo[i].hemispherical = _roundInfo[0].hemispherical;
-      if (_roundInfo[0].hemispherical) {
-        if (col_of_candidate[i] == col_cnt) {
-          _roundInfo[i].top_right = false;
-          _roundInfo[i].bottom_right = false;
-        }
-        if (col_of_candidate[i] == 0) {
-          _roundInfo[i].top_left = false;
-          _roundInfo[i].bottom_left = false;
-        }
-        if (i == 0) {
-          _roundInfo[i].top_left = _style.inline_preedit;
-          if (col_cnt == 0)
-            _roundInfo[i].top_right = true;
-        }
-        if (i == candidates_count - 1) {
-          _roundInfo[i].bottom_right = true;
-          if (col_cnt == 0)
-            _roundInfo[i].bottom_left = _style.inline_preedit;
-        }
-
-        if (col_of_candidate[i] == col_cnt && col_cnt > 0 && i > 0 &&
-            col_of_candidate[i - 1] == (col_cnt - 1))
-          _roundInfo[i].top_right = true;
-        if (col_of_candidate[i] == 0 && col_cnt > 0 &&
-            i + 1 < candidates_count && col_of_candidate[i + 1] == 1)
-          _roundInfo[i].bottom_left = _style.inline_preedit;
-      }
-    }
-  } else {
-    for (auto i = 0; i < candidates_count; i++) {
-      _roundInfo[i].hemispherical = _roundInfo[0].hemispherical;
-      if (_roundInfo[0].hemispherical) {
-        if (col_of_candidate[i] == 0) {
-          _roundInfo[i].top_right = false;
-          _roundInfo[i].bottom_right = false;
-        }
-        if (col_of_candidate[i] == col_cnt) {
-          _roundInfo[i].top_left = false;
-          _roundInfo[i].bottom_left = false;
-        }
-        if (i == 0) {
-          _roundInfo[i].top_right = _style.inline_preedit;
-          if (col_cnt == 0)
-            _roundInfo[i].top_left = true;
-        }
-        if (i == candidates_count - 1) {
-          _roundInfo[i].bottom_left = true;
-          if (col_cnt == 0)
-            _roundInfo[i].bottom_right = _style.inline_preedit;
-        }
-        if (col_of_candidate[i] == col_cnt && col_cnt > 0 && i > 0 &&
-            col_of_candidate[i - 1] == (col_cnt - 1))
-          _roundInfo[i].top_left = true;
-        if (col_of_candidate[i] == 0 && col_cnt > 0 &&
-            i + 1 < candidates_count && col_of_candidate[i + 1] == 1)
-          _roundInfo[i].bottom_right = _style.inline_preedit;
-      }
-    }
-  }
+  _PrepareRoundInfo(placement);
 
   // Precompute preedit sub-rectangles
   _PrecomputePreeditRects(_preeditRect, _context.preedit, _preeditBeforeRect,

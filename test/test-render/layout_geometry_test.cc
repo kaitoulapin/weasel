@@ -202,6 +202,136 @@ void RunGeometryFixture(int variant) {
   }
 }
 
+class matrix_metrics final : public layout_metrics {
+ public:
+  explicit matrix_metrics(float scale) : scale_(scale) {}
+  float dpi_scale() const noexcept override { return scale_; }
+  int status_icon_size() const noexcept override { return 24; }
+  SIZE measure(const std::wstring& text, text_role role) override {
+    if (text.empty())
+      return {};
+    const int height = role == text_role::label     ? 10
+                       : role == text_role::comment ? 14
+                                                    : 20;
+    const auto length = static_cast<int>(text.size());
+    return {length * (role == text_role::label ? 5 : 9),
+            height + (length > 7 ? 11 : 0)};
+  }
+  int minimum_column_width(text_role role) override {
+    return role == text_role::comment ? 16 : 24;
+  }
+  text_line_metrics line_metrics(text_role role) const override {
+    return role == text_role::label     ? text_line_metrics{12, 8}
+           : role == text_role::comment ? text_line_metrics{16, 11}
+                                        : text_line_metrics{23, 17};
+  }
+  font_points current_font_points() const override { return {10, 14, 12}; }
+  void resize_fonts(const UIStyle&, font_points) override {}
+  bool highlight_overflow(const RECT& background,
+                          const RECT& highlight,
+                          int,
+                          int) override {
+    return highlight.left < background.left ||
+           highlight.right > background.right ||
+           highlight.top < background.top ||
+           highlight.bottom > background.bottom;
+  }
+
+ private:
+  float scale_;
+};
+
+// Frozen from rabbit-ime 1b6592b, before the Rust layout migration.
+// Use value-only measurements so the baseline is independent of installed
+// fonts.
+TEST(LayoutGeometryMigration, OriginalCandidateGeometry) {
+  for (const int mode : {0, 1, 2, 3}) {
+    const bool vertical = mode == 1;
+    std::uint64_t digest = 14695981039346656037ULL;
+    size_t cases = 0;
+    for (const float scale : {1.0f, 1.25f, 1.5f, 2.0f})
+      for (const auto alignment :
+           {UIStyle::ALIGN_TOP, UIStyle::ALIGN_CENTER, UIStyle::ALIGN_BOTTOM})
+        for (const bool automatic : {false, true})
+          for (const int count : {0, 1, 6, 100})
+            for (const int variant : {0, 1, 2, 3, 4, 5}) {
+              UIStyle style;
+              style.layout_type = mode >= 2  ? UIStyle::LAYOUT_VERTICAL_TEXT
+                                  : vertical ? UIStyle::LAYOUT_VERTICAL
+                                             : UIStyle::LAYOUT_HORIZONTAL;
+              style.vertical_text_with_wrap = mode == 3;
+              style.vertical_text_left_to_right = variant % 2 == 0;
+              style.max_height = mode >= 2 && variant % 2 ? 120 : 0;
+              style.align_type = alignment;
+              style.linespacing = automatic ? 0 : 120;
+              style.baseline = automatic ? 0 : 90;
+              style.font_point = 14;
+              style.label_font_point = variant == 5 ? 0 : 10;
+              style.comment_font_point = variant == 4 ? 0 : 12;
+              style.margin_x = 8;
+              style.margin_y = 7;
+              style.border = 2;
+              style.shadow_radius = variant % 2 ? 5 : 0;
+              style.shadow_offset_x = -2;
+              style.shadow_offset_y = 3;
+              style.spacing = 4;
+              style.candidate_spacing = 6;
+              style.hilite_spacing = 3;
+              style.hilite_padding_x = 4;
+              style.hilite_padding_y = 3;
+              style.min_width = variant == 1 ? 200 : 0;
+              style.max_width = variant % 2 ? 125 : 0;
+              style.min_height = variant == 2 ? 90 : 0;
+              style.inline_preedit = variant == 3;
+              style.client_caps = INLINE_PREEDIT_CAPABLE;
+              style.reserve_mark_space = variant % 2 == 0;
+              style.vertical_right_to_left = variant == 2;
+              style.comment_text_color = variant == 1 ? 0 : 0xff112233;
+              style.hilited_comment_text_color = variant == 2 ? 0 : 0xff123456;
+              style.hilited_mark_color = variant == 4 ? 0 : 0xff112233;
+              style.prevpage_color = style.nextpage_color = 0xff112233;
+              Context context;
+              if (variant != 0)
+                context.preedit.str = L"ni hao";
+              if (variant == 4)
+                context.aux.str = L"aux";
+              context.preedit.attributes.emplace_back(1, 3, HIGHLIGHTED);
+              for (int i = 0; i < count; ++i) {
+                context.cinfo.candies.emplace_back(
+                    i % 3 == 0 ? L"longer candidate" : L"\u4f60");
+                context.cinfo.labels.emplace_back(std::to_wstring(i + 1));
+                context.cinfo.comments.emplace_back(i % 2 ? L"comment" : L"");
+              }
+              context.cinfo.highlighted = count == 0 ? 0 : count / 2;
+              Status status;
+              status.composing = variant != 4;
+              status.ascii_mode = variant == 5;
+              matrix_metrics metrics(scale);
+              std::unique_ptr<Layout> layout;
+              if (mode >= 2)
+                layout = std::make_unique<VHorizontalLayout>(style, context,
+                                                             status, metrics);
+              else if (vertical)
+                layout = std::make_unique<VerticalLayout>(style, context,
+                                                          status, metrics);
+              else
+                layout = std::make_unique<HorizontalLayout>(style, context,
+                                                            status, metrics);
+              layout->DoLayout();
+              digest =
+                  (digest ^ Fingerprint(*layout, count)) * 1099511628211ULL;
+              ++cases;
+            }
+    EXPECT_EQ(cases, 576u);
+    if (mode < 2)
+      EXPECT_EQ(digest,
+                vertical ? 8269848196181651009ULL : 4331617559501895953ULL);
+    else
+      EXPECT_EQ(digest,
+                mode == 2 ? 13254523505288278449ULL : 12846711232033995849ULL);
+  }
+}
+
 class LayoutGeometry : public testing::TestWithParam<int> {};
 
 TEST_P(LayoutGeometry, Stable) {

@@ -1,4 +1,5 @@
 #include "Layout.h"
+#include "weasel_layout_bridge.h"
 using namespace weasel;
 
 Layout::Layout(const UIStyle& style,
@@ -43,21 +44,13 @@ Layout::Layout(const UIStyle& style,
     _style.shadow_offset_x = (int)(_style.shadow_offset_x * scale);
     _style.shadow_offset_y = (int)(_style.shadow_offset_y * scale);
   }
-  real_margin_x = ((abs(_style.margin_x) > _style.hilite_padding_x)
-                       ? abs(_style.margin_x)
-                       : _style.hilite_padding_x);
-  real_margin_y = ((abs(_style.margin_y) > _style.hilite_padding_y)
-                       ? abs(_style.margin_y)
-                       : _style.hilite_padding_y);
-  offsetX = offsetY = 0;
-  if (_style.shadow_radius != 0) {
-    offsetX = abs(_style.shadow_offset_x) + _style.shadow_radius * 2;
-    offsetY = abs(_style.shadow_offset_y) + _style.shadow_radius * 2;
-    if ((_style.shadow_offset_x != 0) || (_style.shadow_offset_y != 0)) {
-      offsetX -= _style.shadow_radius / 2;
-      offsetY -= _style.shadow_radius / 2;
-    }
-  }
-  offsetX += _style.border * 2;
-  offsetY += _style.border * 2;
+  const auto insets = layout_data::panel_insets(
+      {_style.margin_x, _style.margin_y},
+      {_style.hilite_padding_x, _style.hilite_padding_y},
+      {_style.shadow_offset_x, _style.shadow_offset_y}, _style.shadow_radius,
+      _style.border);
+  real_margin_x = insets.margin_x;
+  real_margin_y = insets.margin_y;
+  offsetX = insets.offset_x;
+  offsetY = insets.offset_y;
 }

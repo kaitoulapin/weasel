@@ -35,18 +35,4 @@ constexpr T min_value(T a, Args... args) {
   return a < min_rest ? a : min_rest;
 }
 
-// Align every text role to one baseline; reserve the largest ascent and
-// descent even when a particular candidate has no visible comment.
-[[nodiscard]] constexpr text_line_metrics shared_line_box(
-    text_line_metrics label,
-    text_line_metrics candidate,
-    text_line_metrics comment) noexcept {
-  const int baseline =
-      max_value(label.baseline, candidate.baseline, comment.baseline);
-  const int below = max_value(label.height - label.baseline,
-                              candidate.height - candidate.baseline,
-                              comment.height - comment.baseline);
-  return {baseline + below, baseline};
-}
-
 }  // namespace weasel

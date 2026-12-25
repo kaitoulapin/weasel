@@ -1,5 +1,6 @@
 #pragma once
 #include "Layout.h"
+#include "weasel_layout_bridge.h"
 
 namespace weasel {
 
@@ -51,10 +52,24 @@ class StandardLayout : public Layout {
   virtual RECT& GetAuxAfterRect() { return _auxAfterRect; };
 
  protected:
+  // Native measurement is complete before entering the value-only Rust solver.
+  [[nodiscard]] layout_data::PlacementOptions placement_options(
+      int width,
+      int height,
+      int base_offset,
+      int minimum_text_width = 0,
+      int minimum_comment_width = 0) const;
+  enum class placement_kind { horizontal, vertical, vertical_text };
+  [[nodiscard]] layout_data::Placement place_candidates(
+      const layout_data::PlacementOptions& options,
+      placement_kind kind) const;
+  void apply_placement(const layout_data::Placement& placement);
+  void relocate_vertical_text_header(const layout_data::Placement& placement);
+
   bool _IsHighlightOverCandidateWindow(const RECT& rc);
-  void _PrepareRoundInfo();
+  void _PrepareRoundInfo(const layout_data::Placement& placement);
   SIZE _GetPreeditSize(const Text& text);
-  void _UpdateStatusIconLayout(int* width, int* height);
+  void _UpdateStatusIconLayout(int& width, int& height);
   void _CalcPageIndicator(bool vertical_text_layout, int& pgw, int& pgh);
   void _PrecomputePreeditRects(const RECT& baseRect,
                                const Text& text,
@@ -63,7 +78,8 @@ class StandardLayout : public Layout {
                                RECT& afterRect);
   int _CalcMarkMetrics(bool vertical_text_layout);
   // page indicator uses pre/next glyphs, implemented in StandardLayout
-  int _CalcStatusIconOffset(int extent) const;
+  [[nodiscard]] layout_data::ChromeOptions chrome_options(bool vertical) const;
+  void layout_page_buttons(bool vertical, int pgw, int pgh);
   void _LayoutInlineRect(const SIZE& size,
                          bool vertical_text_layout,
                          bool is_preedit,

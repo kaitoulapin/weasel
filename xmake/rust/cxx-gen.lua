@@ -37,6 +37,7 @@ function generate_for(target, rule_name)
   local sources = {
     engine = {"weasel-engine", "ffi/bridge.rs"},
     style = {"weasel-core", "ffi/style_bridge.rs"},
+    layout = {"weasel-core", "ffi/layout_bridge.rs"},
     server = {"weasel-server", "ffi/startup.rs"},
     desktop = {"weasel-server", "desktop/bridge.rs"},
     preview = {"weasel-platform", "preview.rs"}

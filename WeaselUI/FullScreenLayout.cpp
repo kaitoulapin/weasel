@@ -7,7 +7,7 @@ using namespace weasel;
 void weasel::FullScreenLayout::DoLayout() {
   if (_context.empty()) {
     int width = 0, height = 0;
-    _UpdateStatusIconLayout(&width, &height);
+    _UpdateStatusIconLayout(width, height);
     set_size(_contentSize, _statusIconRect.right, _statusIconRect.bottom);
     return;
   }
@@ -100,44 +100,15 @@ void weasel::FullScreenLayout::DoLayout() {
 bool FullScreenLayout::AdjustFontPoint(const RECT& workArea, int& step) {
   if (_context.empty() || step == 0)
     return false;
-  {
-    auto points = _metrics.current_font_points();
-    auto& [fontPointLabel, fontPoint, fontPointComment] = points;
-    SIZE sz = m_layout->GetContentSize();
-    if (sz.cx > rect_width(workArea) - offsetX * 2 ||
-        sz.cy > rect_height(workArea) - offsetY * 2) {
-      if (step > 0) {
-        step = -(step >> 1);
-      }
-      fontPoint += step;
-      fontPointLabel += step;
-      fontPointComment += step;
-      if (fontPoint < 1)
-        fontPoint = 1;
-      if (fontPointLabel < 1)
-        fontPointLabel = 1;
-      if (fontPointComment < 1)
-        fontPointComment = 1;
-      _metrics.resize_fonts(_style, points);
-      return true;
-    } else if (sz.cx <= (rect_width(workArea) - offsetX * 2) * 31 / 32 &&
-               sz.cy <= (rect_height(workArea) - offsetY * 2) * 31 / 32) {
-      if (step < 0) {
-        step = -step >> 1;
-      }
-      fontPoint += step;
-      fontPointLabel += step;
-      fontPointComment += step;
-      if (fontPoint < 1)
-        fontPoint = 1;
-      if (fontPointLabel < 1)
-        fontPointLabel = 1;
-      if (fontPointComment < 1)
-        fontPointComment = 1;
-      _metrics.resize_fonts(_style, points);
-      return true;
-    }
-
-    return false;
-  }
+  const auto points = _metrics.current_font_points();
+  const auto size = m_layout->GetContentSize();
+  const auto fit = layout_data::fit_fonts(
+      {rect_width(workArea) - offsetX * 2, rect_height(workArea) - offsetY * 2},
+      {size.cx, size.cy}, {points.label, points.candidate, points.comment},
+      step);
+  step = fit.step;
+  if (fit.resize)
+    _metrics.resize_fonts(
+        _style, {fit.points.label, fit.points.candidate, fit.points.comment});
+  return fit.resize;
 }
