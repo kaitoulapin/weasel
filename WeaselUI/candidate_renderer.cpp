@@ -124,16 +124,16 @@ bool candidate_renderer::paint_pass::draw(bool reversed,
     if (!device_.IsReady())
       return false;
   }
-  device_.dc->BeginDraw();
-  auto end_draw = wil::scope_exit([&] { device_.dc->EndDraw(); });
-  device_.dc->Clear(D2D1::ColorF({0.0f, 0.0f, 0.0f, 0.0f}));
+  if (!device_.BeginDraw())
+    return false;
+  auto end_draw = wil::scope_exit([&] { device_.EndDraw(); });
   const auto scene =
       layout_data::build_render_scene(frame_, reversed, hover_index, bar_scale);
   for (const auto& command : scene.commands)
     execute(command, scene.direction);
 
   end_draw.release();
-  const auto end_result = device_.dc->EndDraw();
+  const auto end_result = device_.EndDraw();
   if (FAILED(end_result)) {
     weasel::debug_stream() << "EndDraw failed: "
                            << weasel::hresult_to_string(end_result);
@@ -142,7 +142,7 @@ bool candidate_renderer::paint_pass::draw(bool reversed,
     return false;
   }
   // Make the swap chain available to the composition engine
-  const HRESULT present_result = device_.swapChain->Present(1, 0);  // sync
+  const HRESULT present_result = device_.Present();  // sync
   if (present_result == DXGI_ERROR_DEVICE_REMOVED ||
       present_result == DXGI_ERROR_DEVICE_RESET) {
     weasel::debug_stream() << "Device lost during Present: "
@@ -185,28 +185,14 @@ void candidate_renderer::paint_pass::execute(
           rect, command.color, static_cast<uint32_t>(command.radius),
           native_corners(command.corners), command.kind == DrawKind::Shadow);
       break;
-    case DrawKind::Stroke: {
-      ComPtr<ID2D1PathGeometry> geometry;
-      if (SUCCEEDED(device_.CreateRoundedRectanglePath(
-              rect, command.radius, native_corners(command.corners),
-              geometry)) &&
-          geometry) {
-        device_.SetBrushColor(command.color);
-        device_.dc->DrawGeometry(geometry.Get(), device_.m_pBrush.Get(),
-                                 static_cast<float>(command.stroke_width));
-      }
+    case DrawKind::Stroke:
+      device_.DrawStroke(rect, command.color, command.radius,
+                         native_corners(command.corners),
+                         static_cast<float>(command.stroke_width));
       break;
-    }
     case DrawKind::Icon: {
-      ComPtr<ID2D1Bitmap1> bitmap;
       const auto icon = renderer_.status_icon(command.icon, frame_.style());
-      if (SUCCEEDED(device_.GetCachedBmpFromIcon(icon, bitmap)) && bitmap) {
-        device_.dc->DrawBitmap(bitmap.Get(),
-                               D2D1::RectF(static_cast<float>(rect.left),
-                                           static_cast<float>(rect.top),
-                                           static_cast<float>(rect.right),
-                                           static_cast<float>(rect.bottom)));
-      }
+      device_.DrawIcon(icon, rect);
       break;
     }
   }
@@ -240,36 +226,8 @@ void candidate_renderer::paint_pass::draw_text(
     if (text.empty())
       return;
   }
-  const RECT rect = native_rect(command.rect);
-  device_.SetBrushColor(command.color);
-  ComPtr<IDWriteTextLayout> text_layout;
-  const auto hr = device_.CreateTextLayout(
-      text, text.length(), format, static_cast<float>(rect_width(rect)),
-      static_cast<float>(rect_height(rect)), text_layout);
-  if (FAILED(hr) || !text_layout)
-    return;
-  const bool vertical = direction == TextDirection::VerticalLtr ||
-                        direction == TextDirection::VerticalRtl;
-  if (vertical) {
-    text_layout->SetReadingDirection(DWRITE_READING_DIRECTION_TOP_TO_BOTTOM);
-    text_layout->SetFlowDirection(direction == TextDirection::VerticalLtr
-                                      ? DWRITE_FLOW_DIRECTION_LEFT_TO_RIGHT
-                                      : DWRITE_FLOW_DIRECTION_RIGHT_TO_LEFT);
-  } else {
-    text_layout->SetReadingDirection(DWRITE_READING_DIRECTION_LEFT_TO_RIGHT);
-    text_layout->SetFlowDirection(DWRITE_FLOW_DIRECTION_TOP_TO_BOTTOM);
-  }
-  float x = static_cast<float>(rect.left);
-  float y = static_cast<float>(rect.top);
-  if (direction != TextDirection::Horizontal) {
-    DWRITE_OVERHANG_METRICS overhang{};
-    text_layout->GetOverhangMetrics(&overhang);
-    if (!vertical && overhang.left > 0)
-      x += overhang.left;
-    if (vertical && overhang.top > 0)
-      y += overhang.top;
-  }
-  device_.DrawTextLayout(text_layout, x, y, command.color);
+  device_.DrawCandidateText(native_rect(command.rect), text, format, direction,
+                            command.color);
 }
 
 }  // namespace weasel

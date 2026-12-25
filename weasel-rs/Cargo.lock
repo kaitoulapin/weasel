@@ -5809,7 +5809,9 @@ version = "0.18.0"
 dependencies = [
  "cxx",
  "tempfile",
+ "weasel-core",
  "windows 0.101.0",
+ "windows-numerics 0.101.0",
  "windows-registry 0.101.0",
  "windows-result 0.101.0",
  "windows-sys 0.101.0",

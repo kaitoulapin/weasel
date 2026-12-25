@@ -3,6 +3,7 @@
 #define D2D_H
 
 #include "layout_types.h"
+#include "weasel_graphics_bridge.h"
 #include <WeaselIPCData.h>
 #include <cstdint>
 #include <d2d1.h>
@@ -13,9 +14,7 @@
 #include <dwrite.h>
 #include <dwrite_2.h>
 #include <dxgi1_3.h>
-#include <map>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <utility>
 #include <wrl/client.h>
@@ -50,6 +49,9 @@ class DeviceResources {
   HRESULT EnsureInitialized();
   // release and reinitialize device resources (used on device lost)
   void Reset();
+  const graphics::SharedGraphics& native_graphics() const noexcept {
+    return *native_;
+  }
 
   ComPtr<ID3D11Device> direct3dDevice;
   ComPtr<IDXGIDevice> dxgiDevice;
@@ -62,6 +64,7 @@ class DeviceResources {
 
  private:
   DeviceResources();
+  rust::Box<graphics::SharedGraphics> native_;
   bool initialized;
 };
 
@@ -93,7 +96,9 @@ struct D2D {
                        const std::wstring& comment_font_face,
                        const int comment_font_point);
   bool OnResize(UINT width, UINT height);
-  void SetBrushColor(uint32_t color);
+  bool BeginDraw();
+  HRESULT EndDraw();
+  HRESULT Present();
   HRESULT CreateTextLayout(const std::wstring& text,
                            size_t length,
                            const PtTextFormat& format,
@@ -108,19 +113,12 @@ struct D2D {
   [[nodiscard]] int GetMinimumColumnWidth(PtTextFormat& format);
   // Horizontal candidate text uses the style's line box. Ink overhang is
   // deliberately not included in this result.
-  void GetStableTextSize(const std::wstring& text,
-                         size_t nCount,
-                         PtTextFormat& pTextFormat,
-                         LPSIZE lpSize);
   text_line_metrics GetLineMetrics(const PtTextFormat& pTextFormat) const;
-  void SetFontFallback(PtTextFormat textFormat,
-                       const std::vector<std::wstring>& fontVector);
   void ParseFontFace(const std::wstring& fontFaceStr,
                      DWRITE_FONT_WEIGHT& fontWeight,
                      DWRITE_FONT_STYLE& fontStyle,
                      DWRITE_FONT_STRETCH& fontStretch);
-  HRESULT GetBmpFromIcon(HICON hIcon, ComPtr<ID2D1Bitmap1>& pBitmap);
-  HRESULT GetCachedBmpFromIcon(HICON hIcon, ComPtr<ID2D1Bitmap1>& pBitmap);
+  HRESULT DrawIcon(HICON icon, const RECT& rect);
 
   HRESULT CreateRoundedRectanglePath(const RECT& rc,
                                      float radius,
@@ -131,10 +129,16 @@ struct D2D {
                        uint32_t radius,
                        corner_rounding roundInfo,
                        bool to_blur = false);
-  HRESULT DrawTextLayout(ComPtr<IDWriteTextLayout> pTextLayout,
-                         float x,
-                         float y,
-                         uint32_t color);
+  HRESULT DrawStroke(const RECT& rect,
+                     uint32_t color,
+                     float radius,
+                     const corner_rounding& corners,
+                     float width);
+  HRESULT DrawCandidateText(const RECT& rect,
+                            const std::wstring& text,
+                            const PtTextFormat& format,
+                            layout_data::TextDirection direction,
+                            uint32_t color);
   ComPtr<ID3D11Device> direct3dDevice;
   ComPtr<IDXGIDevice> dxgiDevice;
   ComPtr<IDXGIFactory2> dxFactory;
@@ -153,17 +157,6 @@ struct D2D {
   PtTextFormat pCommentFormat;
   ComPtr<IDWriteFactory2> m_pWriteFactory;
   ComPtr<ID2D1SolidColorBrush> m_pBrush;
-  HICON cachedIcon = nullptr;
-  ComPtr<ID2D1Bitmap1> cachedIconBitmap;
-  struct CachedTextFormat {
-    PtTextFormat format;
-    uint64_t last_used;
-  };
-
-  static constexpr size_t kMaxTextFormatCacheEntries = 32;
-  std::map<std::wstring, CachedTextFormat> textFormatCache;
-  uint64_t textFormatCacheClock = 0;
-  std::mutex cacheMutex;
   // clear caches that depend on device/context
   void ClearDeviceDependentCaches();
   // release per-window resources (swapchain/visual/bitmap/dc) without touching
@@ -185,6 +178,8 @@ struct D2D {
   };
   column_width_cache candidate_column_width_;
   column_width_cache comment_column_width_;
+  rust::Box<graphics::WindowGraphics> native_window_;
+  rust::Box<graphics::TextGraphics> native_text_;
   D2D* m_nextDeferred = nullptr;
   std::shared_ptr<D2D> m_deferredOwner;
 };

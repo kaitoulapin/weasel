@@ -40,8 +40,15 @@ function generate_for(target, rule_name)
     layout = {"weasel-core", "ffi/layout_bridge.rs"},
     server = {"weasel-server", "ffi/startup.rs"},
     desktop = {"weasel-server", "desktop/bridge.rs"},
-    preview = {"weasel-platform", "preview.rs"}
+    preview = {"weasel-platform", "preview.rs"},
+    graphics = {"weasel-platform", "graphics.rs"}
   }
-  local source = assert(sources[bridge], "unknown CXX bridge " .. bridge)
-  return generate(source[1], source[2], bridge)
+  local outputs, files = {}, {}
+  for _, name in ipairs(type(bridge) == "table" and bridge or {bridge}) do
+    local source = assert(sources[name], "unknown CXX bridge " .. name)
+    local output, cpp = generate(source[1], source[2], name)
+    table.insert(outputs, output)
+    table.insert(files, cpp)
+  end
+  return outputs, files
 end

@@ -1,0 +1,559 @@
+//! Owns the Direct3D/Direct2D/DirectWrite/DirectComposition resources on
+//! the creating UI thread. Native callers must drain these owners outside
+//! the loader lock. CXX exposes temporary borrowed interface addresses for
+//! the remaining C++ draw adapter; it never transfers raw ownership.
+use std::{marker::PhantomData, rc::Rc};
+// The native static archive includes the shared rendering/model exports.
+pub use weasel_core as render_core;
+use windows::{
+    Win32::{
+        Foundation::{E_INVALIDARG, E_POINTER, HMODULE, HWND},
+        Graphics::{
+            Direct2D::{Common::*, *},
+            Direct3D::*,
+            Direct3D11::*,
+            DirectComposition::*,
+            DirectWrite::*,
+            Dxgi::{Common::*, *},
+            Imaging::{CLSID_WICImagingFactory, IWICImagingFactory},
+        },
+        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+    },
+    core::{Error, Interface, Result},
+};
+
+#[cxx::bridge(namespace = "weasel::graphics")]
+pub mod bridge {
+    #[derive(Default)]
+    pub struct SharedHandles {
+        pub direct3d: usize,
+        pub dxgi_device: usize,
+        pub dxgi_factory: usize,
+        pub d2d_factory: usize,
+        pub d2d_device: usize,
+        pub composition: usize,
+        pub write_factory: usize,
+        pub imaging_factory: usize,
+    }
+
+    #[derive(Default)]
+    pub struct WindowHandles {
+        pub context: usize,
+        pub swap_chain: usize,
+        pub surface: usize,
+        pub bitmap: usize,
+        pub target: usize,
+        pub visual: usize,
+        pub brush: usize,
+    }
+
+    pub struct FillSettings {
+        pub radius: u32,
+        pub shadow: bool,
+        pub shadow_x: i32,
+        pub shadow_y: i32,
+        pub blur_radius: f32,
+    }
+    pub struct FontMapping {
+        pub family: Vec<u16>,
+        pub first: u32,
+        pub last: u32,
+    }
+    pub struct FontDefinition {
+        pub weight: i32,
+        pub style: i32,
+        pub stretch: i32,
+        pub mappings: Vec<FontMapping>,
+    }
+    pub struct FontSettings {
+        pub dpi_scale: f32,
+        pub linespacing: i32,
+        pub baseline: i32,
+        pub vertical: bool,
+        pub left_to_right: bool,
+        pub automatic: bool,
+    }
+    pub struct TextMeasureSettings {
+        pub max_width: i32,
+        pub max_height: i32,
+        pub horizontal: bool,
+        pub vertical: bool,
+        pub left_to_right: bool,
+        pub automatic: bool,
+    }
+    #[derive(Default)]
+    pub struct TextMeasure {
+        pub width: i32,
+        pub height: i32,
+        pub hr: i32,
+    }
+    pub struct LayoutHandle {
+        pub address: usize,
+        pub hr: i32,
+    }
+    pub struct LineMetrics {
+        pub height: i32,
+        pub baseline: i32,
+    }
+
+    unsafe extern "C++" {
+        include!("weasel_layout_bridge.h");
+        #[namespace = "weasel::layout_data"]
+        type Rect = weasel_core::candidate_layout::Rect;
+        #[namespace = "weasel::layout_data"]
+        type Corners = weasel_core::candidate_path::Corners;
+        #[namespace = "weasel::layout_data"]
+        type TextDirection = weasel_core::candidate_scene::TextDirection;
+    }
+
+    extern "Rust" {
+        unsafe fn create_path(
+            address: usize,
+            rect: Rect,
+            radius: f32,
+            corners: Corners,
+        ) -> LayoutHandle;
+        fn begin_draw(self: &WindowGraphics) -> bool;
+        fn end_draw(self: &WindowGraphics) -> i32;
+        fn present(self: &WindowGraphics) -> i32;
+        fn fill_geometry(
+            self: &WindowGraphics,
+            rect: Rect,
+            value: u32,
+            corners: Corners,
+            settings: &FillSettings,
+        ) -> i32;
+        fn stroke_geometry(
+            self: &WindowGraphics,
+            rect: Rect,
+            value: u32,
+            radius: f32,
+            corners: Corners,
+            width: f32,
+        ) -> i32;
+        unsafe fn draw_text(
+            self: &WindowGraphics,
+            text_owner: &TextGraphics,
+            address: usize,
+            text: &[u16],
+            rect: Rect,
+            direction: TextDirection,
+            value: u32,
+        ) -> i32;
+
+        fn draw_icon(self: &mut WindowGraphics, icon: isize, rect: Rect) -> i32;
+        type TextGraphics;
+        fn new_text_graphics() -> Box<TextGraphics>;
+        fn set_factory(self: &mut TextGraphics, shared: &SharedGraphics);
+        fn clear_cache(self: &mut TextGraphics);
+        fn cached_format(
+            self: &mut TextGraphics,
+            face: &[u16],
+            point: i32,
+            wrap: i32,
+            settings: &FontSettings,
+        ) -> usize;
+        fn create_format(
+            self: &mut TextGraphics,
+            face: &[u16],
+            point: i32,
+            wrap: i32,
+            settings: &FontSettings,
+            definition: &FontDefinition,
+        ) -> usize;
+        unsafe fn layout(
+            self: &TextGraphics,
+            address: usize,
+            text: &[u16],
+            width: f32,
+            height: f32,
+        ) -> LayoutHandle;
+        unsafe fn measure(
+            self: &TextGraphics,
+            address: usize,
+            text: &[u16],
+            settings: &TextMeasureSettings,
+        ) -> TextMeasure;
+        fn line_metrics(font_size: f32, linespacing: i32, baseline: i32) -> LineMetrics;
+
+        type SharedGraphics;
+        type WindowGraphics;
+        fn new_shared_graphics() -> Box<SharedGraphics>;
+        fn ensure(self: &mut SharedGraphics) -> i32;
+        fn reset(self: &mut SharedGraphics);
+        fn handles(self: &SharedGraphics) -> SharedHandles;
+        fn new_window_graphics() -> Box<WindowGraphics>;
+        fn rebuild(
+            self: &mut WindowGraphics,
+            shared: &SharedGraphics,
+            hwnd: isize,
+            width: u32,
+            height: u32,
+            antialias: i32,
+        ) -> i32;
+        fn resize(self: &mut WindowGraphics, width: u32, height: u32) -> i32;
+        fn clear(self: &mut WindowGraphics);
+        fn handles(self: &WindowGraphics) -> WindowHandles;
+    }
+}
+
+use bridge::{SharedHandles, WindowHandles};
+mod draw;
+mod icon;
+mod text;
+use draw::create_path;
+use text::{TextGraphics, line_metrics, new_text_graphics};
+
+fn code(result: Result<()>) -> i32 {
+    result.map_or_else(|e| e.code().0, |_| 0)
+}
+fn raw<T: Interface>(value: &T) -> usize {
+    value.as_raw() as usize
+}
+
+struct SharedResources {
+    direct3d: ID3D11Device,
+    dxgi_device: IDXGIDevice,
+    dxgi_factory: IDXGIFactory2,
+    d2d_factory: ID2D1Factory2,
+    d2d_device: ID2D1Device1,
+    composition: IDCompositionDevice,
+    write_factory: IDWriteFactory2,
+    imaging_factory: IWICImagingFactory,
+}
+
+impl SharedResources {
+    fn create() -> Result<Self> {
+        const LEVELS: [D3D_FEATURE_LEVEL; 7] = [
+            D3D_FEATURE_LEVEL_11_1,
+            D3D_FEATURE_LEVEL_11_0,
+            D3D_FEATURE_LEVEL_10_1,
+            D3D_FEATURE_LEVEL_10_0,
+            D3D_FEATURE_LEVEL_9_3,
+            D3D_FEATURE_LEVEL_9_2,
+            D3D_FEATURE_LEVEL_9_1,
+        ];
+        let mut device = None;
+        let mut create_device = |kind| {
+            // SAFETY: SDK calls a live out-pointer; the COM interface owns its returned reference.
+            unsafe {
+                D3D11CreateDevice(
+                    None::<&IDXGIAdapter>,
+                    kind,
+                    HMODULE::default(),
+                    D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                    Some(&LEVELS),
+                    D3D11_SDK_VERSION,
+                    Some(&mut device),
+                    None,
+                    None,
+                )
+            }
+        };
+        // Preserve WARP preference, then the hardware fallback.
+        if create_device(D3D_DRIVER_TYPE_WARP).is_err() {
+            create_device(D3D_DRIVER_TYPE_HARDWARE)?;
+        }
+        let direct3d = device.ok_or_else(|| Error::from_hresult(E_POINTER))?;
+        let dxgi_device = direct3d.cast::<IDXGIDevice>()?;
+        // SAFETY: factory creation needs no borrowed resources; the current
+        // UI thread owns this factory and has initialized COM.
+        let (dxgi_factory, d2d_factory, d2d_device, composition, write_factory, imaging_factory) = unsafe {
+            let dxgi_factory = CreateDXGIFactory2::<IDXGIFactory2>(DXGI_CREATE_FACTORY_FLAGS(0))?;
+            let options = D2D1_FACTORY_OPTIONS {
+                debugLevel: D2D1_DEBUG_LEVEL_INFORMATION,
+            };
+            let d2d_factory = D2D1CreateFactory::<ID2D1Factory2>(
+                D2D1_FACTORY_TYPE_SINGLE_THREADED,
+                Some(&options),
+            )?;
+            let d2d_device = d2d_factory.CreateDevice(&dxgi_device)?;
+            let composition = DCompositionCreateDevice::<_, IDCompositionDevice>(&dxgi_device)?;
+            let write_factory = DWriteCreateFactory::<IDWriteFactory2>(DWRITE_FACTORY_TYPE_SHARED)?;
+            let imaging_factory = CoCreateInstance::<_, IWICImagingFactory>(
+                &CLSID_WICImagingFactory,
+                None,
+                CLSCTX_INPROC_SERVER,
+            )?;
+            (
+                dxgi_factory,
+                d2d_factory,
+                d2d_device,
+                composition,
+                write_factory,
+                imaging_factory,
+            )
+        };
+        Ok(Self {
+            direct3d,
+            dxgi_device,
+            dxgi_factory,
+            d2d_factory,
+            d2d_device,
+            composition,
+            write_factory,
+            imaging_factory,
+        })
+    }
+    fn handles(&self) -> SharedHandles {
+        SharedHandles {
+            direct3d: raw(&self.direct3d),
+            dxgi_device: raw(&self.dxgi_device),
+            dxgi_factory: raw(&self.dxgi_factory),
+            d2d_factory: raw(&self.d2d_factory),
+            d2d_device: raw(&self.d2d_device),
+            composition: raw(&self.composition),
+            write_factory: raw(&self.write_factory),
+            imaging_factory: raw(&self.imaging_factory),
+        }
+    }
+}
+
+pub struct SharedGraphics {
+    resources: Option<SharedResources>,
+    _thread: PhantomData<Rc<()>>,
+}
+
+pub fn new_shared_graphics() -> Box<SharedGraphics> {
+    Box::new(SharedGraphics {
+        resources: None,
+        _thread: PhantomData,
+    })
+}
+
+impl SharedGraphics {
+    pub fn ensure(&mut self) -> i32 {
+        code((|| {
+            if self.resources.is_none() {
+                self.resources = Some(SharedResources::create()?);
+            }
+            Ok(())
+        })())
+    }
+    pub fn reset(&mut self) {
+        self.resources = None;
+    }
+    pub fn handles(&self) -> SharedHandles {
+        self.resources
+            .as_ref()
+            .map_or_else(SharedHandles::default, SharedResources::handles)
+    }
+}
+
+struct BackBuffer {
+    surface: IDXGISurface2,
+    bitmap: ID2D1Bitmap1,
+}
+impl BackBuffer {
+    fn attach(context: &ID2D1DeviceContext, swap_chain: &IDXGISwapChain1) -> Result<Self> {
+        let properties = D2D1_BITMAP_PROPERTIES1 {
+            pixelFormat: D2D1_PIXEL_FORMAT {
+                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            },
+            bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+            ..Default::default()
+        };
+        // SAFETY: both interfaces live on the creating UI thread; the
+        // returned surface and bitmap are independently reference counted.
+        unsafe {
+            let surface = swap_chain.GetBuffer::<IDXGISurface2>(0)?;
+            let bitmap = context.CreateBitmapFromDxgiSurface(&surface, Some(&properties))?;
+            context.SetTarget(&bitmap);
+            Ok(Self { surface, bitmap })
+        }
+    }
+}
+
+struct WindowResources {
+    imaging_factory: IWICImagingFactory,
+    icon_cache: Option<(isize, ID2D1Bitmap1)>,
+    d2d_factory: ID2D1Factory2,
+    context: ID2D1DeviceContext,
+    swap_chain: IDXGISwapChain1,
+    buffer: Option<BackBuffer>,
+    composition: IDCompositionDevice,
+    target: IDCompositionTarget,
+    visual: IDCompositionVisual,
+    brush: ID2D1SolidColorBrush,
+}
+impl WindowResources {
+    fn create(
+        shared: &SharedResources,
+        hwnd: HWND,
+        width: u32,
+        height: u32,
+        antialias: i32,
+    ) -> Result<Self> {
+        let description = DXGI_SWAP_CHAIN_DESC1 {
+            Width: width,
+            Height: height,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+            SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+            BufferCount: 2,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
+            ..Default::default()
+        };
+        // SAFETY: the HWND was validated on this thread; shared resources
+        // are borrowed from the same apartment. SDK operations own their COM output.
+        unsafe {
+            let base: &ID2D1Device = &shared.d2d_device;
+            let context = base.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
+            context.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            context.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE(antialias));
+            let swap_chain = shared.dxgi_factory.CreateSwapChainForComposition(
+                &shared.dxgi_device,
+                &description,
+                None::<&IDXGIOutput>,
+            )?;
+            let buffer = BackBuffer::attach(&context, &swap_chain)?;
+            let target = shared.composition.CreateTargetForHwnd(hwnd, true)?;
+            let visual = shared.composition.CreateVisual()?;
+            visual.SetContent(&swap_chain)?;
+            target.SetRoot(&visual)?;
+            shared.composition.Commit()?;
+            let brush = context.CreateSolidColorBrush(
+                &D2D1_COLOR_F {
+                    r: 0.0,
+                    g: 0.0,
+                    b: 0.0,
+                    a: 1.0,
+                },
+                None,
+            )?;
+            Ok(Self {
+                imaging_factory: shared.imaging_factory.clone(),
+                icon_cache: None,
+                d2d_factory: shared.d2d_factory.clone(),
+                context,
+                swap_chain,
+                buffer: Some(buffer),
+                composition: shared.composition.clone(),
+                target,
+                visual,
+                brush,
+            })
+        }
+    }
+
+    fn detach_buffer(&mut self) {
+        // SAFETY: the context belongs to this owner, and no active draw
+        // occurs during resize or destruction.
+        unsafe {
+            self.context.SetTarget(None::<&ID2D1Image>);
+        }
+        self.buffer = None;
+    }
+
+    fn resize(&mut self, width: u32, height: u32) -> Result<()> {
+        self.detach_buffer();
+        // SAFETY: C++ has released its bitmap/surface projections before
+        // this call; the swap chain and visual are live on this UI thread.
+        unsafe {
+            self.swap_chain.ResizeBuffers(
+                2,
+                width,
+                height,
+                DXGI_FORMAT_B8G8R8A8_UNORM,
+                DXGI_SWAP_CHAIN_FLAG(0),
+            )?;
+            self.buffer = Some(BackBuffer::attach(&self.context, &self.swap_chain)?);
+            self.visual.SetContent(&self.swap_chain)?;
+            self.target.SetRoot(&self.visual)?;
+            self.composition.Commit()
+        }
+    }
+
+    fn handles(&self) -> WindowHandles {
+        WindowHandles {
+            context: raw(&self.context),
+            swap_chain: raw(&self.swap_chain),
+            surface: self.buffer.as_ref().map_or(0, |b| raw(&b.surface)),
+            bitmap: self.buffer.as_ref().map_or(0, |b| raw(&b.bitmap)),
+            target: raw(&self.target),
+            visual: raw(&self.visual),
+            brush: raw(&self.brush),
+        }
+    }
+}
+impl Drop for WindowResources {
+    fn drop(&mut self) {
+        self.detach_buffer();
+    }
+}
+
+pub struct WindowGraphics {
+    resources: Option<WindowResources>,
+    _thread: PhantomData<Rc<()>>,
+}
+pub fn new_window_graphics() -> Box<WindowGraphics> {
+    Box::new(WindowGraphics {
+        resources: None,
+        _thread: PhantomData,
+    })
+}
+impl WindowGraphics {
+    pub fn rebuild(
+        &mut self,
+        shared: &SharedGraphics,
+        hwnd: isize,
+        width: u32,
+        height: u32,
+        antialias: i32,
+    ) -> i32 {
+        self.clear();
+        if width == 0 || height == 0 || !crate::window::is_current_thread_window(hwnd) {
+            return E_INVALIDARG.0;
+        }
+        let Some(shared) = &shared.resources else {
+            return E_POINTER.0;
+        };
+        code(
+            WindowResources::create(shared, HWND(hwnd as *mut _), width, height, antialias)
+                .map(|window| self.resources = Some(window)),
+        )
+    }
+    pub fn resize(&mut self, width: u32, height: u32) -> i32 {
+        if width == 0 || height == 0 {
+            return E_INVALIDARG.0;
+        }
+        code(
+            self.resources
+                .as_mut()
+                .ok_or_else(|| Error::from_hresult(E_POINTER))
+                .and_then(|resource| resource.resize(width, height)),
+        )
+    }
+    pub fn clear(&mut self) {
+        self.resources = None;
+    }
+    pub fn handles(&self) -> WindowHandles {
+        self.resources
+            .as_ref()
+            .map_or_else(WindowHandles::default, WindowResources::handles)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn empty_owners_are_idempotent_and_reject_invalid_window() {
+        let mut shared = new_shared_graphics();
+        let mut window = new_window_graphics();
+        assert_eq!(shared.handles().direct3d, 0);
+        assert_eq!(window.handles().context, 0);
+        assert_eq!(window.rebuild(&shared, 0, 100, 100, 0), E_INVALIDARG.0);
+        assert_eq!(window.resize(100, 100), E_POINTER.0);
+        window.clear();
+        window.clear();
+        shared.reset();
+        shared.reset();
+        assert!(!window.begin_draw());
+    }
+}

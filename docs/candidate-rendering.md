@@ -279,3 +279,73 @@ Rust core: 35 tests and strict Clippy; x64 and x86: 41 native tests each.
 x64 Server, TSF, Settings UI, ThemePreview and SystemTheme build and test
 entry points verified; x86 TSF also built. ARM64 and end-to-end keystroke
 latency were not measured in this batch.
+
+
+## Windows graphics resource owners
+
+The default backend still uses the same WARP-first Direct3D 11, DXGI,
+Direct2D, DirectComposition and DirectWrite stack. The SDK calls now live
+in `weasel-platform/src/graphics`, rather than owning the resources in
+the C++ candidate panel. The platform module includes:
+
+- `SharedGraphics`: typed COM owners for the device and factories, built
+  transactionally; a failure drops partial resources. The single-threaded
+  D2D factory is cached per UI thread/apartment rather than globally shared
+  between unrelated TSF threads.
+- `WindowGraphics`: device context, premultiplied swap chain, visual and
+  target, back buffer, brush and WIC icon cache; detaches the old bitmap
+  before resizing and drops temporary effects and icon bitmaps via RAII.
+- `TextGraphics`: DirectWrite factory lease, bounded font-format LRU,
+  fallback mappings, line spacing, layout creation and measured extents.
+  UTF-16 is preserved, including natural glyph width and vertical overhang.
+- Draw execution: clear, BeginDraw/EndDraw, Present, rounded shape paths,
+  fill, Gaussian blur, stroke, color-glyph text and icon bitmaps.
+
+```mermaid
+flowchart TD
+    core["weasel-core · Rust frame / scene / geometry"] --> adapter["Existing native panel / paint dispatch"]
+    adapter --> text["weasel-platform · TextGraphics"]
+    adapter --> owner["weasel-platform · WindowGraphics"]
+    shared["SharedGraphics · per UI apartment"] --> owner
+    shared --> text
+    text --> dwrite["DWrite text format / layout"]
+    owner --> gpu["D3D11 · DXGI · D2D · DComp"]
+    owner --> wic["WIC · owned temporary GDI bitmaps"]
+    owner --> device["Present on the existing HWND"]
+```
+
+The CXX boundary retains explicit, synchronous COM projections for the
+existing host and native test fixtures. Borrowed interfaces are retained
+by their Rust owner while the C++ ComPtr takes an independent reference.
+Text-layout and geometry return values transfer exactly one COM reference
+to ComPtr::Attach. On resize the native back-buffer projections are dropped
+before Rust releases its own buffer; this is required by ResizeBuffers.
+The legacy loader-lock guards and deferred owner list remain in the host:
+COM/GPU resources must not be released by TLS or CRT destructors under
+the loader lock. No render thread or process is added.
+
+The native adapter still parses the existing font descriptor and printf
+label syntax, obtains live HWND DPI, supplies icon resource handles and
+dispatches the drawing list. The native host owns the message loop and
+device-recovery scheduling. These are transition adapters, not separate
+drawing implementations. The next milestone is consolidating the native
+host and scene dispatch behind the Rust backend boundary. The portable
+core has no Windows dependency; the single native static archive includes
+core and platform exports, while Server and Settings reuse their normal
+Cargo dependency graph. No new dependency versions are introduced.
+
+The migration retained the 56-frame real GPU comparison against the
+original C++ painter and introduced actual window resource regression
+tests: zero-size resize, real ResizeBuffers, status icon decode/cache,
+detach/reset/re-attach and distinct factories in separate apartments.
+The tests do not install an IME or edit the real user's configuration.
+
+
+Validation on the same Windows 11 / MSVC 14.44.35207 / Rust 1.100.1 machine:
+all 56 reference frame dimensions and BGRA fingerprints match on x64 and
+x86. Each architecture passed 43 native render tests, including the two
+new resource-lifecycle regressions. Core (35 tests) and platform graphics
+(11 tests) passed, as did strict Clippy and managed LLVM 23.1.4 formatting.
+Server, Settings UI and both TSF architectures link successfully; native
+ThemePreview, SystemTheme, RustStyle and ConfigMenu tests pass. No ARM64
+execution or end-to-end performance claim is made for this batch.

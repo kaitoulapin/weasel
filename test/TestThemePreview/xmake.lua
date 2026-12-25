@@ -4,9 +4,9 @@ target("TestThemePreview")
   set_default(false)
   add_packages("gtest")
   add_tests("native", {group = "native"})
-  -- Use one Rust archive that contains both style exports and the CXX runtime.
-  add_deps("weasel-config-ui-native", "weasel_server")
-  add_rules("weasel.link-rust-server")
+  -- Use the platform/core archive; the preview must not pull in the server updater.
+  add_deps("weasel-config-ui-native", "weasel_native")
+  add_rules("weasel.link-rust-native")
   add_packages("weasel-librime-sdk")
   add_files("../gtest_main.cc")
   add_files("./*.cc")

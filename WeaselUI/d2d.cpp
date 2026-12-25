@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <regex>
+#include <map>
 
 import weasel.log;
 
@@ -19,15 +20,6 @@ namespace {
 // A raw TLS head has no destructor: thread/DLL detach must not release DXGI.
 thread_local D2D* deferredD2D = nullptr;
 
-// A candidate line box belongs to the text style. It must not depend on the
-// first installed font, the candidate's glyphs, or DirectWrite's fallback.
-// 1.2 is the default leading. 0.8 is the baseline ratio suggested by the
-// SetLineSpacing documentation. Both scale from the configured font size.
-text_line_metrics GetAutomaticLineMetrics(float fontSize) {
-  const int height = static_cast<int>(std::ceil(fontSize * 1.2f));
-  const int baseline = static_cast<int>(std::floor(height * 0.8f + 0.5f));
-  return {height, baseline};
-}
 }  // namespace
 
 bool IsLoaderLockHeld() {
@@ -50,78 +42,44 @@ bool IsLoaderLockHeld() {
   return !lock || isLocked(lock);
 }
 
-// DeviceResources implementation moved from cpp to header; provide definitions
-// here
+namespace {
+template <class T>
+void project_interface(ComPtr<T>& projection, std::size_t address) {
+  // The Rust owner retains its reference. ComPtr acquires its own reference
+  // for legacy drawing/measurement calls; no raw ownership is transferred.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  projection = reinterpret_cast<T*>(address);
+}
+}  // namespace
+
 DeviceResources& DeviceResources::Get() {
-  // CRT static destruction runs under the loader lock. Explicit Reset() owns
-  // normal cleanup; let the OS reclaim any resources left at process exit.
-  static DeviceResources* const instance = new DeviceResources();
+  // Single-threaded D2D factories must not be shared across TSF apartments.
+  // Raw TLS deliberately has no destructor under the loader lock. The
+  // normal panel lifecycle calls Reset() outside it before thread teardown.
+  static thread_local DeviceResources* const instance = new DeviceResources();
   return *instance;
 }
 
-DeviceResources::DeviceResources() : initialized(false) {}
+DeviceResources::DeviceResources()
+    : native_(graphics::new_shared_graphics()), initialized(false) {}
 
 HRESULT DeviceResources::EnsureInitialized() {
   if (IsLoaderLockHeld())
     return E_UNEXPECTED;
   if (initialized)
     return S_OK;
-  HRESULT hr = S_OK;
-  // Prefer WARP to avoid loading the host process's hardware graphics driver.
-  static const D3D_FEATURE_LEVEL featureLevels[] = {
-      D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1,
-      D3D_FEATURE_LEVEL_10_0, D3D_FEATURE_LEVEL_9_3,  D3D_FEATURE_LEVEL_9_2,
-      D3D_FEATURE_LEVEL_9_1};
-  hr = D3D11CreateDevice(
-      nullptr, D3D_DRIVER_TYPE_WARP, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-      featureLevels, _countof(featureLevels), D3D11_SDK_VERSION,
-      direct3dDevice.ReleaseAndGetAddressOf(), nullptr, nullptr);
-  if (FAILED(hr)) {
-    weasel::debug_stream() << "D3D11CreateDevice WARP failed: "
-                           << weasel::hresult_to_string(hr)
-                           << ", retrying hardware";
-    hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
-                           D3D11_CREATE_DEVICE_BGRA_SUPPORT, featureLevels,
-                           _countof(featureLevels), D3D11_SDK_VERSION,
-                           direct3dDevice.ReleaseAndGetAddressOf(), nullptr,
-                           nullptr);
-    if (FAILED(hr)) {
-      weasel::debug_stream() << "D3D11CreateDevice hardware fallback failed: "
-                             << weasel::hresult_to_string(hr);
-      return hr;
-    }
-  }
-  hr = direct3dDevice.As(&dxgiDevice);
-  if (FAILED(hr))
-    return hr;
-  hr = CreateDXGIFactory2(
-      0, __uuidof(dxFactory.Get()),
-      reinterpret_cast<void**>(dxFactory.ReleaseAndGetAddressOf()));
-  if (FAILED(hr))
-    return hr;
-  D2D1_FACTORY_OPTIONS const options = {D2D1_DEBUG_LEVEL_INFORMATION};
-  hr = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, options,
-                         d2Factory.ReleaseAndGetAddressOf());
-  if (FAILED(hr))
-    return hr;
-  hr = d2Factory->CreateDevice(dxgiDevice.Get(),
-                               d2Device.ReleaseAndGetAddressOf());
-  if (FAILED(hr))
-    return hr;
-  hr = DCompositionCreateDevice(
-      dxgiDevice.Get(), __uuidof(dcompDevice.Get()),
-      reinterpret_cast<void**>(dcompDevice.ReleaseAndGetAddressOf()));
-  if (FAILED(hr))
-    return hr;
-  hr = DWriteCreateFactory(
-      DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory2),
-      reinterpret_cast<IUnknown**>(m_pWriteFactory.ReleaseAndGetAddressOf()));
-  if (FAILED(hr))
-    return hr;
-  hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
-                        IID_PPV_ARGS(wicFactory.ReleaseAndGetAddressOf()));
-  if (FAILED(hr))
-    return hr;
+  const auto result = static_cast<HRESULT>(native_->ensure());
+  if (FAILED(result))
+    return result;
+  const auto handles = native_->handles();
+  project_interface(direct3dDevice, handles.direct3d);
+  project_interface(dxgiDevice, handles.dxgi_device);
+  project_interface(dxFactory, handles.dxgi_factory);
+  project_interface(d2Factory, handles.d2d_factory);
+  project_interface(d2Device, handles.d2d_device);
+  project_interface(dcompDevice, handles.composition);
+  project_interface(m_pWriteFactory, handles.write_factory);
+  project_interface(wicFactory, handles.imaging_factory);
   initialized = true;
   return S_OK;
 }
@@ -129,24 +87,16 @@ HRESULT DeviceResources::EnsureInitialized() {
 void DeviceResources::Reset() {
   if (IsLoaderLockHeld())
     return;
-  // release shared device resources so they can be recreated
   SafeReleaseAll(direct3dDevice, dxgiDevice, dxFactory, d2Factory, d2Device,
                  dcompDevice, m_pWriteFactory, wicFactory);
+  native_->reset();
   initialized = false;
 }
 
 // implementation of D2D::ClearDeviceDependentCaches declared in header
 void D2D::ClearDeviceDependentCaches() {
-  std::lock_guard<std::mutex> lk(cacheMutex);
-  // text formats created from IDWriteFactory are generally immutable and can
-  // survive device reset; however if DWriteFactory is reset, clear cache
-  if (!m_pWriteFactory) {
-    for (auto& kv : textFormatCache) {
-      kv.second.format.Reset();
-    }
-    textFormatCache.clear();
-    textFormatCacheClock = 0;
-  }
+  if (!m_pWriteFactory)
+    native_text_->clear_cache();
 }
 
 void D2D::ReleaseWindowResources() {
@@ -158,11 +108,17 @@ void D2D::ReleaseWindowResources() {
   visual.Reset();
   target.Reset();
   swapChain.Reset();
+  native_window_->clear();
   m_hWnd = nullptr;
 }
 
 D2D::D2D(const UIStyle& style)
-    : m_style(style), m_hWnd(nullptr), m_dpiX(96.0f), m_dpiY(96.0f) {
+    : m_style(style),
+      m_hWnd(nullptr),
+      m_dpiX(96.0f),
+      m_dpiY(96.0f),
+      native_window_(graphics::new_window_graphics()),
+      native_text_(graphics::new_text_graphics()) {
   ReleaseDeferred();
   // Prepare shared device resources early so formats can be built before window
   DeviceResources::Get().EnsureInitialized();
@@ -205,11 +161,12 @@ void D2D::AttachWindow(HWND hwnd) {
 }
 
 D2D::~D2D() {
+  ReleaseWindowResources();
   SafeReleaseAll(direct3dDevice, dxgiDevice, dxFactory, swapChain, d2Factory,
                  d2Device, dc, surface, bitmap, dcompDevice, target, visual,
                  pPreeditFormat, pLabelFormat, pTextFormat, pCommentFormat,
                  m_pWriteFactory, m_pBrush);
-  textFormatCache.clear();
+  native_text_->clear_cache();
 }
 
 void D2D::InitDirect2D() {
@@ -220,132 +177,49 @@ void D2D::InitDirect2D() {
   m_hWnd = hwnd;
   dc.Reset();
   m_pBrush.Reset();
-  // clear device-dependent caches before reinitializing
   ClearDeviceDependentCaches();
-  cachedIcon = nullptr;
-  cachedIconBitmap.Reset();
 
-  // Use shared device resources to avoid recreating expensive objects per
-  // window
-  HRESULT hr = DeviceResources::Get().EnsureInitialized();
-  if (FAILED(hr)) {
+  auto& shared = DeviceResources::Get();
+  const auto result = shared.EnsureInitialized();
+  if (FAILED(result)) {
     weasel::debug_stream() << "EnsureInitialized failed: "
-                           << weasel::hresult_to_string(hr);
+                           << weasel::hresult_to_string(result);
     return;
   }
 
-  // Adopt shared pointers
-  direct3dDevice = DeviceResources::Get().direct3dDevice;
-  dxgiDevice = DeviceResources::Get().dxgiDevice;
-  dxFactory = DeviceResources::Get().dxFactory;
-  d2Factory = DeviceResources::Get().d2Factory;
-  d2Device = DeviceResources::Get().d2Device;
-  dcompDevice = DeviceResources::Get().dcompDevice;
-  m_pWriteFactory = DeviceResources::Get().m_pWriteFactory;
+  direct3dDevice = shared.direct3dDevice;
+  dxgiDevice = shared.dxgiDevice;
+  dxFactory = shared.dxFactory;
+  d2Factory = shared.d2Factory;
+  d2Device = shared.d2Device;
+  dcompDevice = shared.dcompDevice;
+  m_pWriteFactory = shared.m_pWriteFactory;
+  native_text_->set_factory(shared.native_graphics());
+  RECT rect{};
+  GetClientRect(hwnd, &rect);
+  if (rect.right <= rect.left || rect.bottom <= rect.top)
+    return;
 
-  // Create the Direct2D device context for this window (renders to
-  // window-specific target)
-  hr = d2Device->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
-                                     dc.ReleaseAndGetAddressOf());
+  // HWND is borrowed only during creation on its owning UI thread.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  const auto window = reinterpret_cast<std::intptr_t>(hwnd);
+  const auto hr = static_cast<HRESULT>(native_window_->rebuild(
+      shared.native_graphics(), window,
+      static_cast<UINT>(rect.right - rect.left),
+      static_cast<UINT>(rect.bottom - rect.top), m_style.antialias_mode));
   if (FAILED(hr)) {
-    weasel::debug_stream() << "CreateDeviceContext failed: "
+    weasel::debug_stream() << "Create graphics window failed: "
                            << weasel::hresult_to_string(hr);
     return;
   }
-  dc->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-  dc->SetTextAntialiasMode((D2D1_TEXT_ANTIALIAS_MODE)m_style.antialias_mode);
-
-  DXGI_SWAP_CHAIN_DESC1 description = {};
-  description.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-  description.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-  description.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
-  description.BufferCount = 2;
-  description.SampleDesc.Count = 1;
-  description.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
-
-  RECT rect = {};
-  GetClientRect(m_hWnd, &rect);
-  if (rect.right - rect.left <= 0 || rect.bottom - rect.top <= 0) {
-    return;
-  }
-  description.Width = rect.right - rect.left;
-  description.Height = rect.bottom - rect.top;
-
-  hr = dxFactory->CreateSwapChainForComposition(
-      dxgiDevice.Get(), &description, nullptr,
-      swapChain.ReleaseAndGetAddressOf());
-  if (FAILED(hr)) {
-    weasel::debug_stream() << "CreateSwapChainForComposition failed: "
-                           << weasel::hresult_to_string(hr);
-    return;
-  }
-
-  // Retrieve the swap chain's back buffer
-  hr = swapChain->GetBuffer(
-      0, __uuidof(surface.Get()),
-      reinterpret_cast<void**>(surface.ReleaseAndGetAddressOf()));
-  if (FAILED(hr)) {
-    weasel::debug_stream() << "GetBuffer failed: "
-                           << weasel::hresult_to_string(hr);
-    return;
-  }
-  // Create a Direct2D bitmap that points to the swap chain surface
-  D2D1_BITMAP_PROPERTIES1 properties = {};
-  properties.pixelFormat.alphaMode = D2D1_ALPHA_MODE_PREMULTIPLIED;
-  properties.pixelFormat.format = DXGI_FORMAT_B8G8R8A8_UNORM;
-  properties.bitmapOptions =
-      D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW;
-  hr = dc->CreateBitmapFromDxgiSurface(surface.Get(), properties,
-                                       bitmap.ReleaseAndGetAddressOf());
-  if (FAILED(hr)) {
-    weasel::debug_stream() << "CreateBitmapFromDxgiSurface failed: "
-                           << weasel::hresult_to_string(hr);
-    return;
-  }
-  // Point the device context to the bitmap for rendering
-  dc->SetTarget(bitmap.Get());
-
-  target.Reset();
-  hr = dcompDevice->CreateTargetForHwnd(m_hWnd,
-                                        true,  // Top most
-                                        target.ReleaseAndGetAddressOf());
-  if (FAILED(hr)) {
-    weasel::debug_stream() << "CreateTargetForHwnd failed: "
-                           << weasel::hresult_to_string(hr);
-    return;
-  }
-  hr = dcompDevice->CreateVisual(visual.ReleaseAndGetAddressOf());
-  if (FAILED(hr)) {
-    weasel::debug_stream() << "CreateVisual failed: "
-                           << weasel::hresult_to_string(hr);
-    return;
-  }
-  hr = visual->SetContent(swapChain.Get());
-  if (FAILED(hr)) {
-    weasel::debug_stream() << "SetContent failed: "
-                           << weasel::hresult_to_string(hr);
-    return;
-  }
-  hr = target->SetRoot(visual.Get());
-  if (FAILED(hr)) {
-    weasel::debug_stream() << "SetRoot failed: "
-                           << weasel::hresult_to_string(hr);
-    return;
-  }
-  hr = dcompDevice->Commit();
-  if (FAILED(hr)) {
-    weasel::debug_stream() << "Commit failed: "
-                           << weasel::hresult_to_string(hr);
-    return;
-  }
-  // create or reuse brush from cache
-  static const D2D1_COLOR_F brushColor = D2D1::ColorF(D2D1::ColorF::Black);
-  hr = dc->CreateSolidColorBrush(brushColor, m_pBrush.ReleaseAndGetAddressOf());
-  if (FAILED(hr)) {
-    weasel::debug_stream() << "CreateSolidColorBrush failed: "
-                           << weasel::hresult_to_string(hr);
-    return;
-  }
+  const auto handles = native_window_->handles();
+  project_interface(dc, handles.context);
+  project_interface(swapChain, handles.swap_chain);
+  project_interface(surface, handles.surface);
+  project_interface(bitmap, handles.bitmap);
+  project_interface(target, handles.target);
+  project_interface(visual, handles.visual);
+  project_interface(m_pBrush, handles.brush);
 }
 
 bool D2D::OnResize(UINT width, UINT height) {
@@ -355,60 +229,23 @@ bool D2D::OnResize(UINT width, UINT height) {
     InitDirect2D();
     return IsReady();
   }
-  // Rebuild at the current client size, then let the caller paint on success.
-  auto recover = [this](HRESULT result, const char* operation) {
-    weasel::debug_stream() << operation
-                           << " failed: " << weasel::hresult_to_string(result);
-    InitDirect2D();
-    return IsReady();
-  };
-  // Release Direct2D resources
+  // Release all external references to the back buffer before Rust resizes.
   dc->SetTarget(nullptr);
   bitmap.Reset();
   surface.Reset();
-  // Resize the swap chain
-  HRESULT hr =
-      swapChain->ResizeBuffers(2, width, height, DXGI_FORMAT_B8G8R8A8_UNORM, 0);
-  if (hr == DXGI_ERROR_DEVICE_RESET || hr == DXGI_ERROR_DEVICE_REMOVED) {
-    weasel::debug_stream() << "Device lost during ResizeBuffers: "
+  const auto hr = static_cast<HRESULT>(native_window_->resize(width, height));
+  if (FAILED(hr)) {
+    weasel::debug_stream() << "Resize graphics window failed: "
                            << weasel::hresult_to_string(hr);
-    // attempt device recovery
-    DeviceResources::Get().Reset();
-    // per-window resources will be recreated by re-initializing
-    return recover(hr, "ResizeBuffers");
+    if (hr == DXGI_ERROR_DEVICE_RESET || hr == DXGI_ERROR_DEVICE_REMOVED)
+      DeviceResources::Get().Reset();
+    InitDirect2D();
+    return IsReady();
   }
-  // A graphics failure must not escape the TSF callback as a C++ exception.
-  if (FAILED(hr))
-    return recover(hr, "ResizeBuffers");
-  // Retrieve the new swap chain's back buffer
-  hr = swapChain->GetBuffer(
-      0, __uuidof(surface.Get()),
-      reinterpret_cast<void**>(surface.ReleaseAndGetAddressOf()));
-  if (FAILED(hr))
-    return recover(hr, "GetBuffer");
-  // Create a new Direct2D bitmap pointing to the new swap chain surface
-  D2D1_BITMAP_PROPERTIES1 properties = {};
-  properties.pixelFormat.alphaMode = D2D1_ALPHA_MODE_PREMULTIPLIED;
-  properties.pixelFormat.format = DXGI_FORMAT_B8G8R8A8_UNORM;
-  properties.bitmapOptions =
-      D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW;
-  hr = dc->CreateBitmapFromDxgiSurface(surface.Get(), properties,
-                                       bitmap.ReleaseAndGetAddressOf());
-  if (FAILED(hr))
-    return recover(hr, "CreateBitmapFromDxgiSurface");
-  // Point the device context to the new bitmap for rendering
-  dc->SetTarget(bitmap.Get());
-  // Update DirectComposition target and visual
-  hr = visual->SetContent(swapChain.Get());
-  if (FAILED(hr))
-    return recover(hr, "SetContent");
-  hr = target->SetRoot(visual.Get());
-  if (FAILED(hr))
-    return recover(hr, "SetRoot");
-  hr = dcompDevice->Commit();
-  if (FAILED(hr))
-    return recover(hr, "Commit");
-  return true;
+  const auto handles = native_window_->handles();
+  project_interface(surface, handles.surface);
+  project_interface(bitmap, handles.bitmap);
+  return IsReady();
 }
 
 std::vector<std::wstring> ws_split(const std::wstring& in,
@@ -440,117 +277,104 @@ static std::wstring MatchWordsOutLowerCaseTrim1st(
   return res;
 }
 
-text_line_metrics D2D::GetLineMetrics(const PtTextFormat& pTextFormat) const {
-  if (!pTextFormat)
-    return {0, 0};
-
-  const float fontSize = pTextFormat->GetFontSize();
-  if (m_style.linespacing && m_style.baseline) {
-    return {
-        static_cast<int>(std::lround(fontSize * m_style.linespacing / 100.0f)),
-        static_cast<int>(std::lround(fontSize * m_style.baseline / 100.0f))};
-  }
-  return GetAutomaticLineMetrics(fontSize);
+namespace {
+rust::Slice<const std::uint16_t> utf16_view(const std::wstring& text,
+                                            std::size_t count) {
+  static_assert(sizeof(wchar_t) == sizeof(std::uint16_t));
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  return {reinterpret_cast<const std::uint16_t*>(text.data()),
+          (std::min)(text.size(), count)};
 }
+
+rust::Vec<graphics::FontMapping> font_mappings(
+    const std::vector<std::wstring>& fontVector) {
+  rust::Vec<graphics::FontMapping> mappings;
+  std::vector<std::wstring> fallbackFontsVector;
+  for (UINT32 i = 0; i < fontVector.size(); i++) {
+    fallbackFontsVector = ws_split(fontVector[i], L":");
+    std::wstring _fontFaceWstr, firstWstr, lastWstr;
+    if (fallbackFontsVector.size() == 3) {
+      _fontFaceWstr = fallbackFontsVector[0];
+      firstWstr = fallbackFontsVector[1];
+      lastWstr = fallbackFontsVector[2];
+      if (lastWstr.empty())
+        lastWstr = L"10ffff";
+      if (firstWstr.empty())
+        firstWstr = L"0";
+    } else if (fallbackFontsVector.size() == 2)  // fontName : codepoint
+    {
+      _fontFaceWstr = fallbackFontsVector[0];
+      firstWstr = fallbackFontsVector[1];
+      if (firstWstr.empty())
+        firstWstr = L"0";
+      lastWstr = L"10ffff";
+    } else if (fallbackFontsVector.size() ==
+               1)  // if only font defined, use all range
+    {
+      _fontFaceWstr = fallbackFontsVector[0];
+      firstWstr = L"0";
+      lastWstr = L"10ffff";
+    }
+    const auto func = [](std::wstring wstr, UINT fallback) -> UINT {
+      try {
+        return std::stoul(wstr.c_str(), 0, 16);
+      } catch (...) {
+        return fallback;
+      }
+    };
+    UINT first = func(firstWstr, 0), last = func(lastWstr, 0x10ffff);
+    rust::Vec<std::uint16_t> family;
+    family.reserve(_fontFaceWstr.size());
+    for (const auto unit : _fontFaceWstr)
+      family.push_back(static_cast<std::uint16_t>(unit));
+    mappings.push_back({std::move(family), first, last});
+  }
+  return mappings;
+}
+}  // namespace
+
+text_line_metrics D2D::GetLineMetrics(const PtTextFormat& format) const {
+  if (!format)
+    return {0, 0};
+  const auto metrics = graphics::line_metrics(
+      format->GetFontSize(), m_style.linespacing, m_style.baseline);
+  return {metrics.height, metrics.baseline};
+}
+
 PtTextFormat D2D::GetOrCreateTextFormat(const std::wstring& face,
                                         int point,
                                         DWRITE_WORD_WRAPPING wrap) {
-  // safety checks: require write factory and valid point
-  if (!m_pWriteFactory || point <= 0 || face.empty()) {
-    return PtTextFormat();
-  }
-  bool vertical_text =
-      (m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
-       m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN);
-  DWRITE_FLOW_DIRECTION flow = m_style.vertical_text_left_to_right
-                                   ? DWRITE_FLOW_DIRECTION_LEFT_TO_RIGHT
-                                   : DWRITE_FLOW_DIRECTION_RIGHT_TO_LEFT;
-  const std::wstring key =
-      face + L"|" + std::to_wstring(point) + L"|" + std::to_wstring((int)wrap);
-
-  PtTextFormat pFormat;
-  {
-    std::lock_guard<std::mutex> lk(cacheMutex);
-    auto it = textFormatCache.find(key);
-    if (it != textFormatCache.end()) {
-      it->second.last_used = ++textFormatCacheClock;
-      pFormat = it->second.format;
-    }
-  }
-
-  if (!pFormat) {
-    // create new text format
-    static const std::wstring _mainFontFace = L"_InvalidFontName_";
-    DWRITE_FONT_WEIGHT fontWeight = DWRITE_FONT_WEIGHT_NORMAL;
-    DWRITE_FONT_STYLE fontStyle = DWRITE_FONT_STYLE_NORMAL;
-    DWRITE_FONT_STRETCH fontStretch = DWRITE_FONT_STRETCH_NORMAL;
-    ParseFontFace(face, fontWeight, fontStyle, fontStretch);
-    ComPtr<IDWriteTextFormat> pFormatBase;
-    HRESULT hr = m_pWriteFactory->CreateTextFormat(
-        _mainFontFace.c_str(), NULL, fontWeight, fontStyle, fontStretch,
-        point * m_dpiScaleFontPoint, L"", pFormatBase.ReleaseAndGetAddressOf());
-    if (FAILED(hr) || !pFormatBase) {
-      return PtTextFormat();
-    }
-    pFormatBase.As(&pFormat);
-    pFormat->SetWordWrapping(wrap);
-
-    std::vector<std::wstring> fontFaceStrVector;
-    fontFaceStrVector = ws_split(face, L",");
+  if (!m_pWriteFactory || point <= 0 || face.empty())
+    return {};
+  const bool vertical =
+      m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
+      m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN;
+  const graphics::FontSettings settings{m_dpiScaleFontPoint,
+                                        m_style.linespacing,
+                                        m_style.baseline,
+                                        vertical,
+                                        m_style.vertical_text_left_to_right,
+                                        uses_automatic_line_box(m_style)};
+  auto address = native_text_->cached_format(utf16_view(face, face.size()),
+                                             point, wrap, settings);
+  if (!address) {
+    DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_NORMAL;
+    DWRITE_FONT_STYLE style = DWRITE_FONT_STYLE_NORMAL;
+    DWRITE_FONT_STRETCH stretch = DWRITE_FONT_STRETCH_NORMAL;
+    ParseFontFace(face, weight, style, stretch);
+    auto fonts = ws_split(face, L",");
     static const std::basic_regex<wchar_t> styleorweight(
         (L":[^:]*[^a-f0-9:]+[^:]*"), std::basic_regex<wchar_t>::icase);
-    fontFaceStrVector[0] =
-        std::regex_replace(fontFaceStrVector[0], styleorweight, L"");
-    SetFontFallback(pFormat, fontFaceStrVector);
-
-    {
-      std::lock_guard<std::mutex> lk(cacheMutex);
-      if (textFormatCache.size() >= kMaxTextFormatCacheEntries) {
-        auto oldest = std::min_element(
-            textFormatCache.begin(), textFormatCache.end(),
-            [](const auto& lhs, const auto& rhs) {
-              return lhs.second.last_used < rhs.second.last_used;
-            });
-        textFormatCache.erase(oldest);
-      }
-      textFormatCache[key] = {pFormat, ++textFormatCacheClock};
-    }
+    if (!fonts.empty())
+      fonts.front() = std::regex_replace(fonts.front(), styleorweight, L"");
+    graphics::FontDefinition definition{weight, style, stretch,
+                                        font_mappings(fonts)};
+    address = native_text_->create_format(utf16_view(face, face.size()), point,
+                                          wrap, settings, definition);
   }
-
-  // Update dynamic styles (always apply these as they might change with
-  // m_style)
-  if (vertical_text) {
-    pFormat->SetFlowDirection(flow);
-    pFormat->SetReadingDirection(DWRITE_READING_DIRECTION_TOP_TO_BOTTOM);
-  } else {
-    // Reset to default for horizontal
-    pFormat->SetFlowDirection(DWRITE_FLOW_DIRECTION_TOP_TO_BOTTOM);
-    pFormat->SetReadingDirection(DWRITE_READING_DIRECTION_LEFT_TO_RIGHT);
-  }
-  // Text alignment is the same for both orientations
-  pFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
-  pFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-
-  // convert percentage to float
-  float linespacing =
-      m_dpiScaleFontPoint * ((float)m_style.linespacing / 100.0f);
-  float baseline = m_dpiScaleFontPoint * ((float)m_style.baseline / 100.0f);
-  if (vertical_text)
-    baseline = linespacing / 2;
-
-  if (m_style.linespacing && m_style.baseline) {
-    pFormat->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM,
-                            point * linespacing, point * baseline);
-  } else if (uses_automatic_line_box(m_style)) {
-    const auto metrics = GetLineMetrics(pFormat);
-    pFormat->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM,
-                            static_cast<float>(metrics.height),
-                            static_cast<float>(metrics.baseline));
-  } else {
-    pFormat->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_DEFAULT, 0, 0);
-  }
-
-  return pFormat;
+  PtTextFormat format;
+  project_interface(format, address);
+  return format;
 }
 
 void D2D::InitFontFormats() {
@@ -593,21 +417,21 @@ void D2D::InitDirectWriteResources() {
   if (FAILED(hr))
     return;
   m_pWriteFactory = DeviceResources::Get().m_pWriteFactory;
+  native_text_->set_factory(DeviceResources::Get().native_graphics());
   // guard against invalid style
   if (m_style.font_face.empty() || m_style.font_point <= 0)
     return;
   InitFontFormats();
 }
 
-void D2D::SetBrushColor(uint32_t color) {
-  if (!m_pBrush)
-    return;
-  float a = ((color >> 24) & 0xFF) / 255.0f;
-  float b = ((color >> 16) & 0xFF) / 255.0f;
-  float g = ((color >> 8) & 0xFF) / 255.0f;
-  float r = (color & 0xFF) / 255.0f;
-  auto colorf = D2D1::ColorF(r, g, b, a);
-  m_pBrush->SetColor(colorf);
+bool D2D::BeginDraw() {
+  return native_window_->begin_draw();
+}
+HRESULT D2D::EndDraw() {
+  return static_cast<HRESULT>(native_window_->end_draw());
+}
+HRESULT D2D::Present() {
+  return static_cast<HRESULT>(native_window_->present());
 }
 
 void D2D::InitDpiInfo() {
@@ -634,71 +458,12 @@ void D2D::InitDpiInfo() {
   m_dpiScaleLayout = m_dpiY / 96.0;
   if (m_dpiScaleFontPoint != oldDpiScaleFontPoint ||
       m_dpiScaleLayout != oldDpiScaleLayout) {
-    std::lock_guard<std::mutex> lk(cacheMutex);
-    textFormatCache.clear();
-    textFormatCacheClock = 0;
+    native_text_->clear_cache();
     pPreeditFormat.Reset();
     pTextFormat.Reset();
     pLabelFormat.Reset();
     pCommentFormat.Reset();
   }
-}
-
-void D2D::SetFontFallback(PtTextFormat textFormat,
-                          const std::vector<std::wstring>& fontVector) {
-  if (!m_pWriteFactory || !textFormat)
-    return;
-  ComPtr<IDWriteFontFallback> pSysFallback;
-  weasel::check_hresult(m_pWriteFactory->GetSystemFontFallback(
-      pSysFallback.ReleaseAndGetAddressOf()));
-  ComPtr<IDWriteFontFallback> pFontFallback = NULL;
-  ComPtr<IDWriteFontFallbackBuilder> pFontFallbackBuilder = NULL;
-  weasel::check_hresult(m_pWriteFactory->CreateFontFallbackBuilder(
-      pFontFallbackBuilder.ReleaseAndGetAddressOf()));
-  std::vector<std::wstring> fallbackFontsVector;
-  for (UINT32 i = 0; i < fontVector.size(); i++) {
-    fallbackFontsVector = ws_split(fontVector[i], L":");
-    std::wstring _fontFaceWstr, firstWstr, lastWstr;
-    if (fallbackFontsVector.size() == 3) {
-      _fontFaceWstr = fallbackFontsVector[0];
-      firstWstr = fallbackFontsVector[1];
-      lastWstr = fallbackFontsVector[2];
-      if (lastWstr.empty())
-        lastWstr = L"10ffff";
-      if (firstWstr.empty())
-        firstWstr = L"0";
-    } else if (fallbackFontsVector.size() == 2)  // fontName : codepoint
-    {
-      _fontFaceWstr = fallbackFontsVector[0];
-      firstWstr = fallbackFontsVector[1];
-      if (firstWstr.empty())
-        firstWstr = L"0";
-      lastWstr = L"10ffff";
-    } else if (fallbackFontsVector.size() ==
-               1)  // if only font defined, use all range
-    {
-      _fontFaceWstr = fallbackFontsVector[0];
-      firstWstr = L"0";
-      lastWstr = L"10ffff";
-    }
-    const auto func = [](std::wstring wstr, UINT fallback) -> UINT {
-      try {
-        return std::stoul(wstr.c_str(), 0, 16);
-      } catch (...) {
-        return fallback;
-      }
-    };
-    UINT first = func(firstWstr, 0), last = func(lastWstr, 0x10ffff);
-    DWRITE_UNICODE_RANGE range = {first, last};
-    const WCHAR* familys = {_fontFaceWstr.c_str()};
-    weasel::check_hresult(
-        pFontFallbackBuilder->AddMapping(&range, 1, &familys, 1));
-  }
-  // add system defalt font fallback
-  weasel::check_hresult(pFontFallbackBuilder->AddMappings(pSysFallback.Get()));
-  weasel::check_hresult(pFontFallbackBuilder->CreateFontFallback(
-      pFontFallback.ReleaseAndGetAddressOf()));
-  weasel::check_hresult(textFormat->SetFontFallback(pFontFallback.Get()));
 }
 
 void D2D::ParseFontFace(const std::wstring& fontFaceStr,
@@ -778,91 +543,42 @@ HRESULT D2D::CreateTextLayout(const std::wstring& text,
                               float width,
                               float height,
                               ComPtr<IDWriteTextLayout>& layout) {
-  // The format already owns the style's line spacing. Do not replace it after
-  // seeing the text: the number of lines or particular characters must not
-  // change the typographic rhythm.
-  return m_pWriteFactory->CreateTextLayout(
-      text.c_str(), static_cast<UINT32>(length), format.Get(), width, height,
-      layout.ReleaseAndGetAddressOf());
+  // A live ComPtr is borrowed during the call. The result carries one owned
+  // reference, consumed immediately by Attach; failure returns null.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  const auto result =
+      native_text_->layout(reinterpret_cast<std::size_t>(format.Get()),
+                           utf16_view(text, length), width, height);
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  layout.Attach(reinterpret_cast<IDWriteTextLayout*>(result.address));
+  return static_cast<HRESULT>(result.hr);
 }
+
 void D2D::GetTextSize(const std::wstring& text,
-                      size_t nCount,
-                      PtTextFormat& pTextFormat,
-                      LPSIZE lpSize) {
-  D2D1_SIZE_F sz;
-
-  if (m_style.layout_type == UIStyle::LAYOUT_HORIZONTAL ||
-      m_style.layout_type == UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN) {
-    GetStableTextSize(text, nCount, pTextFormat, lpSize);
+                      size_t count,
+                      PtTextFormat& format,
+                      LPSIZE size) {
+  if (!size)
     return;
-  }
-
-  if (!pTextFormat) {
-    lpSize->cx = 0;
-    lpSize->cy = 0;
-    return;
-  }
-  ComPtr<IDWriteTextLayout> pTextLayout;
-  bool vertical_text_layout =
-      (m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
-       m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN);
-  DWRITE_FLOW_DIRECTION flow = m_style.vertical_text_left_to_right
-                                   ? DWRITE_FLOW_DIRECTION_LEFT_TO_RIGHT
-                                   : DWRITE_FLOW_DIRECTION_RIGHT_TO_LEFT;
-  if (vertical_text_layout) {
-    weasel::check_hresult(m_pWriteFactory->CreateTextLayout(
-        text.c_str(), (int)nCount, pTextFormat.Get(), 0.0f,
-        (float)m_style.max_height, pTextLayout.ReleaseAndGetAddressOf()));
-    weasel::check_hresult(pTextLayout->SetReadingDirection(
-        DWRITE_READING_DIRECTION_TOP_TO_BOTTOM));
-    weasel::check_hresult(pTextLayout->SetFlowDirection(flow));
-  } else
-    weasel::check_hresult(CreateTextLayout(
-        text, nCount, pTextFormat, (float)m_style.max_width, 0, pTextLayout));
-
-  DWRITE_TEXT_METRICS textMetrics;
-  weasel::check_hresult(pTextLayout->GetMetrics(&textMetrics));
-  sz = D2D1::SizeF(ceil(textMetrics.widthIncludingTrailingWhitespace),
-                   ceil(textMetrics.height));
-  lpSize->cx = (int)sz.width;
-  lpSize->cy = (int)sz.height;
-
-  if (vertical_text_layout) {
-    auto max_height =
-        m_style.max_height == 0 ? textMetrics.height : m_style.max_height;
-    weasel::check_hresult(m_pWriteFactory->CreateTextLayout(
-        text.c_str(), (int)nCount, pTextFormat.Get(),
-        textMetrics.widthIncludingTrailingWhitespace, max_height,
-        pTextLayout.ReleaseAndGetAddressOf()));
-    weasel::check_hresult(pTextLayout->SetReadingDirection(
-        DWRITE_READING_DIRECTION_TOP_TO_BOTTOM));
-    weasel::check_hresult(pTextLayout->SetFlowDirection(flow));
-  } else {
-    auto max_width = m_style.max_width == 0
-                         ? textMetrics.widthIncludingTrailingWhitespace
-                         : m_style.max_width;
-    weasel::check_hresult(pTextLayout->SetMaxWidth(max_width));
-    weasel::check_hresult(pTextLayout->SetMaxHeight(textMetrics.height));
-  }
-
-  DWRITE_OVERHANG_METRICS overhangMetrics;
-  weasel::check_hresult(pTextLayout->GetOverhangMetrics(&overhangMetrics));
-  {
-    if (overhangMetrics.left > 0)
-      lpSize->cx += (LONG)(overhangMetrics.left + 1);
-    if (overhangMetrics.right > 0)
-      lpSize->cx += (LONG)(overhangMetrics.right + 1);
-    // CENTER splits vertical padding evenly. Reserve twice the larger
-    // one-sided overhang, otherwise its excess is only half-covered.
-    const float vertical_overhang = std::max<float>(
-        0.0f, std::max<float>(overhangMetrics.top, overhangMetrics.bottom));
-    // For automatically sized candidate rows, fallback glyph ink is allowed
-    // to overhang the style's typographic line box without changing row height.
-    // Preserve horizontal overhang above, and legacy vertical padding for
-    // explicit line spacing and true vertical writing.
-    if (!uses_automatic_line_box(m_style) && vertical_overhang > 0)
-      lpSize->cy += 2 * (LONG)std::ceil(vertical_overhang);
-  }
+  const bool horizontal =
+      m_style.layout_type == UIStyle::LAYOUT_HORIZONTAL ||
+      m_style.layout_type == UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN;
+  const bool vertical =
+      m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
+      m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN;
+  const graphics::TextMeasureSettings settings{
+      m_style.max_width,
+      m_style.max_height,
+      horizontal,
+      vertical,
+      m_style.vertical_text_left_to_right,
+      uses_automatic_line_box(m_style)};
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  const auto result =
+      native_text_->measure(reinterpret_cast<std::size_t>(format.Get()),
+                            utf16_view(text, count), settings);
+  weasel::check_hresult(static_cast<HRESULT>(result.hr));
+  *size = {result.width, result.height};
 }
 
 int D2D::GetMinimumColumnWidth(PtTextFormat& format) {
@@ -894,247 +610,68 @@ int D2D::GetMinimumColumnWidth(PtTextFormat& format) {
   return width;
 }
 
-void D2D::GetStableTextSize(const std::wstring& text,
-                            size_t nCount,
-                            PtTextFormat& pTextFormat,
-                            LPSIZE lpSize) {
-  if (!lpSize)
-    return;
-  lpSize->cx = 0;
-  lpSize->cy = 0;
-  if (!pTextFormat || !m_pWriteFactory)
-    return;
+namespace {
+layout_data::Rect graphics_rect(const RECT& rect) {
+  return {rect.left, rect.top, rect.right, rect.bottom};
+}
+layout_data::Corners graphics_corners(const corner_rounding& corners) {
+  return {corners.top_left, corners.bottom_left, corners.top_right,
+          corners.bottom_right, corners.hemispherical};
+}
+}  // namespace
 
-  ComPtr<IDWriteTextLayout> pTextLayout;
-  weasel::check_hresult(m_pWriteFactory->CreateTextLayout(
-      text.c_str(), static_cast<UINT32>(nCount), pTextFormat.Get(),
-      static_cast<float>(m_style.max_width), 0.0f,
-      pTextLayout.ReleaseAndGetAddressOf()));
-
-  DWRITE_TEXT_METRICS textMetrics{};
-  weasel::check_hresult(pTextLayout->GetMetrics(&textMetrics));
-  lpSize->cx = static_cast<LONG>(
-      std::ceil(textMetrics.widthIncludingTrailingWhitespace));
-  lpSize->cy = static_cast<LONG>(std::ceil(textMetrics.height));
+HRESULT D2D::DrawIcon(HICON icon, const RECT& rect) {
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  return static_cast<HRESULT>(native_window_->draw_icon(
+      reinterpret_cast<std::intptr_t>(icon), graphics_rect(rect)));
 }
 
-// Helper function to convert IWICBitmap to a format compatible with Direct2D
-static HRESULT ConvertWicBitmapToSupportedFormat(
-    IWICBitmap* pWicBitmap,
-    IWICImagingFactory* pWicFactory,
-    IWICFormatConverter** ppConvertedBitmap) {
-  if (!pWicBitmap || !pWicFactory || !ppConvertedBitmap)
-    return E_POINTER;
-
-  // Create a format converter to convert to a Direct2D supported format
-  ComPtr<IWICFormatConverter> pWicFormatConverter;
-  HRESULT hr = pWicFactory->CreateFormatConverter(
-      pWicFormatConverter.ReleaseAndGetAddressOf());
-  if (FAILED(hr))
-    return hr;
-  // Convert the bitmap to a format supported by Direct2D (e.g.,
-  // DXGI_FORMAT_B8G8R8A8_UNORM)
-  hr = pWicFormatConverter->Initialize(
-      pWicBitmap,                      // Source bitmap
-      GUID_WICPixelFormat32bppPBGRA,   // Supported pixel format for Direct2D
-                                       // (BGRA, 32bpp)
-      WICBitmapDitherTypeNone,         // No dithering
-      nullptr,                         // No palette
-      0.0f,                            // No alpha threshold
-      WICBitmapPaletteTypeMedianCut);  // Robust default palette type
-
-  if (FAILED(hr))
-    return hr;
-  *ppConvertedBitmap = pWicFormatConverter.Detach();
-  return S_OK;
-}
-
-HRESULT D2D::GetBmpFromIcon(HICON hIcon, ComPtr<ID2D1Bitmap1>& pBitmap) {
-  if (!hIcon)
-    return S_FALSE;  // Failed to load icon
-  pBitmap.Reset();
-  // Get icon info and HBITMAP
-  ICONINFO iconInfo{};
-  if (!GetIconInfo(hIcon, &iconInfo))
-    return S_FALSE;  // Failed to get icon info
-
-  auto cleanupIconInfo = [&]() {
-    if (iconInfo.hbmColor) {
-      DeleteObject(iconInfo.hbmColor);
-      iconInfo.hbmColor = nullptr;
-    }
-    if (iconInfo.hbmMask) {
-      DeleteObject(iconInfo.hbmMask);
-      iconInfo.hbmMask = nullptr;
-    }
-  };
-
-  HBITMAP hBitmap = iconInfo.hbmColor ? iconInfo.hbmColor : iconInfo.hbmMask;
-  if (!hBitmap) {
-    cleanupIconInfo();
-    return E_INVALIDARG;  // Failed to get bitmap from icon
-  }
-
-  // Use cached WIC factory
-  IWICImagingFactory* pWicFactory = DeviceResources::Get().wicFactory.Get();
-  if (!pWicFactory) {
-    cleanupIconInfo();
-    return E_POINTER;
-  }
-  // Create WIC Bitmap from HBITMAP
-  ComPtr<IWICBitmap> pWicBitmap;
-  HRESULT hr = pWicFactory->CreateBitmapFromHBITMAP(
-      hBitmap, nullptr, WICBitmapUseAlpha, pWicBitmap.ReleaseAndGetAddressOf());
-  if (FAILED(hr)) {
-    cleanupIconInfo();
-    return hr;
-  }
-  // Convert the bitmap to a Direct2D compatible format
-  ComPtr<IWICFormatConverter> pConvertedBitmap;
-  hr = ConvertWicBitmapToSupportedFormat(
-      pWicBitmap.Get(), pWicFactory, pConvertedBitmap.ReleaseAndGetAddressOf());
-  if (FAILED(hr)) {
-    cleanupIconInfo();
-    return hr;
-  }
-  if (!dc) {
-    cleanupIconInfo();
-    return E_POINTER;
-  }
-  hr = dc->CreateBitmapFromWicBitmap(pConvertedBitmap.Get(), nullptr,
-                                     pBitmap.ReleaseAndGetAddressOf());
-  cleanupIconInfo();
-  return hr;
-}
-
-HRESULT D2D::GetCachedBmpFromIcon(HICON hIcon, ComPtr<ID2D1Bitmap1>& pBitmap) {
-  if (hIcon == cachedIcon && cachedIconBitmap) {
-    pBitmap = cachedIconBitmap;
-    return S_OK;
-  }
-  HRESULT hr = GetBmpFromIcon(hIcon, pBitmap);
-  if (SUCCEEDED(hr)) {
-    cachedIcon = hIcon;
-    cachedIconBitmap = pBitmap;
-  }
-  return hr;
-}
-
-HRESULT
-D2D::CreateRoundedRectanglePath(const RECT& rc,
-                                float radius,
-                                const corner_rounding& roundInfo,
-                                ComPtr<ID2D1PathGeometry>& pPathGeometry) {
-  if (!d2Factory)
-    return E_POINTER;
-  auto hr =
-      d2Factory->CreatePathGeometry(pPathGeometry.ReleaseAndGetAddressOf());
-  if (FAILED(hr))
-    return hr;
-  ComPtr<ID2D1GeometrySink> sink;
-  hr = pPathGeometry->Open(sink.GetAddressOf());
-  if (FAILED(hr))
-    return hr;
-  const auto path = layout_data::rounded_path(
-      {rc.left, rc.top, rc.right, rc.bottom}, radius,
-      {roundInfo.top_left, roundInfo.bottom_left, roundInfo.top_right,
-       roundInfo.bottom_right, roundInfo.hemispherical});
-  const auto point = [](layout_data::PathPoint value) {
-    return D2D1::Point2F(value.x, value.y);
-  };
-  sink->SetFillMode(D2D1_FILL_MODE_WINDING);
-  sink->BeginFigure(point(path.start), D2D1_FIGURE_BEGIN_FILLED);
-  for (const auto& segment : path.segments) {
-    if (segment.cubic) {
-      const D2D1_BEZIER_SEGMENT bezier{point(segment.control_a),
-                                       point(segment.control_b),
-                                       point(segment.end)};
-      sink->AddBezier(bezier);
-    } else {
-      sink->AddLine(point(segment.end));
-    }
-  }
-  sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-  hr = sink->Close();
-  return hr;
+HRESULT D2D::CreateRoundedRectanglePath(const RECT& rect,
+                                        float radius,
+                                        const corner_rounding& corners,
+                                        ComPtr<ID2D1PathGeometry>& geometry) {
+  // The factory is borrowed; the returned path transfers one COM reference.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  const auto result = graphics::create_path(
+      reinterpret_cast<std::size_t>(d2Factory.Get()), graphics_rect(rect),
+      radius, graphics_corners(corners));
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  geometry.Attach(reinterpret_cast<ID2D1PathGeometry*>(result.address));
+  return static_cast<HRESULT>(result.hr);
 }
 
 HRESULT D2D::FillGeometry(const RECT& rect,
                           uint32_t color,
                           uint32_t radius,
-                          corner_rounding roundInfo,
-                          bool to_blur) {
-  if (!dc || !d2Factory)
-    return E_POINTER;
-  if (((color >> 24) & 0xFF) == 0)
-    return S_OK;
-  if (!to_blur && radius == 0) {
-    // draw simple rectangle without path/blur
-    D2D1_RECT_F rf{(float)rect.left, (float)rect.top, (float)rect.right,
-                   (float)rect.bottom};
-    SetBrushColor(color);
-    dc->FillRectangle(&rf, m_pBrush.Get());
-    return S_OK;
-  }
-  SetBrushColor(color);
-  ComPtr<ID2D1PathGeometry> pGeometry;
-  HRESULT hr;
-  if (to_blur) {
-    RECT rc = rect;
-    ::OffsetRect(&rc, m_dpiScaleLayout * m_style.shadow_offset_x,
-                 m_dpiScaleLayout * m_style.shadow_offset_y);
-    CreateRoundedRectanglePath(rc, radius, roundInfo, pGeometry);
-    ComPtr<ID2D1BitmapRenderTarget> bitmapRenderTarget;
-    hr = dc->CreateCompatibleRenderTarget(&bitmapRenderTarget);
-    if (FAILED(hr)) {
-      weasel::debug_stream() << "CreateCompatibleRenderTarget failed: "
-                             << weasel::hresult_to_string(hr);
-      return hr;
-    }
-    bitmapRenderTarget->BeginDraw();
-    bitmapRenderTarget->Clear(D2D1::ColorF(0, 0.0f));
-    bitmapRenderTarget->FillGeometry(pGeometry.Get(), m_pBrush.Get());
-    bitmapRenderTarget->EndDraw();
-    // Get the bitmap from the bitmap render target
-    ComPtr<ID2D1Bitmap> bitmap;
-    hr = bitmapRenderTarget->GetBitmap(&bitmap);
-    if (FAILED(hr)) {
-      weasel::debug_stream()
-          << "GetBitmap failed: " << weasel::hresult_to_string(hr);
-      return hr;
-    }
-    //// Create a Gaussian blur effect
-    ComPtr<ID2D1Effect> blurEffect;
-    hr = dc->CreateEffect(CLSID_D2D1GaussianBlur, &blurEffect);
-    if (FAILED(hr)) {
-      weasel::debug_stream() << "CreateEffect(GaussianBlur) failed: "
-                             << weasel::hresult_to_string(hr);
-      return hr;
-    }
-    blurEffect->SetInput(0, bitmap.Get());
-    blurEffect->SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION,
-                         (float)(m_dpiScaleLayout * m_style.shadow_radius));
-    // Draw the blurred rounded rectangle onto the main render target
-    dc->DrawImage(blurEffect.Get());
-  } else {
-    hr = CreateRoundedRectanglePath(rect, radius, roundInfo, pGeometry);
-    if (FAILED(hr)) {
-      weasel::debug_stream() << "CreateRoundedRectanglePath failed: "
-                             << weasel::hresult_to_string(hr);
-      return hr;
-    }
-    dc->FillGeometry(pGeometry.Get(), m_pBrush.Get());
-  }
-  return S_OK;
+                          corner_rounding corners,
+                          bool shadow) {
+  const graphics::FillSettings settings{
+      radius, shadow,
+      static_cast<int>(m_dpiScaleLayout * m_style.shadow_offset_x),
+      static_cast<int>(m_dpiScaleLayout * m_style.shadow_offset_y),
+      m_dpiScaleLayout * m_style.shadow_radius};
+  return static_cast<HRESULT>(native_window_->fill_geometry(
+      graphics_rect(rect), color, graphics_corners(corners), settings));
 }
 
-HRESULT D2D::DrawTextLayout(ComPtr<IDWriteTextLayout> pTextLayout,
-                            float x,
-                            float y,
-                            uint32_t color) {
-  SetBrushColor(color);
-  dc->DrawTextLayout({x, y}, pTextLayout.Get(), m_pBrush.Get(),
-                     D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
-  return S_OK;
+HRESULT D2D::DrawStroke(const RECT& rect,
+                        uint32_t color,
+                        float radius,
+                        const corner_rounding& corners,
+                        float width) {
+  return static_cast<HRESULT>(native_window_->stroke_geometry(
+      graphics_rect(rect), color, radius, graphics_corners(corners), width));
+}
+
+HRESULT D2D::DrawCandidateText(const RECT& rect,
+                               const std::wstring& text,
+                               const PtTextFormat& format,
+                               layout_data::TextDirection direction,
+                               uint32_t color) {
+  // The font remains owned by the caller for this synchronous draw.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  return static_cast<HRESULT>(native_window_->draw_text(
+      *native_text_, reinterpret_cast<std::size_t>(format.Get()),
+      utf16_view(text, text.size()), graphics_rect(rect), direction, color));
 }
 }  // namespace weasel
