@@ -27,11 +27,12 @@ use windows::Win32::{
     System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
 };
 
+mod bgra_executor;
 mod connection;
 mod endpoint;
 pub use crate::graphics::remote_model::{SnapshotInput, encode_snapshot};
 use crate::graphics::remote_model::{checked_rect, model};
-pub use endpoint::{endpoint_name, run_endpoint};
+pub use endpoint::{endpoint_name, run_endpoint, run_fixture_endpoint};
 mod worker;
 pub use connection::serve;
 pub use worker::RemoteWorker;
@@ -92,6 +93,13 @@ impl IndependentRenderer {
             _sta: sta,
         })
     }
+    pub fn actual_backend(&self) -> VelloGpuBackend {
+        match self.gpu.backend() {
+            wgpu::Backend::Dx12 => VelloGpuBackend::Dx12,
+            wgpu::Backend::Vulkan => VelloGpuBackend::Vulkan,
+            _ => VelloGpuBackend::Auto,
+        }
+    }
     pub fn prepare(
         &mut self,
         snapshot: &RenderSnapshot,
@@ -127,7 +135,7 @@ impl IndependentRenderer {
                 snapshot.dpi,
             )
         };
-        let layout = self.text.build_layout_owned(
+        let measured = self.text.build_layout_owned(
             &content,
             &status,
             &style,
@@ -141,6 +149,20 @@ impl IndependentRenderer {
             },
             Some(&self.geometry_factory),
         );
+        // For the installable compatibility mode, exact fallback hit geometry
+        // is authoritative until remote layout application is implemented.
+        let layout = if snapshot.owner_presentation {
+            snapshot
+                .host_layout
+                .as_ref()
+                .map(|layout| {
+                    crate::graphics::remote_model::decode_layout(layout, content.candidates.len())
+                })
+                .transpose()?
+                .unwrap_or(measured)
+        } else {
+            measured
+        };
         let size = layout.size;
         let frame = make_candidate_frame(
             content,

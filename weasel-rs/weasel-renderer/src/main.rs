@@ -3,7 +3,9 @@
 
 #[cfg(windows)]
 fn main() {
-    use weasel_platform::graphics::independent::{endpoint_name, run_endpoint};
+    use weasel_platform::graphics::independent::{
+        endpoint_name, run_endpoint, run_fixture_endpoint,
+    };
     match std::env::args().nth(1).as_deref() {
         Some("--endpoint") => match endpoint_name() {
             Ok(name) => println!("{name}"),
@@ -12,6 +14,22 @@ fn main() {
                 std::process::exit(1);
             }
         },
+        Some("--fixture") => {
+            let Some(nonce) = std::env::args().nth(2).and_then(|s| s.parse::<u64>().ok()) else {
+                std::process::exit(2);
+            };
+            let _diagnostics = std::env::var_os("TEMP").and_then(|temp| {
+                weasel_platform::render_diagnostics::start(
+                    &std::path::PathBuf::from(temp).join("rime.weasel"),
+                    weasel_platform::process::session_id().ok()?,
+                )
+                .ok()
+            });
+            if let Err(error) = run_fixture_endpoint(nonce) {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        }
         Some("--managed") => {
             let _diagnostics = std::env::var_os("TEMP").and_then(|temp| {
                 weasel_platform::render_diagnostics::start(

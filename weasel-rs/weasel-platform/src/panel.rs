@@ -37,6 +37,7 @@ pub mod bridge {
     enum Event {
         Refresh,
         Paint,
+        RemoteFrame,
         Destroy,
         MouseMove,
         MouseWheel,
@@ -117,6 +118,7 @@ use coordinates::{Drag, cursor_location, icon_size, monitor_area, window_dpi};
 mod capture;
 const CLASS: windows::core::PCWSTR = windows::core::w!("WeaselPanel");
 const REFRESH: u32 = WM_APP + 1;
+const REMOTE_FRAME: u32 = WM_APP + 2;
 const CLICK_TIMER: usize = 20241209;
 const HIDE_TIMER: usize = 20241107;
 static CLASS_USERS: Mutex<usize> = Mutex::new(0);
@@ -545,6 +547,10 @@ fn window_proc_inner(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -
         }
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as isize,
         WM_PAINT => state.send(Event::Paint, hwnd, wparam, lparam),
+        REMOTE_FRAME => {
+            state.send(Event::RemoteFrame, hwnd, wparam, lparam);
+            return 0;
+        }
         WM_MOUSEMOVE => state.send(Event::MouseMove, hwnd, wparam, lparam),
         WM_MOUSEWHEEL => {
             state.send(Event::MouseWheel, hwnd, wparam, lparam);

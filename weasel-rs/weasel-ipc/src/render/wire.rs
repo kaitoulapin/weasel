@@ -213,6 +213,13 @@ impl Envelope {
                 Payload::Close(v) => v.valid(),
                 Payload::Connect(v) => v.valid(),
                 Payload::CopyPresented(v) => v.valid(),
+                Payload::CopyRejected(v) => {
+                    v.id.is_some_and(FrameId::valid)
+                        && matches!(
+                            CopyRejectReason::try_from(v.reason),
+                            Ok(CopyRejectReason::Geometry | CopyRejectReason::Presentation)
+                        )
+                }
             })
     }
     pub fn encode_packet(&self) -> Result<Vec<u8>, WireError> {

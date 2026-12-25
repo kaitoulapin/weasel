@@ -111,6 +111,10 @@ fn protobuf_roundtrips_all_messages_and_raw_utf16() {
     roundtrip(Payload::Ready(ready(lease)));
     roundtrip(Payload::Applied(lease));
     roundtrip(Payload::CopyPresented(key));
+    roundtrip(Payload::CopyRejected(CopyRejection {
+        id: Some(key),
+        reason: CopyRejectReason::Geometry as i32,
+    }));
     roundtrip(Payload::Release(FrameRelease {
         lease: Some(lease),
         kind: ReleaseKind::Retired as i32,

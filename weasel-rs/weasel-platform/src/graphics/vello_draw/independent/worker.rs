@@ -60,7 +60,8 @@ pub struct RemoteWorker {
     offer: SurfaceOffer,
     // Destroy surfaces and mappings before dropping the GPU/device owner.
     slots: [Destination; SLOT_COUNT],
-    renderer: IndependentRenderer,
+    renderer: Option<IndependentRenderer>,
+    backend: VelloGpuBackend,
 }
 impl RemoteWorker {
     /// # Safety
@@ -100,15 +101,16 @@ impl RemoteWorker {
             });
         }
         let slots = slots.try_into().map_err(|_| "incorrect slot count")?;
-        let renderer = IndependentRenderer::new(if kind == TransportKind::Dx12Surface {
-            VelloGpuBackend::Dx12
+        let renderer = if kind == TransportKind::Dx12Surface {
+            Some(IndependentRenderer::new(VelloGpuBackend::Dx12)?)
         } else {
-            backend
-        })?;
+            None
+        };
         Ok(Self {
             offer,
             slots,
             renderer,
+            backend,
         })
     }
     /// Must be run for a RendererPool-issued exclusive rendering lease, never
@@ -119,15 +121,16 @@ impl RemoteWorker {
         lease: Lease,
         snapshot: &RenderSnapshot,
     ) -> Result<Option<FrameReady>, String> {
-        let Some(mut frame) = self.renderer.prepare(snapshot, lease)? else {
-            return Ok(None);
-        };
         let slot = self
             .slots
             .get_mut(lease.slot as usize)
             .ok_or("invalid slot")?;
         match slot {
             Destination::Dx12 { presenter, handle } => {
+                let renderer = self.renderer.as_mut().ok_or("missing DX12 renderer")?;
+                let Some(frame) = renderer.prepare(snapshot, lease)? else {
+                    return Ok(None);
+                };
                 if !self.offer.supports_frame(&frame.metadata) {
                     return Err("invalid direct frame dimensions".into());
                 }
@@ -135,26 +138,29 @@ impl RemoteWorker {
                     // SAFETY: authenticated slot handle is owned by this destination and
                     // remains alive until after its presenter is destroyed.
                     *presenter = Some(unsafe {
-                        self.renderer.open_surface(
+                        renderer.open_surface(
                             handle.as_raw_handle(),
                             frame.metadata.width,
                             frame.metadata.height,
                         )
                     }?);
                 }
-                self.renderer
-                    .present(presenter.as_mut().ok_or("missing presenter")?, &frame)?;
-                self.renderer.wait_for_gpu(Duration::from_secs(10))?;
+                renderer.present(presenter.as_mut().ok_or("missing presenter")?, &frame)?;
+                renderer.wait_for_gpu(Duration::from_secs(10))?;
+                Ok(Some(frame.metadata))
             }
             Destination::Bgra(mapping) => {
-                frame.metadata.stride = frame.metadata.width * 4;
-                if !self.offer.supports_frame(&frame.metadata) {
+                let Some((metadata, pixels)) =
+                    super::bgra_executor::render(self.backend, lease, snapshot)?
+                else {
+                    return Ok(None);
+                };
+                if !self.offer.supports_frame(&metadata) {
                     return Err("frame exceeds mapped slot".into());
                 }
-                let pixels = self.renderer.render_bgra(&mut frame)?;
                 mapping.copy(&pixels)?;
+                Ok(Some(metadata))
             }
         }
-        Ok(Some(frame.metadata))
     }
 }

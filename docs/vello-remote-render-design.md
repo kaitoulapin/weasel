@@ -417,3 +417,38 @@ paths presented the first and second matching revisions through the
 production TIP copy presenter; actual candidate glyph and highlight
 pixels on a real non-activating HWND passed, and disabling the mode
 returned to the legacy path.
+
+### Real-session follow-up
+
+After installing the first experiment, the actual TIP successfully reported
+Vello/Vulkan, but only intermittently; the user saw pending for many frames
+and the renderer repeatedly rose from idle to hundreds of MiB. Inspection
+confirmed the correct installed x86/x64 DLLs, compiled Rabbit settings, and
+the real renderer process. Its memory returned to about 37 MiB after input
+stopped while cumulative CPU time exceeded 200 seconds. This is consistent
+with short-lived connections repeatedly initializing GPU resources, not
+evidence of a monotonically growing leak.
+
+The copy presenter now shares one bounded GPU executor across independent
+connections, retains its GPU for up to 30 seconds idle, and releases it on
+backend change, GPU failure, or idle expiration. The background transport
+posts a dedicated value-only owner-thread message rather than relying on
+WM_PAINT invalidation, and closes obsolete reads on owner teardown.
+The compatibility snapshot carries the exact fallback host frame layout via
+typed Protobuf geometry (bounded and validated), so font measurement
+differences cannot cause mismatched hit regions. Absolute caret movement
+no longer invalidates an otherwise identical image. Diagnostic records
+distinguish a rendered-but-unacknowledged frame, an explicit rejected copy,
+and actual successful presentation; background transport errors are logged
+without candidate text. The developer test endpoint uses an isolated nonce,
+allowing actual-process fixtures while the installed renderer remains alive.
+
+On the same Windows/Intel Arc machine the isolated real renderer fixture
+measured DX12 first frame 2.989 s and first frame after reconnect 10.93 ms;
+Vulkan first frame 176.38 ms and after reconnect 10.49 ms. The fixture
+deliberately alters host width from independently measured width, waits for
+the dedicated completion message, and tests actual desktop highlight/text,
+two revisions, and four fresh connections without touching the installed
+renderer. This shows the cost of per-connection device initialization, not
+keyboard-event latency. Asynchronous reporting also drains the last
+presentation acknowledgement when the originating window closes.

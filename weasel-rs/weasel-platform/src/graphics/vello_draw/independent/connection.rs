@@ -111,6 +111,16 @@ where
                                 }
                             }
                         }
+                        Payload::CopyRejected(value) if copied_transport && value.id.and_then(|id| id.stream) == Some(stream) => {
+                            if let Some((lease, _)) = copied && lease.id == value.id {
+                                use weasel_ipc::render::wire::CopyRejectReason;
+                                let reason = match CopyRejectReason::try_from(value.reason) {
+                                    Ok(CopyRejectReason::Geometry) => "Candidate frame geometry mismatch",
+                                    _ => "Candidate frame presentation failed",
+                                };
+                                crate::render_diagnostics::vello_failed(reason);
+                            }
+                        }
                         Payload::Hide(value) => pool.hide(value).map_err(|e| format!("{e:?}"))?,
                         Payload::Close(value) if value == stream => return Ok(()),
                         _ => return Err("unexpected producer command".to_string()),
@@ -122,6 +132,7 @@ where
                     match result? {
                         Some(frame) if pool.complete(&frame).map_err(|e| format!("{e:?}"))? => {
                             published = frame.lease.map(|lease| (lease, frame.actual_gpu));
+                            if copied_transport { crate::render_diagnostics::produced(); }
                             writer.send(&Envelope::new(Payload::Ready(frame)), IO_TIMEOUT).await.map_err(|e| format!("{e:?}"))?;
                         }
                         Some(_) => {}

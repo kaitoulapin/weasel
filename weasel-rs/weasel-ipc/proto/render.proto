@@ -163,6 +163,49 @@ message StyleSnapshot {
   sint32 client_caps = 120;
 }
 
+// Compatibility layout from the TIP's fallback oracle. The worker still
+// measures text, but may draw into this exact geometry to preserve hit testing.
+message LayoutCorners {
+  bool top_left = 1;
+  bool bottom_left = 2;
+  bool top_right = 3;
+  bool bottom_right = 4;
+  bool hemispherical = 5;
+}
+message LayoutTextGeometry {
+  Rect bounds = 1;
+  Rect before = 2;
+  Rect highlighted = 3;
+  Rect after = 4;
+}
+message LayoutCandidateGeometry {
+  Rect bounds = 1;
+  Rect label = 2;
+  Rect text = 3;
+  Rect comment = 4;
+  LayoutCorners rounding = 5;
+}
+message CandidateLayout {
+  uint32 width = 1;
+  uint32 height = 2;
+  Rect content = 3;
+  Rect highlight = 4;
+  Rect status_icon = 5;
+  Rect previous_page = 6;
+  Rect next_page = 7;
+  LayoutTextGeometry preedit = 8;
+  LayoutTextGeometry auxiliary = 9;
+  Attribute preedit_range = 10;
+  LayoutCorners text_rounding = 11;
+  repeated LayoutCandidateGeometry candidates = 12;
+  sint32 offset_x = 13;
+  sint32 offset_y = 14;
+  sint32 mark_width = 15;
+  sint32 mark_height = 16;
+  sint32 mark_gap = 17;
+  bool inline_preedit = 18;
+  bool show_status_icon = 19;
+}
 message RenderSnapshot {
   FrameId id = 1;
   Content content = 2;
@@ -175,6 +218,7 @@ message RenderSnapshot {
   bool reversed = 9;
   bool owner_presentation = 10;
   float bar_scale = 11;
+  CandidateLayout host_layout = 12;
 }
 
 message SlotOffer {
@@ -227,6 +271,16 @@ message FrameRelease {
   ReleaseKind kind = 2;
 }
 
+enum CopyRejectReason {
+  COPY_REJECT_REASON_UNSPECIFIED = 0;
+  COPY_REJECT_REASON_GEOMETRY = 1;
+  COPY_REJECT_REASON_PRESENTATION = 2;
+}
+message CopyRejection {
+  FrameId id = 1;
+  CopyRejectReason reason = 2;
+}
+
 message Envelope {
   uint32 version = 1;
   oneof payload {
@@ -240,5 +294,6 @@ message Envelope {
     Connect connect = 9;
     // Submitted to local swapchain after copying shared BGRA. Not slot retirement.
     FrameId copy_presented = 10;
+    CopyRejection copy_rejected = 11;
   }
 }

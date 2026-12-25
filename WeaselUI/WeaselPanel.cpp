@@ -533,6 +533,10 @@ void WeaselPanel::HandleEvent(panel::Event event,
     case Event::Paint:
       DoPaint();
       return;
+    case Event::RemoteFrame:
+      if (window == hwnd() && ::IsWindowVisible(window))
+        DoPaint();
+      return;
     case Event::Destroy:
       OnDestroy();
       return;

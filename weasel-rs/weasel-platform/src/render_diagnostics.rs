@@ -268,6 +268,18 @@ mod producer {
         });
     }
 
+    #[cfg(feature = "independent-renderer")]
+    pub(crate) fn produced() {
+        with_reporter(|reporter| {
+            if reporter.last.kind == RenderStatusKind::Pending {
+                reporter.publish(
+                    RenderStatusKind::Pending,
+                    "Rendered frame; waiting for TSF presentation acknowledgement",
+                );
+            }
+        });
+    }
+
     pub(crate) fn vello_failed(detail: &str) {
         with_reporter(|reporter| {
             reporter.fallback = Some(detail.to_owned());
@@ -300,6 +312,8 @@ mod producer {
     }
 }
 
+#[cfg(feature = "independent-renderer")]
+pub(crate) use producer::produced;
 #[cfg(feature = "vello-base")]
 pub use producer::start;
 #[cfg(feature = "vello-base")]

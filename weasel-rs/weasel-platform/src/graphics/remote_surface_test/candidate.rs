@@ -598,14 +598,16 @@ fn actual_tip_copy_presenter() {
     .canonicalize()
     .unwrap();
     let diagnostic_root = tempfile::tempdir().unwrap();
+    let nonce = u64::from(std::process::id());
+    let name = format!("{}-fixture-{nonce}", endpoint_name().unwrap());
     let worker = Worker(
         Command::new(&binary)
-            .arg("--managed")
+            .arg("--fixture")
+            .arg(nonce.to_string())
             .env("TEMP", diagnostic_root.path())
             .spawn()
             .unwrap(),
     );
-    let name = endpoint_name().unwrap();
     let _sta = crate::process::Sta::new().unwrap();
     // SAFETY: test windows are placed using physical screen coordinates.
     let previous =
@@ -656,8 +658,18 @@ fn actual_tip_copy_presenter() {
             crate::render_diagnostics::RenderStatusKind::VelloDx12Readback,
         ),
         (
+            3,
+            "DX12 reconnected",
+            crate::render_diagnostics::RenderStatusKind::VelloDx12Readback,
+        ),
+        (
             4,
             "Vulkan",
+            crate::render_diagnostics::RenderStatusKind::VelloVulkanReadback,
+        ),
+        (
+            4,
+            "Vulkan reconnected",
             crate::render_diagnostics::RenderStatusKind::VelloVulkanReadback,
         ),
     ] {
@@ -680,6 +692,18 @@ fn actual_tip_copy_presenter() {
             )
             .unwrap()
             .unwrap();
+        let mut layout = prepared.frame.layout().clone();
+        layout.size.width += 7;
+        prepared.frame = weasel_core::candidate::frame::make_candidate_frame(
+            prepared.frame.content().clone(),
+            prepared.frame.status().clone(),
+            prepared.frame.style().clone(),
+            layout,
+            1,
+            1.0,
+            false,
+        );
+        prepared.metadata.width += 7;
         let size = prepared.frame.layout().size;
         assert_eq!(
             window.rebuild(
@@ -692,6 +716,7 @@ fn actual_tip_copy_presenter() {
             0
         );
         window.remote.expected = Some(binary.clone());
+        window.remote.endpoint = Some(name.clone());
         // SAFETY: owned candidate HWND, no activation or external input.
         unsafe {
             SetWindowPos(
@@ -726,7 +751,31 @@ fn actual_tip_copy_presenter() {
             bar_scale: 1.0,
         };
         // First paint schedules the real renderer, not an in-process Vello draw.
+        let began = Instant::now();
         assert!(!window.remote_frame(&prepared.frame, request()));
+        // Unlike a polling loop, wait for the exact independent message to be
+        // posted by the background transport, then paint once.
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            let mut message = MSG::default();
+            // SAFETY: only peek at the test HWND's value-only remote notification.
+            let notified =
+                unsafe { PeekMessageW(&mut message, host.0, WM_APP + 2, WM_APP + 2, PM_REMOVE) }
+                    != 0;
+            if notified {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "remote notification never arrived"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            window.remote_frame(&prepared.frame, request()),
+            "remote message must present latest frame"
+        );
+        println!("{gpu}: first presentation {:?}", began.elapsed());
         until(
             || window.remote_frame(&prepared.frame, request()),
             "production copy presenter",
@@ -758,6 +807,17 @@ fn actual_tip_copy_presenter() {
             )
             .unwrap()
             .unwrap();
+        let mut layout = prepared.frame.layout().clone();
+        layout.size.width += 7;
+        prepared.frame = weasel_core::candidate::frame::make_candidate_frame(
+            prepared.frame.content().clone(),
+            prepared.frame.status().clone(),
+            prepared.frame.style().clone(),
+            layout,
+            2,
+            1.0,
+            false,
+        );
         assert!(!window.remote_frame(&prepared.frame, request()));
         until(
             || window.remote_frame(&prepared.frame, request()),

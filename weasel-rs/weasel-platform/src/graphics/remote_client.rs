@@ -21,7 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::{
-    io::split,
+    io::{AsyncWrite, split},
     net::windows::named_pipe::{ClientOptions, NamedPipeClient},
     sync::watch,
 };
@@ -42,7 +42,6 @@ use windows::Win32::Graphics::{
 };
 use windows_sys::Win32::{
     Foundation::{FreeLibrary, HMODULE},
-    Graphics::Gdi::InvalidateRect,
     System::{
         LibraryLoader::{GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GetModuleHandleExW},
         Memory::{FILE_MAP_READ, MapViewOfFile, UnmapViewOfFile},
@@ -52,6 +51,7 @@ use windows_sys::Win32::{
             PTP_CALLBACK_INSTANCE, QueryFullProcessImageNameW, TrySubmitThreadpoolCallback,
         },
     },
+    UI::WindowsAndMessaging::{PostMessageW, WM_APP},
 };
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -118,7 +118,7 @@ fn authenticate(pipe: &NamedPipeClient, expected: &Path) -> io::Result<()> {
 struct Connection {
     stream: StreamId,
     requests: watch::Sender<Option<RenderSnapshot>>,
-    presented: watch::Sender<Option<FrameId>>,
+    presented: watch::Sender<Option<PresentationReport>>,
     result: FrameSlot,
 }
 impl Connection {
@@ -126,6 +126,7 @@ impl Connection {
         hwnd: isize,
         mode: u8,
         #[cfg(test)] expected: Option<std::path::PathBuf>,
+        #[cfg(test)] endpoint: Option<String>,
     ) -> Option<Self> {
         let generation = NEXT.fetch_add(1, Ordering::Relaxed);
         let stream = StreamId {
@@ -165,6 +166,8 @@ impl Connection {
             result: result.clone(),
             #[cfg(test)]
             expected,
+            #[cfg(test)]
+            endpoint,
         });
         let raw = Box::into_raw(context);
         // SAFETY: successful submission transfers closure ownership to callback.
@@ -184,16 +187,34 @@ impl Connection {
         })
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PresentationReport {
+    id: FrameId,
+    error: Option<weasel_ipc::render::wire::CopyRejectReason>,
+}
+impl PresentationReport {
+    fn payload(self) -> Payload {
+        match self.error {
+            None => Payload::CopyPresented(self.id),
+            Some(reason) => Payload::CopyRejected(weasel_ipc::render::wire::CopyRejection {
+                id: Some(self.id),
+                reason: reason as i32,
+            }),
+        }
+    }
+}
 struct Context {
     module: usize,
     hwnd: isize,
     stream: StreamId,
     mode: u8,
     rx: watch::Receiver<Option<RenderSnapshot>>,
-    presented: watch::Receiver<Option<FrameId>>,
+    presented: watch::Receiver<Option<PresentationReport>>,
     result: FrameSlot,
     #[cfg(test)]
     expected: Option<std::path::PathBuf>,
+    #[cfg(test)]
+    endpoint: Option<String>,
 }
 unsafe extern "system" fn run_callback(instance: PTP_CALLBACK_INSTANCE, raw: *mut c_void) {
     // SAFETY: one successful submission owns this unique allocation and module ref.
@@ -209,8 +230,75 @@ unsafe extern "system" fn run_callback(instance: PTP_CALLBACK_INSTANCE, raw: *mu
         else {
             return;
         };
-        let _ = runtime.block_on(run(*context));
+        let mode = context.mode;
+        if let Err(error) = runtime.block_on(run(*context))
+            && error != "idle"
+            && error != "closed"
+        {
+            client_trace(mode, &error);
+        }
     }));
+}
+
+fn client_trace(mode: u8, error: &str) {
+    use std::io::Write;
+    static WRITER: Mutex<()> = Mutex::new(());
+    let Ok(_guard) = WRITER.lock() else {
+        return;
+    };
+    let Some(temp) = std::env::var_os("TEMP") else {
+        return;
+    };
+    let Ok(session) = crate::process::session_id() else {
+        return;
+    };
+    let root = std::path::PathBuf::from(temp).join("rime.weasel");
+    if std::fs::create_dir_all(&root).is_err() {
+        return;
+    }
+    let path = root.join(format!("renderer-client-{session}.log"));
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).write(true);
+    if std::fs::metadata(&path).is_ok_and(|meta| meta.len() > 128 * 1024) {
+        options.truncate(true);
+    } else {
+        options.append(true);
+    }
+    if let Ok(mut output) = options.open(path) {
+        let error: String = error
+            .chars()
+            .take(500)
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        let time = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let _ = writeln!(
+            output,
+            "{time} pid={} gpu_preference={mode} {error}",
+            std::process::id()
+        );
+    }
+}
+async fn flush_report<W: AsyncWrite + Unpin>(
+    reports: &mut watch::Receiver<Option<PresentationReport>>,
+    last: &mut Option<PresentationReport>,
+    writer: &mut Writer<W>,
+) -> Result<(), String> {
+    // borrow_and_update retains the last value even after the UI drops its
+    // sender; has_changed would report Closed and lose a final visible frame.
+    let report = *reports.borrow_and_update();
+    if let Some(report) = report
+        && Some(report) != *last
+    {
+        writer
+            .send(&Envelope::new(report.payload()), CONNECT_TIMEOUT)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        *last = Some(report);
+    }
+    Ok(())
 }
 async fn run(mut context: Context) -> Result<(), String> {
     #[cfg(test)]
@@ -221,6 +309,13 @@ async fn run(mut context: Context) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     #[cfg(not(test))]
     let expected = expected_renderer().map_err(|e| e.to_string())?;
+    #[cfg(test)]
+    let name = context
+        .endpoint
+        .clone()
+        .map_or_else(remote_identity::endpoint_name, Ok)
+        .map_err(|e| e.to_string())?;
+    #[cfg(not(test))]
     let name = remote_identity::endpoint_name().map_err(|e| e.to_string())?;
     let mut options = ClientOptions::new();
     // Do not allow a spoofed pipe to impersonate an elevated host.
@@ -266,33 +361,31 @@ async fn run(mut context: Context) -> Result<(), String> {
         // SAFETY: this authenticated slot transfers one owned kernel handle.
         handles.push(unsafe { OwnedHandle::from_raw_handle(value as *mut c_void) });
     }
+    let mut closed = context.rx.clone();
+    let mut last_report = None;
     loop {
         let snapshot = loop {
-            if context.presented.has_changed().map_err(|_| "closed")? {
-                let value = *context.presented.borrow_and_update();
-                if let Some(id) = value {
-                    writer
-                        .send(&Envelope::new(Payload::CopyPresented(id)), CONNECT_TIMEOUT)
-                        .await
-                        .map_err(|e| format!("{e:?}"))?;
+            flush_report(&mut context.presented, &mut last_report, &mut writer).await?;
+            match context.rx.has_changed() {
+                Ok(true) => {
+                    if let Some(snapshot) = context.rx.borrow_and_update().clone() {
+                        break snapshot;
+                    }
                 }
-            }
-            if context.rx.has_changed().map_err(|_| "closed")?
-                && let Some(snapshot) = context.rx.borrow_and_update().clone()
-            {
-                break snapshot;
+                Ok(false) => {}
+                Err(_) => return Ok(()),
             }
             tokio::select! {
                 changed = context.rx.changed() => {
-                    changed.map_err(|_| "closed")?;
+                    if changed.is_err() {
+                        flush_report(&mut context.presented, &mut last_report, &mut writer).await?;
+                        return Ok(());
+                    }
                     if let Some(snapshot) = context.rx.borrow_and_update().clone() { break snapshot; }
                 }
                 changed = context.presented.changed() => {
-                    changed.map_err(|_| "closed")?;
-                    let value = *context.presented.borrow_and_update();
-                    if let Some(id) = value {
-                        writer.send(&Envelope::new(Payload::CopyPresented(id)), CONNECT_TIMEOUT).await.map_err(|e| format!("{e:?}"))?;
-                    }
+                    flush_report(&mut context.presented, &mut last_report, &mut writer).await?;
+                    if changed.is_err() { return Ok(()); }
                 }
                 _ = tokio::time::sleep(IDLE_TIMEOUT) => return Err("idle".into()),
             }
@@ -304,12 +397,14 @@ async fn run(mut context: Context) -> Result<(), String> {
             )
             .await
             .map_err(|e| format!("{e:?}"))?;
-        let Some(Payload::Ready(ready)) = reader
-            .receive(CONNECT_TIMEOUT)
-            .await
-            .map_err(|e| format!("{e:?}"))?
-            .payload
-        else {
+        let received = tokio::select! {
+            result = reader.receive(Duration::from_secs(15)) => result.map_err(|e| format!("{e:?}"))?,
+            _ = closed.wait_for(|_| false) => {
+                flush_report(&mut context.presented, &mut last_report, &mut writer).await?;
+                return Ok(());
+            },
+        };
+        let Some(Payload::Ready(ready)) = received.payload else {
             return Err("expected rendered frame".into());
         };
         if !offer.supports_frame(&ready)
@@ -360,7 +455,7 @@ async fn run(mut context: Context) -> Result<(), String> {
             // SAFETY: no pointer, ownership or callback crosses this asynchronous
             // notification. A destroyed/reused HWND cannot access our state.
             unsafe {
-                InvalidateRect(context.hwnd as *mut _, null(), 0);
+                PostMessageW(context.hwnd as *mut _, WM_APP + 2, 0, 0);
             }
         }
     }
@@ -368,7 +463,6 @@ async fn run(mut context: Context) -> Result<(), String> {
 #[derive(Clone, Copy, PartialEq)]
 struct Key {
     revision: u64,
-    anchor: Rect,
     work: Rect,
     dpi: u32,
     mode: u8,
@@ -386,6 +480,8 @@ pub(super) struct RemotePresenter {
     last_connection: Option<Instant>,
     #[cfg(test)]
     pub(in crate::graphics) expected: Option<std::path::PathBuf>,
+    #[cfg(test)]
+    pub(in crate::graphics) endpoint: Option<String>,
 }
 impl RemotePresenter {
     pub(super) fn draw(
@@ -433,6 +529,8 @@ impl RemotePresenter {
                 mode,
                 #[cfg(test)]
                 self.expected.clone(),
+                #[cfg(test)]
+                self.endpoint.clone(),
             );
         }
         let Some(connection) = &self.connection else {
@@ -440,7 +538,6 @@ impl RemotePresenter {
         };
         let key = Key {
             revision: frame.revision(),
-            anchor,
             work,
             dpi,
             mode,
@@ -477,6 +574,7 @@ impl RemotePresenter {
                 return false;
             };
             snapshot.owner_presentation = true;
+            snapshot.host_layout = Some(super::remote_model::encode_layout(frame.layout()));
             snapshot.bar_scale = bar_scale;
             connection.requests.send_replace(Some(snapshot));
             self.key = Some(key);
@@ -521,6 +619,15 @@ impl RemotePresenter {
                 != Some(clip(presentation.previous_page))
             || image.ready.next_page.as_ref().map(wire) != Some(clip(presentation.next_page))
         {
+            if let Some(id) = image.ready.lease.and_then(|lease| lease.id) {
+                let report = PresentationReport {
+                    id,
+                    error: Some(weasel_ipc::render::wire::CopyRejectReason::Geometry),
+                };
+                if *connection.presented.borrow() != Some(report) {
+                    connection.presented.send_replace(Some(report));
+                }
+            }
             return false;
         }
         // SAFETY: the completed owned BGRA image is independent of remote
@@ -558,13 +665,59 @@ impl RemotePresenter {
                 window.swap_chain.Present(0, DXGI_PRESENT(0)).ok()
             })
         };
-        if result.is_ok() {
-            let id = image.ready.lease.and_then(|lease| lease.id);
-            if *connection.presented.borrow() != id {
-                connection.presented.send_replace(id);
+        if let Some(id) = image.ready.lease.and_then(|lease| lease.id) {
+            let report = PresentationReport {
+                id,
+                error: if result.is_ok() {
+                    None
+                } else {
+                    Some(weasel_ipc::render::wire::CopyRejectReason::Presentation)
+                },
+            };
+            if *connection.presented.borrow() != Some(report) {
+                connection.presented.send_replace(Some(report));
             }
         }
         result.is_ok()
     }
 }
 type RectWire = weasel_ipc::render::wire::Rect;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test(flavor = "current_thread")]
+    async fn last_presentation_report_survives_owner_close() {
+        let stream = StreamId {
+            session: 1,
+            connection_epoch: 1,
+            context_generation: 1,
+            window_generation: 1,
+            surface_generation: 1,
+        };
+        let id = FrameId {
+            stream: Some(stream),
+            revision: 3,
+            input_revision: 3,
+        };
+        let (tx, mut reports) = watch::channel(None);
+        tx.send_replace(Some(PresentationReport { id, error: None }));
+        drop(tx);
+        let (client, server) = tokio::io::duplex(1024);
+        let mut writer = Writer::new(client);
+        let mut reader = Reader::new(server);
+        let mut last = None;
+        flush_report(&mut reports, &mut last, &mut writer)
+            .await
+            .unwrap();
+        assert_eq!(
+            reader
+                .receive(Duration::from_secs(1))
+                .await
+                .unwrap()
+                .payload,
+            Some(Payload::CopyPresented(id))
+        );
+        assert_eq!(last, Some(PresentationReport { id, error: None }));
+    }
+}
