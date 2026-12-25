@@ -812,11 +812,21 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool) {
             if notified {
                 break;
             }
-            assert!(
-                Instant::now() < deadline,
-                "remote notification never arrived"
-            );
-            thread::sleep(Duration::from_millis(10));
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            assert!(!remaining.is_zero(), "remote notification never arrived");
+            // SAFETY: wait for posted messages on our GUI thread, with no
+            // kernel handles. The next PeekMessage selects only the completion
+            // notification. This avoids quantizing warm latency at 10 ms.
+            let result = unsafe {
+                MsgWaitForMultipleObjectsEx(
+                    0,
+                    std::ptr::null(),
+                    (remaining.as_millis() as u32).saturating_add(1),
+                    QS_POSTMESSAGE,
+                    0,
+                )
+            };
+            assert_ne!(result, windows_sys::Win32::Foundation::WAIT_FAILED);
         }
         assert!(
             window.remote_frame(&prepared.frame, request()),
@@ -942,5 +952,154 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool) {
         println!(
             "{gpu}: native host presented two authenticated independent frames and disabled mode fell back"
         );
+    }
+}
+
+/// Legacy baseline matching the independent presenter's candidate content,
+/// host geometry and real native presentation, with no renderer IPC.
+#[cfg(feature = "independent-presenter")]
+#[test]
+#[ignore = "requires interactive desktop; measures native D2D baseline"]
+fn actual_legacy_d2d_baseline() {
+    use crate::graphics::{
+        bridge::{LayoutSettings, RenderInputs},
+        remote_model::{checked_rect, model},
+    };
+    use weasel_core::candidate::{
+        chrome::FontSizes, frame::make_candidate_frame, scene::build_render_scene,
+    };
+    let _sta = crate::process::Sta::new().unwrap();
+    // SAFETY: fixture temporarily changes DPI awareness on its own thread.
+    let previous =
+        unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    assert!(!previous.is_null());
+    let _dpi = DesktopScope(previous);
+    let base = create_window(WS_EX_TOPMOST | WS_EX_NOACTIVATE, 6, 640, 500);
+    // SAFETY: fixture owns the nonactivating reference HWND.
+    unsafe {
+        ShowWindow(base.0, SW_SHOWNOACTIVATE);
+    }
+    until(
+        || similar(pixel(42, 42), 0xffffff),
+        "legacy white reference",
+    );
+    crate::graphics::set_vello_requested(false, "auto");
+    let mut shared = new_shared_graphics();
+    let mut text = new_text_graphics();
+    for name in ["cold", "reopen"] {
+        let begin = Instant::now();
+        let host = create_window(
+            WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
+            0,
+            640,
+            500,
+        );
+        assert_eq!(shared.ensure(), 0);
+        text.set_factory(&shared);
+        let snapshot = snapshot(1, 1, 96);
+        let (content, status, style) = model(&snapshot).unwrap();
+        text.configure_fonts(
+            &style,
+            &style,
+            FontSizes {
+                candidate: style.values.font_point,
+                label: style.values.label_font_point,
+                comment: style.values.comment_font_point,
+            },
+            96.0 / 72.0,
+        );
+        // SAFETY: system metric query uses the fixture's physical DPI.
+        let icon_size = unsafe {
+            windows_sys::Win32::UI::HiDpi::GetSystemMetricsForDpi(
+                windows_sys::Win32::UI::WindowsAndMessaging::SM_CXICON,
+                96,
+            )
+        };
+        let mut layout = text.build_layout_owned(
+            &content,
+            &status,
+            &style,
+            &style,
+            &LayoutSettings {
+                work_area: checked_rect(snapshot.work_area).unwrap(),
+                factory: 0,
+                dpi_font: 96.0 / 72.0,
+                dpi_layout: 1.0,
+                icon_size,
+            },
+            Some(&shared.resources.as_ref().unwrap().d2d_factory),
+        );
+        layout.size.width += 7;
+        let frame = make_candidate_frame(content, status, style, layout, 1, 1.0, false);
+        let size = frame.layout().size;
+        let mut window = new_window_graphics();
+        assert_eq!(
+            window.rebuild(
+                &shared,
+                host.0 as isize,
+                size.width as u32,
+                size.height as u32,
+                frame.style().values.antialias_mode
+            ),
+            0
+        );
+        // SAFETY: owned nonactivating fixture HWND.
+        unsafe {
+            SetWindowPos(
+                host.0,
+                std::ptr::null_mut(),
+                0,
+                0,
+                size.width,
+                size.height,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+            ShowWindow(host.0, SW_SHOWNOACTIVATE);
+        }
+        let scene = build_render_scene(&frame, false, -1, 1.0);
+        let formats = text.active_handles();
+        let inputs = RenderInputs {
+            preedit: formats.preedit,
+            candidate: formats.candidate,
+            label: formats.label,
+            comment: formats.comment,
+            shadow_x: frame.style().values.shadow_offset_x,
+            shadow_y: frame.style().values.shadow_offset_y,
+            blur_radius: frame.style().values.shadow_radius as f32,
+        };
+        let paint = Instant::now();
+        // SAFETY: the frame, scene and native font formats remain on the
+        // owning thread and live until presentation completes.
+        let outcome = unsafe { window.draw_scene(&text, &scene, frame.style(), &inputs) };
+        assert!(
+            outcome.hr >= 0,
+            "legacy presentation failed {:#x}",
+            outcome.hr
+        );
+        println!(
+            "Legacy D2D {name}: first paint {:?}; setup + paint {:?}",
+            paint.elapsed(),
+            begin.elapsed()
+        );
+        let presentation = frame.presentation(false);
+        let metadata = wire::FrameReady {
+            candidate_hits: presentation
+                .hits
+                .iter()
+                .map(|r| wire::Rect {
+                    left: r.left,
+                    top: r.top,
+                    right: r.right,
+                    bottom: r.bottom,
+                })
+                .collect(),
+            ..Default::default()
+        };
+        until(
+            || desktop_contains_green_and_dark(&metadata),
+            "legacy real pixels",
+        );
+        drop(window);
+        drop(host);
     }
 }

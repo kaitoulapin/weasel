@@ -498,7 +498,7 @@ the active GPU renderer has a small memory footprint.
 
 The optional Rabbit setting `experimental/disable_render_fallback` defaults
 to false and is effective only with independent rendering in a build that
-contains the presenter. If strict mode has no exact acknowledged image
+contains the presenter. If strict mode has no exact returned image
 (for example pending, backend error, or unavailable renderer), the TIP's
 existing surface is cleared and candidate pointer interaction is disabled.
 Keyboard handling is unchanged. The settings preview is unaffected. The
@@ -540,3 +540,34 @@ fixture demonstrated that an unreachable producer does not leave the old
 image visible. This comparison isolates the renderer/device cost from our
 transport and presentation architecture; it does not imply pixel-identical
 Vello output or statistically established performance.
+
+
+### Legacy comparison and event-driven latency measurement
+
+The same real candidate fixture also measures legacy local D2D with its
+native window, text/font owner, and renderer, without IPC. Three fresh test
+processes produced the following medians:
+
+| Legacy D2D | Cold | Reopen with device and text owner retained |
+| --- | ---: | ---: |
+| Setup and presentation submission | 37.20 ms | 7.21 ms |
+| Paint and presentation submission only | 9.82 ms | 4.64 ms |
+
+The independent fixture originally polled the completion message every
+10 ms, which quantized the warm measurements. It now waits for posted
+Win32 messages with a deadline using `MsgWaitForMultipleObjectsEx`, then
+presents the exact corresponding frame. Fresh worker processes produced:
+
+| Independent renderer | Cold request to submission | Warm reconnect |
+| --- | ---: | ---: |
+| Direct2D | 34.12 ms | 2.87 ms |
+| Vello / DX12 | 3,387.70 ms | 4.91 ms |
+| Vello / Vulkan | 129.32 ms | 3.61 ms |
+
+Every run checked real candidate pixels and the strict no-fallback behavior.
+The independent timings begin after the host HWND/device/geometry are
+ready, whereas the legacy setup measurement includes creating the window
+and device when cold. Legacy Present uses sync interval 1; the independent
+copy presenter submits with interval 0. These are presentation-submission
+measurements, not input-to-photon latency, and the single independent
+samples do not establish a speedup over the legacy system.
