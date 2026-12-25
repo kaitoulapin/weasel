@@ -139,7 +139,17 @@ fn candidate_worker_child() {
             unsafe { OwnedHandle::from_raw_handle(raw as _) }
         });
         // SAFETY: both verified handles were duplicated by the trusted test parent.
-        unsafe { serve(reader, writer, offer, handles, backend).await }.unwrap();
+        unsafe {
+            serve(
+                reader,
+                writer,
+                offer,
+                handles,
+                super::super::independent::RendererBackend::Vello(backend),
+            )
+            .await
+        }
+        .unwrap();
     });
 }
 fn new_mapping(capacity: u32) -> OwnedHandle {
@@ -486,6 +496,7 @@ fn actual_renderer_binary_bootstrap() {
                         stream: Some(stream()),
                         transport: kind as i32,
                         gpu: gpu as i32,
+                        renderer: wire::RendererKind::Vello as i32,
                         byte_capacity: if kind == TransportKind::SharedBgra {
                             4 * 1024 * 1024
                         } else {
@@ -587,22 +598,28 @@ fn actual_renderer_binary_bootstrap() {
 #[test]
 #[ignore = "requires staged actual renderer and interactive desktop"]
 fn actual_tip_copy_presenter() {
-    tip_copy_presenter(false);
+    tip_copy_presenter(false, false);
 }
 
 #[cfg(feature = "independent-presenter")]
 #[test]
 #[ignore = "requires staged actual renderer and interactive desktop"]
 fn actual_tip_copy_presenter_resizes_slots() {
-    tip_copy_presenter(true);
+    tip_copy_presenter(true, false);
 }
 
 #[cfg(feature = "independent-presenter")]
-fn tip_copy_presenter(resize_slots: bool) {
+#[test]
+#[ignore = "requires staged actual renderer and interactive desktop"]
+fn actual_tip_strict_backends() {
+    tip_copy_presenter(true, true);
+}
+
+#[cfg(feature = "independent-presenter")]
+fn tip_copy_presenter(resize_slots: bool, strict: bool) {
     use crate::graphics::{
         bridge::RemoteDrawRequest, independent::IndependentRenderer, remote_identity::endpoint_name,
     };
-    use weasel_core::render_backend::VelloGpuBackend;
     use weasel_ipc::render::wire::Lease;
     let binary = std::path::PathBuf::from(
         std::env::var_os("WEASEL_RENDERER_TEST_EXE").expect("set staged renderer"),
@@ -662,8 +679,22 @@ fn tip_copy_presenter(resize_slots: bool) {
             }
         }
     });
-    let mut measurements = IndependentRenderer::new(VelloGpuBackend::Dx12).unwrap();
-    for (mode, gpu, expected_status) in [
+    // Measure native layout without creating a Vello GPU in the fixture host.
+    let mut measurements =
+        IndependentRenderer::new_selected(crate::graphics::independent::RendererBackend::Direct2d)
+            .unwrap();
+    let only = std::env::var("WEASEL_TEST_INDEPENDENT_RENDERER").ok();
+    for (base_mode, gpu, expected_status) in [
+        (
+            1,
+            "Direct2D",
+            crate::render_diagnostics::RenderStatusKind::Direct2dIndependent,
+        ),
+        (
+            1,
+            "Direct2D reconnected",
+            crate::render_diagnostics::RenderStatusKind::Direct2dIndependent,
+        ),
         (
             3,
             "DX12",
@@ -685,6 +716,10 @@ fn tip_copy_presenter(resize_slots: bool) {
             crate::render_diagnostics::RenderStatusKind::VelloVulkanReadback,
         ),
     ] {
+        if only.as_deref().is_some_and(|v| !gpu.starts_with(v)) {
+            continue;
+        }
+        let mode = if strict { base_mode + 4 } else { base_mode };
         let host = create_window(
             WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
             0,
@@ -882,6 +917,19 @@ fn tip_copy_presenter(resize_slots: bool) {
                 }
                 grown_stream = Some(stream);
             }
+        }
+        if strict {
+            assert!(crate::graphics::strict_remote_mode(mode));
+            window.remote_hide();
+            window.remote.expected = Some(binary.clone());
+            window.remote.endpoint = Some(format!("{name}-absent"));
+            assert!(!window.remote_frame(&prepared.frame, request()));
+            until(
+                || similar(pixel(42, 42), 0xffffff),
+                "strict pending clears old pixels",
+            );
+            assert!(!window.remote_frame(&prepared.frame, request()));
+            assert!(!desktop_contains_green_and_dark(&prepared.metadata));
         }
         window.remote_hide();
         assert!(!window.remote_frame(

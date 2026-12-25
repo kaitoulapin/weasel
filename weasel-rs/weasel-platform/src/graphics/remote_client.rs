@@ -247,10 +247,17 @@ unsafe extern "system" fn run_callback(instance: PTP_CALLBACK_INSTANCE, raw: *mu
             return;
         };
         let mode = context.mode;
+        #[cfg(test)]
+        let fixture = context.endpoint.is_some();
         if let Err(error) = runtime.block_on(run(*context))
             && error != "idle"
             && error != "closed"
         {
+            #[cfg(test)]
+            if fixture {
+                eprintln!("fixture render client: {error}");
+                return;
+            }
             client_trace(mode, &error);
         }
     }));
@@ -350,6 +357,11 @@ async fn run(mut context: Context) -> Result<(), String> {
         transport: TransportKind::SharedBgra as i32,
         gpu: gpu as i32,
         byte_capacity: context.byte_capacity,
+        renderer: if context.mode == 1 {
+            weasel_ipc::render::wire::RendererKind::Direct2d
+        } else {
+            weasel_ipc::render::wire::RendererKind::Vello
+        } as i32,
     };
     writer
         .send(&Envelope::new(Payload::Connect(connect)), CONNECT_TIMEOUT)
@@ -426,6 +438,7 @@ async fn run(mut context: Context) -> Result<(), String> {
         if !offer.supports_frame(&ready)
             || ready.lease.and_then(|l| l.id) != snapshot.id
             || ready.stride != ready.width * 4
+            || ready.actual_renderer != connect.renderer
             || (gpu != GpuApi::Auto && ready.actual_gpu != gpu as i32)
         {
             return Err("invalid frame".into());
@@ -523,10 +536,12 @@ impl RemotePresenter {
             hover,
             bar_scale,
         } = request;
-        if !(2..=4).contains(&mode) || frame.hidden() {
+        let Some((backend_mode, _)) =
+            weasel_core::render_backend::decode_independent_mode(mode).filter(|_| !frame.hidden())
+        else {
             *self = Self::default();
             return false;
-        }
+        };
         if self.key.is_some_and(|key| key.mode != mode) {
             *self = Self::default();
         }
@@ -568,7 +583,7 @@ impl RemotePresenter {
             self.last_connection = Some(Instant::now());
             self.connection = Connection::start(
                 hwnd,
-                mode,
+                backend_mode,
                 byte_capacity,
                 #[cfg(test)]
                 self.expected.clone(),

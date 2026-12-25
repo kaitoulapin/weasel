@@ -1,5 +1,25 @@
 //! Rabbit's global renderer preference; independent of IPC and UIStyle.
 pub const INDEPENDENT_RENDERING_KEY: &str = "experimental/independent_rendering";
+pub const DISABLE_RENDER_FALLBACK_KEY: &str = "experimental/disable_render_fallback";
+
+/// Compact optional IPC extension: 0 legacy, 1 independent D2D,
+/// 2/3/4 independent Vello Auto/DX12/Vulkan; 5–8 disable fallback.
+pub fn independent_render_mode(renderer: RenderBackend, gpu: VelloGpuBackend, strict: bool) -> u8 {
+    let base = match (renderer, gpu) {
+        (RenderBackend::D2d, _) => 1,
+        (RenderBackend::Vello, VelloGpuBackend::Auto) => 2,
+        (RenderBackend::Vello, VelloGpuBackend::Dx12) => 3,
+        (RenderBackend::Vello, VelloGpuBackend::Vulkan) => 4,
+    };
+    base + if strict { 4 } else { 0 }
+}
+pub fn decode_independent_mode(mode: u8) -> Option<(u8, bool)> {
+    match mode {
+        1..=4 => Some((mode, false)),
+        5..=8 => Some((mode - 4, true)),
+        _ => None,
+    }
+}
 pub fn independent_rendering(value: Option<&str>) -> bool {
     value.is_some_and(|value| value.eq_ignore_ascii_case("true"))
 }
@@ -70,6 +90,24 @@ mod tests {
             assert_eq!(VelloGpuBackend::from_config(value), VelloGpuBackend::Auto);
         }
         assert_eq!(RenderBackend::default(), RenderBackend::D2d);
+    }
+    #[test]
+    fn strict_modes_preserve_renderer_selection() {
+        for (renderer, gpu, expected) in [
+            (RenderBackend::D2d, VelloGpuBackend::Vulkan, 1),
+            (RenderBackend::Vello, VelloGpuBackend::Auto, 2),
+            (RenderBackend::Vello, VelloGpuBackend::Dx12, 3),
+            (RenderBackend::Vello, VelloGpuBackend::Vulkan, 4),
+        ] {
+            for strict in [false, true] {
+                assert_eq!(
+                    decode_independent_mode(independent_render_mode(renderer, gpu, strict)),
+                    Some((expected, strict))
+                );
+            }
+        }
+        assert_eq!(decode_independent_mode(0), None);
+        assert_eq!(decode_independent_mode(9), None);
     }
     #[test]
     fn missing_or_unknown_backend_keeps_d2d() {

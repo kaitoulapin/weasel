@@ -29,8 +29,8 @@ void Configurator::Store(Deserializer::KeyType const& key,
     m_pTarget->p_style->independent_render_mode = 0;
   }
   if (key[1] == L"independent_render_mode") {
-    if (m_pTarget->p_style && value.size() == 1 && value[0] >= L'2' &&
-        value[0] <= L'4')
+    if (m_pTarget->p_style && value.size() == 1 && value[0] >= L'1' &&
+        value[0] <= L'8')
       m_pTarget->p_style->independent_render_mode =
           static_cast<unsigned char>(value[0] - L'0');
     return;

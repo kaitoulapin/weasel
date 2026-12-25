@@ -127,7 +127,9 @@ impl SurfaceOffer {
             return false;
         }
         match TransportKind::try_from(self.kind) {
-            Ok(TransportKind::Dx12Surface) => frame.stride == 0,
+            Ok(TransportKind::Dx12Surface) => {
+                frame.stride == 0 && frame.actual_renderer == RendererKind::Vello as i32
+            }
             Ok(TransportKind::SharedBgra) => {
                 frame.stride != 0
                     && frame.stride.is_multiple_of(4)
@@ -145,11 +147,15 @@ impl Connect {
             && match (
                 TransportKind::try_from(self.transport),
                 GpuApi::try_from(self.gpu),
+                RendererKind::try_from(self.renderer),
             ) {
-                (Ok(TransportKind::Dx12Surface), Ok(GpuApi::Auto | GpuApi::Dx12)) => {
-                    self.byte_capacity == 0
-                }
-                (Ok(TransportKind::SharedBgra), Ok(_)) => {
+                (
+                    Ok(TransportKind::Dx12Surface),
+                    Ok(GpuApi::Auto | GpuApi::Dx12),
+                    Ok(RendererKind::Vello),
+                ) => self.byte_capacity == 0,
+                (Ok(TransportKind::SharedBgra), Ok(_), Ok(RendererKind::Vello))
+                | (Ok(TransportKind::SharedBgra), Ok(GpuApi::Auto), Ok(RendererKind::Direct2d)) => {
                     (4..=MAX_SURFACE_BYTES).contains(&self.byte_capacity)
                 }
                 _ => false,
@@ -175,7 +181,13 @@ impl FrameReady {
                 u64::from(self.stride)
             };
         self.lease.is_some_and(Lease::valid)
-            && GpuApi::try_from(self.actual_gpu).is_ok()
+            && match RendererKind::try_from(self.actual_renderer) {
+                Ok(RendererKind::Vello) => GpuApi::try_from(self.actual_gpu).is_ok(),
+                Ok(RendererKind::Direct2d) => {
+                    self.actual_gpu == GpuApi::Auto as i32 && self.stride != 0
+                }
+                _ => false,
+            }
             && (self.stride == 0 || u64::from(self.stride) >= min_stride)
             && bytes <= MAX_SURFACE_BYTES
             && self.candidate_hits.len() <= MAX_CANDIDATES

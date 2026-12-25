@@ -1,6 +1,6 @@
 //! A single long-lived GPU executor for copy-based presentation. Per-connection
 //! mapping owners do not initialize a GPU; connections may come and go freely.
-use super::IndependentRenderer;
+use super::{IndependentRenderer, RendererBackend};
 use std::{
     sync::{OnceLock, mpsc},
     thread,
@@ -11,7 +11,7 @@ use weasel_ipc::render::wire::{FrameReady, Lease, RenderSnapshot};
 
 type Pixels = Result<Option<(FrameReady, Vec<u8>)>, String>;
 struct Job {
-    backend: VelloGpuBackend,
+    backend: RendererBackend,
     lease: Lease,
     snapshot: RenderSnapshot,
     result: mpsc::SyncSender<Pixels>,
@@ -20,8 +20,15 @@ const JOBS: usize = 4;
 const TIMEOUT: Duration = Duration::from_secs(15);
 static EXECUTOR: OnceLock<Option<mpsc::SyncSender<Job>>> = OnceLock::new();
 
-fn compatible(active: VelloGpuBackend, requested: VelloGpuBackend) -> bool {
-    requested == VelloGpuBackend::Auto || active == requested
+fn compatible(active: RendererBackend, requested: RendererBackend) -> bool {
+    active == requested
+        || matches!(
+            (active, requested),
+            (
+                RendererBackend::Vello(_),
+                RendererBackend::Vello(VelloGpuBackend::Auto)
+            )
+        )
 }
 
 fn start() -> Option<mpsc::SyncSender<Job>> {
@@ -29,12 +36,19 @@ fn start() -> Option<mpsc::SyncSender<Job>> {
     thread::Builder::new()
         .name("rabbit-shared-bgra-gpu".into())
         .spawn(move || {
-            let mut renderer: Option<(VelloGpuBackend, IndependentRenderer)> = None;
+            let mut renderer: Option<(RendererBackend, IndependentRenderer)> = None;
             loop {
                 let job = match rx.recv_timeout(Duration::from_secs(30)) {
                     Ok(job) => job,
                     Err(mpsc::RecvTimeoutError::Timeout) => {
-                        renderer = None;
+                        // Direct2D's modest device and fonts are useful to keep
+                        // warm; release only size-dependent surfaces. Vello's
+                        // large working buffers require full idle teardown.
+                        if let Some((RendererBackend::Direct2d, active)) = renderer.as_mut() {
+                            active.trim_idle_direct2d();
+                        } else {
+                            renderer = None;
+                        }
                         continue;
                     }
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -47,7 +61,7 @@ fn start() -> Option<mpsc::SyncSender<Job>> {
                         // Destroy the previous device on this same STA before creating
                         // the next backend. Inactive sessions cannot accumulate devices.
                         renderer = None;
-                        let next = IndependentRenderer::new(job.backend)?;
+                        let next = IndependentRenderer::new_selected(job.backend)?;
                         renderer = Some((next.actual_backend(), next));
                     }
                     let (_, active) = renderer.as_mut().ok_or("missing shared renderer")?;
@@ -69,7 +83,7 @@ fn start() -> Option<mpsc::SyncSender<Job>> {
     Some(tx)
 }
 
-pub(super) fn render(backend: VelloGpuBackend, lease: Lease, snapshot: &RenderSnapshot) -> Pixels {
+pub(super) fn render(backend: RendererBackend, lease: Lease, snapshot: &RenderSnapshot) -> Pixels {
     let tx = EXECUTOR
         .get_or_init(start)
         .as_ref()
@@ -90,10 +104,16 @@ pub(super) fn render(backend: VelloGpuBackend, lease: Lease, snapshot: &RenderSn
 mod tests {
     use super::*;
     #[test]
-    fn auto_reuses_active_gpu_and_explicit_switch_does_not() {
-        assert!(compatible(VelloGpuBackend::Dx12, VelloGpuBackend::Auto));
-        assert!(compatible(VelloGpuBackend::Vulkan, VelloGpuBackend::Auto));
-        assert!(compatible(VelloGpuBackend::Dx12, VelloGpuBackend::Dx12));
-        assert!(!compatible(VelloGpuBackend::Dx12, VelloGpuBackend::Vulkan));
+    fn auto_reuses_only_active_vello_gpu_and_explicit_switch_does_not() {
+        use RendererBackend::{Direct2d, Vello};
+        use VelloGpuBackend::{Auto, Dx12, Vulkan};
+        assert!(compatible(Vello(Dx12), Vello(Auto)));
+        assert!(compatible(Vello(Vulkan), Vello(Auto)));
+        assert!(compatible(Vello(Dx12), Vello(Dx12)));
+        assert!(!compatible(Vello(Dx12), Vello(Vulkan)));
+        assert!(!compatible(Vello(Vulkan), Vello(Dx12)));
+        assert!(!compatible(Direct2d, Vello(Auto)));
+        assert!(!compatible(Vello(Dx12), Direct2d));
+        assert!(compatible(Direct2d, Direct2d));
     }
 }

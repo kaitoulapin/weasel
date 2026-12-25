@@ -1099,6 +1099,24 @@ fn experimental_backend_is_a_rabbit_only_patch() {
     );
     crate::experimental::set_independent_rendering(&profile, true).unwrap();
     assert!(
+        !crate::experimental::read(&profile)
+            .unwrap()
+            .disable_render_fallback
+    );
+    crate::experimental::set_disable_render_fallback(&profile, true).unwrap();
+    assert!(
+        crate::experimental::read(&profile)
+            .unwrap()
+            .disable_render_fallback
+    );
+    crate::experimental::set_disable_render_fallback(&profile, false).unwrap();
+    assert!(
+        !crate::experimental::read(&profile)
+            .unwrap()
+            .disable_render_fallback
+    );
+
+    assert!(
         crate::experimental::read(&profile)
             .unwrap()
             .independent_rendering
@@ -1155,6 +1173,10 @@ fn experimental_backend_is_a_rabbit_only_patch() {
     assert_eq!(unavailable, crate::RenderPreferences::default());
     assert!(matches!(
         crate::experimental::set_independent_rendering(&profile, true),
+        Err(Error::RabbitUnavailable)
+    ));
+    assert!(matches!(
+        crate::experimental::set_disable_render_fallback(&profile, true),
         Err(Error::RabbitUnavailable)
     ));
     for renderer in [RenderBackend::D2d, RenderBackend::Vello] {

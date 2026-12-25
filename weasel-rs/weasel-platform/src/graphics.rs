@@ -256,6 +256,7 @@ pub mod bridge {
             request: RemoteDrawRequest,
         ) -> bool;
         fn remote_hide(self: &mut WindowGraphics);
+        fn strict_remote_mode(mode: u8) -> bool;
         type SharedGraphics;
         type WindowGraphics;
         fn new_shared_graphics() -> Box<SharedGraphics>;
@@ -315,39 +316,42 @@ struct SharedResources {
     imaging_factory: IWICImagingFactory,
 }
 
+fn create_direct3d_device() -> Result<ID3D11Device> {
+    const LEVELS: [D3D_FEATURE_LEVEL; 7] = [
+        D3D_FEATURE_LEVEL_11_1,
+        D3D_FEATURE_LEVEL_11_0,
+        D3D_FEATURE_LEVEL_10_1,
+        D3D_FEATURE_LEVEL_10_0,
+        D3D_FEATURE_LEVEL_9_3,
+        D3D_FEATURE_LEVEL_9_2,
+        D3D_FEATURE_LEVEL_9_1,
+    ];
+    let mut device = None;
+    let mut create_device = |kind| {
+        // SAFETY: SDK calls a live out-pointer; the COM interface owns its returned reference.
+        unsafe {
+            D3D11CreateDevice(
+                None::<&IDXGIAdapter>,
+                kind,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                Some(&LEVELS),
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                None,
+            )
+        }
+    };
+    // Preserve WARP preference, then the hardware fallback.
+    if create_device(D3D_DRIVER_TYPE_WARP).is_err() {
+        create_device(D3D_DRIVER_TYPE_HARDWARE)?;
+    }
+    device.ok_or_else(|| Error::from_hresult(E_POINTER))
+}
 impl SharedResources {
     fn create() -> Result<Self> {
-        const LEVELS: [D3D_FEATURE_LEVEL; 7] = [
-            D3D_FEATURE_LEVEL_11_1,
-            D3D_FEATURE_LEVEL_11_0,
-            D3D_FEATURE_LEVEL_10_1,
-            D3D_FEATURE_LEVEL_10_0,
-            D3D_FEATURE_LEVEL_9_3,
-            D3D_FEATURE_LEVEL_9_2,
-            D3D_FEATURE_LEVEL_9_1,
-        ];
-        let mut device = None;
-        let mut create_device = |kind| {
-            // SAFETY: SDK calls a live out-pointer; the COM interface owns its returned reference.
-            unsafe {
-                D3D11CreateDevice(
-                    None::<&IDXGIAdapter>,
-                    kind,
-                    HMODULE::default(),
-                    D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                    Some(&LEVELS),
-                    D3D11_SDK_VERSION,
-                    Some(&mut device),
-                    None,
-                    None,
-                )
-            }
-        };
-        // Preserve WARP preference, then the hardware fallback.
-        if create_device(D3D_DRIVER_TYPE_WARP).is_err() {
-            create_device(D3D_DRIVER_TYPE_HARDWARE)?;
-        }
-        let direct3d = device.ok_or_else(|| Error::from_hresult(E_POINTER))?;
+        let direct3d = create_direct3d_device()?;
         let dxgi_device = direct3d.cast::<IDXGIDevice>()?;
         // SAFETY: factory creation needs no borrowed resources; the current
         // UI thread owns this factory and has initialized COM.
@@ -458,11 +462,16 @@ impl BackBuffer {
     }
 }
 
-struct WindowResources {
+struct D2dDrawing {
     imaging_factory: IWICImagingFactory,
     icon_cache: Option<(isize, ID2D1Bitmap1)>,
     d2d_factory: ID2D1Factory2,
     context: ID2D1DeviceContext,
+    brush: ID2D1SolidColorBrush,
+}
+
+struct WindowResources {
+    drawing: D2dDrawing,
     swap_chain: IDXGISwapChain1,
     buffer: Option<BackBuffer>,
     composition: IDCompositionDevice,
@@ -470,7 +479,17 @@ struct WindowResources {
     visual: IDCompositionVisual,
     #[cfg(feature = "vello-base")]
     vello_root: bool,
-    brush: ID2D1SolidColorBrush,
+}
+impl std::ops::Deref for WindowResources {
+    type Target = D2dDrawing;
+    fn deref(&self) -> &Self::Target {
+        &self.drawing
+    }
+}
+impl std::ops::DerefMut for WindowResources {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.drawing
+    }
 }
 impl WindowResources {
     fn create(
@@ -522,10 +541,13 @@ impl WindowResources {
                 None,
             )?;
             Ok(Self {
-                imaging_factory: shared.imaging_factory.clone(),
-                icon_cache: None,
-                d2d_factory: shared.d2d_factory.clone(),
-                context,
+                drawing: D2dDrawing {
+                    imaging_factory: shared.imaging_factory.clone(),
+                    icon_cache: None,
+                    d2d_factory: shared.d2d_factory.clone(),
+                    context,
+                    brush,
+                },
                 swap_chain,
                 buffer: Some(buffer),
                 composition: shared.composition.clone(),
@@ -533,7 +555,6 @@ impl WindowResources {
                 visual,
                 #[cfg(feature = "vello-base")]
                 vello_root: false,
-                brush,
             })
         }
     }
@@ -608,6 +629,11 @@ pub fn new_window_graphics() -> Box<WindowGraphics> {
         _thread: PhantomData,
     })
 }
+pub fn strict_remote_mode(mode: u8) -> bool {
+    cfg!(feature = "independent-presenter")
+        && weasel_core::render_backend::decode_independent_mode(mode)
+            .is_some_and(|(_, strict)| strict)
+}
 impl WindowGraphics {
     pub fn remote_frame(
         &mut self,
@@ -617,7 +643,20 @@ impl WindowGraphics {
         #[cfg(feature = "independent-presenter")]
         {
             if let Some(window) = &mut self.resources {
-                return self.remote.draw(window, frame, request);
+                let strict = strict_remote_mode(request.mode);
+                let rendered = self.remote.draw(window, frame, request);
+                if strict && !rendered {
+                    // Clear stale pixels, never draw a local candidate in strict mode.
+                    // SAFETY: owner thread, no active native draw.
+                    unsafe {
+                        window.context.BeginDraw();
+                        window.context.Clear(None);
+                        if window.context.EndDraw(None, None).is_ok() {
+                            let _ = window.swap_chain.Present(0, DXGI_PRESENT(0));
+                        }
+                    }
+                }
+                return rendered;
             }
         }
         #[cfg(not(feature = "independent-presenter"))]

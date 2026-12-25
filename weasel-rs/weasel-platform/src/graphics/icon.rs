@@ -1,6 +1,6 @@
 //! WIC conversion of existing status icons. The caller still owns HICON;
 //! GetIconInfo transfers two temporary HBITMAPs, tied to this RAII guard.
-use super::{WindowGraphics, WindowResources, code};
+use super::{D2dDrawing, WindowGraphics, code};
 use weasel_core::candidate::layout::Rect;
 use windows::{
     Win32::{
@@ -67,7 +67,7 @@ fn icon_source(imaging_factory: &IWICImagingFactory, icon: HICON) -> Result<IWIC
         Ok(converted)
     }
 }
-impl WindowResources {
+impl D2dDrawing {
     fn icon_bitmap(&self, icon: HICON) -> Result<ID2D1Bitmap1> {
         let converted = icon_source(&self.imaging_factory, icon)?;
         // SAFETY: the WIC source is alive through creation.
@@ -93,8 +93,8 @@ pub(super) fn icon_pixels_from_factory(
         Ok((width, height, pixels))
     }
 }
-impl WindowResources {
-    fn draw_icon(&mut self, address: isize, rect: Rect) -> Result<()> {
+impl D2dDrawing {
+    pub(super) fn draw_icon(&mut self, address: isize, rect: Rect) -> Result<()> {
         if self
             .icon_cache
             .as_ref()

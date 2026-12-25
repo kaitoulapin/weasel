@@ -1,7 +1,7 @@
 //! Owns the two presentation resources on the dedicated rendering thread.
 //! Bootstrap/peer authentication is intentionally separate; callers must not
 //! treat untrusted protobuf integers as live handles.
-use super::IndependentRenderer;
+use super::{IndependentRenderer, RendererBackend};
 use std::os::windows::io::{AsRawHandle, OwnedHandle};
 use std::time::Duration;
 use weasel_core::render_backend::VelloGpuBackend;
@@ -61,7 +61,7 @@ pub struct RemoteWorker {
     // Destroy surfaces and mappings before dropping the GPU/device owner.
     slots: [Destination; SLOT_COUNT],
     renderer: Option<IndependentRenderer>,
-    backend: VelloGpuBackend,
+    backend: RendererBackend,
 }
 impl RemoteWorker {
     /// # Safety
@@ -71,7 +71,7 @@ impl RemoteWorker {
     pub unsafe fn new(
         offer: SurfaceOffer,
         handles: [OwnedHandle; SLOT_COUNT],
-        backend: VelloGpuBackend,
+        backend: RendererBackend,
     ) -> Result<Self, String> {
         if !offer.valid()
             || !offer
@@ -83,7 +83,12 @@ impl RemoteWorker {
             return Err("invalid authenticated slot offer".into());
         }
         let kind = TransportKind::try_from(offer.kind).map_err(|_| "unknown transport")?;
-        if kind == TransportKind::Dx12Surface && backend == VelloGpuBackend::Vulkan {
+        if kind == TransportKind::Dx12Surface
+            && !matches!(
+                backend,
+                RendererBackend::Vello(VelloGpuBackend::Auto | VelloGpuBackend::Dx12)
+            )
+        {
             return Err("DX12 composition cannot use Vulkan".into());
         }
         let mut slots = Vec::with_capacity(SLOT_COUNT);

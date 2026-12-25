@@ -9,7 +9,8 @@ use crate::{
     },
 };
 use weasel_core::render_backend::{
-    INDEPENDENT_RENDERING_KEY, RenderBackend, VelloGpuBackend, independent_rendering,
+    DISABLE_RENDER_FALLBACK_KEY, INDEPENDENT_RENDERING_KEY, RenderBackend, VelloGpuBackend,
+    independent_rendering,
 };
 
 /// Configuration-tool snapshot; availability belongs to the selected frontend,
@@ -17,6 +18,7 @@ use weasel_core::render_backend::{
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RenderPreferences {
     pub independent_rendering: bool,
+    pub disable_render_fallback: bool,
     pub renderer: RenderBackend,
     pub gpu: VelloGpuBackend,
     pub rabbit_available: bool,
@@ -35,6 +37,9 @@ pub(crate) fn read(profile: &Profile) -> Result<RenderPreferences> {
         independent_rendering: independent_rendering(
             settings.string(INDEPENDENT_RENDERING_KEY)?.as_deref(),
         ),
+        disable_render_fallback: independent_rendering(
+            settings.string(DISABLE_RENDER_FALLBACK_KEY)?.as_deref(),
+        ),
         renderer: RenderBackend::from_config(settings.string(RenderBackend::KEY)?.as_deref()),
         gpu: VelloGpuBackend::from_config(settings.string(VelloGpuBackend::KEY)?.as_deref()),
     })
@@ -44,6 +49,14 @@ pub(crate) fn set_independent_rendering(profile: &Profile, value: bool) -> Resul
     set(
         profile,
         INDEPENDENT_RENDERING_KEY,
+        if value { "true" } else { "false" },
+    )
+}
+
+pub(crate) fn set_disable_render_fallback(profile: &Profile, value: bool) -> Result<()> {
+    set(
+        profile,
+        DISABLE_RENDER_FALLBACK_KEY,
         if value { "true" } else { "false" },
     )
 }

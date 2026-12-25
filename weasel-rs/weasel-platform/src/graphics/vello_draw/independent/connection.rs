@@ -1,12 +1,11 @@
 //! Tokio connection owner and dedicated rendering thread. The caller performs
 //! authentication and handle bootstrap before invoking this entry point.
-use super::RemoteWorker;
+use super::{RemoteWorker, RendererBackend};
 use std::{os::windows::io::OwnedHandle, thread, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     sync::mpsc,
 };
-use weasel_core::render_backend::VelloGpuBackend;
 use weasel_ipc::render::{
     slots::RendererPool,
     transport::{Reader, Writer},
@@ -29,7 +28,7 @@ pub async unsafe fn serve<R, W>(
     mut writer: Writer<W>,
     offer: SurfaceOffer,
     handles: [OwnedHandle; SLOT_COUNT],
-    backend: VelloGpuBackend,
+    backend: RendererBackend,
 ) -> Result<(), String>
 where
     R: AsyncRead + Unpin + Send + 'static,
@@ -78,6 +77,7 @@ where
         }
     });
     let mut busy = false;
+    let mut first_snapshot = true;
     let mut published = None;
     let mut copied = None;
     let result = async {
@@ -90,29 +90,36 @@ where
                 message = incoming_rx.recv() => {
                     let payload = message.ok_or("render input disconnected")??.payload.ok_or("missing payload")?;
                     match payload {
-                        Payload::Snapshot(value) => pool.submit(*value).map_err(|e| format!("{e:?}"))?,
+                        Payload::Snapshot(value) => {
+                            pool.submit(*value).map_err(|e| format!("{e:?}"))?;
+                            if copied_transport && std::mem::take(&mut first_snapshot) {
+                                crate::render_diagnostics::remote_requested();
+                            }
+                        },
                         Payload::Applied(value) => pool.applied(value).map_err(|e| format!("{e:?}"))?,
                         Payload::Release(value) => {
                             pool.release(value).map_err(|e| format!("{e:?}"))?;
                             if copied_transport && value.kind == weasel_ipc::render::wire::ReleaseKind::Discarded as i32
-                                && published.is_some_and(|(lease, _)| Some(lease) == value.lease) {
+                                && published.is_some_and(|(lease, _, _)| Some(lease) == value.lease) {
                                 copied = published;
                             }
                         }
                         Payload::CopyPresented(id) if copied_transport && id.stream == Some(stream) => {
-                            if let Some((lease, gpu)) = copied
+                            if let Some((lease, gpu, renderer)) = copied
                                 && lease.id == Some(id) {
                                 use crate::render_diagnostics::{self, RenderStatusKind};
                                 use weasel_ipc::render::wire::GpuApi;
-                                match GpuApi::try_from(gpu) {
+                                if renderer == weasel_ipc::render::wire::RendererKind::Direct2d as i32 {
+                                    render_diagnostics::vello(RenderStatusKind::Direct2dIndependent, "");
+                                } else { match GpuApi::try_from(gpu) {
                                     Ok(GpuApi::Dx12) => render_diagnostics::vello(RenderStatusKind::VelloDx12Readback, ""),
                                     Ok(GpuApi::Vulkan) => render_diagnostics::vello(RenderStatusKind::VelloVulkanReadback, ""),
                                     _ => {}
-                                }
+                                }}
                             }
                         }
                         Payload::CopyRejected(value) if copied_transport && value.id.and_then(|id| id.stream) == Some(stream) => {
-                            if let Some((lease, _)) = copied && lease.id == value.id {
+                            if let Some((lease, _, _)) = copied && lease.id == value.id {
                                 use weasel_ipc::render::wire::CopyRejectReason;
                                 let reason = match CopyRejectReason::try_from(value.reason) {
                                     Ok(CopyRejectReason::Geometry) => "Candidate frame geometry mismatch",
@@ -129,9 +136,10 @@ where
                 completion = results_rx.recv() => {
                     let (lease, result) = completion.ok_or("GPU worker stopped")?;
                     busy = false;
-                    match result? {
+                    let result = result.inspect_err(|error| crate::render_diagnostics::vello_failed(error))?;
+                    match result {
                         Some(frame) if pool.complete(&frame).map_err(|e| format!("{e:?}"))? => {
-                            published = frame.lease.map(|lease| (lease, frame.actual_gpu));
+                            published = frame.lease.map(|lease| (lease, frame.actual_gpu, frame.actual_renderer));
                             if copied_transport { crate::render_diagnostics::produced(); }
                             writer.send(&Envelope::new(Payload::Ready(frame)), IO_TIMEOUT).await.map_err(|e| format!("{e:?}"))?;
                         }

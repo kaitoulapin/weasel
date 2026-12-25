@@ -11,6 +11,12 @@ pub(super) enum Experimental {
         #[command(subcommand)]
         command: IndependentCommand,
     },
+    /// Disable fallback in independent mode for diagnostics and benchmarking.
+    #[cfg(feature = "independent-rendering-settings")]
+    DisableRenderFallback {
+        #[command(subcommand)]
+        command: IndependentCommand,
+    },
     /// Print the actual last-presented renderer and any fallback reason.
     Status,
     /// Query or select the candidate-window renderer.
@@ -94,6 +100,13 @@ impl Experimental {
                 IndependentCommand::Get => writeln!(out, "{}", config.independent_rendering()?)?,
                 IndependentCommand::Set { enabled } => config.set_independent_rendering(enabled)?,
             },
+            #[cfg(feature = "independent-rendering-settings")]
+            Self::DisableRenderFallback { command } => match command {
+                IndependentCommand::Get => writeln!(out, "{}", config.disable_render_fallback()?)?,
+                IndependentCommand::Set { enabled } => {
+                    config.set_disable_render_fallback(enabled)?
+                }
+            },
             Self::Status => match config.render_status()? {
                 Some(status) => {
                     writeln!(out, "{}", status.kind.as_str())?;
@@ -157,6 +170,28 @@ mod tests {
             ])
             .is_err()
         );
+    }
+
+    #[test]
+    fn disable_render_fallback_command_matches_feature() {
+        let parse = |value| {
+            Cli::try_parse_from([
+                "weasel-config",
+                "experimental",
+                "disable-render-fallback",
+                "set",
+                value,
+            ])
+        };
+        assert_eq!(
+            parse("true").is_ok(),
+            cfg!(feature = "independent-rendering-settings")
+        );
+        assert_eq!(
+            parse("false").is_ok(),
+            cfg!(feature = "independent-rendering-settings")
+        );
+        assert!(parse("other").is_err());
     }
 
     #[test]

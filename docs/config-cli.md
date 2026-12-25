@@ -38,6 +38,11 @@ weasel-config theme color set <id> <key> <value>
 weasel-config style list
 weasel-config style get <key>
 weasel-config style set <key> <value>
+weasel-config experimental independent-rendering get
+weasel-config experimental independent-rendering set <true|false>
+weasel-config experimental disable-render-fallback get
+weasel-config experimental disable-render-fallback set <true|false>
+weasel-config experimental status
 weasel-config experimental render-backend get
 weasel-config experimental render-backend set <d2d|vello>
 weasel-config experimental vello-gpu-backend get
@@ -229,3 +234,7 @@ uses `experimental/vello_gpu_backend` in the same patch; the default is `auto`.
 Selecting `dx12` or `vulkan` restricts the Vello device to that API. A build
 without Vello rejects the experimental subcommand at argument parsing. The GPU preference is preserved when
 Direct2D is selected.
+Independent-rendering builds expose both toggles. Enable independent rendering
+first, then select `d2d` or `vello`. Disable render fallback is optional and
+off by default; it suppresses candidate drawing if an independent frame is
+not available. The `status` command reports the actual last presented backend.

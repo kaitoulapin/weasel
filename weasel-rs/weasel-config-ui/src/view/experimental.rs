@@ -93,6 +93,7 @@ impl Settings {
             Some(RenderStatusKind::Pending) => "experimental-status-pending",
             Some(RenderStatusKind::Direct2d) => "experimental-d2d",
             Some(RenderStatusKind::Direct2dFallback) => "experimental-status-d2d-fallback",
+            Some(RenderStatusKind::Direct2dIndependent) => "experimental-status-d2d-independent",
             Some(RenderStatusKind::VelloDx12Composition) => "experimental-status-dx12-composition",
             Some(RenderStatusKind::VelloDx12Readback) => "experimental-status-dx12-readback",
             Some(RenderStatusKind::VelloVulkanReadback) => "experimental-status-vulkan",
@@ -133,6 +134,20 @@ impl Settings {
         self.close_experimental_popup(cx);
         self.run(cx, move |config| {
             config.set_independent_rendering(!preferences.independent_rendering)?;
+            config.render_preferences().map(Update::ExperimentalSaved)
+        });
+    }
+
+    fn toggle_disable_render_fallback(&mut self, cx: &mut Context<Self>) {
+        let Some(preferences) = self.render_preferences else {
+            return;
+        };
+        if self.busy || !preferences.rabbit_available || !preferences.independent_rendering {
+            return;
+        }
+        self.close_experimental_popup(cx);
+        self.run(cx, move |config| {
+            config.set_disable_render_fallback(!preferences.disable_render_fallback)?;
             config.render_preferences().map(Update::ExperimentalSaved)
         });
     }
@@ -330,6 +345,33 @@ impl Settings {
                             },
                             p,
                             Self::toggle_independent_rendering,
+                            cx,
+                        )),
+                )
+            })
+            .when(cfg!(feature = "independent-rendering-settings"), |el| {
+                let checked = self.render_preferences.map(|p| p.disable_render_fallback);
+                el.child(
+                    card(p)
+                        .child(side(
+                            "experimental-disable-fallback",
+                            "experimental-disable-fallback-description",
+                            unavailable,
+                        ))
+                        .child(fluent_toggle(
+                            "experimental-disable-fallback",
+                            ToggleVisual {
+                                label: tr("experimental-disable-fallback"),
+                                status: tr(match checked {
+                                    Some(true) => "style-choice-true",
+                                    Some(false) => "style-choice-false",
+                                    None => "behavior-not-loaded",
+                                }),
+                                checked,
+                                enabled: renderer_enabled,
+                            },
+                            p,
+                            Self::toggle_disable_render_fallback,
                             cx,
                         )),
                 )

@@ -311,10 +311,16 @@ void WeaselPanel::DoPaint() {
   const auto input = state_->input_rect();
   const auto monitor = panel::monitor_area(input);
   const auto remote =
-      !m_preview_mode && !m_in_server &&
+      !m_preview_mode &&
       device->DrawRemoteFrame(frame->model(), input, monitor.work,
                               m_style.independent_render_mode, reversed,
                               interaction_->hover_index(), state_->bar_scale());
+  const bool strict = !m_preview_mode && graphics::strict_remote_mode(
+                                             m_style.independent_render_mode);
+  if (strict && !remote) {
+    interaction_->unpresented();
+    return;
+  }
   if ((remote ||
        m_renderer.draw(*device, *frame, reversed, interaction_->hover_index(),
                        state_->bar_scale())) &&

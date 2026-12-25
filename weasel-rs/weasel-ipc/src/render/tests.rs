@@ -106,6 +106,7 @@ fn protobuf_roundtrips_all_messages_and_raw_utf16() {
         transport: TransportKind::Dx12Surface as i32,
         gpu: GpuApi::Dx12 as i32,
         byte_capacity: 0,
+        renderer: RendererKind::Vello as i32,
     }));
     roundtrip(Payload::Snapshot(Box::new(snapshot(key))));
     roundtrip(Payload::Ready(ready(lease)));
@@ -614,4 +615,35 @@ fn transport_layout_and_mapping_capacity_are_checked_before_publication() {
     let mut presenter = PresenterState::new(mapped).unwrap();
     presenter.request(key).unwrap();
     assert_eq!(presenter.can_apply(&frame), Err(StateError::InvalidMessage));
+}
+
+#[test]
+fn direct2d_can_only_negotiate_shared_pixels_and_declares_actual_renderer() {
+    let mut connect = Connect {
+        stream: Some(stream()),
+        transport: TransportKind::SharedBgra as i32,
+        gpu: GpuApi::Auto as i32,
+        byte_capacity: 256 * 1024,
+        renderer: RendererKind::Direct2d as i32,
+    };
+    assert!(connect.valid());
+    roundtrip(Payload::Connect(connect));
+    connect.gpu = GpuApi::Dx12 as i32;
+    assert!(!connect.valid());
+    connect.gpu = GpuApi::Auto as i32;
+    connect.transport = TransportKind::Dx12Surface as i32;
+    connect.byte_capacity = 0;
+    assert!(!connect.valid());
+    let mut frame = ready(Lease {
+        id: Some(id(1, 1)),
+        slot: 0,
+    });
+    frame.actual_renderer = RendererKind::Direct2d as i32;
+    assert!(!frame.valid());
+    frame.stride = frame.width * 4;
+    assert!(frame.valid());
+    assert!(!offer().supports_frame(&frame));
+    roundtrip(Payload::Ready(frame.clone()));
+    frame.actual_gpu = GpuApi::Vulkan as i32;
+    assert!(!frame.valid());
 }

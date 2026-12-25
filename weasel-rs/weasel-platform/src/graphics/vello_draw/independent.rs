@@ -12,7 +12,7 @@ use weasel_core::{
         frame::{CandidateFrame, make_candidate_frame},
         layout::Rect,
         position::{PanelPositionInput, position_panel},
-        scene::{DrawKind, TextRole, build_render_scene},
+        scene::{DrawKind, RenderScene, TextRole, build_render_scene},
     },
     render_backend::VelloGpuBackend,
 };
@@ -29,6 +29,7 @@ use windows::Win32::{
 
 mod bgra_executor;
 mod connection;
+mod d2d;
 mod endpoint;
 pub use crate::graphics::remote_model::{SnapshotInput, encode_snapshot};
 use crate::graphics::remote_model::{checked_rect, model};
@@ -46,10 +47,24 @@ fn clipped(value: Rect, width: i32, height: i32) -> wire::Rect {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RendererBackend {
+    Direct2d,
+    Vello(VelloGpuBackend),
+}
+enum RenderDevice {
+    Direct2d(d2d::OffscreenD2d),
+    Vello(Box<VelloGpu>),
+}
+enum PreparedScene {
+    Direct2d(RenderScene),
+    Vello(Box<VelloScene>),
+}
 pub struct PreparedFrame {
     pub frame: Box<CandidateFrame>,
     pub metadata: FrameReady,
-    pub scene: VelloScene,
+    scene: PreparedScene,
+    scale: f32,
 }
 /// All fonts, GPU objects and capture services belong to the rendering thread.
 pub struct IndependentRenderer {
@@ -58,12 +73,15 @@ pub struct IndependentRenderer {
     imaging_factory: IWICImagingFactory,
     icons: StatusIcons,
     fonts: Fonts,
-    gpu: VelloGpu,
+    device: RenderDevice,
     last_dpi: Option<u32>,
     _sta: crate::process::Sta,
 }
 impl IndependentRenderer {
     pub fn new(backend: VelloGpuBackend) -> Result<Self, String> {
+        Self::new_selected(RendererBackend::Vello(backend))
+    }
+    pub fn new_selected(backend: RendererBackend) -> Result<Self, String> {
         let sta = crate::process::Sta::new().map_err(|e| e.to_string())?;
         // SAFETY: new owned COM objects on the initialized rendering thread.
         let (geometry_factory, write_factory, imaging_factory) = unsafe {
@@ -82,22 +100,38 @@ impl IndependentRenderer {
         };
         let mut text = new_text_graphics();
         text.replace_factory(Some(write_factory));
+        let device = match backend {
+            RendererBackend::Direct2d => {
+                RenderDevice::Direct2d(d2d::OffscreenD2d::new(&geometry_factory, &imaging_factory)?)
+            }
+            RendererBackend::Vello(backend) => {
+                RenderDevice::Vello(Box::new(VelloGpu::new(backend)?))
+            }
+        };
         Ok(Self {
             text,
             geometry_factory,
             imaging_factory,
             icons: Default::default(),
             fonts: Default::default(),
-            gpu: VelloGpu::new(backend)?,
+            device,
             last_dpi: None,
             _sta: sta,
         })
     }
-    pub fn actual_backend(&self) -> VelloGpuBackend {
-        match self.gpu.backend() {
-            wgpu::Backend::Dx12 => VelloGpuBackend::Dx12,
-            wgpu::Backend::Vulkan => VelloGpuBackend::Vulkan,
-            _ => VelloGpuBackend::Auto,
+    pub(super) fn trim_idle_direct2d(&mut self) {
+        if let RenderDevice::Direct2d(d2d) = &mut self.device {
+            d2d.trim_surfaces();
+        }
+    }
+    pub fn actual_backend(&self) -> RendererBackend {
+        match &self.device {
+            RenderDevice::Direct2d(_) => RendererBackend::Direct2d,
+            RenderDevice::Vello(gpu) => RendererBackend::Vello(match gpu.backend() {
+                wgpu::Backend::Dx12 => VelloGpuBackend::Dx12,
+                wgpu::Backend::Vulkan => VelloGpuBackend::Vulkan,
+                _ => VelloGpuBackend::Auto,
+            }),
         }
     }
     pub fn prepare(
@@ -221,68 +255,78 @@ impl IndependentRenderer {
                 1.0
             },
         );
-        let mut output = VelloScene::default();
-        let factory = self
-            .text
-            .factory_ref()
-            .ok_or("missing DirectWrite factory")?;
-        let services = CaptureServices::new(factory).map_err(|e| e.to_string())?;
-        let style = frame.style();
-        let shadow = Shadow {
-            offset_x: (style.values.shadow_offset_x as f32 * scale) as i32,
-            offset_y: (style.values.shadow_offset_y as f32 * scale) as i32,
-            blur: style.values.shadow_radius as f32 * scale,
-        };
-        for command in &scene.commands {
-            match command.kind {
-                DrawKind::Fill | DrawKind::Stroke | DrawKind::Shadow => {
-                    output.geometry(command, &shadow)
-                }
-                DrawKind::Text => {
-                    if command.color >> 24 == 0 || command.text.is_empty() {
-                        continue;
+        let output = if matches!(self.device, RenderDevice::Vello(_)) {
+            let mut output = VelloScene::default();
+            let factory = self
+                .text
+                .factory_ref()
+                .ok_or("missing DirectWrite factory")?;
+            let services = CaptureServices::new(factory).map_err(|e| e.to_string())?;
+            let style = frame.style();
+            let shadow = Shadow {
+                offset_x: (style.values.shadow_offset_x as f32 * scale) as i32,
+                offset_y: (style.values.shadow_offset_y as f32 * scale) as i32,
+                blur: style.values.shadow_radius as f32 * scale,
+            };
+            for command in &scene.commands {
+                match command.kind {
+                    DrawKind::Fill | DrawKind::Stroke | DrawKind::Shadow => {
+                        output.geometry(command, &shadow)
                     }
-                    let index = match command.text_role {
-                        TextRole::Preedit => 0,
-                        TextRole::Label => 2,
-                        TextRole::Comment => 3,
-                        _ => 1,
-                    };
-                    let Some(format) = self.text.active_format(index) else {
-                        continue;
-                    };
-                    let (layout, origin) = crate::graphics::text::prepare_draw_layout(
-                        factory,
-                        format,
-                        &command.text,
-                        command.rect,
-                        scene.direction,
-                    )
-                    .map_err(|e| e.to_string())?;
-                    for primitive in
-                        capture_layout(&services, &self.fonts, &layout, origin, command.color)
-                            .map_err(|e| e.to_string())?
-                    {
-                        output.text(primitive);
-                    }
-                }
-                DrawKind::Icon => {
-                    let (icon, _) = self.icons.resolve(command.icon, style);
-                    if icon == 0 {
-                        return Err("status icon resource unavailable in renderer".into());
-                    }
-                    let (w, h, pixels) = icon_pixels_from_factory(&self.imaging_factory, icon)
+                    DrawKind::Text => {
+                        if command.color >> 24 == 0 || command.text.is_empty() {
+                            continue;
+                        }
+                        let index = match command.text_role {
+                            TextRole::Preedit => 0,
+                            TextRole::Label => 2,
+                            TextRole::Comment => 3,
+                            _ => 1,
+                        };
+                        let Some(format) = self.text.active_format(index) else {
+                            continue;
+                        };
+                        let (layout, origin) = crate::graphics::text::prepare_draw_layout(
+                            factory,
+                            format,
+                            &command.text,
+                            command.rect,
+                            scene.direction,
+                        )
                         .map_err(|e| e.to_string())?;
-                    output.bgra_image(command.rect, w, h, pixels);
+                        for primitive in
+                            capture_layout(&services, &self.fonts, &layout, origin, command.color)
+                                .map_err(|e| e.to_string())?
+                        {
+                            output.text(primitive);
+                        }
+                    }
+                    DrawKind::Icon => {
+                        let (icon, _) = self.icons.resolve(command.icon, style);
+                        if icon == 0 {
+                            return Err("status icon resource unavailable in renderer".into());
+                        }
+                        let (w, h, pixels) = icon_pixels_from_factory(&self.imaging_factory, icon)
+                            .map_err(|e| e.to_string())?;
+                        output.bgra_image(command.rect, w, h, pixels);
+                    }
+                    _ => {}
                 }
-                _ => {}
             }
-        }
+            PreparedScene::Vello(Box::new(output))
+        } else {
+            PreparedScene::Direct2d(scene)
+        };
+        let actual = self.actual_backend();
         let metadata = FrameReady {
             lease: Some(lease),
             width,
             height,
-            stride: 0,
+            stride: if actual == RendererBackend::Direct2d {
+                width * 4
+            } else {
+                0
+            },
             candidate_hits: presentation
                 .hits
                 .iter()
@@ -291,9 +335,14 @@ impl IndependentRenderer {
                 .collect(),
             previous_page: Some(clipped(presentation.previous_page, size.width, size.height)),
             next_page: Some(clipped(presentation.next_page, size.width, size.height)),
-            actual_gpu: match self.gpu.backend() {
-                wgpu::Backend::Dx12 => wire::GpuApi::Dx12,
-                wgpu::Backend::Vulkan => wire::GpuApi::Vulkan,
+            actual_renderer: if actual == RendererBackend::Direct2d {
+                wire::RendererKind::Direct2d
+            } else {
+                wire::RendererKind::Vello
+            } as i32,
+            actual_gpu: match actual {
+                RendererBackend::Vello(VelloGpuBackend::Dx12) => wire::GpuApi::Dx12,
+                RendererBackend::Vello(VelloGpuBackend::Vulkan) => wire::GpuApi::Vulkan,
                 _ => wire::GpuApi::Auto,
             } as i32,
             suggested_origin: Some(wire::Point {
@@ -308,13 +357,25 @@ impl IndependentRenderer {
             frame,
             metadata,
             scene: output,
+            scale,
         }))
     }
     /// Compatibility path uses premultiplied BGRA; the caller provides the
     /// mapped slot and only publishes the frame after the copy completes.
     pub fn render_bgra(&mut self, frame: &mut PreparedFrame) -> Result<Vec<u8>, String> {
         let (w, h) = (frame.metadata.width, frame.metadata.height);
-        let pixels = self.gpu.render(&frame.scene, w, h)?;
+        let pixels = match (&mut self.device, &frame.scene) {
+            (RenderDevice::Vello(gpu), PreparedScene::Vello(scene)) => gpu.render(scene, w, h)?,
+            (RenderDevice::Direct2d(d2d), PreparedScene::Direct2d(scene)) => d2d.render(
+                &self.text,
+                &mut self.icons,
+                scene,
+                frame.frame.style(),
+                frame.scale,
+                (w, h),
+            )?,
+            _ => return Err("renderer and scene mismatch".into()),
+        };
         frame.metadata.stride = w * 4;
         Ok(pixels)
     }
@@ -327,31 +388,36 @@ impl IndependentRenderer {
         width: u32,
         height: u32,
     ) -> Result<GpuPresenter, String> {
-        if self.gpu.backend() != wgpu::Backend::Dx12 {
+        let RenderDevice::Vello(gpu) = &self.device else {
+            return Err("DX12 surface requires Vello".into());
+        };
+        if gpu.backend() != wgpu::Backend::Dx12 {
             return Err("DX12 surface requires DX12".into());
         }
         // SAFETY: caller guarantees a live composition handle and its lifetime.
         let surface = unsafe {
-            self.gpu
-                .instance()
+            gpu.instance()
                 .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::SurfaceHandle(handle))
         }
         .map_err(|e| e.to_string())?;
-        GpuPresenter::new(&self.gpu, surface, width, height)
+        GpuPresenter::new(gpu, surface, width, height)
     }
     pub fn wait_for_gpu(&self, timeout: std::time::Duration) -> Result<(), String> {
-        self.gpu.wait_for_idle(timeout)
+        match &self.device {
+            RenderDevice::Vello(gpu) => gpu.wait_for_idle(timeout),
+            RenderDevice::Direct2d(_) => Ok(()),
+        }
     }
     pub fn present(
         &mut self,
         target: &mut GpuPresenter,
         frame: &PreparedFrame,
     ) -> Result<(), String> {
-        target.draw(
-            &mut self.gpu,
-            &frame.scene,
-            frame.metadata.width,
-            frame.metadata.height,
-        )
+        let (RenderDevice::Vello(gpu), PreparedScene::Vello(scene)) =
+            (&mut self.device, &frame.scene)
+        else {
+            return Err("composition requires Vello scene".into());
+        };
+        target.draw(gpu, scene, frame.metadata.width, frame.metadata.height)
     }
 }

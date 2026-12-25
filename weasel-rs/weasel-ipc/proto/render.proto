@@ -240,12 +240,19 @@ enum GpuApi {
   GPU_API_DX12 = 1;
   GPU_API_VULKAN = 2;
 }
+// Vello is zero so existing v1 clients remain compatible. Explicit Direct2D
+// must be acknowledged in FrameReady; mismatched renderers are rejected.
+enum RendererKind {
+  RENDERER_KIND_VELLO = 0;
+  RENDERER_KIND_DIRECT2D = 1;
+}
 message Connect {
   StreamId stream = 1;
   TransportKind transport = 2;
   GpuApi gpu = 3;
   // 0 for DX12; requested capacity per BGRA slot otherwise.
   fixed64 byte_capacity = 4;
+  RendererKind renderer = 5;
 }
 
 message Lease {
@@ -264,6 +271,7 @@ message FrameReady {
   Rect next_page = 7;
   Point suggested_origin = 8;
   GpuApi actual_gpu = 9;
+  RendererKind actual_renderer = 10;
 }
 
 message FrameRelease {

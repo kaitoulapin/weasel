@@ -1,6 +1,6 @@
 //! Renderer-owned endpoint. The peer sends a logical request, never kernel
 //! handles. Only this process creates the graphics/mapping resources.
-use super::serve;
+use super::{RendererBackend, serve};
 pub use crate::graphics::remote_identity::endpoint_name;
 use crate::graphics::remote_identity::{LocalAlloc, current_sid, user_sid};
 use std::{
@@ -243,10 +243,17 @@ async fn accept_candidate(pipe: NamedPipeServer, sid: String, session: u32) -> R
         return Err("invalid connection request".into());
     }
     let kind = TransportKind::try_from(connect.transport).map_err(|_| "invalid transport")?;
-    let backend = match GpuApi::try_from(connect.gpu).map_err(|_| "invalid GPU API")? {
-        GpuApi::Auto => VelloGpuBackend::Auto,
-        GpuApi::Dx12 => VelloGpuBackend::Dx12,
-        GpuApi::Vulkan => VelloGpuBackend::Vulkan,
+    let backend = match weasel_ipc::render::wire::RendererKind::try_from(connect.renderer)
+        .map_err(|_| "invalid renderer")?
+    {
+        weasel_ipc::render::wire::RendererKind::Direct2d => RendererBackend::Direct2d,
+        weasel_ipc::render::wire::RendererKind::Vello => RendererBackend::Vello(
+            match GpuApi::try_from(connect.gpu).map_err(|_| "invalid GPU API")? {
+                GpuApi::Auto => VelloGpuBackend::Auto,
+                GpuApi::Dx12 => VelloGpuBackend::Dx12,
+                GpuApi::Vulkan => VelloGpuBackend::Vulkan,
+            },
+        ),
     };
     let handles = [
         resource(&connect).map_err(|e| e.to_string())?,

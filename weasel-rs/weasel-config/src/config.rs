@@ -147,6 +147,21 @@ impl Config {
         self.run(|profile| crate::experimental::set_independent_rendering(profile, enabled))
     }
 
+    pub fn disable_render_fallback(self) -> Result<bool> {
+        self.render_preferences().map(|p| p.disable_render_fallback)
+    }
+
+    pub fn set_disable_render_fallback(self, disabled: bool) -> Result<()> {
+        let preferences = self.render_preferences()?;
+        if !preferences.rabbit_available {
+            return Err(Error::RabbitUnavailable);
+        }
+        if !preferences.independent_rendering {
+            return Err(Error::IndependentRenderingDisabled);
+        }
+        self.run(|profile| crate::experimental::set_disable_render_fallback(profile, disabled))
+    }
+
     pub fn render_backend(self) -> Result<crate::RenderBackend> {
         self.render_preferences()
             .map(|preferences| preferences.renderer)

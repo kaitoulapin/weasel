@@ -424,6 +424,7 @@ pub mod generated {
         fn new_interaction() -> Box<InteractionState>;
         fn publish(self: &mut InteractionState, frame: &CandidateFrame) -> bool;
         fn clear_current(self: &mut InteractionState);
+        fn unpresented(self: &mut InteractionState);
         fn presented(self: &mut InteractionState, frame: &CandidateFrame, reversed: bool);
         fn can_interact(self: &InteractionState, reversed: bool) -> bool;
         fn cancel_press(self: &mut InteractionState);

@@ -116,6 +116,7 @@ void native_engine_handler::get_status(Status& stat,
           // refresh icon after schema changed
           refresh_tray_icon(session_id);
           ui_->style() = style_data::render_style(session_style);
+          ui_->style().independent_render_mode = independent_render_mode_;
           const int timeout =
               engine::get_schema_timeout(state_.presentation, state_.policy);
           if (timeout) {

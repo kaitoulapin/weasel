@@ -16,6 +16,7 @@ pub enum RenderStatusKind {
     Pending,
     Direct2d,
     Direct2dFallback,
+    Direct2dIndependent,
     VelloDx12Composition,
     VelloDx12Readback,
     VelloVulkanReadback,
@@ -28,6 +29,7 @@ impl RenderStatusKind {
             Self::Pending => "pending",
             Self::Direct2d => "d2d",
             Self::Direct2dFallback => "d2d-fallback",
+            Self::Direct2dIndependent => "d2d-independent",
             Self::VelloDx12Composition => "vello-dx12-composition",
             Self::VelloDx12Readback => "vello-dx12-readback",
             Self::VelloVulkanReadback => "vello-vulkan-readback",
@@ -40,6 +42,7 @@ impl RenderStatusKind {
             Self::Pending,
             Self::Direct2d,
             Self::Direct2dFallback,
+            Self::Direct2dIndependent,
             Self::VelloDx12Composition,
             Self::VelloDx12Readback,
             Self::VelloVulkanReadback,
@@ -269,6 +272,10 @@ mod producer {
     }
 
     #[cfg(feature = "independent-renderer")]
+    pub(crate) fn remote_requested() {
+        with_reporter(|reporter| reporter.publish(RenderStatusKind::Pending, ""));
+    }
+    #[cfg(feature = "independent-renderer")]
     pub(crate) fn produced() {
         with_reporter(|reporter| {
             if reporter.last.kind == RenderStatusKind::Pending {
@@ -312,12 +319,12 @@ mod producer {
     }
 }
 
-#[cfg(feature = "independent-renderer")]
-pub(crate) use producer::produced;
 #[cfg(feature = "vello-base")]
 pub use producer::start;
 #[cfg(feature = "vello-base")]
 pub(crate) use producer::{direct2d, failed, request, vello, vello_failed};
+#[cfg(feature = "independent-renderer")]
+pub(crate) use producer::{produced, remote_requested};
 
 #[cfg(test)]
 mod tests {

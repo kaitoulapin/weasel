@@ -1,7 +1,7 @@
 //! Direct2D executes the portable geometry and text scene on the existing
 //! UI thread. Every temporary path, bitmap and effect is a COM RAII value.
 use super::bridge::{FillSettings, LayoutHandle};
-use super::{TextGraphics, WindowGraphics, WindowResources, code};
+use super::{D2dDrawing, TextGraphics, WindowGraphics, code};
 use weasel_core::{
     candidate::layout::Rect,
     candidate::path::{Corners, rounded_path},
@@ -96,8 +96,8 @@ pub unsafe fn create_path(
     }
 }
 
-impl WindowResources {
-    fn fill(
+impl D2dDrawing {
+    pub(super) fn fill(
         &self,
         rect: Rect,
         value: u32,
@@ -172,7 +172,7 @@ impl WindowResources {
         }
         Ok(())
     }
-    fn stroke(
+    pub(super) fn stroke(
         &self,
         rect: Rect,
         value: u32,
@@ -273,22 +273,34 @@ impl WindowGraphics {
         let Some(factory) = text_owner.factory_ref() else {
             return E_POINTER.0;
         };
-        code((|| {
-            let (layout, origin) =
-                super::text::prepare_draw_layout(factory, format, text, rect, direction)?;
-            // SAFETY: graphics and text resources belong to the UI thread.
-            unsafe {
-                window.brush.SetColor(&color(value));
-                let target: &ID2D1RenderTarget = &window.context;
-                target.DrawTextLayout(
-                    origin,
-                    &layout,
-                    &window.brush,
-                    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
-                );
-            }
-            Ok(())
-        })())
+        code(window.draw_text_layout(factory, format, text, rect, direction, value))
+    }
+}
+
+impl D2dDrawing {
+    pub(super) fn draw_text_layout(
+        &self,
+        factory: &IDWriteFactory2,
+        format: &IDWriteTextFormat1,
+        text: &[u16],
+        rect: Rect,
+        direction: TextDirection,
+        value: u32,
+    ) -> Result<()> {
+        let (layout, origin) =
+            super::text::prepare_draw_layout(factory, format, text, rect, direction)?;
+        // SAFETY: drawing and text resources belong to the same owner thread.
+        unsafe {
+            self.brush.SetColor(&color(value));
+            let target: &ID2D1RenderTarget = &self.context;
+            target.DrawTextLayout(
+                origin,
+                &layout,
+                &self.brush,
+                D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
+            );
+        }
+        Ok(())
     }
 }
 

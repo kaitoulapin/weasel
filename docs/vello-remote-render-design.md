@@ -404,11 +404,10 @@ xmake portable --independent-rendering=y --vello=y --flavor=ice
 The normal package retains legacy Direct2D by default. The independent
 package includes the native-architecture renderer plus the x86/x64 TIP as
 required, and the experiment is opt-in. Enable Independent rendering,
-select Vello, then choose DX12 or Vulkan. In this iteration selecting D2D
-still uses the local legacy path, not an independent D2D implementation.
-A failed renderer connection, unsupported host integrity level, missing
-bundled executable or unmatched geometry keeps the synchronous input
-path and legacy presentation intact. The candidate UI test uses an
+then choose Direct2D or Vello (DX12/Vulkan). A failed renderer connection,
+unsupported host integrity level, missing bundled executable or unmatched
+geometry keeps the synchronous input path intact; legacy Direct2D presents
+the fallback unless the experimental Disable rendering fallback switch is on. The candidate UI test uses an
 isolated registry-independent authenticated renderer path only in test
 builds; no production environment override is accepted.
 
@@ -493,3 +492,51 @@ candidate fixture verifies both backends grow from 256 KiB to 512 KiB
 and shrink without reopening the stream. Vello's fixed internal working
 buffers remain substantial, so this is an optimization, not a claim that
 the active GPU renderer has a small memory footprint.
+
+
+### Strict independent rendering and Direct2D control backend
+
+The optional Rabbit setting `experimental/disable_render_fallback` defaults
+to false and is effective only with independent rendering in a build that
+contains the presenter. If strict mode has no exact acknowledged image
+(for example pending, backend error, or unavailable renderer), the TIP's
+existing surface is cleared and candidate pointer interaction is disabled.
+Keyboard handling is unchanged. The settings preview is unaffected. The
+renderer status distinguishes `d2d-independent` from local Direct2D and
+Vello/DX12/Vulkan. The settings switch can also be changed with
+`weasel-config experimental disable-render-fallback set true`.
+
+The renderer-side Direct2D owner creates a headless D3D11/D2D target using
+the legacy WARP-first device selection. It reuses the renderer's existing
+DirectWrite font/layout and candidate scene, the same native fill, stroke,
+text and icon primitives as the legacy panel, and a CPU-readable staging
+bitmap. Only completed premultiplied BGRA frames enter the same authenticated
+mapping pair and presenter copy/ack path as Vello. No Vello GPU is initialized
+when Direct2D is selected. The worker retains at most one active backend and
+drops its resources on a switch or failure. At the 30-second idle timeout,
+Vello is destroyed; Direct2D retains the device and font cache but discards
+the frame-sized target, staging bitmap and bitmap icon cache.
+The Protobuf Connect and FrameReady messages explicitly carry the requested
+and actual renderer, respectively; a new Direct2D request cannot accept an
+old Vello frame from an incompatible renderer. Default wire values preserve
+the original Vello protocol.
+
+On the same x64 Windows 11 / Core Ultra 5 125H / Intel Arc machine and
+toolchain as above, an actual strict TIP-copy fixture used a fresh renderer
+process per backend (two connections, two revisions, growth/shrink and
+unavailable endpoint with transparent fallback disabled). Windows process
+counters were sampled at approximately 50 ms, filtered by the exact fixture
+worker executable. These are single-run end-to-end presentation samples,
+not keyboard-event timings or direct GPU VRAM measurements.
+
+| Independent renderer | Peak working set | Peak sampled private bytes | Cold presentation | Warm reconnect |
+| --- | ---: | ---: | ---: | ---: |
+| Direct2D (WARP-first) | 30.18 MiB | 14.79 MiB | 42.14 ms | 10.85 ms |
+| Vello / DX12 | 440.90 MiB | 417.96 MiB | 3,134.88 ms | 10.80 ms |
+| Vello / Vulkan | 338.94 MiB | 294.11 MiB | 146.52 ms | 10.80 ms |
+
+All three produced actual candidate highlight/text pixels, and the strict
+fixture demonstrated that an unreachable producer does not leave the old
+image visible. This comparison isolates the renderer/device cost from our
+transport and presentation architecture; it does not imply pixel-identical
+Vello output or statistically established performance.
