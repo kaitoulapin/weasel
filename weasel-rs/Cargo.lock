@@ -5808,6 +5808,8 @@ name = "weasel-platform"
 version = "0.18.0"
 dependencies = [
  "cxx",
+ "tempfile",
+ "windows 0.101.0",
  "windows-registry 0.101.0",
  "windows-result 0.101.0",
  "windows-sys 0.101.0",

@@ -16,8 +16,7 @@ target("weasel-rust-clippy")
     local cargo_dir = path.absolute(path.join(cli:objectdir(), "cli-cargo"))
     local envs = table.join(cli:toolchain("msvc"):runenvs(), {
       CARGO_ENCODED_RUSTFLAGS = "-Ctarget-feature=+crt-static",
-      LIBRIME_SYS_SDK_DIR = sdk:installdir(),
-      WEASEL_SETUP_LIB = path.absolute(assert(cli:dep("weasel-config-native")):targetfile())
+      LIBRIME_SYS_SDK_DIR = sdk:installdir()
     })
     local args = {
       "clippy", "--locked", "--workspace", "--all-features", "--all-targets",

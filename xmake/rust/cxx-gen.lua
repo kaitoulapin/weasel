@@ -39,8 +39,7 @@ function generate_for(target, rule_name)
     style = {"weasel-core", "ffi/style_bridge.rs"},
     server = {"weasel-server", "ffi/startup.rs"},
     desktop = {"weasel-server", "desktop/bridge.rs"},
-    preview = {"weasel-platform", "preview.rs"},
-    setup = {"weasel-platform", "setup.rs"}
+    preview = {"weasel-platform", "preview.rs"}
   }
   local source = assert(sources[bridge], "unknown CXX bridge " .. bridge)
   return generate(source[1], source[2], bridge)
