@@ -2,6 +2,9 @@ pub mod archive;
 pub mod candidate_chrome;
 pub mod candidate_frame;
 pub mod candidate_layout;
+pub mod candidate_path;
+pub mod candidate_position;
+pub mod candidate_scene;
 /// Compile-time Win32 group icon identifiers shared with C++ and RC.
 pub mod icon_ids {
     include!(concat!(env!("OUT_DIR"), "/icon_ids.rs"));

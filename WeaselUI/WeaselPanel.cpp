@@ -520,55 +520,19 @@ void WeaselPanel::_Reposition(bool adj) {
   }
   RECT rcWindow{};
   GetWindowRect(m_hWnd, &rcWindow);
-  int width = rect_width(rcWindow);
-  int height = rect_height(rcWindow);
-  rcWorkArea.right -= width;
-  rcWorkArea.bottom -= height;
-  int x = m_inputPos.left;
-  int y = m_inputPos.bottom;
-  if (DPI_SCALE(m_frame->native().style.shadow_radius)) {
-    x -= (DPI_SCALE(m_frame->native().style.shadow_offset_x) >= 0 ||
-          COLORTRANSPARENT(m_frame->native().style.shadow_color))
-             ? m_frame->native().layout.offset_x
-             : (m_frame->native().layout.offset_x / 2);
-    if (adj)
-      y -= (DPI_SCALE(m_frame->native().style.shadow_offset_y) > 0 ||
-            COLORTRANSPARENT(m_frame->native().style.shadow_color))
-               ? m_frame->native().layout.offset_y
-               : (m_frame->native().layout.offset_y / 2);
-  }
-  if (m_frame->native().style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT &&
-      !m_frame->native().style.vertical_text_left_to_right) {
-    x += m_frame->native().layout.offset_x - width;
-    if (DPI_SCALE(m_frame->native().style.shadow_offset_x) < 0)
-      x += m_frame->native().layout.offset_x;
-  }
-  if (adj)
-    m_istorepos = false;
-  if (x > rcWorkArea.right)
-    x = rcWorkArea.right;
-  if (x < rcWorkArea.left)
-    x = rcWorkArea.left;
-  if (y > rcWorkArea.bottom || m_sticky) {
-    if (!m_sticky)
-      m_sticky = true;
-    y = m_inputPos.top - height - 6;
-    if (DPI_SCALE(m_frame->native().style.shadow_radius) &&
-        DPI_SCALE(m_frame->native().style.shadow_offset_y) > 0)
-      y -= DPI_SCALE(m_frame->native().style.shadow_offset_y);
-    m_istorepos =
-        (m_frame->native().style.vertical_auto_reverse &&
-         m_frame->native().style.layout_type == UIStyle::LAYOUT_VERTICAL);
-    if (DPI_SCALE(m_frame->native().style.shadow_radius) > 0)
-      y += (DPI_SCALE(m_frame->native().style.shadow_offset_y) < 0 ||
-            COLORTRANSPARENT(m_frame->native().style.shadow_color))
-               ? m_frame->native().layout.offset_y
-               : (m_frame->native().layout.offset_y / 2);
-  }
-  if (y < rcWorkArea.top)
-    y = rcWorkArea.top;
-  m_inputPos.bottom = y;
-  SetWindowPos(m_hWnd, HWND_TOPMOST, x, y, 0, 0,
+  const auto position = layout_data::position_panel(
+      m_frame->model(),
+      {{m_inputPos.left, m_inputPos.top, m_inputPos.right, m_inputPos.bottom},
+       {rcWorkArea.left, rcWorkArea.top, rcWorkArea.right, rcWorkArea.bottom},
+       {rect_width(rcWindow), rect_height(rcWindow)},
+       m_pD2D->m_dpiScaleLayout,
+       adj,
+       m_sticky,
+       m_istorepos});
+  m_sticky = position.sticky;
+  m_istorepos = position.reversed;
+  m_inputPos.bottom = position.origin.y;
+  SetWindowPos(m_hWnd, HWND_TOPMOST, position.origin.x, position.origin.y, 0, 0,
                SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW);
 }
 

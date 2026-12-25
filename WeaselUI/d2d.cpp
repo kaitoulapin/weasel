@@ -1,4 +1,5 @@
 #include "d2d.h"
+#include "weasel_layout_bridge.h"
 #include <array>
 #include "layout_metrics.h"
 #include <Dwmapi.h>
@@ -1024,85 +1025,37 @@ D2D::CreateRoundedRectanglePath(const RECT& rc,
                                 float radius,
                                 const corner_rounding& roundInfo,
                                 ComPtr<ID2D1PathGeometry>& pPathGeometry) {
-#define PT2F(x, y) D2D1::Point2F((float)x, (float)y)
   if (!d2Factory)
     return E_POINTER;
-  // 创建路径几何对象
-  HRESULT hr =
+  auto hr =
       d2Factory->CreatePathGeometry(pPathGeometry.ReleaseAndGetAddressOf());
   if (FAILED(hr))
     return hr;
-  // 打开路径几何
-  ComPtr<ID2D1GeometrySink> pSink = nullptr;
-  hr = pPathGeometry->Open(pSink.ReleaseAndGetAddressOf());
+  ComPtr<ID2D1GeometrySink> sink;
+  hr = pPathGeometry->Open(sink.GetAddressOf());
   if (FAILED(hr))
     return hr;
-  pSink->SetFillMode(D2D1_FILL_MODE_WINDING);
-  // if radius is 0, return a rectangle path
-  if (radius <= 0.0f) {
-    pSink->BeginFigure(PT2F(rc.left, rc.top), D2D1_FIGURE_BEGIN_FILLED);
-    pSink->AddLine(PT2F(rc.right, rc.top));
-    pSink->AddLine(PT2F(rc.right, rc.bottom));
-    pSink->AddLine(PT2F(rc.left, rc.bottom));
-    pSink->AddLine(PT2F(rc.left, rc.top));
-  } else {
-    D2D1_RECT_F rectf{(float)rc.left, (float)rc.top, (float)rc.right,
-                      (float)rc.bottom};
-    radius = min_value(radius, (rc.right - rc.left) / 2.0f);
-    radius = min_value(radius, (rc.bottom - rc.top) / 2.0f);
-    const float good_radius = 0.382f * radius;
-    // 从左上角开始
-    if (roundInfo.top_left) {
-      pSink->BeginFigure(PT2F(rectf.left + radius, rectf.top),
-                         D2D1_FIGURE_BEGIN_FILLED);
-    } else
-      pSink->BeginFigure(PT2F(rectf.left, rectf.top), D2D1_FIGURE_BEGIN_FILLED);
-    // 顶边
-    pSink->AddLine(PT2F(rectf.right - radius, rectf.top));
-    // 右上角圆角
-    if (roundInfo.top_right) {
-      D2D1_BEZIER_SEGMENT seg{PT2F(rectf.right - good_radius, rectf.top),
-                              PT2F(rectf.right, rectf.top + good_radius),
-                              PT2F(rectf.right, rectf.top + radius)};
-      pSink->AddBezier(seg);
-    } else
-      pSink->AddLine(PT2F(rectf.right, rectf.top));
-    // 右边
-    pSink->AddLine(PT2F(rectf.right, rectf.bottom - radius));
-    // 右下角圆角
-    if (roundInfo.bottom_right) {
-      D2D1_BEZIER_SEGMENT seg{PT2F(rectf.right, rectf.bottom - good_radius),
-                              PT2F(rectf.right - good_radius, rectf.bottom),
-                              PT2F(rectf.right - radius, rectf.bottom)};
-      pSink->AddBezier(seg);
-    } else
-      pSink->AddLine(PT2F(rectf.right, rectf.bottom));
-    // 底边
-    pSink->AddLine(PT2F(rectf.left + radius, rectf.bottom));
-    // 左下角圆角
-    if (roundInfo.bottom_left) {
-      D2D1_BEZIER_SEGMENT seg{PT2F(rectf.left + good_radius, rectf.bottom),
-                              PT2F(rectf.left, rectf.bottom - good_radius),
-                              PT2F(rectf.left, rectf.bottom - radius)};
-      pSink->AddBezier(seg);
-    } else
-      pSink->AddLine(PT2F(rectf.left, rectf.bottom));
-    // 左边
-    pSink->AddLine(PT2F(rectf.left, rectf.top + radius));
-    // 左上角圆角
-    if (roundInfo.top_left) {
-      D2D1_BEZIER_SEGMENT seg{PT2F(rectf.left, rectf.top + good_radius),
-                              PT2F(rectf.left + good_radius, rectf.top),
-                              PT2F(rectf.left + radius, rectf.top)};
-      pSink->AddBezier(seg);
+  const auto path = layout_data::rounded_path(
+      {rc.left, rc.top, rc.right, rc.bottom}, radius,
+      {roundInfo.top_left, roundInfo.bottom_left, roundInfo.top_right,
+       roundInfo.bottom_right, roundInfo.hemispherical});
+  const auto point = [](layout_data::PathPoint value) {
+    return D2D1::Point2F(value.x, value.y);
+  };
+  sink->SetFillMode(D2D1_FILL_MODE_WINDING);
+  sink->BeginFigure(point(path.start), D2D1_FIGURE_BEGIN_FILLED);
+  for (const auto& segment : path.segments) {
+    if (segment.cubic) {
+      const D2D1_BEZIER_SEGMENT bezier{point(segment.control_a),
+                                       point(segment.control_b),
+                                       point(segment.end)};
+      sink->AddBezier(bezier);
     } else {
-      pSink->AddLine(PT2F(rectf.left, rectf.top));
+      sink->AddLine(point(segment.end));
     }
   }
-  // 闭合路径
-  pSink->EndFigure(D2D1_FIGURE_END_CLOSED);
-  hr = pSink->Close();
-#undef PT2F
+  sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+  hr = sink->Close();
   return hr;
 }
 

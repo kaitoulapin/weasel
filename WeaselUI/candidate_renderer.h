@@ -28,7 +28,7 @@ class candidate_renderer {
 
     HICON resolve(const std::wstring& file, UINT fallback);
   };
-  HICON status_icon(const Status& status, const UIStyle& style);
+  HICON status_icon(layout_data::IconRole role, const style_data::Style& style);
 
   icon_slot ascii_;
   icon_slot chinese_;

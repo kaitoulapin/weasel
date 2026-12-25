@@ -11,8 +11,11 @@ flowchart TD
     facade --> build["build_candidate_frame"]
     metrics["layout_metrics<br/>DWrite + shape measurement"] --> build
     build --> frame["Immutable candidate_frame<br/>Revision · content · style · geometry · DPI"]
-    frame --> renderer["candidate_renderer<br/>D2D / DWrite"]
-    frame --> window["WeaselPanel<br/>HWND · position · timers · hit testing"]
+    frame --> scene["Rust render scene<br/>Ordered shapes · text · icons"]
+    scene --> renderer["D2D / DWrite adapter"]
+    frame --> window["WeaselPanel<br/>HWND · timers"]
+    frame --> position["Rust position / interaction"]
+    position --> window
     renderer --> presented["Last presented frame"]
     presented --> window
     window --> event["candidate_event<br/>Revision · action · index"]
@@ -169,12 +172,10 @@ shared by the interaction controller. Unchanged style values share the same
 Rust owner across frame revisions.
 
 The native `frame_projection` is retained as a read-only adapter for the
-legacy D2D painter and HWND host; both observe the same published revision.
-It is not an independent interaction model. The painter borrows the hit
-rectangles and offsets directly from Rust. A future Rust renderer can borrow
-content, style, layout and presentation geometry directly from the Rust
-frame, removing the C++ projection. No native handles or callbacks are stored
-in the Rust model.
+HWND host and legacy layout source. It is not an independent interaction
+model. The painter now consumes the Rust frame directly through the scene
+builder, with no independent C++ copy of drawing policy. No native handles
+or callbacks are stored in the Rust model.
 
 ```mermaid
 sequenceDiagram
@@ -185,7 +186,7 @@ sequenceDiagram
     participant E as Engine / TSF callback
     H->>M: freeze measured frame + revision
     H->>I: publish frame
-    H->>R: draw read-only projection + Rust hit geometry
+    H->>R: draw Rust scene from current frame
     R-->>H: successful present
     H->>I: presented(frame, reversed)
     H->>I: pointer / wheel
@@ -223,3 +224,58 @@ the native source model to the Rust-owned snapshot, plus precomputed hit
 geometry. Real DirectWrite measurements have overlapping sample ranges and
 do not establish a stable performance regression. The benchmark is opt-in,
 not a timing gate. It measures construction, not end-to-end typing or paint.
+
+
+## Backend-independent drawing and screen placement
+
+The safe Rust core now generates ordered drawing commands directly from an
+immutable CandidateFrame and transient visual state. It determines background,
+shadow, highlight, text, labels, comments, paging, custom and animated marks,
+status icon, writing direction, and reversed geometry. The Windows adapter
+executes the complete list during the original BeginDraw / EndDraw / Present
+scope. The rounded path generator also moved into Rust: both layout
+containment and actual Direct2D rendering consume the original cubic curves.
+The screen placement function uses actual window size and monitor work area,
+with explicit device DPI, shadow offsets, sticky placement and reversal.
+
+```mermaid
+flowchart LR
+    frame["Rust CandidateFrame"] --> scene["candidate_scene"]
+    scene --> list["Ordered drawing commands"]
+    frame --> position["candidate_position"]
+    position --> host["HWND host · SetWindowPos"]
+    list --> d2d["D2D execution adapter"]
+    path["candidate_path · closed cubic curves"] --> d2d
+    path --> metrics["Existing D2D shape containment"]
+    list -.-> vello["Optional Vello backend (future)"]
+    path -.-> vello
+```
+
+The remaining graphics operations are platform-specific: COM lifetime,
+D3D/DXGI/DComp device and swap-chain acquisition/recovery, DirectWrite font
+fallback, shaping and glyph metrics, D2D brush/blur/bitmap execution, Win32
+icon resources and presentation. The Windows printf-style label formatter is
+deliberately retained during this migration; no label format semantics change.
+The next step can migrate the actual Windows device/text adapter without
+rewriting the scene; an alternative backend can share the path and scene
+contract without implementing candidate drawing policy again. No Vello
+dependency, new thread, IPC protocol change or handwritten unsafe Rust has
+been introduced.
+
+The pre-migration reference is `878ccf6`. The extended real GPU test covers
+seven layout configurations × two themes × four variants (56 frames):
+mixed scripts/emoji, auxiliary text, shadows and borders, hover highlight,
+custom label formatting, transparent text roles, reversal and animated marks.
+The x64 reference and both migrated x64/x86 builds have identical dimensions
+and BGRA pixel fingerprints; the complete 2,304-case deterministic layout matrix
+and existing native tests are also retained. Pure Rust tests cover
+drawing order, UTF-16, icon precedence, hidden frames, reversal and panel
+placement including oversized/negative-coordinate monitors and device DPI.
+
+
+Validation: Windows 11, MSVC 14.44.35207, Rust 1.100.1, Xmake-managed LLVM
+23.1.4 (same Intel Ultra 5 125H / Arc GPU as earlier comparisons).
+Rust core: 35 tests and strict Clippy; x64 and x86: 41 native tests each.
+x64 Server, TSF, Settings UI, ThemePreview and SystemTheme build and test
+entry points verified; x86 TSF also built. ARM64 and end-to-end keystroke
+latency were not measured in this batch.

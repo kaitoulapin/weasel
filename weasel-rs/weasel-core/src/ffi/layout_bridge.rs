@@ -284,6 +284,90 @@ pub mod generated {
         pub y: i32,
     }
 
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum DrawKind {
+        Shadow,
+        Fill,
+        Stroke,
+        Text,
+        Icon,
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum TextRole {
+        Preedit,
+        Candidate,
+        Label,
+        Comment,
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum TextDirection {
+        Horizontal,
+        HorizontalOverhang,
+        VerticalLtr,
+        VerticalRtl,
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum IconRole {
+        Chinese,
+        Ascii,
+        Full,
+        Half,
+        Disabled,
+    }
+    // Contiguous value-only draw list at the native graphics boundary.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct DrawCommand {
+        pub kind: DrawKind,
+        pub rect: Rect,
+        pub color: u32,
+        pub radius: f32,
+        pub stroke_width: i32,
+        pub corners: Corners,
+        pub text_role: TextRole,
+        pub text: Vec<u16>,
+        pub icon: IconRole,
+    }
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct RenderScene {
+        pub direction: TextDirection,
+        pub commands: Vec<DrawCommand>,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct PanelPositionInput {
+        pub caret: Rect,
+        pub work_area: Rect,
+        pub window: Extent,
+        pub dpi_scale: f32,
+        pub adjust: bool,
+        pub sticky: bool,
+        pub reversed: bool,
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct PanelPosition {
+        pub origin: PointerPoint,
+        pub sticky: bool,
+        pub reversed: bool,
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct PathPoint {
+        pub x: f32,
+        pub y: f32,
+    }
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct PathSegment {
+        pub end: PathPoint,
+        pub control_a: PathPoint,
+        pub control_b: PathPoint,
+        pub cubic: bool,
+    }
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct RoundedPath {
+        pub start: PathPoint,
+        pub segments: Vec<PathSegment>,
+    }
+
     // Reuse the existing Rust style snapshot; do not define another style schema.
     unsafe extern "C++" {
         include!("weasel_style_bridge.h");
@@ -323,6 +407,17 @@ pub mod generated {
         fn same_candidate_page(self: &CandidateFrame, other: &CandidateFrame) -> bool;
         fn same_hit_geometry(self: &CandidateFrame, other: &CandidateFrame) -> bool;
         fn accepts_event(self: &CandidateFrame, event: CandidateEvent) -> bool;
+
+        fn build_render_scene(
+            frame: &CandidateFrame,
+            reversed: bool,
+            hover_index: i32,
+            bar_scale: f32,
+        ) -> RenderScene;
+
+        fn position_panel(frame: &CandidateFrame, input: &PanelPositionInput) -> PanelPosition;
+
+        fn rounded_path(rect: Rect, radius: f32, corners: Corners) -> RoundedPath;
 
         fn new_interaction() -> Box<InteractionState>;
         fn publish(self: &mut InteractionState, frame: &CandidateFrame) -> bool;
@@ -435,3 +530,9 @@ use crate::candidate_frame::{
     CandidateFrame, InteractionState, make_candidate_frame, make_candidate_frame_reusing_style,
     new_interaction,
 };
+
+use crate::candidate_scene::build_render_scene;
+
+use crate::candidate_position::position_panel;
+
+use crate::candidate_path::rounded_path;
