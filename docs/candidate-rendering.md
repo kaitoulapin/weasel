@@ -471,3 +471,43 @@ ConfigMenu native tests pass. The isolated DirectWrite factory test
 verifies active owned formats survive factory replacement independently
 of the system's shared factory identity. ARM64 and third-party TSF
 injection/unload have not been executed locally.
+
+## Independent renderer latency under CPU contention
+
+The strict CPU-first Direct2D/WARP path uses the shared BGRA transport. The
+independent process is now started at Above Normal priority when its inherited
+priority class is Normal. The TSF host process (including its foreground
+thread) is not reprioritized; no High or Realtime priority is used. The
+transport declares its long-running thread-pool callback, the renderer uses
+the supplied authoritative host layout without repeating DirectWrite layout,
+and a still-hidden composing HWND no longer presents an unnecessary transparent
+first frame while awaiting pixels. The latest-revision and no-fallback
+contracts are unchanged.
+
+On the Windows x64 development machine, an isolated, prewarmed WARP renderer
+and its test host were restricted to the same two logical CPUs, with four
+competing normal-priority workers. Each run sampled six reopen frames and
+24 warm frames. Times are milliseconds, from submission of the already-built
+candidate frame to successful local presentation (not physical screen scanout).
+These are controlled contention samples, not a guarantee for every workload.
+
+| Configuration | Reopen median | Warm median | Warm P95 |
+| --- | ---: | ---: | ---: |
+| Before, idle Normal | 3.52 | 1.93 | 3.87 |
+| Before, loaded Normal (A/B) | 246.80 / 188.63 | 67.14 / 130.66 | 256.21 / 239.59 |
+| Before, loaded Above Normal (priority only) | 17.50 | 2.65 | 102.92 |
+| After, idle Normal | 2.73 | 1.81 | 2.44 |
+| After, loaded Normal (A/B) | 234.71 / 12.34 | 66.88 / 5.61 | 162.03 / 88.39 |
+| After, loaded Above Normal | 6.24 | 2.57 | 2.80 |
+
+The revised loaded Above Normal reopen P95 was 10.17 ms. The local WARP
+reference under the same artificial load measured layout plus rendering
+(so it is not directly comparable to the remote submission interval):
+33.37 ms median, 74.74 ms P95. Six horizontal/vertical/vertical-writing
+image pairs at 96/192 DPI matched byte-for-byte between renderer-side
+measurement and the owner-supplied geometry.
+
+The ignored `actual_warp_affinity_contention` platform test runs against
+a staged renderer via `WEASEL_RENDERER_TEST_EXE` and confines the artificial
+load to two CPUs. The regular `owner_geometry_preserves_actual_warp_pixels`
+test verifies geometry and premultiplied pixels without desktop capture.

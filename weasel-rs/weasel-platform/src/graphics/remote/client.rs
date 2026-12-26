@@ -48,8 +48,9 @@ use windows_sys::Win32::{
         Memory::{FILE_MAP_READ, MapViewOfFile, UnmapViewOfFile},
         Pipes::{GetNamedPipeServerProcessId, GetNamedPipeServerSessionId},
         Threading::{
-            FreeLibraryWhenCallbackReturns, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-            PTP_CALLBACK_INSTANCE, QueryFullProcessImageNameW, TrySubmitThreadpoolCallback,
+            CallbackMayRunLong, FreeLibraryWhenCallbackReturns, OpenProcess,
+            PROCESS_QUERY_LIMITED_INFORMATION, PTP_CALLBACK_INSTANCE, QueryFullProcessImageNameW,
+            TrySubmitThreadpoolCallback,
         },
     },
     UI::WindowsAndMessaging::{PostMessageW, WM_APP},
@@ -284,6 +285,10 @@ unsafe extern "system" fn run_callback(instance: PTP_CALLBACK_INSTANCE, raw: *mu
     // SAFETY: callback instance is live and owns the module reference.
     unsafe {
         FreeLibraryWhenCallbackReturns(instance, context.module as HMODULE);
+        // This connection drives its own Tokio runtime for seconds. Let the
+        // host's default threadpool compensate instead of treating it as a
+        // short callback that would delay other work.
+        CallbackMayRunLong(instance);
     }
     let hwnd = context.hwnd;
     let failed = context.failed.clone();

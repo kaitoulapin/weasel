@@ -185,41 +185,37 @@ impl IndependentRenderer {
             },
             dpi_font,
         );
-        // The worker measures in physical pixels, using the requested monitor DPI.
-        // SAFETY: query a system metric for the explicit physical monitor DPI.
-        let icon_size = unsafe {
-            windows_sys::Win32::UI::HiDpi::GetSystemMetricsForDpi(
-                windows_sys::Win32::UI::WindowsAndMessaging::SM_CXICON,
-                snapshot.dpi,
-            )
-        };
-        let measured = self.text.build_layout_owned(
-            &content,
-            &status,
-            &style,
-            &style,
-            &crate::graphics::bridge::LayoutSettings {
-                work_area,
-                factory: 0,
-                dpi_font,
-                dpi_layout: scale,
-                icon_size,
-            },
-            Some(&self.geometry_factory),
-        );
-        // For the installable compatibility mode, exact fallback hit geometry
-        // is authoritative until remote layout application is implemented.
-        let layout = if snapshot.owner_presentation {
-            snapshot
-                .host_layout
-                .as_ref()
-                .map(|layout| {
-                    crate::graphics::remote::model::decode_layout(layout, content.candidates.len())
-                })
-                .transpose()?
-                .unwrap_or(measured)
+        // The owner already measured and supplied immutable geometry. Do
+        // not shape and lay out the same candidate strings a second time.
+        // The standalone protocol still supports producer-side measurement.
+        let layout = if let Some(layout) = snapshot
+            .host_layout
+            .as_ref()
+            .filter(|_| snapshot.owner_presentation)
+        {
+            crate::graphics::remote::model::decode_layout(layout, content.candidates.len())?
         } else {
-            measured
+            // SAFETY: query a system metric for the explicit physical monitor DPI.
+            let icon_size = unsafe {
+                windows_sys::Win32::UI::HiDpi::GetSystemMetricsForDpi(
+                    windows_sys::Win32::UI::WindowsAndMessaging::SM_CXICON,
+                    snapshot.dpi,
+                )
+            };
+            self.text.build_layout_owned(
+                &content,
+                &status,
+                &style,
+                &style,
+                &crate::graphics::bridge::LayoutSettings {
+                    work_area,
+                    factory: 0,
+                    dpi_font,
+                    dpi_layout: scale,
+                    icon_size,
+                },
+                Some(&self.geometry_factory),
+            )
         };
         let size = layout.size;
         let frame = make_candidate_frame(

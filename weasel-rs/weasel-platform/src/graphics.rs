@@ -878,6 +878,7 @@ impl WindowGraphics {
                 self.remote_trace = None;
             }
             let was_shown = self.remote.shown();
+            let hwnd = request.hwnd;
             let state = self.remote.prepare(frame, request);
             if was_shown && state == bridge::RemoteFrameState::Inactive {
                 self.trace_remote(format_args!(
@@ -887,9 +888,20 @@ impl WindowGraphics {
                     frame.content().candidates.len()
                 ));
             }
+            // A composing TSF candidate window is still hidden until its
+            // first valid frame is placed and presented. Do not spend a WARP
+            // draw/present on transparent pixels that cannot be seen. Visible
+            // windows and explicit failures keep the existing blank policy.
+            let hidden_first = state == bridge::RemoteFrameState::Pending
+                && !self.remote.shown()
+                && frame.status().composing
+                // SAFETY: the request HWND is owned by the calling UI thread.
+                && unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible(hwnd as _) == 0 };
             if strict
                 && (state == bridge::RemoteFrameState::Failed
-                    || (state == bridge::RemoteFrameState::Pending && !self.remote.shown()))
+                    || (state == bridge::RemoteFrameState::Pending
+                        && !self.remote.shown()
+                        && !hidden_first))
             {
                 if self.remote.needs_blank() {
                     self.trace_remote(if state == bridge::RemoteFrameState::Failed {

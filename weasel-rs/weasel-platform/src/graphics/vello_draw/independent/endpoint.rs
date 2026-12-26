@@ -38,7 +38,9 @@ use windows_sys::Win32::{
         Memory::{CreateFileMappingW, FILE_MAP_READ, PAGE_READWRITE},
         Pipes::{GetNamedPipeClientProcessId, GetNamedPipeClientSessionId},
         Threading::{
-            GetCurrentProcess, OpenProcess, PROCESS_DUP_HANDLE, PROCESS_QUERY_LIMITED_INFORMATION,
+            ABOVE_NORMAL_PRIORITY_CLASS, GetCurrentProcess, GetPriorityClass,
+            NORMAL_PRIORITY_CLASS, OpenProcess, PROCESS_DUP_HANDLE,
+            PROCESS_QUERY_LIMITED_INFORMATION, SetPriorityClass,
         },
     },
 };
@@ -389,6 +391,22 @@ fn run_endpoint_named(
     initial: Option<RendererBackend>,
     allow_persistent: bool,
 ) -> Result<(), String> {
+    // The independent renderer does brief interactive work, but is not
+    // part of the foreground input host. A modest process-wide boost also
+    // covers the WARP driver's CPU worker threads. Never boost an injected TIP
+    // or use HIGH/REALTIME priority. Preserve an externally chosen class.
+    // SAFETY: the pseudo-handle is this dedicated renderer process only.
+    unsafe {
+        let process = GetCurrentProcess();
+        if GetPriorityClass(process) == NORMAL_PRIORITY_CLASS
+            && SetPriorityClass(process, ABOVE_NORMAL_PRIORITY_CLASS) == 0
+        {
+            eprintln!(
+                "renderer scheduling priority unchanged: {}",
+                io::Error::last_os_error()
+            );
+        }
+    }
     let _sta = crate::process::Sta::new().map_err(|e| format!("endpoint COM STA: {e:#x}"))?;
     let sid = current_sid().map_err(|e| e.to_string())?;
     let session = crate::process::session_id().map_err(|e| e.to_string())?;

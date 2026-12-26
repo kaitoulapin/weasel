@@ -17,6 +17,9 @@ use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
 use windows_sys::Win32::System::Memory::{
     CreateFileMappingW, FILE_MAP_READ, MapViewOfFile, PAGE_READWRITE, UnmapViewOfFile,
 };
+#[cfg(feature = "independent-presenter")]
+mod contention;
+
 const CHILD: &str = "graphics::remote::tests::candidate::candidate_worker_child";
 
 fn stream() -> StreamId {
