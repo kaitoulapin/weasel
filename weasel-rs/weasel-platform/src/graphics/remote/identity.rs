@@ -7,12 +7,15 @@ use std::{
     ptr::null_mut,
 };
 use windows_sys::Win32::{
-    Foundation::{HANDLE, LocalFree},
+    Foundation::{ERROR_ACCESS_DENIED, HANDLE, LocalFree},
     Security::{
         Authorization::ConvertSidToStringSidW, GetTokenInformation, TOKEN_QUERY, TOKEN_USER,
         TokenUser,
     },
-    System::Threading::{GetCurrentProcess, OpenProcessToken},
+    System::Threading::{
+        GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_DUP_HANDLE,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    },
 };
 pub(in crate::graphics) struct LocalAlloc(pub(in crate::graphics) *mut c_void);
 impl Drop for LocalAlloc {
@@ -70,4 +73,33 @@ pub fn endpoint_name() -> io::Result<String> {
         current_sid()?,
         crate::process::session_id()?
     ))
+}
+
+/// Keep the kernel process identity alive through authentication and transfer.
+/// A medium renderer cannot open a high-integrity host for duplication, but
+/// may still open it for the original SID and session checks. Never broaden ACLs.
+pub(in crate::graphics) fn open_peer_process(pid: u32) -> io::Result<(OwnedHandle, bool)> {
+    // SAFETY: non-inheritable handle to the process identified by the kernel.
+    let mut raw = unsafe {
+        OpenProcess(
+            PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION,
+            0,
+            pid,
+        )
+    };
+    let mut can_duplicate = true;
+    if raw.is_null() {
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() != Some(ERROR_ACCESS_DENIED as i32) {
+            return Err(error);
+        }
+        // SAFETY: query-only access permits authentication without weakening security.
+        raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        can_duplicate = false;
+    }
+    if raw.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: successful OpenProcess transfers one owned handle.
+    Ok((unsafe { OwnedHandle::from_raw_handle(raw) }, can_duplicate))
 }

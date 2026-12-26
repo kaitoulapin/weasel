@@ -340,6 +340,7 @@ fn actual_independent_candidate_worker() {
                     .map(|(i, h)| SlotOffer {
                         slot: i as u32,
                         recipient_handle: duplicate(&worker, h),
+                        source_handle: 0,
                         byte_capacity: if index == 0 { 0 } else { u64::from(capacity) },
                     })
                     .collect(),
@@ -531,6 +532,7 @@ fn actual_renderer_binary_bootstrap() {
                         gpu: gpu as i32,
                         renderer: backend as i32,
                         d2d_cpu_first: false,
+                        allow_pull_handles: false,
                         byte_capacity: if kind == TransportKind::SharedBgra {
                             4 * 1024 * 1024
                         } else {
@@ -707,37 +709,57 @@ fn actual_renderer_binary_bootstrap() {
 #[test]
 #[ignore = "requires staged actual renderer and interactive desktop"]
 fn actual_tip_copy_presenter() {
-    tip_copy_presenter(false, false, false, false);
+    tip_copy_presenter(false, false, false, false, false);
 }
 
 #[cfg(feature = "independent-presenter")]
 #[test]
 #[ignore = "requires staged actual renderer and interactive desktop"]
 fn actual_tip_copy_presenter_resizes_slots() {
-    tip_copy_presenter(true, false, false, false);
+    tip_copy_presenter(true, false, false, false, false);
 }
 
 #[cfg(feature = "independent-presenter")]
 #[test]
 #[ignore = "requires staged actual renderer and interactive desktop"]
 fn actual_tip_strict_backends() {
-    tip_copy_presenter(true, true, false, false);
+    tip_copy_presenter(true, true, false, false, false);
 }
 
 #[cfg(feature = "independent-presenter")]
 #[test]
 #[ignore = "requires staged actual renderer and interactive desktop"]
 fn actual_tip_persistent_surface() {
-    tip_copy_presenter(false, true, true, false);
+    tip_copy_presenter(false, true, true, false, false);
 }
 #[cfg(feature = "independent-presenter")]
 #[test]
 #[ignore = "requires staged renderer with capability-rejection fixture"]
 fn actual_tip_persistent_surface_fallback() {
-    tip_copy_presenter(false, true, true, true);
+    tip_copy_presenter(false, true, true, true, false);
 }
 #[cfg(feature = "independent-presenter")]
-fn tip_copy_presenter(resize_slots: bool, strict: bool, persistent: bool, force_fallback: bool) {
+#[test]
+#[ignore = "requires staged real renderer and an interactive desktop"]
+fn actual_tip_pulls_bgra_handles() {
+    tip_copy_presenter(false, true, false, false, true);
+}
+
+#[cfg(feature = "independent-presenter")]
+#[test]
+#[ignore = "requires staged real renderer and an interactive desktop"]
+fn actual_tip_pulls_persistent_handles() {
+    tip_copy_presenter(false, true, true, false, true);
+}
+
+#[cfg(feature = "independent-presenter")]
+fn tip_copy_presenter(
+    resize_slots: bool,
+    strict: bool,
+    persistent: bool,
+    force_fallback: bool,
+    force_pull: bool,
+) {
     use crate::graphics::{
         bridge::RemoteDrawRequest, independent::IndependentRenderer,
         remote::identity::endpoint_name,
@@ -757,6 +779,8 @@ fn tip_copy_presenter(resize_slots: bool, strict: bool, persistent: bool, force_
             .arg(nonce.to_string())
             .arg(std::env::var("WEASEL_TEST_RENDERER_PREWARM_MODE").unwrap_or_else(|_| "0".into()))
             .env_remove("WEASEL_TEST_DISABLE_PERSISTENT")
+            .env_remove("WEASEL_TEST_FORCE_PULL_HANDLES")
+            .envs(force_pull.then_some(("WEASEL_TEST_FORCE_PULL_HANDLES", "1")))
             .envs(force_fallback.then_some(("WEASEL_TEST_DISABLE_PERSISTENT", "1")))
             .env("TEMP", diagnostic_root.path())
             .spawn()

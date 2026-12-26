@@ -2,7 +2,7 @@
 //! handles. Only this process creates the graphics/mapping resources.
 use super::{RendererBackend, serve};
 pub use crate::graphics::remote::identity::endpoint_name;
-use crate::graphics::remote::identity::{LocalAlloc, current_sid, user_sid};
+use crate::graphics::remote::identity::{LocalAlloc, current_sid, open_peer_process, user_sid};
 use std::{
     io,
     mem::size_of,
@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::split,
+    io::{AsyncRead, AsyncWrite, split},
     net::windows::named_pipe::{NamedPipeServer, ServerOptions},
     sync::Semaphore,
 };
@@ -39,8 +39,7 @@ use windows_sys::Win32::{
         Pipes::{GetNamedPipeClientProcessId, GetNamedPipeClientSessionId},
         Threading::{
             ABOVE_NORMAL_PRIORITY_CLASS, GetCurrentProcess, GetPriorityClass, HIGH_PRIORITY_CLASS,
-            NORMAL_PRIORITY_CLASS, OpenProcess, PROCESS_DUP_HANDLE,
-            PROCESS_QUERY_LIMITED_INFORMATION, SetPriorityClass,
+            NORMAL_PRIORITY_CLASS, SetPriorityClass,
         },
     },
 };
@@ -99,7 +98,7 @@ fn authenticated_peer(
     pipe: &NamedPipeServer,
     expected_sid: &str,
     expected_session: u32,
-) -> io::Result<OwnedHandle> {
+) -> io::Result<(OwnedHandle, bool)> {
     let mut pid = 0;
     let mut session = 0;
     // SAFETY: the connected pipe and output pointers are live.
@@ -113,19 +112,7 @@ fn authenticated_peer(
     if session != expected_session {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    // SAFETY: PID came from the kernel, not a wire message; returned handle owned by caller.
-    let raw = unsafe {
-        OpenProcess(
-            PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION,
-            0,
-            pid,
-        )
-    };
-    if raw.is_null() {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: OpenProcess succeeded.
-    let process = unsafe { OwnedHandle::from_raw_handle(raw) };
+    let (process, can_push) = open_peer_process(pid)?;
     if user_sid(process.as_raw_handle())? != expected_sid {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
@@ -137,7 +124,7 @@ fn authenticated_peer(
     {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    Ok(process)
+    Ok((process, can_push))
 }
 fn resource(connect: &Connect) -> io::Result<OwnedHandle> {
     match TransportKind::try_from(connect.transport) {
@@ -233,13 +220,109 @@ impl Drop for RemoteTransfer<'_> {
         }
     }
 }
+// A pull offer owns a read-only duplicate in this renderer until the
+// recipient acknowledges its local copy. A second confirmation prevents a
+// delayed recipient from using a handle value after that offer expired.
+enum Transfer<'a> {
+    Push(RemoteTransfer<'a>),
+    Pull(Vec<OwnedHandle>),
+}
+
+impl<'a> Transfer<'a> {
+    fn new(peer: &'a OwnedHandle, push: bool, capacity: usize) -> Self {
+        if push {
+            Self::Push(RemoteTransfer {
+                peer,
+                pending: Vec::with_capacity(capacity),
+            })
+        } else {
+            Self::Pull(Vec::with_capacity(capacity))
+        }
+    }
+
+    fn slot(
+        &mut self,
+        slot: u32,
+        handle: &OwnedHandle,
+        access: u32,
+        byte_capacity: u64,
+    ) -> io::Result<SlotOffer> {
+        let (recipient_handle, source_handle) = match self {
+            Self::Push(transfer) => (transfer.duplicate_read(handle, access)?, 0),
+            Self::Pull(leases) => {
+                let mut raw = null_mut();
+                // SAFETY: duplicate the owned resource into this same process
+                // with only the advertised read access; never export the producer's
+                // writable handle or transfer ownership prematurely.
+                if unsafe {
+                    DuplicateHandle(
+                        GetCurrentProcess(),
+                        handle.as_raw_handle(),
+                        GetCurrentProcess(),
+                        &mut raw,
+                        access,
+                        0,
+                        0,
+                    )
+                } == 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
+                // SAFETY: successful duplication returned an independently owned handle.
+                leases.push(unsafe { OwnedHandle::from_raw_handle(raw) });
+                (0, raw as usize as u64)
+            }
+        };
+        Ok(SlotOffer {
+            slot,
+            recipient_handle,
+            source_handle,
+            byte_capacity,
+        })
+    }
+
+    async fn deliver<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
+        self,
+        reader: &mut Reader<R>,
+        writer: &mut Writer<W>,
+        offer: SurfaceOffer,
+    ) -> Result<(), String> {
+        let stream = offer.stream.ok_or("missing offer stream")?;
+        writer
+            .send(&Envelope::new(Payload::Offer(offer)), HANDSHAKE)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        match self {
+            Self::Push(transfer) => transfer.commit(),
+            Self::Pull(leases) => {
+                let response = reader
+                    .receive(HANDSHAKE)
+                    .await
+                    .map_err(|e| format!("{e:?}"))?;
+                if response.payload != Some(Payload::HandlesAcquired(stream)) {
+                    return Err("missing source handle acknowledgement".into());
+                }
+                writer
+                    .send(&Envelope::new(Payload::HandlesConfirmed(stream)), HANDSHAKE)
+                    .await
+                    .map_err(|e| format!("{e:?}"))?;
+                // All exports remain live through the confirmation. A peer
+                // must not use local duplicates before this exact message.
+                drop(leases);
+            }
+        }
+        Ok(())
+    }
+}
+
 async fn accept_candidate(
     pipe: NamedPipeServer,
     sid: String,
     session: u32,
     allow_persistent: bool,
+    force_pull: bool,
 ) -> Result<(), String> {
-    let peer = authenticated_peer(&pipe, &sid, session).map_err(|e| e.to_string())?;
+    let (peer, can_push) = authenticated_peer(&pipe, &sid, session).map_err(|e| e.to_string())?;
     let (read, write) = split(pipe);
     let mut reader = Reader::new(read);
     let mut writer = Writer::new(write);
@@ -252,6 +335,10 @@ async fn accept_candidate(
     };
     if !connect.valid() {
         return Err("invalid connection request".into());
+    }
+    let push = can_push && !force_pull;
+    if !push && !connect.allow_pull_handles {
+        return Err("peer cannot receive pushed handles and did not negotiate pull".into());
     }
     let kind = TransportKind::try_from(connect.transport).map_err(|_| "invalid transport")?;
     let backend = match weasel_ipc::render::wire::RendererKind::try_from(connect.renderer)
@@ -277,37 +364,27 @@ async fn accept_candidate(
             return Err("fixture surface capability unavailable".into());
         }
         let handle = resource(&connect).map_err(|e| e.to_string())?;
-        let mut transfer = RemoteTransfer {
-            peer: &peer,
-            pending: Vec::with_capacity(1),
-        };
+        let mut transfer = Transfer::new(&peer, push, 1);
         let offer = SurfaceOffer {
             stream: connect.stream,
             kind: connect.transport,
             extent: connect.extent,
-            slots: vec![SlotOffer {
-                slot: 0,
-                recipient_handle: transfer
-                    .duplicate_read(&handle, COMPOSITIONOBJECT_READ as u32)
+            slots: vec![
+                transfer
+                    .slot(0, &handle, COMPOSITIONOBJECT_READ as u32, 0)
                     .map_err(|e| e.to_string())?,
-                byte_capacity: 0,
-            }],
+            ],
         };
-        writer
-            .send(&Envelope::new(Payload::Offer(offer.clone())), HANDSHAKE)
-            .await
-            .map_err(|e| format!("{e:?}"))?;
-        transfer.commit();
+        transfer
+            .deliver(&mut reader, &mut writer, offer.clone())
+            .await?;
         return super::persistent::serve(reader, writer, offer, handle, backend).await;
     }
     let handles = [
         resource(&connect).map_err(|e| e.to_string())?,
         resource(&connect).map_err(|e| e.to_string())?,
     ];
-    let mut transfer = RemoteTransfer {
-        peer: &peer,
-        pending: Vec::with_capacity(SLOT_COUNT),
-    };
+    let mut transfer = Transfer::new(&peer, push, SLOT_COUNT);
     let mut remote_slots = Vec::with_capacity(SLOT_COUNT);
     let mut local_slots = Vec::with_capacity(SLOT_COUNT);
     for (i, h) in handles.iter().enumerate() {
@@ -317,16 +394,15 @@ async fn accept_candidate(
         } else {
             FILE_MAP_READ
         };
-        remote_slots.push(SlotOffer {
-            slot: i as u32,
-            recipient_handle: transfer
-                .duplicate_read(h, read_access)
+        remote_slots.push(
+            transfer
+                .slot(i as u32, h, read_access, connect.byte_capacity)
                 .map_err(|e| e.to_string())?,
-            byte_capacity: connect.byte_capacity,
-        });
+        );
         local_slots.push(SlotOffer {
             slot: i as u32,
             recipient_handle: h.as_raw_handle() as usize as u64,
+            source_handle: 0,
             byte_capacity: connect.byte_capacity,
         });
     }
@@ -336,11 +412,9 @@ async fn accept_candidate(
         kind: connect.transport,
         slots: remote_slots,
     };
-    writer
-        .send(&Envelope::new(Payload::Offer(remote_offer)), HANDSHAKE)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    transfer.commit();
+    transfer
+        .deliver(&mut reader, &mut writer, remote_offer)
+        .await?;
     let local_offer = SurfaceOffer {
         extent: None,
         stream: connect.stream,
@@ -358,6 +432,7 @@ pub fn run_endpoint() -> Result<(), String> {
         endpoint_name().map_err(|e| e.to_string())?,
         None,
         true,
+        false,
         None,
     )
 }
@@ -368,6 +443,7 @@ pub fn run_managed_endpoint(mode: u8, priority: RendererPriority) -> Result<(), 
         endpoint_name().map_err(|e| e.to_string())?,
         RendererBackend::from_render_mode(mode),
         true,
+        false,
         Some(priority),
     )
 }
@@ -399,6 +475,7 @@ pub fn run_priority_fixture_endpoint(
         ),
         RendererBackend::from_render_mode(mode),
         std::env::var_os("WEASEL_TEST_DISABLE_PERSISTENT").is_none(),
+        std::env::var_os("WEASEL_TEST_FORCE_PULL_HANDLES").is_some(),
         priority,
     )
 }
@@ -406,6 +483,7 @@ fn run_endpoint_named(
     name: String,
     initial: Option<RendererBackend>,
     allow_persistent: bool,
+    force_pull: bool,
     priority: Option<RendererPriority>,
 ) -> Result<(), String> {
     // The independent renderer does brief interactive work, but is not
@@ -466,7 +544,8 @@ fn run_endpoint_named(
             let _task = tokio::task::spawn_local(async move {
                 let _permit = permit;
                 if let Err(error) =
-                    accept_candidate(connected, peer_sid, session, allow_persistent).await
+                    accept_candidate(connected, peer_sid, session, allow_persistent, force_pull)
+                        .await
                 {
                     eprintln!("independent renderer: {error}");
                 }
@@ -474,3 +553,6 @@ fn run_endpoint_named(
         }
     })
 }
+
+#[cfg(test)]
+mod tests;

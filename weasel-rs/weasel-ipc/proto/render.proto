@@ -229,6 +229,9 @@ message SlotOffer {
   // A duplicated kernel handle valid exclusively in the recipient process.
   fixed64 recipient_handle = 2;
   fixed64 byte_capacity = 3;
+  // Alternative: read-only handle owned by the authenticated renderer.
+  // Never adopt this value directly; pull a local duplicate and acknowledge.
+  fixed64 source_handle = 4;
 }
 
 message SurfaceExtent {
@@ -265,6 +268,8 @@ message Connect {
   // Direct2D only; absent means hardware-first.
   bool d2d_cpu_first = 6;
   SurfaceExtent extent = 7;
+  // Old peers omit this; renderer may continue to push when permitted.
+  bool allow_pull_handles = 8;
 }
 
 message Lease {
@@ -318,5 +323,9 @@ message Envelope {
     // Attached/submitted persistent surface revision; not GPU buffer retirement.
     FrameId surface_presented = 12;
     StreamId surface_heartbeat = 13;
+    // Pull bootstrap: the recipient acquired local duplicates; the renderer
+    // confirms the offer still exists before the recipient uses any handle.
+    StreamId handles_acquired = 14;
+    StreamId handles_confirmed = 15;
   }
 }

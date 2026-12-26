@@ -67,11 +67,13 @@ fn offer() -> SurfaceOffer {
             SlotOffer {
                 slot: 0,
                 recipient_handle: 0x1234,
+                source_handle: 0,
                 byte_capacity: 0,
             },
             SlotOffer {
                 slot: 1,
                 recipient_handle: 0x5678,
+                source_handle: 0,
                 byte_capacity: 0,
             },
         ],
@@ -110,6 +112,7 @@ fn protobuf_roundtrips_all_messages_and_raw_utf16() {
         byte_capacity: 0,
         renderer: RendererKind::Vello as i32,
         d2d_cpu_first: false,
+        allow_pull_handles: false,
     }));
     roundtrip(Payload::Snapshot(Box::new(snapshot(key))));
     roundtrip(Payload::Ready(ready(lease)));
@@ -631,6 +634,7 @@ fn direct2d_negotiates_only_its_own_transports_and_declares_actual_renderer() {
         byte_capacity: 256 * 1024,
         renderer: RendererKind::Direct2d as i32,
         d2d_cpu_first: false,
+        allow_pull_handles: false,
     };
     assert!(connect.valid());
     roundtrip(Payload::Connect(connect));
@@ -682,6 +686,7 @@ fn persistent_surface_negotiates_one_bounded_handle_and_no_pixel_slots() {
         renderer: RendererKind::Vello as i32,
         byte_capacity: 0,
         d2d_cpu_first: false,
+        allow_pull_handles: false,
         extent: Some(extent),
     };
     assert!(connect.valid());
@@ -778,4 +783,35 @@ fn persistent_surface_revision_and_heartbeat_state_is_validated() {
         }),
         Err(StateError::WrongStream)
     );
+}
+
+#[test]
+fn negotiated_source_handles_reject_mixed_ambiguous_and_duplicate_offers() {
+    let mut source = offer();
+    for slot in &mut source.slots {
+        slot.source_handle = std::mem::take(&mut slot.recipient_handle);
+    }
+    assert!(source.uses_source_handles());
+    assert!(source.valid());
+    roundtrip(Payload::Offer(source.clone()));
+    roundtrip(Payload::Connect(Connect {
+        extent: None,
+        stream: Some(stream()),
+        transport: TransportKind::Dx12Surface as i32,
+        gpu: GpuApi::Dx12 as i32,
+        byte_capacity: 0,
+        renderer: RendererKind::Vello as i32,
+        d2d_cpu_first: false,
+        allow_pull_handles: true,
+    }));
+    roundtrip(Payload::HandlesAcquired(stream()));
+    roundtrip(Payload::HandlesConfirmed(stream()));
+    let mut mixed = source.clone();
+    mixed.slots[1].recipient_handle = std::mem::take(&mut mixed.slots[1].source_handle);
+    assert!(!mixed.valid());
+    let mut ambiguous = source.clone();
+    ambiguous.slots[0].recipient_handle = 0x1000;
+    assert!(!ambiguous.valid());
+    source.slots[1].source_handle = source.slots[0].source_handle;
+    assert!(!source.valid());
 }

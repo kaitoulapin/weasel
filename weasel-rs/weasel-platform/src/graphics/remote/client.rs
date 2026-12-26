@@ -39,18 +39,18 @@ use weasel_ipc::render::{
 };
 use windows::Win32::Graphics::{
     Direct2D::{Common::*, *},
+    DirectComposition::COMPOSITIONOBJECT_READ,
     Dxgi::Common::*,
 };
 use windows_sys::Win32::{
-    Foundation::{FreeLibrary, HMODULE},
+    Foundation::{DuplicateHandle, FreeLibrary, HMODULE},
     System::{
         LibraryLoader::{GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GetModuleHandleExW},
         Memory::{FILE_MAP_READ, MapViewOfFile, UnmapViewOfFile},
         Pipes::{GetNamedPipeServerProcessId, GetNamedPipeServerSessionId},
         Threading::{
-            CallbackMayRunLong, FreeLibraryWhenCallbackReturns, OpenProcess,
-            PROCESS_QUERY_LIMITED_INFORMATION, PTP_CALLBACK_INSTANCE, QueryFullProcessImageNameW,
-            TrySubmitThreadpoolCallback,
+            CallbackMayRunLong, FreeLibraryWhenCallbackReturns, GetCurrentProcess,
+            PTP_CALLBACK_INSTANCE, QueryFullProcessImageNameW, TrySubmitThreadpoolCallback,
         },
     },
     UI::WindowsAndMessaging::{PostMessageW, WM_APP},
@@ -116,7 +116,7 @@ fn expected_renderer() -> io::Result<std::path::PathBuf> {
         .ok_or(io::ErrorKind::NotFound)?;
     base.join("weasel-renderer.exe").canonicalize()
 }
-fn authenticate(pipe: &NamedPipeClient, expected: &Path) -> io::Result<()> {
+fn authenticate(pipe: &NamedPipeClient, expected: &Path) -> io::Result<(OwnedHandle, bool)> {
     let mut pid = 0;
     let mut session = 0;
     // SAFETY: live connected pipe and writable scalar output.
@@ -128,13 +128,7 @@ fn authenticate(pipe: &NamedPipeClient, expected: &Path) -> io::Result<()> {
     {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    // SAFETY: PID obtained from kernel, returned process handle owned.
-    let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-    if raw.is_null() {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: successful OpenProcess transfers one owned handle.
-    let process = unsafe { OwnedHandle::from_raw_handle(raw) };
+    let (process, can_pull) = identity::open_peer_process(pid)?;
     if identity::user_sid(process.as_raw_handle())? != identity::current_sid()? {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
@@ -158,7 +152,7 @@ fn authenticate(pipe: &NamedPipeClient, expected: &Path) -> io::Result<()> {
     {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    Ok(())
+    Ok((process, can_pull))
 }
 
 struct Connection {
@@ -408,7 +402,7 @@ async fn run(mut context: Context) -> Result<(), String> {
     // Do not allow a spoofed pipe to impersonate an elevated host.
     options.security_qos_flags(0x0001_0000); // SECURITY_IDENTIFICATION
     let pipe = options.open(name).map_err(|e| e.to_string())?;
-    authenticate(&pipe, &expected).map_err(|e| e.to_string())?;
+    let (peer, can_pull) = authenticate(&pipe, &expected).map_err(|e| e.to_string())?;
     let (read, write) = split(pipe);
     let (mut reader, mut writer) = (Reader::new(read), Writer::new(write));
     let gpu = match context.mode {
@@ -428,6 +422,7 @@ async fn run(mut context: Context) -> Result<(), String> {
         gpu: gpu as i32,
         byte_capacity: if direct { 0 } else { context.byte_capacity },
         d2d_cpu_first: context.mode == 9,
+        allow_pull_handles: can_pull,
         renderer: if matches!(context.mode, 1 | 9) {
             weasel_ipc::render::wire::RendererKind::Direct2d
         } else {
@@ -453,16 +448,70 @@ async fn run(mut context: Context) -> Result<(), String> {
     {
         return Err("unexpected authenticated offer".into());
     }
-    // SAFETY: authenticated renderer duplicated only these owned read-only handles;
-    // wire validation guarantees nonzero distinct values. Reject truncation.
+    let pull = offer.uses_source_handles();
+    if pull && !can_pull {
+        return Err("unexpected source handle offer".into());
+    }
     let mut handles = Vec::new();
     for slot in &offer.slots {
-        let value = usize::try_from(slot.recipient_handle).map_err(|_| "handle width")?;
-        // SAFETY: this authenticated slot transfers one owned kernel handle.
-        handles.push(Arc::new(unsafe {
-            OwnedHandle::from_raw_handle(value as *mut c_void)
-        }));
+        let handle = if pull {
+            let source = usize::try_from(slot.source_handle).map_err(|_| "source handle width")?;
+            if source == 0 || source > isize::MAX as usize {
+                return Err("invalid source handle".into());
+            }
+            let mut local = null_mut();
+            let access = if direct {
+                COMPOSITIONOBJECT_READ as u32
+            } else {
+                FILE_MAP_READ
+            };
+            // SAFETY: retain the authenticated process handle for this transfer;
+            // the sender owns a live read-only export pending acknowledgement.
+            // Duplicate only read access into this process, never close its handle.
+            if unsafe {
+                DuplicateHandle(
+                    peer.as_raw_handle(),
+                    source as _,
+                    GetCurrentProcess(),
+                    &mut local,
+                    access,
+                    0,
+                    0,
+                )
+            } == 0
+            {
+                return Err(format!(
+                    "pull render handle: {}",
+                    io::Error::last_os_error()
+                ));
+            }
+            // SAFETY: a successful duplication created a new owned local handle.
+            unsafe { OwnedHandle::from_raw_handle(local) }
+        } else {
+            let value = usize::try_from(slot.recipient_handle).map_err(|_| "handle width")?;
+            // SAFETY: authenticated renderer pushed an owned read-only handle;
+            // wire validation guarantees nonzero distinct values.
+            unsafe { OwnedHandle::from_raw_handle(value as *mut c_void) }
+        };
+        handles.push(Arc::new(handle));
     }
+    if pull {
+        writer
+            .send(
+                &Envelope::new(Payload::HandlesAcquired(context.stream)),
+                CONNECT_TIMEOUT,
+            )
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        let confirmed = reader
+            .receive(CONNECT_TIMEOUT)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        if confirmed.payload != Some(Payload::HandlesConfirmed(context.stream)) {
+            return Err("source handle offer not confirmed".into());
+        }
+    }
+    drop(peer);
     let mut closed = context.rx.clone();
     let mut last_report = None;
     loop {

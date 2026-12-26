@@ -840,3 +840,37 @@ Actual x64 renderer and production Rust TIP-adapter fixture on Windows 11
 - The new code is still experimental; no installed input method or user
   profile was changed by the fixtures.
 - Final IPC/platform/render ordinary tests: 31/47/11 passed, strict Clippy passed. x86 independent-presenter Cargo target checked; ARM64 native toolchain is unavailable on this laptop (link-cplusplus cannot locate cl.exe), so ARM64 requires CI. The Vello retained-area pixel regression also passed.
+
+## Negotiated handle pull for elevated presenters
+
+The original push-only bootstrap requires the renderer to open the actual
+named-pipe client with process handle duplication rights. A medium-integrity
+renderer cannot obtain those rights for a high-integrity Task Manager. The
+renderer still authenticates the kernel-reported peer PID, session and same-user
+SID with query-only access when Windows refuses duplication. No ACL or process
+priority/elevation is changed.
+
+The new additive v1 fields retain the original pushed recipient-handle
+encoding. A presenter advertises Pull capability only if it has duplication
+rights on the authenticated, expected renderer process. If Push is unavailable,
+the renderer exports separately owned read-only source handles (never its
+writable drawing resources). The presenter duplicates them locally with read
+rights, acknowledges the exact stream, and waits for confirmation before use.
+The renderer holds exports through confirmation, then drops them; incomplete
+or rejected transfers release their owned handles. Old peers continue to
+negotiate the original Push behavior and safely fall back if unsupported.
+
+```mermaid
+sequenceDiagram
+    participant T as TSF (High)
+    participant R as Renderer (Medium)
+    T->>R: Connect (allow_pull_handles)
+    R->>R: Authenticate PID/session/SID; push denied
+    R->>T: Offer (read-only source handles)
+    T->>T: DuplicateHandle from authenticated R
+    T->>R: HandlesAcquired(stream)
+    R->>T: HandlesConfirmed(stream)
+    R->>R: Release export leases
+    T->>R: Snapshot
+    R->>T: FrameReady
+```

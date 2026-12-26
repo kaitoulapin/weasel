@@ -109,14 +109,31 @@ impl SurfaceExtent {
         width > 0 && height > 0 && width <= self.width && height <= self.height
     }
 }
+impl SlotOffer {
+    fn handle_valid(&self) -> bool {
+        (self.recipient_handle != 0) != (self.source_handle != 0)
+    }
+
+    fn offered_handle(&self) -> u64 {
+        self.recipient_handle | self.source_handle
+    }
+}
+
 impl SurfaceOffer {
+    /// True only for the negotiated pull protocol. Validate before use.
+    pub fn uses_source_handles(&self) -> bool {
+        self.slots
+            .first()
+            .is_some_and(|slot| slot.source_handle != 0)
+    }
+
     pub fn valid(&self) -> bool {
         if self.kind == TransportKind::PersistentSurface as i32 {
             return self.stream.is_some_and(StreamId::valid)
                 && self.extent.is_some_and(SurfaceExtent::valid)
                 && self.slots.len() == 1
                 && self.slots[0].slot == 0
-                && self.slots[0].recipient_handle != 0
+                && self.slots[0].handle_valid()
                 && self.slots[0].byte_capacity == 0;
         }
         self.stream.is_some_and(StreamId::valid)
@@ -124,9 +141,10 @@ impl SurfaceOffer {
             && self.slots.len() == SLOT_COUNT
             && self.slots[0].slot == 0
             && self.slots[1].slot == 1
-            && self.slots[0].recipient_handle != self.slots[1].recipient_handle
+            && self.slots[0].offered_handle() != self.slots[1].offered_handle()
             && self.slots.iter().all(|s| {
-                s.recipient_handle != 0
+                s.handle_valid()
+                    && (s.source_handle != 0) == self.uses_source_handles()
                     && match TransportKind::try_from(self.kind) {
                         Ok(TransportKind::Dx12Surface | TransportKind::D2dSurface) => {
                             s.byte_capacity == 0
@@ -273,7 +291,10 @@ impl Envelope {
                         )
                 }
                 Payload::Hide(v) => v.valid(),
-                Payload::Close(v) | Payload::SurfaceHeartbeat(v) => v.valid(),
+                Payload::Close(v)
+                | Payload::SurfaceHeartbeat(v)
+                | Payload::HandlesAcquired(v)
+                | Payload::HandlesConfirmed(v) => v.valid(),
                 Payload::Connect(v) => v.valid(),
                 Payload::CopyPresented(v) | Payload::SurfacePresented(v) => v.valid(),
                 Payload::CopyRejected(v) => {
