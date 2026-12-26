@@ -175,28 +175,40 @@ fn sends_nonzero_parameter_and_session_and_decodes_reply() {
 fn unresponsive_peer_does_not_keep_client_waiting_or_replay_request() {
     let name = name();
     let fixture = server(&name);
+    let mut client = HeaderClient::connect_with_timeout(&name, Duration::from_millis(80)).unwrap();
+    // Complete the handshake on this thread before the timed transaction.
+    // Otherwise a delayed worker can call ConnectNamedPipe after the client
+    // times out and closes, receiving ERROR_NO_DATA instead of a connection.
+    accept(&fixture);
+    let (finished, wait) = std::sync::mpsc::channel();
     let worker = thread::spawn(move || {
-        accept(&fixture);
+        // Keep the connected peer silent until the transaction finishes.
+        // The watchdog closes the pipe if a timeout regression hangs send().
+        wait.recv_timeout(Duration::from_secs(2)).unwrap();
+        // The accepted pipe retains buffered writes after the client closes.
+        // Check both the original request and the absence of any replay.
         let mut frame = [0; 12];
         read(&fixture, &mut frame).unwrap();
         assert_eq!(
             frame,
             RequestHeader::new(Command::ShutdownServer, 0, 0).encode()
         );
-        thread::sleep(Duration::from_millis(500));
+        let error = read(&fixture, &mut frame).unwrap_err();
+        assert!(matches!(
+            error.raw_os_error().map(|code| code as u32),
+            Some(ERROR_BROKEN_PIPE | ERROR_NO_DATA | ERROR_PIPE_NOT_CONNECTED)
+        ));
     });
-    let mut client = HeaderClient::connect_with_timeout(&name, Duration::from_millis(80)).unwrap();
     let started = Instant::now();
-    assert_eq!(
-        client
-            .send(RequestHeader::new(Command::ShutdownServer, 0, 0))
-            .unwrap_err()
-            .kind(),
-        io::ErrorKind::TimedOut
-    );
-    assert!(started.elapsed() < Duration::from_millis(400));
-    assert!(client.pipe.is_none());
+    let result = client.send(RequestHeader::new(Command::ShutdownServer, 0, 0));
+    let elapsed = started.elapsed();
+    let disconnected = client.pipe.is_none();
+    drop(client);
+    finished.send(()).unwrap();
     worker.join().unwrap();
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::TimedOut);
+    assert!(elapsed < Duration::from_millis(400));
+    assert!(disconnected);
 }
 
 #[test]
