@@ -751,7 +751,7 @@ impl RemotePresenter {
                     x: rect.left + (rect.right - rect.left) / 2,
                     y: rect.top + (rect.bottom - rect.top) / 2,
                 });
-            let Ok(mut snapshot) = encode_snapshot(SnapshotInput {
+            let mut snapshot = match encode_snapshot(SnapshotInput {
                 id,
                 content: frame.content(),
                 status: frame.status(),
@@ -761,8 +761,20 @@ impl RemotePresenter {
                 dpi,
                 pointer,
                 reversed,
-            }) else {
-                return RemoteFrameState::Failed;
+            }) {
+                Ok(snapshot) => snapshot,
+                Err(error) => {
+                    client_trace(
+                        mode,
+                        &format!(
+                            "snapshot rejected hwnd={hwnd:x} revision={} anchor_ordered={} work_ordered={} dpi={dpi}: {error}",
+                            frame.revision(),
+                            anchor.left <= anchor.right && anchor.top <= anchor.bottom,
+                            work.left <= work.right && work.top <= work.bottom
+                        ),
+                    );
+                    return RemoteFrameState::Failed;
+                }
             };
             snapshot.owner_presentation = true;
             snapshot.host_layout = Some(super::model::encode_layout(frame.layout()));
@@ -809,6 +821,17 @@ impl RemotePresenter {
                 != Some(clip(presentation.previous_page))
             || image.ready.next_page.as_ref().map(wire) != Some(clip(presentation.next_page))
         {
+            client_trace(
+                mode,
+                &format!(
+                    "geometry rejected hwnd={hwnd:x} revision={} expected={}x{} actual={}x{}",
+                    frame.revision(),
+                    size.width,
+                    size.height,
+                    image.ready.width,
+                    image.ready.height
+                ),
+            );
             if let Some(id) = image.ready.lease.and_then(|lease| lease.id) {
                 let report = PresentationReport {
                     id,

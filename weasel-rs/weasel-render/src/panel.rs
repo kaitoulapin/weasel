@@ -25,7 +25,9 @@ pub struct MoveInput {
     pub icon_size: i32,
 }
 pub struct PanelState {
+    // Physical input anchor (including the legacy caret gap), never a popup Y.
     input: Rect,
+    positioned_y: Option<i32>,
     input_valid: bool,
     show_requested: bool,
     first_presented: bool,
@@ -40,6 +42,7 @@ impl Default for PanelState {
     fn default() -> Self {
         Self {
             input: Rect::default(),
+            positioned_y: None,
             input_valid: false,
             show_requested: false,
             first_presented: false,
@@ -53,7 +56,17 @@ impl Default for PanelState {
     }
 }
 impl PanelState {
+    /// Legacy position solver input. It may carry the last popup Y in the
+    /// bottom field (even above the caret); it is not a physical rectangle.
     pub fn input_rect(&self) -> Rect {
+        Rect {
+            bottom: self.positioned_y.unwrap_or(self.input.bottom),
+            ..self.input
+        }
+    }
+    /// Actual caret/cursor anchor used for monitor lookup and wire snapshots.
+    /// Window placement must never replace either edge of this rectangle.
+    pub fn anchor_rect(&self) -> Rect {
         self.input
     }
     pub fn input_valid(&self) -> bool {
@@ -139,7 +152,7 @@ impl PanelState {
     pub fn positioned(&mut self, sticky: bool, reversed: bool, y: i32) {
         self.sticky = sticky;
         self.reversed = reversed;
-        self.input.bottom = y;
+        self.positioned_y = Some(y);
     }
     pub fn move_to(&mut self, request: MoveInput) -> MoveDecision {
         let caret = request.caret;
@@ -150,6 +163,7 @@ impl PanelState {
             state.input = caret;
             state.input_valid = true;
             state.input.bottom = state.input.bottom.saturating_add(CARET_GAP);
+            state.positioned_y = None;
         };
         if self.sticky && reset {
             self.reset_sticky();
@@ -166,13 +180,14 @@ impl PanelState {
                 right: cursor.x,
                 bottom: cursor.y,
             };
+            self.positioned_y = None;
             self.input_valid = true;
             return MoveDecision::RepositionAndRedraw;
         }
         let small_vertical_move = self.input_valid
             && caret.left == self.input.left
-            && caret.bottom != self.input.bottom
-            && caret.bottom.abs_diff(self.input.bottom) < CARET_GAP as u32;
+            && caret.bottom != self.input_rect().bottom
+            && caret.bottom.abs_diff(self.input_rect().bottom) < CARET_GAP as u32;
         if small_vertical_move && !request.show_status_icon {
             return MoveDecision::Ignore;
         }
@@ -312,6 +327,35 @@ mod tests {
         assert!(!state.reveal_after_present());
         state.move_to(request(rect(640, 480)));
         assert!(state.reveal_after_present());
+    }
+    #[test]
+    fn physical_anchor_is_not_overwritten_by_popup_placement() {
+        let mut state = PanelState::default();
+        let caret = rect(-300, 100);
+        state.move_to(request(caret));
+        let anchor = state.anchor_rect();
+        assert_eq!(anchor.bottom, caret.bottom + CARET_GAP);
+        // Both above-caret placement and a shadow offset on a tiny caret can
+        // make the legacy synthetic position rectangle inverted.
+        for (sticky, y) in [(true, 20), (false, 99), (false, 150)] {
+            state.positioned(sticky, sticky, y);
+            assert_eq!(state.input_rect().bottom, y);
+            assert_eq!(state.anchor_rect(), anchor);
+            assert!(state.anchor_rect().top <= state.anchor_rect().bottom);
+        }
+        state.move_to(request(rect(-400, 200)));
+        assert_eq!(state.anchor_rect(), state.input_rect());
+        assert_eq!(state.anchor_rect().top, 200);
+        let mut cursor = request(rect(0, 0));
+        cursor.follow_cursor = true;
+        cursor.cursor = Some(PointerPoint { x: -20, y: 50 });
+        state.move_to(cursor);
+        let cursor_anchor = state.anchor_rect();
+        assert_eq!(cursor_anchor, state.input_rect());
+        state.positioned(false, false, -20);
+        assert_eq!(state.anchor_rect(), cursor_anchor);
+        state.reset_window();
+        assert!(!state.input_valid());
     }
     #[test]
     fn capture_prefers_hit_and_crops_only_transparent_shadow() {

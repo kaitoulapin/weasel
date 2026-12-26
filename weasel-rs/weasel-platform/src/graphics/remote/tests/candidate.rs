@@ -18,6 +18,8 @@ use windows_sys::Win32::System::Memory::{
     CreateFileMappingW, FILE_MAP_READ, MapViewOfFile, PAGE_READWRITE, UnmapViewOfFile,
 };
 #[cfg(feature = "independent-presenter")]
+mod anchor;
+#[cfg(feature = "independent-presenter")]
 mod contention;
 
 const CHILD: &str = "graphics::remote::tests::candidate::candidate_worker_child";

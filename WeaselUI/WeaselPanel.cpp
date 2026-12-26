@@ -394,7 +394,10 @@ void WeaselPanel::DoPaint() {
   const auto mode = m_style.independent_render_mode;
   if (!m_preview_mode && graphics::independent_remote_mode(mode)) {
     const auto input = state_->input_rect();
-    const auto monitor = panel::monitor_area(input);
+    // The position solver retains the previous HWND Y in input.bottom.
+    // A physical caret sent over IPC must instead keep its ordered edges.
+    const auto anchor = state_->anchor_rect();
+    const auto monitor = panel::monitor_area(anchor);
     const auto size = frame->native().layout.size;
     const auto position =
         layout_data::position_panel(frame->model(), {input,
@@ -407,7 +410,7 @@ void WeaselPanel::DoPaint() {
     const auto hover = interaction_->hover_index();
     const auto bar = state_->bar_scale();
     const auto remote =
-        device->PrepareRemoteFrame(frame->model(), input, monitor.work, mode,
+        device->PrepareRemoteFrame(frame->model(), anchor, monitor.work, mode,
                                    position.reversed, hover, bar);
     if (remote == graphics::RemoteFrameState::Pending) {
       // The previous remote frame remains visible, but its hit targets must
@@ -425,7 +428,7 @@ void WeaselPanel::DoPaint() {
           (!native_host_->place(position.origin.x, position.origin.y, false) ||
            m_frame != frame || this->hwnd() != window || dpi_refresh_pending_))
         return;
-      if (device->DrawRemoteFrame(frame->model(), input, monitor.work, mode,
+      if (device->DrawRemoteFrame(frame->model(), anchor, monitor.work, mode,
                                   position.reversed, hover, bar)) {
         remote_adjust_position_ = false;
         state_->positioned(position.sticky, position.reversed,

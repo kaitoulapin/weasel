@@ -515,3 +515,26 @@ load to two CPUs. The regular `owner_geometry_preserves_actual_warp_pixels`
 test verifies geometry and premultiplied pixels without desktop capture.
 
 The isolated `actual_renderer_priority_preferences` regression launches a real renderer for each supported class, rejects Realtime to the default, verifies the host class stays unchanged, compares Windows with reported diagnostics, and checks that terminated renderers leave no live priority status.
+
+## Independent redraw after window placement
+
+The legacy position solver reused the last candidate HWND Y coordinate in the
+bottom field of its input rectangle. This is not necessarily an ordered caret
+rectangle, particularly for above-caret placement or a large shadow offset.
+The independent transport incorrectly serialized this synthetic rectangle as the
+physical caret anchor. A subsequent hover-only redraw then failed snapshot
+validation; strict mode cleared an otherwise valid candidate image.
+
+PanelState now stores the caret anchor separately from the projected placement
+Y. Legacy positioning input and behavior remain unchanged, but the remote
+snapshot and monitor lookup receive the physical anchor. The transport still
+rejects genuinely malformed rectangles, and snapshot/geometry rejections emit
+diagnostics without candidate text.
+
+The isolated real-process regression
+`positioned_caret_remains_valid_for_independent_hover` reproduced Failed before
+the fix and retained the same stream and presented image on repeated hover
+redraw after the fix. It covers both hardware Direct2D persistent composition
+and WARP shared-BGRA transport. The safe panel test additionally covers
+above-caret and shadow-offset placement, negative monitor coordinates, cursor
+following and HWND reset.

@@ -67,6 +67,7 @@ mod bridge {
         type PanelState;
         fn new_panel_state() -> Box<PanelState>;
         fn input_rect(self: &PanelState) -> Rect;
+        fn anchor_rect(self: &PanelState) -> Rect;
         fn input_valid(self: &PanelState) -> bool;
         fn request_show(self: &mut PanelState);
         fn cancel_show(self: &mut PanelState);
@@ -192,6 +193,9 @@ struct PanelState(weasel_render::PanelState);
 impl PanelState {
     fn input_rect(&self) -> Rect {
         self.0.input_rect()
+    }
+    fn anchor_rect(&self) -> Rect {
+        self.0.anchor_rect()
     }
     fn input_valid(&self) -> bool {
         self.0.input_valid()
