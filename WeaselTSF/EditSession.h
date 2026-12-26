@@ -12,7 +12,8 @@ class CEditSession : public ITfEditSession {
                wil::com_ptr_nothrow<ITfContext> pContext)
       : _pTextService(std::move(pTextService)),
         _pContext(std::move(pContext)),
-        _activationGeneration(_pTextService->ActivationGeneration()) {
+        _activationGeneration(_pTextService->ActivationGeneration()),
+        _focusGeneration(_pTextService->FocusGeneration()) {
     _cRef = 1;
   }
 
@@ -54,8 +55,15 @@ class CEditSession : public ITfEditSession {
   bool IsCurrentActivation() const {
     return _pTextService->IsActiveGeneration(_activationGeneration);
   }
+  // Ending an old composition can still be necessary after focus loss;
+  // only live response/start/position/inline work uses the focus epoch.
+  bool IsCurrentFocus() const {
+    return IsCurrentActivation() &&
+           _pTextService->IsCurrentFocusGeneration(_focusGeneration);
+  }
 
  private:
   const std::uint64_t _activationGeneration;
+  const std::uint64_t _focusGeneration;
   LONG _cRef; /* COM reference count */
 };

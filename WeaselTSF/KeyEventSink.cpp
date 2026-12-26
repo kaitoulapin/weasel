@@ -27,8 +27,7 @@ void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
   const auto abandon_preedit = [&] {
     if (_status.composing || _IsComposing()) {
       _status.composing = false;
-      _hasPendingUI = false;
-      _pendingUIContext.reset();
+      _ResetPendingUI();
       _AbortComposition(true, false);
     }
     prevfEaten = FALSE;

@@ -60,6 +60,7 @@ void WeaselPanel::ShowWindow(int nCmdShow) {
   if (IsLoaderLockHeld())
     return;
   if (nCmdShow == SW_HIDE) {
+    state_->cancel_show();
     if (!m_preview_mode &&
         graphics::independent_remote_mode(m_style.independent_render_mode))
       interaction_->unpresented();
@@ -72,17 +73,21 @@ void WeaselPanel::ShowWindow(int nCmdShow) {
       m_pD2D->HideRemoteFrame();
     return;
   }
-  native_host_->show(nCmdShow);
-  if (m_pD2D) {
-    if (nCmdShow != SW_HIDE) {
-      // ensure window resources exist when showing
-      if (!m_pD2D->swapChain) {
-        m_pD2D->AttachWindow(this->hwnd());
-        if (!m_style.font_face.empty())
-          m_pD2D->InitDirectWriteResources();
-      }
+  if (m_pD2D && !m_pD2D->swapChain) {
+    m_pD2D->AttachWindow(this->hwnd());
+    if (!m_style.font_face.empty())
+      m_pD2D->InitDirectWriteResources();
+  }
+  if (NeedsCaret()) {
+    state_->request_show();
+    if (!state_->first_presented()) {
+      // A hidden HWND need not receive WM_PAINT. Start the first frame
+      // explicitly; RemoteFrame will complete it even while still hidden.
+      DoPaint();
+      return;
     }
   }
+  native_host_->show(nCmdShow);
 }
 
 void WeaselPanel::DestroyWindow() {
@@ -127,8 +132,21 @@ void WeaselPanel::ReleaseAllResources() {
 }
 
 void WeaselPanel::MoveTo(RECT rc) {
-  if (!this->hwnd() || !m_frame || !m_pD2D || IsLoaderLockHeld())
+  if (IsLoaderLockHeld())
     return;
+  // The TSF location can arrive before the first layout or HWND exists.
+  // Preserve it instead of dropping the valid caret on window recreation.
+  if (!this->hwnd() || !m_frame || !m_pD2D) {
+    const render::MoveRequest input{{rc.left, rc.top, rc.right, rc.bottom},
+                                    true,
+                                    false,
+                                    false,
+                                    {},
+                                    false,
+                                    0};
+    render::move_input(*state_, input);
+    return;
+  }
   m_redraw_by_monitor_change = false;
   const auto& n = m_frame->native();
   const bool follow = n.style.ascii_tip_follow_cursor && n.context.empty() &&
@@ -145,6 +163,17 @@ void WeaselPanel::MoveTo(RECT rc) {
   const auto decision = render::move_input(*state_, request);
   if (decision == render::MoveDecision::Ignore)
     return;
+  if (NeedsCaret() && !state_->first_presented()) {
+    remote_adjust_position_ = true;
+    const auto monitor = panel::monitor_area(state_->input_rect());
+    if (monitor.monitor && monitor.monitor != m_monitor) {
+      m_monitor = monitor.monitor;
+      Refresh();
+    } else if (state_->show_requested()) {
+      DoPaint();
+    }
+    return;
+  }
   if (!m_preview_mode &&
       graphics::independent_remote_mode(m_style.independent_render_mode)) {
     remote_adjust_position_ = true;
@@ -222,8 +251,9 @@ void WeaselPanel::Refresh() {
     m_pD2D->m_style = m_style;
   m_pD2D->AttachWindow(this->hwnd());
   if (!m_style.font_face.empty() &&
-      (m_ostyle != m_style || !m_pD2D->pTextFormat))
+      (m_ostyle != m_style || !m_pD2D->pTextFormat || dpi_refresh_pending_))
     m_pD2D->InitDirectWriteResources();
+  dpi_refresh_pending_ = false;
   m_ostyle = m_style;
   const auto hr = m_pD2D->DeviceStatus();
   if (hr != S_OK) {
@@ -258,7 +288,10 @@ void WeaselPanel::Refresh() {
     // Keep the old HWND extent, position and surface while the producer
     // prepares the exact new revision. DoPaint commits only a ready image.
     interaction_->unpresented();
-    RedrawWindow();
+    if (NeedsCaret() && state_->show_requested() && !state_->first_presented())
+      DoPaint();
+    else
+      RedrawWindow();
     return;
   }
   if (!_ResizeWindow())
@@ -266,10 +299,13 @@ void WeaselPanel::Refresh() {
   if (m_preview_mode) {
     if (!m_preview_positioned && !m_preview_detached)
       RepositionPreview();
-  } else {
+  } else if (!NeedsCaret() || state_->first_presented()) {
     _Reposition();
   }
-  RedrawWindow();
+  if (NeedsCaret() && state_->show_requested() && !state_->first_presented())
+    DoPaint();
+  else
+    RedrawWindow();
 }
 
 void WeaselPanel::RepositionPreview() {
@@ -316,12 +352,34 @@ BOOL WeaselPanel::Create(HWND parent, bool preview_mode) {
   return !!this->hwnd();
 }
 
+bool WeaselPanel::NeedsCaret() const {
+  // Server notifications and detached settings previews are not TSF
+  // composition windows and may intentionally show without a caret.
+  return !m_in_server && !m_preview_mode && m_status.composing;
+}
+
+void WeaselPanel::FinishPresentation(
+    const std::shared_ptr<const candidate_frame>& frame,
+    HWND window,
+    bool reversed) {
+  if (!window || this->hwnd() != window || m_frame != frame)
+    return;
+  interaction_->presented(frame->model(), reversed);
+  if (NeedsCaret() && state_->reveal_after_present())
+    native_host_->show(SW_SHOWNA);
+}
+
 void WeaselPanel::DoPaint() {
   // Retain the published frame even if a nested Windows message replaces it.
   const auto frame = m_frame;
   const auto device = m_pD2D;
   if (!frame || !device || painting_ || destroying_ || IsLoaderLockHeld())
     return;
+  const bool gated = NeedsCaret();
+  if (gated && (!state_->input_valid() || !state_->show_requested() ||
+                !frame->native().status.composing))
+    return;
+  const bool first = gated && !state_->first_presented();
   painting_ = true;
   const auto finish = wil::scope_exit([&] {
     painting_ = false;
@@ -360,15 +418,22 @@ void WeaselPanel::DoPaint() {
     if (remote == graphics::RemoteFrameState::Ready) {
       if (!_ResizeWindow() || m_frame != frame || this->hwnd() != window)
         return;
+      // On the first frame the HWND is still hidden at its default origin.
+      // Move it before attaching/presenting any pixels. Keep the existing
+      // two-phase replacement policy for already-visible candidate frames.
+      if (first &&
+          (!native_host_->place(position.origin.x, position.origin.y, false) ||
+           m_frame != frame || this->hwnd() != window || dpi_refresh_pending_))
+        return;
       if (device->DrawRemoteFrame(frame->model(), input, monitor.work, mode,
                                   position.reversed, hover, bar)) {
         remote_adjust_position_ = false;
         state_->positioned(position.sticky, position.reversed,
                            position.origin.y);
         m_monitor = monitor.monitor;
-        native_host_->place(position.origin.x, position.origin.y, false);
-        if (window && this->hwnd() == window && m_frame == frame)
-          interaction_->presented(frame->model(), position.reversed);
+        if (!first)
+          native_host_->place(position.origin.x, position.origin.y, false);
+        FinishPresentation(frame, window, position.reversed);
         return;
       }
     }
@@ -380,15 +445,18 @@ void WeaselPanel::DoPaint() {
     // Actual failure only: legacy presentation remains the recovery path.
     if (!_ResizeWindow() || m_frame != frame || this->hwnd() != window)
       return;
-    _Reposition(remote_adjust_position_);
+    if (!first)
+      _Reposition(remote_adjust_position_);
     remote_adjust_position_ = false;
   }
+  if (first && (!_ResizeWindow() || m_frame != frame ||
+                this->hwnd() != window || !_Reposition() || m_frame != frame ||
+                this->hwnd() != window || dpi_refresh_pending_))
+    return;
   const bool reversed = state_->reversed();
   if (m_renderer.draw(*device, *frame, reversed, interaction_->hover_index(),
-                      state_->bar_scale()) &&
-      window && this->hwnd() == window && m_frame == frame) {
-    interaction_->presented(frame->model(), reversed);
-  }
+                      state_->bar_scale()))
+    FinishPresentation(frame, window, reversed);
 }
 
 std::shared_ptr<const candidate_frame> WeaselPanel::interactive_frame() const {
@@ -432,9 +500,10 @@ bool WeaselPanel::dispatch_event(candidate_event event) {
   return true;
 }
 
-void WeaselPanel::_Reposition(bool adj) {
-  if (!m_frame || !this->hwnd() || !m_pD2D || IsLoaderLockHeld())
-    return;
+bool WeaselPanel::_Reposition(bool adj) {
+  if (!m_frame || !this->hwnd() || !m_pD2D || IsLoaderLockHeld() ||
+      (NeedsCaret() && !state_->input_valid()))
+    return false;
   const auto input = state_->input_rect();
   const auto monitor = panel::monitor_area(input);
   if (monitor.monitor && monitor.monitor != m_monitor) {
@@ -452,11 +521,12 @@ void WeaselPanel::_Reposition(bool adj) {
        state_->sticky(),
        state_->reversed()});
   state_->positioned(position.sticky, position.reversed, position.origin.y);
-  native_host_->place(position.origin.x, position.origin.y, false);
+  return native_host_->place(position.origin.x, position.origin.y, false);
 }
 
 void WeaselPanel::OnDestroy() {
   remote_adjust_position_ = false;
+  dpi_refresh_pending_ = false;
   m_frame.reset();
   interaction_->reset();
   state_->reset_window();
@@ -603,7 +673,8 @@ void WeaselPanel::HandleEvent(panel::Event event,
       DoPaint();
       return;
     case Event::RemoteFrame:
-      if (window == hwnd() && ::IsWindowVisible(window))
+      if (window == hwnd() &&
+          (::IsWindowVisible(window) || state_->show_requested()))
         DoPaint();
       return;
     case Event::Destroy:
@@ -629,6 +700,8 @@ void WeaselPanel::HandleEvent(panel::Event event,
         native_host_->apply_dpi_rect(
             {rc->left, rc->top, rc->right, rc->bottom});
       }
+      if (painting_)
+        dpi_refresh_pending_ = true;
       if (m_pD2D && !painting_) {
         m_pD2D->m_style = m_style;
         m_pD2D->InitDpiInfo();

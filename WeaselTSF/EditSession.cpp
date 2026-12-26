@@ -16,6 +16,7 @@ HRESULT WeaselTSF::HandleResponse(TfEditCookie ec,
   if (!IsActive() || !document || !_cand)
     return S_OK;
   const auto generation = ActivationGeneration();
+  const auto focus = FocusGeneration();
   auto candidate = _cand;
   // get commit string from server
   std::wstring commit;
@@ -27,14 +28,17 @@ HRESULT WeaselTSF::HandleResponse(TfEditCookie ec,
   bool ok = m_client.GetResponseData(std::ref(parser));
 
   _UpdateLanguageBar(_status);
-  if (!IsActiveGeneration(generation))
+  if (!IsActiveGeneration(generation) || !IsCurrentFocusGeneration(focus))
     return S_OK;
 
   bool compositionEnded = false;
   if (ok && _status.composing) {
     _pendingUIContext = context;
+    _pendingUIDocument = document;
     _pendingUIStatus = _status;
     _hasPendingUI = true;
+  } else if (ok) {
+    _ResetPendingUI();
   }
   if (ok) {
     compositionEnded = false;
@@ -72,12 +76,20 @@ HRESULT WeaselTSF::HandleResponse(TfEditCookie ec,
   // For a normal update, position the panel before publishing new candidates.
   // After a commit, the replacement composition's extent session flushes the
   // pending UI from _SetCompositionPosition().
-  if (ok && _IsComposing() && !compositionEnded)
-    _UpdateCompositionWindow(document);
+  if (ok && _status.composing && !compositionEnded &&
+      IsCurrentFocusGeneration(focus)) {
+    // StartUI is idempotent. A document focus change may have retired
+    // the old HWND even if the host has not ended its composition yet.
+    candidate->StartUI();
+    if (IsCurrentFocusGeneration(focus))
+      _UpdateCompositionWindow(document);
+  }
 
   // Wait for the current composition's real text extent before painting new
   // candidates. This avoids one frame at the previous caret position.
-  if (!(_status.composing && _IsComposing())) {
+  // _IsComposing() can still be false while StartComposition is queued.
+  // Publishing here in that case exposes candidates before their anchor.
+  if (!_status.composing && IsCurrentFocusGeneration(focus)) {
     _UpdateUI(*context, _status);
   }
 

@@ -67,6 +67,12 @@ mod bridge {
         type PanelState;
         fn new_panel_state() -> Box<PanelState>;
         fn input_rect(self: &PanelState) -> Rect;
+        fn input_valid(self: &PanelState) -> bool;
+        fn request_show(self: &mut PanelState);
+        fn cancel_show(self: &mut PanelState);
+        fn show_requested(self: &PanelState) -> bool;
+        fn first_presented(self: &PanelState) -> bool;
+        fn reveal_after_present(self: &mut PanelState) -> bool;
         fn sticky(self: &PanelState) -> bool;
         fn reversed(self: &PanelState) -> bool;
         fn bar_scale(self: &PanelState) -> f32;
@@ -186,6 +192,24 @@ struct PanelState(weasel_render::PanelState);
 impl PanelState {
     fn input_rect(&self) -> Rect {
         self.0.input_rect()
+    }
+    fn input_valid(&self) -> bool {
+        self.0.input_valid()
+    }
+    fn request_show(&mut self) {
+        self.0.request_show();
+    }
+    fn cancel_show(&mut self) {
+        self.0.cancel_show();
+    }
+    fn show_requested(&self) -> bool {
+        self.0.show_requested()
+    }
+    fn first_presented(&self) -> bool {
+        self.0.first_presented()
+    }
+    fn reveal_after_present(&mut self) -> bool {
+        self.0.reveal_after_present()
     }
     fn sticky(&self) -> bool {
         self.0.sticky()

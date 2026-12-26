@@ -2,6 +2,7 @@
 #include <msctf.h>
 #include <wil/com.h>
 #include "WeaselTSF.h"
+#include "CandidateList.h"
 
 STDMETHODIMP WeaselTSF::OnInitDocumentMgr(ITfDocumentMgr* pDocMgr) {
   return S_OK;
@@ -15,9 +16,22 @@ STDMETHODIMP WeaselTSF::OnSetFocus(ITfDocumentMgr* pDocMgrFocus,
                                    ITfDocumentMgr* pDocMgrPrevFocus) {
   if (!IsActive())
     return S_OK;
+  const bool changed = pDocMgrFocus != pDocMgrPrevFocus;
+  if (changed)
+    _ResetPendingUI(true);
+  const auto focus = FocusGeneration();
   _InitTextEditSink(pDocMgrFocus);
-  if (!IsActive())
+  if (!IsCurrentFocusGeneration(focus))
     return S_OK;
+
+  // Every document transition retires the previous owner and caret, even
+  // if the old context no longer supplies its document manager.
+  if (changed) {
+    auto candidate = _cand;
+    if (candidate)
+      candidate->EndUI();
+    return S_OK;
+  }
 
   wil::com_ptr_nothrow<ITfDocumentMgr> pCandidateListDocumentMgr;
   wil::com_ptr_nothrow<ITfContext> pTfContext = _GetUIContextDocument();

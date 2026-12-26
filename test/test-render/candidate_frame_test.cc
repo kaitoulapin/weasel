@@ -166,6 +166,7 @@ TEST(CandidateFrame, WindowRejectsReleaseAfterCandidateReplacement) {
   auto model = std::make_shared<ui_model>();
   model->context = ui.ctx();
   model->status = ui.status();
+  model->in_server = true;  // hidden synthetic hit-testing fixture
   model->style = ui.style();
   model->callback = ui.uiCallback();
   auto panel = std::make_shared<WeaselPanel>(model);
@@ -213,6 +214,7 @@ TEST(CandidateFrame, CallbackMayReleaseLastExternalPanelOwner) {
   model->context.cinfo.labels.emplace_back(L"1");
   model->context.cinfo.comments.emplace_back();
   model->status.composing = true;
+  model->in_server = true;  // hidden synthetic hit-testing fixture
   auto panel = std::make_shared<WeaselPanel>(model);
   ASSERT_TRUE(panel->Create(nullptr));
   panel->Refresh();
@@ -240,6 +242,73 @@ TEST(CandidateFrame, CallbackMayReleaseLastExternalPanelOwner) {
   EXPECT_TRUE(selected);
   EXPECT_TRUE(observed.expired());
   EXPECT_FALSE(IsWindow(hwnd));
+}
+
+TEST(CandidateFrame, FirstShowWaitsForCurrentCaretAndRecreatesSafely) {
+  const auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
+  auto model = std::make_shared<ui_model>();
+  model->style.font_face = L"Segoe UI";
+  model->style.font_point = 14;
+  model->style.shadow_radius = 0;
+  model->style.margin_x = model->style.margin_y = 8;
+  model->context.cinfo.candies.emplace_back(L"fixture");
+  model->context.cinfo.labels.emplace_back(L"1");
+  model->context.cinfo.comments.emplace_back();
+  model->status.composing = true;
+  auto panel = std::make_shared<WeaselPanel>(model);
+  RECT area{};
+  ASSERT_TRUE(SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0));
+  const RECT first{area.left + 240, area.top + 160, area.left + 242,
+                   area.top + 184};
+  const RECT second{area.left + 360, area.top + 240, area.left + 362,
+                    area.top + 264};
+  ASSERT_TRUE(panel->Create(nullptr));
+  panel->Refresh();
+  panel->ShowWindow(SW_SHOWNA);
+  EXPECT_FALSE(IsWindowVisible(panel->hwnd()));
+  panel->MoveTo(first);
+  ASSERT_TRUE(IsWindowVisible(panel->hwnd()));
+  RECT placed{};
+  ASSERT_TRUE(GetWindowRect(panel->hwnd(), &placed));
+  EXPECT_EQ(placed.left, first.left);
+  EXPECT_GE(placed.top, first.bottom);
+  panel->DestroyWindow();
+  ASSERT_TRUE(panel->Create(nullptr));
+  panel->Refresh();
+  panel->ShowWindow(SW_SHOWNA);
+  EXPECT_FALSE(IsWindowVisible(panel->hwnd()));
+  panel->DestroyWindow();
+  ASSERT_TRUE(panel->Create(nullptr));
+  // A new caret received before layout must not be discarded.
+  panel->MoveTo(second);
+  panel->Refresh();
+  panel->ShowWindow(SW_SHOWNA);
+  ASSERT_TRUE(IsWindowVisible(panel->hwnd()));
+  ASSERT_TRUE(GetWindowRect(panel->hwnd(), &placed));
+  EXPECT_EQ(placed.left, second.left);
+  EXPECT_GE(placed.top, second.bottom);
+  panel->DestroyWindow();
+}
+
+TEST(CandidateFrame, IndependentFirstShowCannotUseDefaultOrigin) {
+  const auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
+  auto model = std::make_shared<ui_model>();
+  model->style.font_face = L"Segoe UI";
+  model->style.font_point = 14;
+  model->style.independent_render_mode = 9;
+  model->context.cinfo.candies.emplace_back(L"fixture");
+  model->context.cinfo.labels.emplace_back(L"1");
+  model->context.cinfo.comments.emplace_back();
+  model->status.composing = true;
+  auto panel = std::make_shared<WeaselPanel>(model);
+  ASSERT_TRUE(panel->Create(nullptr));
+  panel->Refresh();
+  panel->ShowWindow(SW_SHOWNA);
+  // Without a valid caret the renderer must not be contacted and its
+  // default-origin HWND must remain hidden, even after a stale ready event.
+  SendMessageW(panel->hwnd(), WM_APP + 2, 0, 0);
+  EXPECT_FALSE(IsWindowVisible(panel->hwnd()));
+  panel->DestroyWindow();
 }
 
 TEST(CandidateFrame, HostCancelsTimersOnDestroyAndRecreate) {
@@ -300,6 +369,7 @@ TEST(CandidateFrame, WindowRoutesPageHoverAndWheelThroughRust) {
   model->context.cinfo.comments = {Text(), Text()};
   model->context.cinfo.currentPage = 1;
   model->status.composing = true;
+  model->in_server = true;  // hidden synthetic hit-testing fixture
   auto panel = std::make_shared<WeaselPanel>(model);
   std::vector<bool> pages, wheels;
   std::vector<size_t> highlights;

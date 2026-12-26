@@ -36,7 +36,11 @@ class WeaselPanel : public std::enable_shared_from_this<WeaselPanel> {
   friend class panel::PanelDispatch;
   void RedrawWindow() { native_host_->invalidate(); }
   bool _ResizeWindow();
-  void _Reposition(bool adj = false);
+  bool _Reposition(bool adj = false);
+  [[nodiscard]] bool NeedsCaret() const;
+  void FinishPresentation(const std::shared_ptr<const candidate_frame>& frame,
+                          HWND window,
+                          bool reversed);
   [[nodiscard]] std::shared_ptr<const candidate_frame> interactive_frame()
       const;
   bool dispatch_event(candidate_event event);
@@ -78,6 +82,7 @@ class WeaselPanel : public std::enable_shared_from_this<WeaselPanel> {
   bool m_preview_positioned = false;
   bool m_preview_detached = false;
   bool remote_adjust_position_ = false;
+  bool dpi_refresh_pending_ = false;
   bool painting_ = false;
   bool destroying_ = false;
   bool release_window_pending_ = false;

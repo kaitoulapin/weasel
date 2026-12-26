@@ -26,7 +26,7 @@ class CStartCompositionEditSession : public CEditSession {
 };
 
 STDMETHODIMP CStartCompositionEditSession::DoEditSession(TfEditCookie ec) {
-  if (!IsCurrentActivation())
+  if (!IsCurrentFocus())
     return S_OK;
   HRESULT hr = E_FAIL;
   wil::com_ptr_nothrow<ITfInsertAtSelection> pInsertAtSelection;
@@ -47,7 +47,7 @@ STDMETHODIMP CStartCompositionEditSession::DoEditSession(TfEditCookie ec) {
                                              _pTextService.get(),
                                              pComposition.put()) == S_OK) &&
       (pComposition != nullptr)) {
-    if (!IsCurrentActivation()) {
+    if (!IsCurrentFocus()) {
       pComposition->EndComposition(ec);
       return S_OK;
     }
@@ -64,7 +64,8 @@ STDMETHODIMP CStartCompositionEditSession::DoEditSession(TfEditCookie ec) {
     // The old composition's range is still visible while its asynchronous
     // end session is pending. Position only after the new composition has
     // actually been created, not from the response handler's stale range.
-    _pTextService->_UpdateCompositionWindow(_pContext);
+    if (IsCurrentFocus())
+      _pTextService->_UpdateCompositionWindow(_pContext);
   }
 
   return hr;
@@ -76,13 +77,14 @@ void WeaselTSF::_StartComposition(wil::com_ptr_nothrow<ITfContext> pContext,
     return;
   auto candidate = _cand;
   const auto generation = ActivationGeneration();
+  const auto focus = FocusGeneration();
   wil::com_ptr_nothrow<CStartCompositionEditSession>
       pStartCompositionEditSession;
   pStartCompositionEditSession.attach(
       new CStartCompositionEditSession(this, pContext, fCUASWorkaroundEnabled));
   candidate->StartUI();
   if (pStartCompositionEditSession != nullptr &&
-      IsActiveGeneration(generation)) {
+      IsActiveGeneration(generation) && IsCurrentFocusGeneration(focus)) {
     HRESULT hr;
     pContext->RequestEditSession(_tfClientId,
                                  pStartCompositionEditSession.get(),
@@ -185,13 +187,16 @@ class CGetTextExtentEditSession : public CEditSession {
 };
 
 STDMETHODIMP CGetTextExtentEditSession::DoEditSession(TfEditCookie ec) {
-  if (!IsCurrentActivation())
+  if (!IsCurrentFocus() ||
+      (_pComposition &&
+       !_pTextService->_IsCurrentComposition(_pComposition.get())) ||
+      (!_pComposition && _pTextService->_IsComposing()))
     return S_OK;
   wil::com_ptr_nothrow<ITfInsertAtSelection> pInsertAtSelection;
   wil::com_ptr_nothrow<ITfRange> pRangeComposition;
   wil::com_ptr_nothrow<ITfRange> pRange;
-  RECT rc;
-  BOOL fClipped;
+  RECT rc{};
+  BOOL fClipped = FALSE;
   TF_SELECTION selection{};
   ULONG nSelection = 0;
 
@@ -205,29 +210,45 @@ STDMETHODIMP CGetTextExtentEditSession::DoEditSession(TfEditCookie ec) {
   wil::com_ptr_nothrow<ITfRange> selectionRange;
   selectionRange.attach(selection.range);
   if (_pComposition != nullptr &&
-      _pComposition->GetRange(pRange.put()) == S_OK) {
-    pRange->Collapse(ec, TF_ANCHOR_START);
-  } else {
-    // composition end
-    // note: selection.range is always an empty range
+      _pComposition->GetRange(pRange.put()) == S_OK && pRange) {
+    wil::com_ptr_nothrow<ITfContext> rangeContext;
+    if (pRange->GetContext(rangeContext.put()) != S_OK ||
+        rangeContext.get() != _pContext.get()) {
+      // A composition can outlive a document focus transition. Never pass
+      // its old range into the newly focused context's view.
+      pRange.reset();
+    } else {
+      pRange->Collapse(ec, TF_ANCHOR_START);
+    }
+  }
+  if (!pRange) {
+    // A selection in this context is a valid fallback before composition
+    // creation or after the old composition has ended.
+    if (nSelection != 1)
+      return S_OK;
     pRange = std::move(selectionRange);
   }
 
   if (pRange &&
       (_pContextView->GetTextExt(ec, pRange.get(), &rc, &fClipped)) == S_OK &&
-      (rc.left != 0 || rc.top != 0)) {
+      (rc.left != 0 || rc.top != 0 || rc.right != 0 || rc.bottom != 0) &&
+      rc.left <= rc.right && rc.top <= rc.bottom) {
     // get the foreground window pos and check if rc from GetTextExt is out of
     // window
     if (_enhancedPosition) {
-      HWND hwnd;
-      RECT rcForegroundWindow;
-      hwnd = GetForegroundWindow();
-      ::GetWindowRect(hwnd, &rcForegroundWindow);
-
-      if (rc.left < rcForegroundWindow.left ||
-          rc.left > rcForegroundWindow.right ||
-          rc.top < rcForegroundWindow.top ||
-          rc.top > rcForegroundWindow.bottom) {
+      HWND hwnd = nullptr;
+      RECT rcForegroundWindow{};
+      // Prefer the active TSF view, not an unrelated foreground HWND from
+      // a window switch while this asynchronous edit session was queued.
+      if (SUCCEEDED(_pContextView->GetWnd(&hwnd)) && hwnd)
+        hwnd = GetAncestor(hwnd, GA_ROOT);
+      if (!hwnd)
+        hwnd = GetForegroundWindow();
+      if (hwnd && ::GetWindowRect(hwnd, &rcForegroundWindow) &&
+          (rc.left < rcForegroundWindow.left ||
+           rc.left > rcForegroundWindow.right ||
+           rc.top < rcForegroundWindow.top ||
+           rc.top > rcForegroundWindow.bottom)) {
         POINT pt;
         bool hasCaret = ::GetCaretPos(&pt);
         int offsetx = rcForegroundWindow.left - rc.left + (hasCaret ? pt.x : 0);
@@ -238,8 +259,8 @@ STDMETHODIMP CGetTextExtentEditSession::DoEditSession(TfEditCookie ec) {
         rc.bottom += offsety;
       }
     }
-    if (IsCurrentActivation())
-      _pTextService->_SetCompositionPosition(rc);
+    if (IsCurrentFocus())
+      _pTextService->_SetCompositionPosition(rc, _pContext.get());
   }
   return S_OK;
 }
@@ -249,13 +270,16 @@ BOOL WeaselTSF::_UpdateCompositionWindow(
     wil::com_ptr_nothrow<ITfContext> pContext) {
   if (!IsActive() || !pContext || !_cand)
     return FALSE;
+  const auto focus = FocusGeneration();
+  auto candidate = _cand;
   wil::com_ptr_nothrow<ITfContextView> pContextView;
-  if (pContext->GetActiveView(pContextView.put()) != S_OK || !pContextView)
+  if (pContext->GetActiveView(pContextView.put()) != S_OK || !pContextView ||
+      !IsCurrentFocusGeneration(focus))
     return FALSE;
   wil::com_ptr_nothrow<CGetTextExtentEditSession> pEditSession;
   pEditSession.attach(
       new CGetTextExtentEditSession(this, pContext, pContextView, _pComposition,
-                                    _cand->style().enhanced_position));
+                                    candidate->style().enhanced_position));
   if (pEditSession == nullptr) {
     return FALSE;
   }
@@ -266,9 +290,12 @@ BOOL WeaselTSF::_UpdateCompositionWindow(
          SUCCEEDED(hr);
 }
 
-void WeaselTSF::_SetCompositionPosition(const RECT& rc) {
-  if (!IsActive() || !_cand)
+void WeaselTSF::_SetCompositionPosition(const RECT& rc, ITfContext* document) {
+  if (!IsActive() || !_cand || !document ||
+      (_pendingUIDocument && _pendingUIDocument.get() != document))
     return;
+  const auto focus = FocusGeneration();
+  auto candidate = _cand;
   /* Test if rect is valid.
    * If it is invalid during CUAS test, we need to apply CUAS workaround */
   if (!_fCUASWorkaroundTested) {
@@ -278,20 +305,29 @@ void WeaselTSF::_SetCompositionPosition(const RECT& rc) {
       return;
     }
   }
-  RECT _rc;
-  _rc.left = _rc.right = rc.left;
-  _rc.top = _rc.bottom = rc.bottom;
   m_client.UpdateInputPosition(rc);
-  _cand->UpdateInputPosition(rc);
-  _FlushPendingUI();
+  if (!IsCurrentFocusGeneration(focus))
+    return;
+  candidate->UpdateInputPosition(rc);
+  if (IsCurrentFocusGeneration(focus))
+    _FlushPendingUI(document);
 }
 
-void WeaselTSF::_FlushPendingUI() {
-  if (!IsActive() || !_hasPendingUI || !_pendingUIContext)
+void WeaselTSF::_ResetPendingUI(bool invalidate_focus) {
+  if (invalidate_focus)
+    ++_focusGeneration;
+  _pendingUIContext.reset();
+  _pendingUIDocument.reset();
+  _hasPendingUI = false;
+}
+
+void WeaselTSF::_FlushPendingUI(ITfContext* document) {
+  if (!IsActive() || !_hasPendingUI || !_pendingUIContext ||
+      _pendingUIDocument.get() != document)
     return;
   auto context = std::move(_pendingUIContext);
   auto status = _pendingUIStatus;
-  _hasPendingUI = false;
+  _ResetPendingUI();
   _UpdateUI(*context, status);
 }
 
@@ -315,7 +351,7 @@ class CInlinePreeditEditSession : public CEditSession {
 };
 
 STDMETHODIMP CInlinePreeditEditSession::DoEditSession(TfEditCookie ec) {
-  if (!IsCurrentActivation() ||
+  if (!IsCurrentFocus() ||
       !_pTextService->_IsCurrentComposition(_pComposition.get()))
     return S_OK;
   std::wstring preedit = _context->preedit.str;
@@ -330,7 +366,7 @@ STDMETHODIMP CInlinePreeditEditSession::DoEditSession(TfEditCookie ec) {
                                   static_cast<LONG>(preedit.length()))) != S_OK)
     return E_FAIL;
 
-  if (!IsCurrentActivation())
+  if (!IsCurrentFocus())
     return S_OK;
   /* TODO: Check the availability and correctness of these values */
   int sel_cursor = -1;
@@ -446,7 +482,7 @@ class CResponseEditSession : public CEditSession {
  public:
   using CEditSession::CEditSession;
   STDMETHODIMP DoEditSession(TfEditCookie ec) override {
-    if (!IsCurrentActivation())
+    if (!IsCurrentFocus())
       return S_OK;
     return _pTextService->HandleResponse(ec, _pContext);
   }
@@ -494,6 +530,7 @@ void WeaselTSF::_AbortComposition(bool clear, bool notify_engine) {
   if (!IsActive() || !_cand)
     return;
   auto candidate = _cand;
+  _ResetPendingUI(true);
   if (notify_engine)
     m_client.ClearComposition();
   if (_IsComposing()) {

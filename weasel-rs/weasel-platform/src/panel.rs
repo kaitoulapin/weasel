@@ -112,7 +112,7 @@ pub mod bridge {
         fn counting_down(self: &PanelHost) -> bool;
         fn clear_timers(self: &PanelHost);
         fn resize(self: &PanelHost, width: i32, height: i32) -> bool;
-        fn place(self: &PanelHost, x: i32, y: i32, preview: bool);
+        fn place(self: &PanelHost, x: i32, y: i32, preview: bool) -> bool;
     }
 }
 
@@ -446,15 +446,15 @@ impl PanelHost {
             )
         }) != 0
     }
-    pub fn place(&self, x: i32, y: i32, preview: bool) {
+    pub fn place(&self, x: i32, y: i32, preview: bool) -> bool {
         let state = self.0.clone();
         let hwnd = state.hwnd.get();
         if !state.correct_thread() || hwnd.is_null() {
-            return;
+            return false;
         }
         // SAFETY: HWND and optional z-order constant are valid, no borrowed
         // state survives across synchronous WM_WINDOWPOSCHANGING callbacks.
-        unsafe {
+        (unsafe {
             SetWindowPos(
                 hwnd,
                 if preview { HWND_TOP } else { HWND_TOPMOST },
@@ -469,8 +469,8 @@ impl PanelHost {
                     } else {
                         SWP_NOREDRAW
                     },
-            );
-        }
+            )
+        }) != 0
     }
 }
 impl Drop for PanelHost {

@@ -126,10 +126,10 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   BOOL _IsComposing();
   BOOL _IsCurrentComposition(ITfComposition* pComposition);
   void _SetComposition(wil::com_ptr_nothrow<ITfComposition> pComposition);
-  void _SetCompositionPosition(const RECT& rc);
+  void _SetCompositionPosition(const RECT& rc, ITfContext* document);
   BOOL _UpdateCompositionWindow(wil::com_ptr_nothrow<ITfContext> pContext);
   // Publish UI data after the composition position has been updated.
-  void _FlushPendingUI();
+  void _FlushPendingUI(ITfContext* document);
   void _FinalizeComposition();
   void _AbortComposition(bool clear = true, bool notify_engine = true);
 
@@ -160,6 +160,10 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   std::uint64_t ActivationGeneration() const { return _activationGeneration; }
   bool IsActiveGeneration(std::uint64_t generation) const {
     return IsActive() && generation == _activationGeneration;
+  }
+  std::uint64_t FocusGeneration() const { return _focusGeneration; }
+  bool IsCurrentFocusGeneration(std::uint64_t generation) const {
+    return IsActive() && generation == _focusGeneration;
   }
   HRESULT HandleResponse(TfEditCookie ec,
                          wil::com_ptr_nothrow<ITfContext> document);
@@ -196,6 +200,7 @@ class WeaselTSF : public ITfTextInputProcessorEx,
                    const std::wstring& ext);
 
   void _DeleteCandidateList();
+  void _ResetPendingUI(bool invalidate_focus = false);
 
   BOOL _InitCompartment();
   void _UninitCompartment();
@@ -234,6 +239,7 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   LONG _cRef = 1;  // COM ref count
   bool _deactivating = false;
   std::uint64_t _activationGeneration = 0;
+  std::uint64_t _focusGeneration = 0;
   unsigned int _reconnectRetries = 0;
   ULONGLONG retry_reconnect_at_ = 0;
 
@@ -252,6 +258,7 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   BOOL _committed = false;
   BOOL _isToOpenClose = false;
   std::shared_ptr<weasel::Context> _pendingUIContext;
+  wil::com_ptr_nothrow<ITfContext> _pendingUIDocument;
   weasel::Status _pendingUIStatus;
   bool _hasPendingUI = false;
 };

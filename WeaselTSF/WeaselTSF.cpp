@@ -101,8 +101,7 @@ STDMETHODIMP WeaselTSF::Deactivate() {
   }
   m_client.Disconnect();
   _pEditSessionContext.reset();
-  _pendingUIContext.reset();
-  _hasPendingUI = false;
+  _ResetPendingUI(true);
   _fTestKeyDownPending = _fTestKeyUpPending = FALSE;
   _fCUASWorkaroundTested = _fCUASWorkaroundEnabled = FALSE;
   _async_edit = _committed = _isToOpenClose = FALSE;

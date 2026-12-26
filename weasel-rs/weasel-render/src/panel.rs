@@ -26,6 +26,9 @@ pub struct MoveInput {
 }
 pub struct PanelState {
     input: Rect,
+    input_valid: bool,
+    show_requested: bool,
+    first_presented: bool,
     sticky: bool,
     reversed: bool,
     bar_scale: f32,
@@ -37,6 +40,9 @@ impl Default for PanelState {
     fn default() -> Self {
         Self {
             input: Rect::default(),
+            input_valid: false,
+            show_requested: false,
+            first_presented: false,
             sticky: false,
             reversed: false,
             bar_scale: 1.0,
@@ -49,6 +55,31 @@ impl Default for PanelState {
 impl PanelState {
     pub fn input_rect(&self) -> Rect {
         self.input
+    }
+    pub fn input_valid(&self) -> bool {
+        self.input_valid
+    }
+    pub fn request_show(&mut self) {
+        self.show_requested = true;
+    }
+    pub fn cancel_show(&mut self) {
+        self.show_requested = false;
+        self.first_presented = false;
+    }
+    pub fn show_requested(&self) -> bool {
+        self.show_requested
+    }
+    pub fn first_presented(&self) -> bool {
+        self.first_presented
+    }
+    /// Only a requested, valid-anchor frame may reveal a TSF candidate HWND.
+    /// A warm-up draw or stale callback after hide must never show it.
+    pub fn reveal_after_present(&mut self) -> bool {
+        if !self.show_requested || !self.input_valid || self.first_presented {
+            return false;
+        }
+        self.first_presented = true;
+        true
     }
     pub fn sticky(&self) -> bool {
         self.sticky
@@ -86,6 +117,11 @@ impl PanelState {
         true
     }
     pub fn reset_window(&mut self) {
+        // Keep the last location as a fallback for server status tips,
+        // but it is never a valid anchor for a new TSF HWND.
+        self.input_valid = false;
+        self.cancel_show();
+        self.reversed = false;
         self.reset_sticky();
         self.reset_bar();
         self.next_revision();
@@ -112,6 +148,7 @@ impl PanelState {
             || caret.top.abs_diff(self.input.top) > STICKY_RESET_DISTANCE as u32;
         let set_caret = |state: &mut Self| {
             state.input = caret;
+            state.input_valid = true;
             state.input.bottom = state.input.bottom.saturating_add(CARET_GAP);
         };
         if self.sticky && reset {
@@ -129,9 +166,11 @@ impl PanelState {
                 right: cursor.x,
                 bottom: cursor.y,
             };
+            self.input_valid = true;
             return MoveDecision::RepositionAndRedraw;
         }
-        let small_vertical_move = caret.left == self.input.left
+        let small_vertical_move = self.input_valid
+            && caret.left == self.input.left
             && caret.bottom != self.input.bottom
             && caret.bottom.abs_diff(self.input.bottom) < CARET_GAP as u32;
         if small_vertical_move && !request.show_status_icon {
@@ -254,6 +293,25 @@ mod tests {
         state.set_cursor(PointerPoint { x: 1, y: 2 });
         assert!(!state.cursor_changed(PointerPoint { x: 1, y: 2 }));
         assert!(state.cursor_changed(PointerPoint { x: 2, y: 2 }));
+    }
+    #[test]
+    fn first_frame_requires_current_anchor_and_show_request() {
+        let mut state = PanelState::default();
+        state.request_show();
+        assert!(!state.reveal_after_present());
+        // Zero is a legal screen coordinate, validity is not a sentinel.
+        state.move_to(request(rect(0, 0)));
+        assert!(state.input_valid());
+        assert!(state.reveal_after_present());
+        assert!(!state.reveal_after_present());
+        state.cancel_show();
+        assert!(!state.reveal_after_present());
+        state.reset_window();
+        assert!(!state.input_valid());
+        state.request_show();
+        assert!(!state.reveal_after_present());
+        state.move_to(request(rect(640, 480)));
+        assert!(state.reveal_after_present());
     }
     #[test]
     fn capture_prefers_hit_and_crops_only_transparent_shadow() {

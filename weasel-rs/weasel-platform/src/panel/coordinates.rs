@@ -154,8 +154,7 @@ impl PanelHost {
             x = x.clamp(w.left, w.left.max(w.right - size.width));
             y = y.clamp(w.top, w.top.max(w.bottom - size.height));
         }
-        self.place(x, y, true);
-        true
+        self.place(x, y, true)
     }
     pub fn begin_drag(&self) -> bool {
         let state = self.0.clone();
