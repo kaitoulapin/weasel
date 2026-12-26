@@ -29,6 +29,7 @@ pub use key::KeyEvent;
 pub use policy::Policy as EnginePolicy;
 pub use presentation::{Presentation, theme::Layer as StyleLayer};
 pub use registry::SessionRegistry;
+pub use response::{EncodedResponse, build_response};
 pub use rime_api::PageDirection;
 pub use service::{
     ServiceState, StartupOptions, StartupResult, initialize as initialize_service,

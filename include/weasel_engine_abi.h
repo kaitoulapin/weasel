@@ -125,6 +125,6 @@ extern "C" int weasel_engine_build_response(
     WeaselSessionRegistry*,
     uint32_t,
     const weasel::style_data::Style*,
+    uint8_t,
     void*,
-    int (*)(void*, const wchar_t*, size_t, wchar_t*, size_t),
     int (*)(void*, const wchar_t*, size_t, const wchar_t*, size_t));

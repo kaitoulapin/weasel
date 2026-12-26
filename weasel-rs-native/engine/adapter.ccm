@@ -293,5 +293,6 @@ bool build_response(const WeaselEngine*,
                     std::uint32_t,
                     const style_data::Style&,
                     std::wstring&,
-                    std::wstring&);
+                    std::wstring&,
+                    std::uint8_t independent_render_mode = 0);
 }  // namespace weasel::engine

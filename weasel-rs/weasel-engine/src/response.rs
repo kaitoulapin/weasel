@@ -1,6 +1,58 @@
+#![forbid(unsafe_code)]
 //! The existing UTF-16 IPC text protocol. Candidate and style archive payloads
 //! use the dedicated legacy archive codec.
 pub(crate) mod assembly;
+
+use crate::{SessionEngine, SessionRegistry};
+pub use assembly::EncodedResponse;
+use weasel_core::{Style, candidate::label::try_format_candidate_label};
+
+/// Assemble the complete legacy response from owned engine snapshots. No
+/// native formatting callback or caller-owned output buffers are necessary.
+pub fn build_response(
+    engine: &SessionEngine,
+    registry: &mut SessionRegistry,
+    ipc_id: u32,
+    style: &Style,
+    independent_render_mode: u8,
+) -> Option<EncodedResponse> {
+    use assembly::{Options, PreeditMode};
+    let options = Options {
+        mark: &style.mark_text,
+        preedit_mode: match style.values.preedit_type {
+            0 => Some(PreeditMode::Composition),
+            1 => Some(PreeditMode::Preview),
+            2 => Some(PreeditMode::PreviewAll),
+            _ => None,
+        },
+        label_enabled: style.values.label_font_point > 0,
+        comment_enabled: style.values.comment_font_point > 0,
+        inline_preedit: style.values.inline_preedit,
+        reserve_mark_space: style.values.reserve_mark_space,
+    };
+    let mut response = assembly::assemble(
+        engine,
+        registry,
+        ipc_id,
+        &options,
+        |label, buffer| {
+            let formatted = try_format_candidate_label(label, &style.label_text_format)?;
+            buffer
+                .get_mut(..formatted.len())?
+                .copy_from_slice(&formatted);
+            Some(formatted.len())
+        },
+        || Some(style.encode_archive()),
+    )?;
+    let terminator = [u16::from(b'.'), u16::from(b'\n')];
+    if independent_render_mode != 0 && response.body.ends_with(&terminator) {
+        response.body.splice(
+            response.body.len() - terminator.len()..response.body.len() - terminator.len(),
+            format!("config.independent_render_mode={independent_render_mode}\n").encode_utf16(),
+        );
+    }
+    Some(response)
+}
 pub(crate) struct Status<'a> {
     pub schema: &'a [u16],
     pub ascii: bool,

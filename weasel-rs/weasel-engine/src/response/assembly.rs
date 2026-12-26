@@ -1,5 +1,5 @@
 //! Assemble a complete legacy IPC response from API-owned snapshots.
-//! Windows-specific label formatting remains with the native UI adapter.
+//! The caller supplies the shared bounded label formatting policy.
 use super::{Response, Status};
 use crate::{
     SessionEngine,
@@ -24,7 +24,7 @@ pub(crate) struct Options<'a> {
     pub reserve_mark_space: bool,
 }
 
-pub(crate) struct EncodedResponse {
+pub struct EncodedResponse {
     pub header: [u16; 64],
     pub header_len: usize,
     pub body: Vec<u16>,

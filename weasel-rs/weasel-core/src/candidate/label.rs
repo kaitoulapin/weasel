@@ -86,8 +86,14 @@ fn format_impl(label: &[u16], format: &[u16]) -> Option<Vec<u16>> {
     }
     Some(output)
 }
+/// Fallible form for protocol assembly, which must distinguish an invalid
+/// format from a valid empty label.
+pub fn try_format_candidate_label(label: &[u16], format: &[u16]) -> Option<Vec<u16>> {
+    format_impl(label, format)
+}
+
 pub fn format_candidate_label(label: &[u16], format: &[u16]) -> Vec<u16> {
-    format_impl(label, format).unwrap_or_default()
+    try_format_candidate_label(label, format).unwrap_or_default()
 }
 #[cfg(test)]
 mod tests {
