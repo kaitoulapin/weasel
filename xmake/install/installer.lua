@@ -12,6 +12,8 @@ task("installer")
 
     import("payload", {rootdir = path.join(root, "xmake", "install")})
     import("install_data", {rootdir = path.join(root, "xmake", "install")})
+    import("signing", {rootdir = path.join(root, "xmake", "install")})
+    local signer = signing.settings()
     local arch = option.get("arch")
     local flavors = install_data.flavors(option.get("flavor"))
     payload.build(root, arch, option.get("vello"), option.get("independent-rendering"), option.get("vello-gpu"))
@@ -41,7 +43,8 @@ task("installer")
           local name = stem .. "-" .. flavor .. "-installer"
           local installer = name .. ".exe"
           print("Staging installer files: " .. flavor)
-          payload.stage(root, dest, sevenzip, arch, flavor, option.get("independent-rendering"))
+          payload.stage(root, dest, sevenzip, arch, flavor, option.get("independent-rendering"),
+            signer, path.join(staging, "signed-runtime"))
           local installer_source = path.join(root, "installer")
           payload.copy(installer_source, dest, "install.iss")
           payload.copy(installer_source, dest, "install-path.iss")
@@ -59,11 +62,13 @@ task("installer")
 
           local args = {"/Qp", "/O" .. path.join(dest, "archives"), "/F" .. name, "/DWEASEL_ARCH=" .. arch, "/DWEASEL_FLAVOR=" .. flavor, "/DWEASEL_VERSION=" .. version.base(root),
             "/DWEASEL_BUILD=" .. vars.VERSION_BUILD, "/DWEASEL_PRODUCT_VERSION=" .. vars.PRODUCT_VERSION}
+          args = table.join(args, signing.installer_args(signer))
           table.insert(args, path.join(dest, "install.iss"))
           print("Compiling installer with Inno Setup")
           os.execv(iscc, args, {curdir = dest})
 
           assert(os.isfile(path.join(dest, "archives", installer)), "Inno Setup did not produce the installer")
+          signing.verify(signer, path.join(dest, "archives", installer))
           os.cp(path.join(dest, "archives", installer), path.join(archives, installer))
           print("Installer: " .. path.join(archives, installer))
         end

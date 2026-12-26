@@ -18,6 +18,10 @@
 #endif
 
 [Setup]
+#ifdef WEASEL_SIGNING
+SignTool=RabbitAuthenticode
+SignedUninstaller=yes
+#endif
 AppId=Rime.Weasel
 AppName=Weasel
 AppVerName={cm:GroupName} {#WEASEL_VERSION}

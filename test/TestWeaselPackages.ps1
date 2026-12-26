@@ -9,6 +9,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'AssertWeaselSignature.ps1')
 $stem = "weasel-$Arch-$Version"
 $archives = Join-Path $PSScriptRoot '..\output\archives'
 $sevenZip = (Get-Command 7z.exe -ErrorAction SilentlyContinue).Source
@@ -81,6 +82,7 @@ try {
     $installer = Join-Path $archives "$stem-$flavor-installer.exe"
     $archive = Join-Path $archives "$name.7z"
     Assert-Machine ([IO.Path]::GetFullPath($installer)) 0x8664
+    Assert-WeaselSignature $installer
     Assert-File $archive
     & $sevenZip x -y "-o$temp" $archive | Out-Null
     if ($LASTEXITCODE) { throw "Archive extraction failed: $archive" }
@@ -88,6 +90,10 @@ try {
     foreach ($file in $runtime) { Assert-Machine (Join-Path $root $file) $machine }
     foreach ($file in $tsf.Keys) { Assert-Machine (Join-Path $root $file) $tsf[$file] }
     if ($Arch -eq 'arm64') { Assert-File (Join-Path $root 'weaselARM64X.dll') }
+    foreach ($file in @('WeaselServer.exe', 'weasel-config.exe', 'weasel-config-ui.exe', 'rime.dll') + @($tsf.Keys)) {
+      Assert-WeaselSignature (Join-Path $root $file)
+    }
+    if ($Arch -eq 'arm64') { Assert-WeaselSignature (Join-Path $root 'weaselARM64X.dll') }
     foreach ($file in 'data\default.yaml', 'data\weasel.yaml', 'data\rabbit.yaml', 'data\opencc\s2t.json', 'install.bat', 'uninstall.bat') {
       Assert-File (Join-Path $root $file)
     }

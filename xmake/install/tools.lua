@@ -90,3 +90,26 @@ function sevenzip(value)
   os.iorunv(program, {"i"})
   return program
 end
+
+-- Search the installed Windows SDK, including on native ARM64 runners.
+function signtool(value)
+  import("lib.detect.find_tool")
+  if value and value ~= "" then
+    return explicit_program(value, {"signtool.exe"}, "signtool")
+  end
+  local tool = find_tool("signtool", {force = true, check = "/?"})
+  if tool and tool.program and os.isfile(tool.program) then return tool.program end
+  local base = os.getenv("ProgramFiles(x86)") or os.getenv("ProgramFiles")
+  assert(base, "Windows SDK directory not found")
+  local dirs = os.dirs(path.join(base, "Windows Kits", "10", "bin", "*"))
+  table.sort(dirs, function(a, b) return a > b end)
+  local hosts = os.getenv("PROCESSOR_ARCHITECTURE") == "ARM64"
+    and {"arm64", "x64", "x86"} or {"x64", "x86"}
+  for _, dir in ipairs(dirs) do
+    for _, host in ipairs(hosts) do
+      local program = from_directory(path.join(dir, host), {"signtool.exe"})
+      if program then return program end
+    end
+  end
+  raise("SignTool not found; install the Windows SDK or set WEASEL_SIGNTOOL")
+end

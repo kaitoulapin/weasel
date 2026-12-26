@@ -4,6 +4,7 @@
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'AssertWeaselSignature.ps1')
 
 # This test installs software and changes language settings on a disposable runner.
 if ($env:GITHUB_ACTIONS -ne 'true') {
@@ -139,6 +140,14 @@ function Assert-InstalledDocs([string]$Directory) {
 }
 
 function Assert-InstalledCli([string]$Directory) {
+  foreach ($file in 'WeaselServer.exe', 'weasel-config.exe', 'weasel-config-ui.exe', 'rime.dll', 'weasel.dll', 'weaselx64.dll') {
+    Assert-WeaselSignature (Join-Path $Directory $file)
+  }
+  if ($env:WEASEL_SIGNING_REQUIRE_TRUST -eq '1') {
+    $uninstallers = @(Get-ChildItem -LiteralPath $Directory -Filter 'unins*.exe' -File)
+    if (!$uninstallers.Count) { throw 'Missing signed uninstaller' }
+    foreach ($uninstaller in $uninstallers) { Assert-WeaselSignature $uninstaller.FullName }
+  }
   foreach ($manifest in 'rabbit-bundle.manifest', '.rabbit-bundle-installed.manifest') {
     if (!(Test-Path -LiteralPath (Join-Path $Directory $manifest) -PathType Leaf)) {
       throw "Missing installed bundle ownership inventory: $manifest"

@@ -129,6 +129,43 @@ weasel-<arch>-<version.commit>-symbols.7z
 
 安装版和便携版的实际注册行为、数据目录及升级方法见[安装与更新](../user/install.md)和[便携版](../user/README-PORTABLE.md)。打包本身不会注册或改动已经安装的输入法。
 
+### 代码签名
+
+安装包和便携包支持 Windows Authenticode 代码签名。签名使用 Windows SDK 的 SignTool，采用 SHA-256 文件摘要和 RFC 3161 时间戳，不引入第三方签名工具。Inno Setup 还会在编译时签名安装器、卸载器及其必要的临时副本。
+
+默认不签名。若本地已在 `CurrentUser\My` 证书库中创建或导入带私钥的代码签名证书，可通过 PowerShell 选择证书，然后正常打包：
+
+```powershell
+Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
+    Select-Object Subject, Thumbprint, HasPrivateKey
+
+$env:WEASEL_SIGNING_CERT_THUMBPRINT = '<证书指纹>'
+xmake installer --arch=x64 --flavor=origin
+xmake portable --arch=x64 --flavor=origin
+```
+
+可以将 `WEASEL_SIGNING_CERT_THUMBPRINT` 保存为用户级环境变量，使之后新开的终端自动启用签名。指纹不是秘密，不需要将证书私钥导出为 PFX，也不需要在本地设置密码。若 SDK 的 SignTool 不在默认搜索路径中，可设置 `WEASEL_SIGNTOOL` 为其完整路径。
+
+普通增量编译不会重复签名。已有编译产物可显式签名：
+
+```powershell
+xmake build
+xmake sign --arch=x64
+```
+
+打包任务在临时目录签名本项目的 EXE、TSF DLL 及 Rabbit 分支的 `rime.dll`，签名后再生成资源清单和压缩包。两种预装方案复用相同的已签名公共文件，避免时间戳导致公共文件摘要不一致。WinSparkle 和 plum-rs 等固定来源的第三方二进制保持原始字节。便携归档本身不是 PE 文件，不使用 Authenticode；其项目二进制文件带有签名。
+
+GitHub 仓库的 Secrets 使用以下名称：
+
+| Secret | 内容 |
+| --- | --- |
+| `SIGNING_CERT_BASE64` | 包含私钥的自签名代码签名证书 PFX，经 Base64 编码 |
+| `SIGNING_CERT_PASSWORD` | PFX 的导出密码 |
+
+本仓库的 push 和手动触发构建在 GitHub 托管 Windows Runner 中临时导入证书。外部 PR 和其他仓库的构建保持无签名，不能取得签名 Secrets。签名的可信构建必须通过时间戳和签名验证，否则不会上传产物或自动发布 Release。Runner 仅为验签临时信任公开证书，并在完成后清理证书及私钥；本地打包不会改变 Windows 信任库。
+
+自签名证书并非公共 CA 发行的证书。若本机尚未信任它，签名可以成功，但 Windows 可能报告证书链不受信任；如已在本机建立信任，可设置 `WEASEL_SIGNING_REQUIRE_TRUST=1` 强制进行严格验签。自签名也不保证消除 SmartScreen 警告。请保护 PFX 私钥，仅公开分发证书的公钥部分。
+
 ### 预装资源管理
 
 Origin 依靠固定提交的 7 个 Rime 资源仓库组装。Ice 使用经过 SHA-256 验证的雾凇拼音 `2026.06.30` 发行归档，保留其 Weasel 配置和输入方案，排除 Squirrel 配置、移动 T9 方案及私有 Lua 过滤器。两种方案包均将默认候选数设为 6。

@@ -56,6 +56,13 @@ jobs:
           package-cache: true
       - name: Install x86 Rust target for TSF
         run: rustup target add i686-pc-windows-msvc --toolchain stable
+      - name: Prepare Authenticode signing
+        if: github.repository == 'kaitoulapin/weasel' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        shell: pwsh
+        env:
+          SIGNING_CERT_BASE64: ${{ secrets.SIGNING_CERT_BASE64 }}
+          SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+        run: ./.github/scripts/signing-certificate.ps1 -Action Prepare
       - name: Build installer and debug symbols
         shell: pwsh
         run: xmake installer --arch=x64 --flavor=all
@@ -99,6 +106,10 @@ jobs:
       - name: Verify distribution contents
         shell: pwsh
         run: ./test/TestWeaselPackages.ps1 -Arch x64 -Version ${{ needs.lint.outputs.artifact_version }}
+      - name: Remove temporary signing certificate
+        if: always() && (github.repository == 'kaitoulapin/weasel' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
+        shell: pwsh
+        run: ./.github/scripts/signing-certificate.ps1 -Action Cleanup
       - uses: actions/upload-artifact@v7
         with:
           name: weasel-x64-${{ needs.lint.outputs.artifact_version }}
@@ -122,6 +133,13 @@ jobs:
           package-cache: true
       - name: Install x86 Rust target
         run: rustup target add i686-pc-windows-msvc --toolchain stable
+      - name: Prepare Authenticode signing
+        if: github.repository == 'kaitoulapin/weasel' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        shell: pwsh
+        env:
+          SIGNING_CERT_BASE64: ${{ secrets.SIGNING_CERT_BASE64 }}
+          SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+        run: ./.github/scripts/signing-certificate.ps1 -Action Prepare
       - name: Build 32-bit targets
         shell: pwsh
         run: |
@@ -135,6 +153,20 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           xmake test -v --output-on-failure -g native
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Sign x86 distribution binaries
+        if: github.repository == 'kaitoulapin/weasel' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        shell: pwsh
+        run: |
+          xmake sign --arch=x86
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          . ./test/AssertWeaselSignature.ps1
+          foreach ($file in 'output/Win32/WeaselServer.exe', 'output/Win32/weasel-config.exe', 'output/Win32/rime.dll', 'output/weasel.dll') {
+            Assert-WeaselSignature $file
+          }
+      - name: Remove temporary signing certificate
+        if: always() && (github.repository == 'kaitoulapin/weasel' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
+        shell: pwsh
+        run: ./.github/scripts/signing-certificate.ps1 -Action Cleanup
       - uses: actions/upload-artifact@v7
         with:
           name: weasel-x86-${{ needs.lint.outputs.artifact_version }}
@@ -162,6 +194,13 @@ jobs:
           package-cache: true
       - name: Install ARM64 Rust target
         run: rustup target add aarch64-pc-windows-msvc i686-pc-windows-msvc x86_64-pc-windows-msvc --toolchain stable
+      - name: Prepare Authenticode signing
+        if: github.repository == 'kaitoulapin/weasel' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        shell: pwsh
+        env:
+          SIGNING_CERT_BASE64: ${{ secrets.SIGNING_CERT_BASE64 }}
+          SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+        run: ./.github/scripts/signing-certificate.ps1 -Action Prepare
       - name: Build ARM64 installers and portable archives
         shell: pwsh
         run: |
@@ -197,6 +236,10 @@ jobs:
       - name: Verify distribution contents
         shell: pwsh
         run: ./test/TestWeaselPackages.ps1 -Arch arm64 -Version ${{ needs.lint.outputs.artifact_version }}
+      - name: Remove temporary signing certificate
+        if: always() && (github.repository == 'kaitoulapin/weasel' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
+        shell: pwsh
+        run: ./.github/scripts/signing-certificate.ps1 -Action Cleanup
       - uses: actions/upload-artifact@v7
         with:
           name: weasel-arm64-${{ needs.lint.outputs.artifact_version }}

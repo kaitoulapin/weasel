@@ -68,7 +68,7 @@ function symbols(root, dest, arch, independent)
   return files
 end
 
-function stage(root, dest, sevenzip, arch, flavor, independent)
+function stage(root, dest, sevenzip, arch, flavor, independent, signer, signed_cache)
   import("bundle_manifest", {rootdir = path.join(root, "xmake", "install")})
   import("install_data", {rootdir = path.join(root, "xmake", "install")})
   import("plum_release", {rootdir = path.join(root, "xmake", "packages")})
@@ -92,6 +92,8 @@ function stage(root, dest, sevenzip, arch, flavor, independent)
   if flavor == "origin" then copy(output, dest, "data/weasel.yaml") end
   install_data.stage(path.join(root, "build", "installer-sources"), dest, sevenzip, flavor)
   copy(output, dest, "data/rabbit.yaml")
+  import("signing", {rootdir = path.join(root, "xmake", "install")})
+  signing.stage(signer, dest, arch, independent, signed_cache)
   bundle_manifest.write(dest)
   print("Staging plum-rs")
   plum_release.stage_one(path.join(root, "build", "installer-sources"), dest, arch)
