@@ -1,5 +1,5 @@
 #[cfg(feature = "desktop-host")]
-mod bridge;
+pub(crate) mod bridge;
 #[cfg(feature = "desktop-host")]
 mod host;
 mod menu;

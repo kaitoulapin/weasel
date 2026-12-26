@@ -2,6 +2,7 @@
 target("weasel-rust-clippy")
   set_kind("phony")
   set_default(false)
+  add_packages("weasel-winsparkle-sdk")
   add_deps("weasel-config")
   if is_arch("x64", "arm64") then
     add_deps("weasel-config-ui")
@@ -16,7 +17,8 @@ target("weasel-rust-clippy")
     local cargo_dir = path.absolute(path.join(cli:objectdir(), "cli-cargo"))
     local envs = table.join(cli:toolchain("msvc"):runenvs(), {
       CARGO_ENCODED_RUSTFLAGS = "-Ctarget-feature=+crt-static",
-      LIBRIME_SYS_SDK_DIR = sdk:installdir()
+      LIBRIME_SYS_SDK_DIR = sdk:installdir(),
+      WEASEL_WINSPARKLE_SDK_DIR = assert(target:pkg("weasel-winsparkle-sdk")):installdir()
     })
     local args = {
       "clippy", "--locked", "--workspace", "--all-features", "--all-targets",

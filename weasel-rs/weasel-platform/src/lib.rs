@@ -15,6 +15,8 @@ pub mod desktop_picker;
     reason = "DirectX COM resource ownership and generated CXX boundary"
 )]
 pub mod graphics;
+#[cfg(all(feature = "graphics", any(not(test), feature = "preview")))]
+pub mod notice;
 #[cfg(feature = "preview")]
 #[allow(unsafe_code, reason = "Win32 preview window and graphics ownership")]
 pub mod preview;

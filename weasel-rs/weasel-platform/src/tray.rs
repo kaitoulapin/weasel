@@ -16,6 +16,17 @@ impl TrayTarget {
         Self(hwnd)
     }
 
+    pub fn quit(self) -> bool {
+        // SAFETY: numeric window message, no borrowed arguments.
+        unsafe {
+            PostMessageW(
+                self.0 as _,
+                windows_sys::Win32::UI::WindowsAndMessaging::WM_QUIT,
+                0,
+                0,
+            ) != 0
+        }
+    }
     pub fn wake(self) -> bool {
         // SAFETY: WM_NULL has no borrowed arguments and no action.
         unsafe { PostMessageW(self.0 as _, 0, 0, 0) != 0 }

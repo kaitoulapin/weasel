@@ -1,4 +1,4 @@
--- Test the Rust engine directly; production links it through weasel_server.
+-- Test the Rust engine directly, without the legacy native fixture.
 target("weasel-engine-test")
   set_kind("phony")
   set_default(false)

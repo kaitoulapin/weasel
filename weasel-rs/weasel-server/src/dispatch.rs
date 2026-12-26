@@ -181,18 +181,18 @@ impl Dispatcher {
 
     /// Worker-only blocking coordination for post-transport cleanup.
     /// Unlike the native window thread, workers may wait for the gate.
-    #[cfg(all(windows, feature = "native-engine"))]
+    #[cfg(all(windows, any(feature = "native-engine", feature = "desktop-host")))]
     pub(crate) fn run_locked(&self, effect: impl FnOnce()) {
         let _guard = self.gate.acquire(Access::Control).expect("control access");
         effect();
     }
 
-    #[cfg(all(windows, feature = "native-engine"))]
+    #[cfg(all(windows, any(feature = "native-engine", feature = "desktop-host")))]
     pub(crate) fn maintenance(&self) -> impl Drop + '_ {
         self.gate.maintenance()
     }
 
-    #[cfg(all(windows, feature = "native-engine"))]
+    #[cfg(all(windows, any(feature = "native-engine", feature = "desktop-host")))]
     pub(crate) fn set_suspended(&self, suspended: bool) {
         self.gate.set_suspended(suspended);
     }

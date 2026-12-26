@@ -69,10 +69,11 @@ impl Effects for NativeEffects {
     fn try_effect<T>(&self, run: impl FnOnce() -> T) -> Option<T> {
         self.runtime().dispatcher().try_run(run)
     }
-    fn refresh_theme(&self, colors: Palette) {
+    fn refresh_theme(&self, colors: Palette) -> bool {
         let palette = PaletteView { colors };
         // SAFETY: dispatch gate excludes native engine effects on the worker.
         unsafe { (self.callbacks.refresh_theme)(self.context, &palette) };
+        true
     }
     fn command(&self, wparam: usize, lparam: isize) -> bool {
         // SAFETY: callback is synchronous; ASCII commands are gated by

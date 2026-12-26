@@ -2,7 +2,7 @@
 //! message-mode transport.
 
 pub mod dispatch;
-#[cfg(all(windows, feature = "native-host"))]
+#[cfg(all(windows, any(feature = "native-engine", feature = "test-transport")))]
 #[allow(
     unsafe_code,
     reason = "native ABI boundary; keep foreign pointer access here"
@@ -19,8 +19,9 @@ pub mod startup;
     any(feature = "desktop-host", all(test, feature = "native-host"))
 ))]
 mod desktop;
+#[cfg(all(windows, feature = "desktop-host"))]
+pub use desktop::bridge::run_command_tail;
 
-// Keep the native engine exports in the production server's single static
-// archive. The isolated transport/dispatch tests do not require librime.
+// Preserve the legacy archive fixture for C++ compatibility tests only.
 #[cfg(all(windows, feature = "native-engine"))]
 use weasel_engine as _;

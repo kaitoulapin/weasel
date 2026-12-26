@@ -69,13 +69,16 @@ if is_arch("x64", "x86", "arm64") then
   if has_config("tests") then
     includes("test/TestRustStyle", "test/TestSystemTheme", "test/TestConfigMenu", "test/test-engine")
   end
-  includes("weasel-rs-native/engine", "WeaselIPCServer", "weasel-rs-native/server")
+  if has_config("tests") then
+    includes("test/test-common/engine-fixture")
+  end
+  if is_mode("debug") then
+    includes("test/test-common/ipc/legacy-server")
+  end
 end
 
 if is_arch("x64", "arm64") then
   includes("xmake/rust/config-ui.lua", "xmake/rust/renderer.lua")
-  if has_config("tests") then
-  end
 end
 
 if is_mode("debug") then
@@ -116,13 +119,5 @@ rule("weasel.resources")
   before_build(function(target)
     import("resources", {rootdir = path.join(os.projectdir(), "xmake", "resources")})
     resources.generate()
-  end)
-rule_end()
-
-
-rule("weasel.server-resources")
-  on_load(function(target)
-    import("resources", {rootdir = path.join(os.projectdir(), "xmake", "resources")})
-    target:add("files", path.join(resources.generate(), "weasel_server.rc"))
   end)
 rule_end()

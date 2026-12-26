@@ -514,11 +514,11 @@ style:
         .unwrap();
         assert_eq!(config.integer("style/label_font_point").unwrap(), Some(12));
         assert_eq!(
-            crate::WeaselConfig::borrowed(&config).renderer_priority(),
+            crate::RendererPreferences::from_config(Some(&config)).priority,
             weasel_core::render_backend::RendererPriority::High as u8
         );
         assert_eq!(
-            crate::WeaselConfig::borrowed(&config).independent_render_mode(),
+            crate::RendererPreferences::from_config(Some(&config)).mode,
             if cfg!(feature = "independent-rendering") {
                 8
             } else {
@@ -816,19 +816,7 @@ fn owned_styles_resolve_real_schema_and_application_overrides() {
         state
             .policy
             .configure_client(&state.engine, session, app, true);
-        assert!(
-            styles
-                .refresh(
-                    &mut state.presentation,
-                    &mut state.policy,
-                    &state.engine,
-                    &mut state.registry,
-                    id,
-                    true,
-                    palette
-                )
-                .is_some()
-        );
+        assert!(styles.refresh(&mut state, id, true, palette).is_some());
         assert_eq!(styles.get(id).values.inline_preedit, inline);
         assert_eq!(styles.get(id).values.back_color & 0xffffff, 0x987654);
         assert_eq!(state.engine.option(session, c"inline_preedit"), inline);

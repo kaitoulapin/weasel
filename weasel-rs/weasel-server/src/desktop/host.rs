@@ -1,5 +1,5 @@
+mod pure;
 use super::{
-    bridge::native,
     menu::{self, Command},
     tray::{TrayMailbox, TrayUi},
     update_channel::UpdateChannel,
@@ -9,7 +9,7 @@ use std::{
     collections::VecDeque,
     io,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex},
 };
 use weasel_core::UiLanguage;
 use weasel_platform::{
@@ -46,10 +46,6 @@ pub(super) struct Commands {
 }
 
 impl Commands {
-    pub(super) fn ids(&self) -> Vec<u16> {
-        Command::ALL.iter().map(|command| *command as u16).collect()
-    }
-
     pub(super) fn enqueue(&self, id: u16) -> bool {
         let Some(command) = Command::from_id(id) else {
             return false;
@@ -72,10 +68,10 @@ impl Commands {
 }
 
 /// Own all desktop policy and tray state on the message thread. Only the
-/// mailbox and command queue are borrowed by synchronous native callbacks.
+/// mailbox and command queue contain owned messages from the engine actor.
 pub(super) struct Desktop {
-    mailbox: TrayMailbox,
-    commands: Commands,
+    mailbox: Arc<TrayMailbox>,
+    commands: Arc<Commands>,
     tray: Option<TrayUi>,
     updates: Updates,
     root: PathBuf,
@@ -84,13 +80,6 @@ pub(super) struct Desktop {
 }
 
 impl Desktop {
-    pub(super) fn mailbox(&self) -> &TrayMailbox {
-        &self.mailbox
-    }
-    pub(super) fn commands(&self) -> &Commands {
-        &self.commands
-    }
-
     pub(super) fn renderer_preferences(&self, mode: u8, priority: u8) {
         #[cfg(feature = "independent-rendering")]
         if let Some(renderer) = &self.independent_renderer
@@ -105,9 +94,10 @@ impl Desktop {
         let _ = (mode, priority);
     }
 
-    pub(super) fn message_loop(&self) -> i32 {
+    fn message_loop_with(&self, mut effects: impl FnMut()) -> i32 {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             run_message_loop(|| {
+                effects();
                 if let Some(tray) = &self.tray {
                     tray.apply(&self.mailbox);
                 }
@@ -216,49 +206,5 @@ pub(super) fn run(command_line: &[u16]) -> Result<i32, Box<dyn std::error::Error
         })
         .map_err(|error| log(&format!("renderer diagnostics: {error}")))
         .ok();
-    let mut host = native::create_native_host()?;
-    desktop::register_restart();
-    let hwnd = host.pin_mut().start_window()?;
-    if hwnd == 0 {
-        return Err(io::Error::other("could not create server window").into());
-    }
-    let channel = UpdateChannel::startup(check_updates, selected_channel());
-    let updates = Updates::new(language_id(), channel.feed())?;
-    host.pin_mut().initialize_renderer()?;
-    #[cfg(feature = "independent-rendering")]
-    let independent_renderer = weasel_platform::process::RendererProcess::start(
-        &desktop::program_dir()?,
-        host.independent_render_mode(),
-        weasel_core::render_backend::RendererPriority::from_code(host.renderer_priority()),
-        log,
-    )
-    .map_err(|error| log(&format!("independent renderer startup: {error}")))
-    .ok();
-    let tray = match TrayUi::new(hwnd, host.tray_visible()) {
-        Ok(tray) => Some(tray),
-        Err(error) => {
-            log(&format!("tray initialization: {error}"));
-            None
-        }
-    };
-    let desktop = Desktop {
-        mailbox: TrayMailbox::default(),
-        commands: Commands {
-            target: TrayTarget::new(hwnd),
-            queue: Mutex::default(),
-        },
-        tray,
-        updates,
-        root: desktop::program_dir()?,
-        #[cfg(feature = "independent-rendering")]
-        independent_renderer,
-    };
-    if check_updates {
-        desktop.updates.check(None);
-    }
-    // The native adapter scopes all borrowed callbacks and joins the listener
-    // before returning, including on failure. Rust owns the desktop objects.
-    let result = host.pin_mut().run(&desktop)?;
-    host.pin_mut().shutdown()?;
-    Ok(result)
+    pure::run_desktop(check_updates)
 }

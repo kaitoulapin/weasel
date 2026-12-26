@@ -1,4 +1,4 @@
-target("WeaselIPCServer")
+target("weasel-ipc-fixture")
   add_defines("WIN32_LEAN_AND_MEAN")
   add_deps("weasel-common")
   set_kind("static")

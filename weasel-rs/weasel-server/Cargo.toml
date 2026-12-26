@@ -7,6 +7,12 @@ publish = false
 [lib]
 crate-type = ["rlib", "staticlib"]
 
+[[bin]]
+name = "WeaselServer"
+path = "src/main.rs"
+required-features = ["desktop-host"]
+test = false
+
 [dependencies]
 weasel-ipc = { path = "../weasel-ipc" }
 
@@ -25,14 +31,20 @@ weasel-core = { path = "../weasel-core", features = ["native-localization"] }
 weasel-platform = { path = "../weasel-platform", features = ["desktop"] }
 
 [features]
-native-host = ["dep:cxx", "dep:weasel-platform", "weasel-platform/owned-window", "weasel-platform/system-theme", "weasel-ipc/native-server", "weasel-ipc/native-client", "dep:windows-sys"]
+native-host = [ "dep:weasel-platform", "weasel-platform/owned-window", "weasel-platform/system-theme", "weasel-ipc/native-server", "weasel-ipc/native-client", "dep:windows-sys"]
 # Engine dispatch and archive tests do not link the native candidate window.
-native-engine = ["native-host", "dep:weasel-engine"]
-desktop-host = ["native-host", "dep:tray-icon", "dep:uuid", "dep:weasel-core", "weasel-platform/desktop", "weasel-platform/updates", "weasel-platform/native-bridge"]
+native-engine = ["native-host", "dep:weasel-engine", "weasel-engine/native-fixture", "dep:cxx"]
+desktop-host = ["native-host", "dep:weasel-engine", "dep:winresource", "dep:weasel-resource-build", "dep:tray-icon", "dep:uuid", "dep:weasel-core", "weasel-platform/desktop", "weasel-platform/updates", "weasel-platform/graphics"]
 vello = ["desktop-host", "weasel-platform/vello"]
 independent-rendering = ["desktop-host", "weasel-engine?/independent-rendering", "weasel-platform/renderer-supervisor", "weasel-platform/independent-presenter"]
 test-archive = ["native-engine", "weasel-engine/test-archive"]
-test-transport = ["native-host", "weasel-ipc/test-transport"]
+test-transport = ["native-host", "dep:cxx", "weasel-ipc/test-transport"]
+winresource = ["dep:winresource"]
+weasel-resource-build = ["dep:weasel-resource-build"]
 
 [lints]
 workspace = true
+
+[build-dependencies]
+weasel-resource-build = { version = "0.18.0", path = "../weasel-resource-build", optional = true }
+winresource = { version = "0.1.34", optional = true }

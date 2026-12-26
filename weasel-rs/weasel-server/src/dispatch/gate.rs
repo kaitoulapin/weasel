@@ -71,7 +71,10 @@ impl Gate {
         Maintenance(self)
     }
 
-    #[cfg(any(test, all(windows, feature = "native-engine")))]
+    #[cfg(any(
+        test,
+        all(windows, any(feature = "native-engine", feature = "desktop-host"))
+    ))]
     pub(super) fn set_suspended(&self, suspended: bool) {
         self.state().suspended = suspended;
         self.changed.notify_all();

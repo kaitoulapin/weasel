@@ -609,3 +609,31 @@ fn window_proc_inner(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -
     // SAFETY: use the standard default procedure (including paint validation).
     unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
 }
+
+/// Preserve the legacy service-side DPI conversion, including a null HWND.
+pub fn physical_to_logical_position(
+    rect: weasel_core::candidate::layout::Rect,
+) -> weasel_core::candidate::layout::Rect {
+    use windows_sys::Win32::{
+        Foundation::POINT, UI::HiDpi::PhysicalToLogicalPointForPerMonitorDPI,
+    };
+    let mut lt = POINT {
+        x: rect.left,
+        y: rect.top,
+    };
+    let mut rb = POINT {
+        x: rect.right,
+        y: rect.bottom,
+    };
+    // SAFETY: writable stack points; Win32 validates the legacy null HWND.
+    unsafe {
+        PhysicalToLogicalPointForPerMonitorDPI(std::ptr::null_mut(), &mut lt);
+        PhysicalToLogicalPointForPerMonitorDPI(std::ptr::null_mut(), &mut rb);
+    }
+    weasel_core::candidate::layout::Rect {
+        left: lt.x,
+        top: lt.y,
+        right: rb.x,
+        bottom: rb.y,
+    }
+}

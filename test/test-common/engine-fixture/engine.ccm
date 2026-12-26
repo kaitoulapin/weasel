@@ -1,0 +1,17 @@
+module;
+#include <windows.h>
+#include <WeaselIPCData.h>
+
+#include <rime_api.h>
+
+// Independent C API adapter used only by style compatibility tests.
+export module weasel.engine.native;
+import std;
+
+export enum class style_load_scope { full, colors_only };
+
+export bool load_ui_style(RimeConfig* config,
+                          weasel::UIStyle& style,
+                          bool initialize = true,
+                          const std::string& theme = {},
+                          style_load_scope scope = style_load_scope::full);

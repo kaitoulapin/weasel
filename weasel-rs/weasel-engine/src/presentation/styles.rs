@@ -170,14 +170,17 @@ impl SessionStyles {
     /// its style archive. Return the transient schema style, if any.
     pub fn refresh(
         &mut self,
-        presentation: &mut Presentation,
-        policy: &mut EnginePolicy,
-        engine: &SessionEngine,
-        registry: &mut SessionRegistry,
+        state: &mut crate::EngineState,
         id: u32,
         created: bool,
         palette: [u32; 9],
     ) -> Option<Option<Style>> {
+        let crate::EngineState {
+            engine,
+            registry,
+            policy,
+            presentation,
+        } = state;
         let session = registry.lookup(id);
         let status = engine.status(session)?;
         let schema = status.schema_id_view();

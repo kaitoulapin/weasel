@@ -10,13 +10,14 @@ crate-type = ["staticlib", "rlib"]
 [dependencies]
 weasel-config = { path = "../weasel-config", features = ["frontend-deploy"] }
 bitflags = "2.13.2"
-cxx = "=1.0.206"
+cxx = { version = "=1.0.206", optional = true }
 rime-api = { version = "=0.17.0", package = "rime-api-xbuild" }
 weasel-core = { path = "../weasel-core", features = ["native-localization"] }
 
 [features]
 independent-rendering = []
-test-archive = ["weasel-core/test-archive"]
+native-fixture = ["dep:cxx"]
+test-archive = ["native-fixture", "weasel-core/test-archive"]
 
 [dev-dependencies]
 tempfile = "3.27.0"

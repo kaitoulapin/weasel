@@ -63,6 +63,12 @@ impl LocalCandidateRenderer {
         self.hwnd = 0;
     }
     pub fn prepare(&mut self, request: CandidateRequest) -> Result<Extent> {
+        self.prepare_for_role(request, false)
+    }
+    pub fn prepare_server(&mut self, request: CandidateRequest) -> Result<Extent> {
+        self.prepare_for_role(request, true)
+    }
+    fn prepare_for_role(&mut self, request: CandidateRequest, in_server: bool) -> Result<Extent> {
         let CandidateRequest {
             hwnd,
             content,
@@ -135,7 +141,7 @@ impl LocalCandidateRenderer {
             layout,
             self.revision,
             dpi / 96.0,
-            false,
+            in_server,
         ));
         Ok(size)
     }
@@ -152,12 +158,48 @@ impl LocalCandidateRenderer {
         }
         Ok(())
     }
+    pub fn frame(&self) -> Option<&CandidateFrame> {
+        self.frame.as_deref()
+    }
+    pub fn position(
+        &self,
+        input: &weasel_core::candidate::position::PanelPositionInput,
+    ) -> Option<weasel_core::candidate::position::PanelPosition> {
+        Some(weasel_core::candidate::position::position_panel(
+            self.frame()?,
+            input,
+        ))
+    }
+    pub fn prepare_remote(
+        &mut self,
+        request: bridge::RemoteDrawRequest,
+    ) -> bridge::RemoteFrameState {
+        self.frame
+            .as_deref()
+            .map_or(bridge::RemoteFrameState::Inactive, |frame| {
+                self.window.prepare_remote_frame(frame, request)
+            })
+    }
+    pub fn present_remote(&mut self, request: bridge::RemoteDrawRequest) -> bool {
+        self.frame
+            .as_deref()
+            .is_some_and(|frame| self.window.remote_frame(frame, request))
+    }
+    pub fn hide_remote(&mut self) {
+        self.window.remote_hide();
+    }
+    pub fn clear_remote(&mut self) {
+        self.window.remote_clear();
+    }
     pub fn present(&mut self) -> Result<()> {
+        self.present_reversed(false)
+    }
+    pub fn present_reversed(&mut self, reversed: bool) -> Result<()> {
         let frame = self
             .frame
             .as_ref()
             .ok_or_else(|| Error::from_hresult(E_POINTER))?;
-        let scene = build_render_scene(frame, false, -1, 1.0);
+        let scene = build_render_scene(frame, reversed, -1, 1.0);
         let formats = self.text.active_handles();
         let scale = self.dpi / 96.0;
         let v = &frame.style().values;

@@ -59,3 +59,49 @@ pub fn user_dir() -> io::Result<PathBuf> {
 pub fn log_dir() -> io::Result<PathBuf> {
     Ok(PathBuf::from(std::env::var_os("TEMP").ok_or(io::ErrorKind::NotFound)?).join("rime.weasel"))
 }
+
+pub fn ime_display_name() -> &'static str {
+    match crate::system::user_ui_language() {
+        0x0404 | 0x0804 | 0x0c04 | 0x1004 | 0x1404 => "小狼毫",
+        _ => "Weasel",
+    }
+}
+
+/// Use a private CRT locale instead of mutating the process-global locale.
+/// This preserves the native single-wchar folding semantics.
+pub fn normalize_client_app(units: &[u16]) -> std::ffi::CString {
+    use std::ffi::{c_char, c_int, c_void};
+    unsafe extern "C" {
+        fn _create_locale(category: c_int, locale: *const c_char) -> *mut c_void;
+        fn _free_locale(locale: *mut c_void);
+        fn _towlower_l(value: u16, locale: *mut c_void) -> u16;
+    }
+    struct Locale(std::ptr::NonNull<c_void>);
+    impl Drop for Locale {
+        fn drop(&mut self) {
+            // SAFETY: this owns a locale created by _create_locale.
+            unsafe { _free_locale(self.0.as_ptr()) }
+        }
+    }
+    // SAFETY: the nul-terminated empty locale name selects the user locale.
+    let locale = std::ptr::NonNull::new(unsafe { _create_locale(0, c"".as_ptr()) }).map(Locale);
+    let folded: Vec<_> = units
+        .iter()
+        .copied()
+        .take_while(|&u| u != 0)
+        .map(|unit| {
+            locale.as_ref().map_or_else(
+                || {
+                    if (u16::from(b'A')..=u16::from(b'Z')).contains(&unit) {
+                        unit + 32
+                    } else {
+                        unit
+                    }
+                },
+                // SAFETY: the private locale is live for the call.
+                |locale| unsafe { _towlower_l(unit, locale.0.as_ptr()) },
+            )
+        })
+        .collect();
+    std::ffi::CString::new(String::from_utf16_lossy(&folded)).unwrap_or_default()
+}

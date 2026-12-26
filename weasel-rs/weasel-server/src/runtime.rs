@@ -1,5 +1,7 @@
 //! Own the dispatch gate and worker lifetime independently of the native host.
 
+#[cfg(any(test, feature = "desktop-host"))]
+pub(crate) mod actor;
 mod listener;
 
 use std::{

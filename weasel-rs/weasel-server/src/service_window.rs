@@ -25,7 +25,7 @@ pub(crate) trait Effects {
     fn closed(&self);
     fn end_session(&self);
     fn try_effect<T>(&self, run: impl FnOnce() -> T) -> Option<T>;
-    fn refresh_theme(&self, palette: Palette);
+    fn refresh_theme(&self, palette: Palette) -> bool;
     fn command(&self, wparam: usize, lparam: isize) -> bool;
     fn refresh_tray(&self);
 }
@@ -85,14 +85,16 @@ impl<E: Effects + 'static> ServiceHost<E> {
                 .as_ref()
                 .map_or_else(system_palette, |observer| observer.palette());
             if !window.hwnd().is_null() && !window.closing() {
-                self.effects.refresh_theme(palette);
+                self.effects.refresh_theme(palette)
+            } else {
+                true
             }
         });
         match result {
-            None => {
+            None | Some(false) => {
                 window.set_timer(COLOR_TIMER, COLOR_RETRY_MS);
             }
-            Some(_) => window.kill_timer(COLOR_TIMER),
+            Some(true) => window.kill_timer(COLOR_TIMER),
         }
     }
 }

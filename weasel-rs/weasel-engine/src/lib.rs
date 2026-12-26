@@ -5,8 +5,13 @@ mod dispatch;
     unsafe_code,
     reason = "native ABI boundary; keep foreign pointer access here"
 )]
+#[cfg(feature = "native-fixture")]
 mod ffi;
+mod frontend;
 mod global_schema;
+pub use frontend::{EngineProfile, Frontend, NotificationFrame, UiEffect};
+mod preferences;
+pub use preferences::RendererPreferences;
 mod key;
 mod policy;
 mod presentation;
@@ -16,8 +21,10 @@ mod service;
 mod session;
 mod state;
 
+#[cfg(feature = "native-fixture")]
 #[doc(hidden)]
 pub use ffi::config::WeaselConfig;
+#[cfg(feature = "native-fixture")]
 pub use ffi::runtime::RuntimeTraitsView;
 pub use state::EngineState;
 

@@ -108,6 +108,7 @@ pub mod bridge {
         Failed,
     }
 
+    #[derive(Clone, Copy)]
     pub struct RemoteDrawRequest {
         pub hwnd: isize,
         pub anchor: Rect,

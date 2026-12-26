@@ -84,7 +84,7 @@ installed on demand, reused across commands, and not required for normal builds.
 ```powershell
 xmake format
 xmake tidy
-xmake tidy weasel-engine-native
+xmake tidy weasel-engine-fixture
 xmake tidy -f weasel-common/geometry.ccm weasel-common
 ```
 

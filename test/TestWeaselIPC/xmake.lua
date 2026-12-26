@@ -1,7 +1,7 @@
 target("TestWeaselIPC")
   set_kind("binary")
   add_files("./*.cpp", "../test-common/ipc/mock_server.cc")
-  add_deps("WeaselIPC", "WeaselIPCServer", "weasel_server_test_native")
+  add_deps("WeaselIPC", "weasel-ipc-fixture", "weasel_server_test_native")
   add_packages("weasel-librime-sdk", {includedirs = {}, sysincludedirs = {}, linkpath = true})
   add_rules("subcmd", "weasel.rime-sdk", "weasel.link-rust-server-test")
   before_build(function(target)
