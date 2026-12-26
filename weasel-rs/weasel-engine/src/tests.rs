@@ -786,3 +786,53 @@ fn global_schema_sync_is_opt_in_and_preserves_composition() {
         stop_service(&mut state.engine, &mut state.registry);
     }
 }
+
+#[test]
+fn owned_styles_resolve_real_schema_and_application_overrides() {
+    let _exclusive = REAL_RUNTIME.lock().unwrap_or_else(|e| e.into_inner());
+    let (_root, traits) = fixture();
+    let mut state = EngineState::prepare(traits, 99).unwrap();
+    let mut styles = crate::SessionStyles::default();
+    let palette = [0xff112233; 9];
+    let started = initialize_service(
+        &mut state.engine,
+        &mut state.registry,
+        &mut state.policy,
+        &mut state.presentation,
+        StartupOptions {
+            deployer_running: false,
+            resume_only: false,
+            render: true,
+            dark: false,
+        },
+        |config, layer, name| styles.base_layer(config, layer, name, palette),
+    );
+    assert_eq!(started.state, ServiceState::Ready);
+    assert_eq!(styles.base().values.font_point, 17);
+    for (app, inline) in [(c"example.exe", false), (c"other.exe", true)] {
+        let id = state.registry.create(&state.engine).unwrap().get();
+        assert!(styles.prepare(&state.registry, id));
+        let session = state.registry.lookup(id);
+        state
+            .policy
+            .configure_client(&state.engine, session, app, true);
+        assert!(
+            styles
+                .refresh(
+                    &mut state.presentation,
+                    &mut state.policy,
+                    &state.engine,
+                    &mut state.registry,
+                    id,
+                    true,
+                    palette
+                )
+                .is_some()
+        );
+        assert_eq!(styles.get(id).values.inline_preedit, inline);
+        assert_eq!(styles.get(id).values.back_color & 0xffffff, 0x987654);
+        assert_eq!(state.engine.option(session, c"inline_preedit"), inline);
+        styles.erase(id);
+    }
+    assert!(styles.ids().is_empty());
+}

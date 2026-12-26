@@ -27,16 +27,11 @@ void native_engine_handler::apply_engine_effects(DWORD ipc_id,
   if (engine::has_effect(effects, engine::dispatch_effect::refresh))
     update_ui(ipc_id);
   if (engine::has_effect(effects, engine::dispatch_effect::erase_style))
-    session_styles_.erase(ipc_id);
+    session_styles_->erase_client_style(ipc_id);
 }
 
 bool native_engine_handler::prepare_session_style(DWORD ipc_id) {
-  std::erase_if(session_styles_, [&](const auto& entry) {
-    return entry.first != 0 && !to_session_id(entry.first);
-  });
-  auto& style = get_session_style(ipc_id);
-  style = style_data::clone_style(base_style_);
-  return style.values.inline_preedit;
+  return session_styles_->prepare_client_style(*state_.registry, ipc_id);
 }
 
 void native_engine_handler::finish_session_style(DWORD ipc_id, EatLine eat) {
@@ -59,7 +54,7 @@ void native_engine_handler::move_candidates(const RECT& rc) {
 }
 
 void native_engine_handler::clear_session_styles() {
-  session_styles_.clear();
+  session_styles_->clear_client_styles();
 }
 
 void native_engine_handler::set_ascii_mode(ipc_session_id ipc_id,

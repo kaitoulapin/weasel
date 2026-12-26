@@ -7,6 +7,7 @@ use crate::policy::{Notice, Policy};
 use crate::registry::{IpcId, SessionRegistry};
 use crate::session::NotificationMessage;
 
+pub mod styles;
 pub(crate) mod theme;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -83,12 +83,8 @@ export class native_engine_handler : public weasel::RequestHandler {
   RimeSessionId to_session_id(ipc_session_id id) const {
     return weasel::engine::lookup_session(state_.registry, id);
   }
-  weasel::style_data::Style& get_session_style(ipc_session_id id) {
-    const auto it = session_styles_.find(id);
-    if (it != session_styles_.end())
-      return it->second;
-    return session_styles_.emplace(id, weasel::style_data::default_style())
-        .first->second;
+  weasel::style_data::Style get_session_style(ipc_session_id id) {
+    return session_styles_->style_snapshot(id);
   }
   ipc_session_id active_session() const {
     return weasel::engine::get_active_session(state_.registry);
@@ -102,13 +98,11 @@ export class native_engine_handler : public weasel::RequestHandler {
   weasel::UI* ui_;  // reference
   std::uint8_t independent_render_mode_ = 0;
   std::uint8_t renderer_priority_ = 0;
-  weasel::style_data::Style base_style_ = weasel::style_data::default_style();
   std::function<void(bool)> update_ui_callback_;
   std::function<void(std::uint8_t, std::uint8_t)>
       renderer_preferences_callback_;
 
-  // Windows-only presentation, keyed by the Rust registry's IPC IDs.
-  std::map<ipc_session_id, weasel::style_data::Style> session_styles_;
+  rust::Box<SessionStyles> session_styles_ = create_session_styles();
   const wchar_t* deploy_start_ = nullptr;
   const wchar_t* deploy_success_ = nullptr;
   const wchar_t* deploy_failure_ = nullptr;

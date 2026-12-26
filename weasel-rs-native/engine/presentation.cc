@@ -28,11 +28,8 @@ void native_engine_handler::update_ui(ipc_session_id ipc_id, bool adding) {
 
   get_status(weasel_status, ipc_id, session_id, weasel_context);
 
-  auto& session_style = get_session_style(ipc_id);
-  if (engine::get_option(state_.engine, session_id, "inline_preedit"))
-    session_style.client_caps |= INLINE_PREEDIT_CAPABLE;
-  else
-    session_style.client_caps &= ~INLINE_PREEDIT_CAPABLE;
+  session_styles_->set_client_capability(
+      ipc_id, engine::get_option(state_.engine, session_id, "inline_preedit"));
 
   if (!show_message(weasel_context, weasel_status, adding)) {
     ui_->Hide();
@@ -96,7 +93,6 @@ void native_engine_handler::get_status(Status& stat,
                                        ipc_session_id ipc_id,
                                        RimeSessionId session_id,
                                        Context& ctx) {
-  auto& session_style = get_session_style(ipc_id);
   engine::with_status(
       state_.presentation, state_.registry, state_.engine, ipc_id, session_id,
       [&](const WeaselStatusView& status, WeaselSchemaChange change) {
@@ -107,15 +103,15 @@ void native_engine_handler::get_status(Status& stat,
         stat.disabled = !!status.disabled;
         stat.full_shape = !!status.full_shape;
         if (change == WeaselSchemaChange::Reload) {
-          bool inline_preedit = session_style.values.inline_preedit;
+          bool inline_preedit = get_session_style(ipc_id).values.inline_preedit;
           load_schema_specific_settings(ipc_id, status.schema_id);
           load_app_inline_preedit(ipc_id, true);
-          if (session_style.values.inline_preedit != inline_preedit)
+          if (get_session_style(ipc_id).values.inline_preedit != inline_preedit)
             // in case of inline_preedit set in schema
             update_inline_preedit_status(ipc_id);
           // refresh icon after schema changed
           refresh_tray_icon(session_id);
-          ui_->style() = style_data::render_style(session_style);
+          ui_->style() = style_data::render_style(get_session_style(ipc_id));
           ui_->style().independent_render_mode = independent_render_mode_;
           const int timeout =
               engine::get_schema_timeout(state_.presentation, state_.policy);

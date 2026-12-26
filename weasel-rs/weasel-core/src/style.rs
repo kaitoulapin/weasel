@@ -1,12 +1,14 @@
 #![forbid(unsafe_code)]
 
 mod color;
+mod palette;
 mod resolve;
 
 #[cfg(test)]
 mod tests;
 
 pub use color::{ColorFormat, parse_color};
+pub use palette::PaletteConfig;
 pub use resolve::{Config, apply_colors, apply_style};
 
 pub use crate::ffi::style_bridge::generated::{Style, StyleValues};

@@ -88,7 +88,6 @@ impl PreviewSnapshot {
 
 struct Document {
     snapshot: PreviewSnapshot,
-    palette: [u32; 9],
 }
 
 impl Document {
@@ -120,26 +119,6 @@ impl Document {
 impl StyleConfig for Document {
     fn text<'a>(&self, key: &str, buffer: &'a mut [u8]) -> Option<&'a [u8]> {
         let raw = self.snapshot.raw_text(key)?;
-        if key.starts_with("preset_color_schemes/")
-            && key.ends_with("_color")
-            && let Some(i) = SYSTEM_COLORS.iter().position(|t| *t == raw)
-        {
-            let color = self.palette[i];
-            let format = self.format(key.rsplit_once('/')?.0);
-            let value = match format {
-                ColorFormat::Abgr => color,
-                ColorFormat::Argb => {
-                    color & 0xff00_ff00 | (color & 0xff) << 16 | (color >> 16) & 0xff
-                }
-                ColorFormat::Rgba => color.swap_bytes(),
-            };
-            let literal = format!("0x{value:08X}");
-            if buffer.len() <= literal.len() {
-                return None;
-            }
-            buffer[..literal.len()].copy_from_slice(literal.as_bytes());
-            return Some(&buffer[..literal.len()]);
-        }
         let len = raw.len().min(buffer.len());
         buffer[..len].copy_from_slice(&raw.as_bytes()[..len]);
         Some(&buffer[..len])
@@ -190,7 +169,6 @@ fn resolve(
         .to_owned();
     let mut cfg = Document {
         snapshot: snapshot.clone(),
-        palette,
     };
     let prefix = format!("preset_color_schemes/{preset}");
     let format = cfg.format(&prefix);
@@ -217,7 +195,12 @@ fn resolve(
         }
     }
     let mut style = Style::default();
-    apply_style(&cfg, &mut style, true, preset.as_bytes());
+    apply_style(
+        &weasel_core::PaletteConfig::new(&cfg, palette),
+        &mut style,
+        true,
+        preset.as_bytes(),
+    );
     if style.font_face.is_empty() {
         style.font_face = "Microsoft YaHei".encode_utf16().collect();
     }

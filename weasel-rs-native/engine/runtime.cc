@@ -84,7 +84,7 @@ void native_engine_handler::Initialize() {
 }
 
 void native_engine_handler::warmup_base_style() {
-  base_style_ = style_data::capture_style(ui_->style());
+  session_styles_->capture_base(style_data::capture_style(ui_->style()));
   ui_->Refresh();
   ui_->Hide();
 }

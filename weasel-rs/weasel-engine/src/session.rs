@@ -52,6 +52,10 @@ impl SessionEngine {
         self.runtime.maintenance_and_wait(false)
     }
 
+    pub(crate) fn data_dirs(&self) -> Option<(&std::path::Path, &std::path::Path)> {
+        self.runtime.configured_data_dirs()
+    }
+
     pub(crate) fn rabbit_config_available(&self) -> bool {
         self.runtime
             .configured_data_dirs()

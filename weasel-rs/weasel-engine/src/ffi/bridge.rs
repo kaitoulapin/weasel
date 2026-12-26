@@ -6,6 +6,8 @@ use super::operations::{
     policy_load_notifications, policy_set_inline, schema_timeout, session_lookup, set_ascii_mode,
     tray_refresh_delayed,
 };
+use super::styles::create_session_styles;
+use crate::SessionStyles;
 use crate::{
     EnginePolicy as WeaselEnginePolicy, Presentation as WeaselPresentation,
     SessionEngine as WeaselEngine, SessionRegistry as WeaselSessionRegistry,
@@ -26,7 +28,64 @@ pub(super) mod generated {
         Failed = 4,
     }
 
+    unsafe extern "C++" {
+        include!("weasel_style_bridge.h");
+        #[namespace = "weasel::style_data"]
+        type Style = weasel_core::Style;
+    }
     extern "Rust" {
+        type SessionStyles;
+        fn create_session_styles() -> Box<SessionStyles>;
+        fn base_snapshot(self: &SessionStyles) -> Style;
+        fn capture_base(self: &mut SessionStyles, style: &Style);
+        fn style_snapshot(self: &mut SessionStyles, id: u32) -> Style;
+        fn active_snapshot(self: &SessionStyles, id: u32) -> Style;
+        fn style_ids(self: &SessionStyles) -> Vec<u32>;
+        fn erase_client_style(self: &mut SessionStyles, id: u32);
+        fn clear_client_styles(self: &mut SessionStyles);
+        fn set_client_capability(self: &mut SessionStyles, id: u32, enabled: bool);
+        unsafe fn prepare_client_style(
+            self: &mut SessionStyles,
+            registry: &WeaselSessionRegistry,
+            id: u32,
+        ) -> bool;
+        unsafe fn base_layer_config(
+            self: &mut SessionStyles,
+            config: &WeaselConfig,
+            layer: i32,
+            name: &[u8],
+            palette: &[u32],
+        ) -> bool;
+        unsafe fn refresh_client_style(
+            self: &mut SessionStyles,
+            presentation: &mut WeaselPresentation,
+            policy: &mut WeaselEnginePolicy,
+            engine: &WeaselEngine,
+            registry: &mut WeaselSessionRegistry,
+            id: u32,
+            created: bool,
+            palette: &[u32],
+            intermediate: &mut Style,
+            applied: &mut bool,
+        ) -> bool;
+        unsafe fn schema_client_style(
+            self: &mut SessionStyles,
+            presentation: &WeaselPresentation,
+            policy: &mut WeaselEnginePolicy,
+            engine: &WeaselEngine,
+            id: u32,
+            schema: &[u8],
+            palette: &[u32],
+            intermediate: &mut Style,
+        ) -> bool;
+        unsafe fn inline_client_style(
+            self: &mut SessionStyles,
+            policy: &mut WeaselEnginePolicy,
+            engine: &WeaselEngine,
+            session: usize,
+            id: u32,
+            force: bool,
+        );
         type WeaselEngine;
         type WeaselSessionRegistry;
         type WeaselEnginePolicy;
