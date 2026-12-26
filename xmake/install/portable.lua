@@ -32,7 +32,7 @@ task("portable")
             os.mv(path.join(dest, name), docs)
           end
           if flavor == "ice" then os.mv(path.join(dest, "COPYING-rime-ice.txt"), docs) end
-          os.cp(path.join(root, "docs", "README-PORTABLE.md"), docs)
+          os.cp(path.join(root, "docs", "user", "README-PORTABLE.md"), docs)
           for _, name in ipairs({"install.bat", "uninstall.bat"}) do
             payload.copy(path.join(root, "xmake", "install", "portable"), dest, name)
           end

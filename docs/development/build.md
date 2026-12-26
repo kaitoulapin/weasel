@@ -1,0 +1,186 @@
+# 构建与发布
+
+本项目使用 Xmake 统一配置原生编译、依赖管理、Cargo 构建、测试以及发行包。普通开发无需手动准备 librime SDK 或还原 Git 子模块。
+
+## 开发环境
+
+- Git 和 Xmake 3.1.3 或更高版本。
+- MSVC Build Tools、Desktop C++ 工作负载，以及目标架构对应的 Windows SDK。C++ 代码使用 C++23。
+- Rust 稳定工具链、Cargo 和目标平台的 Rust 标准库。
+- 执行静态检查时安装 rustfmt 和 Clippy。
+- 打包需要 Inno Setup 7 和 7-Zip。构建任务会查找本机工具。找不到 Inno Setup 7 时，可以下载并校验固定的官方便携编译器；7-Zip 则需要预先安装或显式指定路径。
+
+不要求 ATL、MFC 或 Visual Studio Developer Command Prompt。Xmake 会查找 MSVC 环境。
+
+## 构建
+
+在仓库根目录通过 PowerShell 执行：
+
+```powershell
+xmake f -p windows -a x64 --toolchain=msvc -m release -y
+xmake build
+```
+
+Xmake 使用 Cargo 构建 Rust 可执行程序及供 native 组件使用的静态归档，使用 MSVC 编译原生 TSF、IPC 客户端和 CXX 适配器。两种语言使用相同的 MSVC 静态运行时（MT），并提供 PDB 调试符号。
+
+使用 `-m debug` 配置调试版本。Release 开启速度优化和适当的链接时优化（LTO）。TSF 源码本身不强制启用 LTO，但其最终链接可以包含经过 LTO 的依赖归档。
+
+支持的目标架构如下。
+
+| Xmake 架构 | Rust 目标三元组 | 程序输出目录 |
+| --- | --- | --- |
+| `x64` | `x86_64-pc-windows-msvc` | `output\` |
+| `x86` | `i686-pc-windows-msvc` | `output\Win32\` |
+| `arm64` | `aarch64-pc-windows-msvc` | `output\ARM64\` |
+
+交叉编译前安装所需 Rust 目标及 MSVC 架构组件。
+
+```powershell
+rustup target add i686-pc-windows-msvc aarch64-pc-windows-msvc
+```
+
+TSF DLL 和调试符号统一复制到 `output\`。其中 `weasel.dll` 对应 x86，`weaselx64.dll` 对应 x64，ARM64 包还包含 `weaselARM64.dll` 和 `weaselARM64X.dll`。
+
+生成 C++ 编译数据库或清理构建产物：
+
+```powershell
+xmake project -k compile_commands
+xmake clean
+```
+
+构建行为由 Xmake 配置控制，不应以手动复制旧产物替代构建。
+
+## librime 与其他依赖
+
+Xmake 从 [kaitoulapin/librime](https://github.com/kaitoulapin/librime) 的 `rabbit` 分支解析完整提交 SHA，并将其作为 SDK 包版本和缓存键。安装包和持续集成中的各架构使用同一个已解析提交。
+
+SDK 由 librime 自身的 Xmake 构建系统生成，包含头文件、导入库、动态库及 OpenCC 数据。构建采用共享库、受管理依赖和合并插件方式。应用的 Cargo 构建通过 `LIBRIME_SYS_SDK_DIR` 使用这份 SDK，确保 C++ 和 Rust 消费者引用同一份原生库。
+
+本项目使用已发布的 `rime-api-xbuild`，应用层禁止直接引入 librime 的 sys crate。该 API 所使用的 Rabbit librime 可能包含没有被官方上游收录的补丁。
+
+在需要可复现的旧版本时，先设置完整提交 SHA，再重新配置。例如：
+
+```powershell
+$env:WEASEL_LIBRIME_REVISION = "<完整的 40 位 Git SHA>"
+xmake f -c -p windows -a x64 -m release -y
+xmake build
+```
+
+清除该环境变量并重新配置，可重新解析 Rabbit 分支 HEAD。
+
+WIL、WinSparkle、GoogleTest 及其他原生依赖由 Xmake 管理。Boost.Serialization 只作为原有 IPC 序列化的测试参照。正常程序和安装包无需 Boost。
+
+## 构建选项
+
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `--tests` | `y` | 启用原生兼容测试目标 |
+| `--independent-rendering` | `n` | 编译独立渲染呈现端及对应配置入口 |
+| `--vello` | `n` | 编译可选 Vello 后端 |
+| `--vello-gpu` | `n` | 在支持的实验目标中使用 Vello GPU（Sparse Strips） |
+
+正常发布配置不包含实验渲染功能。独立渲染包需要同时开启 `--independent-rendering=y` 和 `--vello=y`。Sparse Strips 打包选项要求开启独立渲染。
+
+例如，构建完整实验版的运行时：
+
+```powershell
+xmake f -p windows -a x64 -m release --tests=y --independent-rendering=y --vello=y --vello-gpu=y -y
+xmake build
+xmake build weasel-renderer
+```
+
+Renderer 是非默认构建目标，其二进制文件复制至 `build\renderer-stage\x64\`（其他架构用相应子目录）。打包任务会从这里收集 Renderer 及 PDB。手动构建时不应假定它已经出现在安装目录。
+
+## 安装包和便携包
+
+### 打包命令
+
+```powershell
+xmake installer --arch=x64 --flavor=origin
+xmake portable --arch=x64 --flavor=ice
+xmake installer --arch=x64 --flavor=all
+xmake portable --arch=arm64 --flavor=all
+```
+
+打包默认使用 x64 Ice。`--arch` 可指定 `x64` 或 `arm64`，`--flavor` 可指定 `origin`、`ice` 或 `all`。本地实验若只需要一份包，指定 `origin` 即可。
+
+允许指定已有打包工具的路径：
+
+```powershell
+xmake installer --arch=x64 --flavor=origin --iscc=C:/tools/InnoSetup7
+xmake portable --arch=x64 --flavor=origin --sevenzip="C:/Program Files/7-Zip/7z.exe"
+```
+
+打包任务自行建立 Release 配置，关闭测试依赖。它先编译目标架构所需的 TSF 组件，再编译同架构应用程序，最后从显式输入资源组装发行包，而不是直接压缩整个 `output\` 目录。
+
+实验版打包和普通开发配置的差异见[实验渲染功能](../user/experimental.md)。完成打包后，如需继续执行原生测试，请重新配置 `--tests=y`。
+
+### 产物名称
+
+所有压缩包存放在 `output\archives\`。
+
+```text
+weasel-<arch>-<version.commit>-<origin|ice>-installer.exe
+weasel-<arch>-<version.commit>-<origin|ice>-portable.7z
+weasel-<arch>-<version.commit>-symbols.7z
+```
+
+`<version.commit>` 包含三段基础版本、Git 构建号和短提交 SHA。独立渲染包额外插入 `-independent`，其中 Vello GPU 实验包使用 `-independent-vello-gpu`。同一架构、同一构建的两种方案包共用调试符号压缩包。
+
+安装版和便携版的实际注册行为、数据目录及升级方法见[安装与更新](../user/install.md)和[便携版](../user/README-PORTABLE.md)。打包本身不会注册或改动已经安装的输入法。
+
+### 预装资源管理
+
+Origin 依靠固定提交的 7 个 Rime 资源仓库组装。Ice 使用经过 SHA-256 验证的雾凇拼音 `2026.06.30` 发行归档，保留其 Weasel 配置和输入方案，排除 Squirrel 配置、移动 T9 方案及私有 Lua 过滤器。两种方案包均将默认候选数设为 6。
+
+Ice 另附智能直角引号处理器，按输入方案处理器顺序在 punctuator 前插入 Lua 处理器。此处理器不混入 Origin 包。
+
+方案安装程序 plum-rs 的版本及各架构资源摘要在 `xmake/packages/plum_release.lua` 中固定（当前为 `v0.1.8`）。解包与重用缓存时均应验证资源身份及摘要。
+
+所有包以 `rabbit-bundle.manifest` 记录预装资源的相对路径和 SHA-256 摘要。成功安装后将资源归属另存为 `.rabbit-bundle-installed.manifest`，覆盖新包不会覆盖上一包的归属记录。
+
+清理只移除满足条件的旧资源：其已不再属于新包，且实际字节匹配上一包清单或受校验的历史版本允许清单，包括历史 T9 文件。未知或用户修改过的文件保留。
+
+系统注册适配器对可以删除的资源执行路径和文件句柄验证，不遍历用户数据目录、目录联接或符号链接。当用户数据与受管理目录重叠时拒绝清理。缺少新包清单中的文件时，同样拒绝执行不完整的安装。
+
+普通卸载执行包资源清理和系统注销。便携卸载只注销系统组件及清理历史遗留资源，保留当前解压包和用户文件。
+
+相关实现分布于 `xmake/install/`、`resource/rime/legacy-bundle.manifest` 和配置 CLI 的 `bundle.rs`、`portable.rs`。
+
+## 构建脚本结构
+
+| 路径 | 职责 |
+| --- | --- |
+| `xmake.lua` | 项目配置和各组件目标 |
+| `xmake/packages/` | 原生 SDK 与依赖 |
+| `xmake/rust/` | Cargo 目标、CXX 生成、原生链接及 Clippy |
+| `xmake/windows/` | MSVC 架构映射、DPI 清单和 ARM64X 转发 |
+| `xmake/install/` | 预装资源、安装包、便携包和产物清单 |
+| `installer/` | Inno Setup 的安装及卸载逻辑 |
+| `xmake/version/` | 版本同步与构建标识 |
+| `xmake/lint/` | 代码格式和 C++ 静态分析 |
+
+生产 Server 通过 `xmake/rust/server.lua` 调用 Cargo 的 `WeaselServer` 二进制目标，编译 Windows 资源和清单。它不再经由原有 C++ 宿主完成最终链接。
+
+## 版本与持续集成
+
+基础版本位于 `VERSION`，格式为 `major.minor.patch`。修改后执行：
+
+```powershell
+xmake sync-version
+```
+
+同步所有内部 Cargo 包版本和锁文件。普通构建校验版本一致性，不自动改写项目清单。Git 历史提供 Windows 文件版本中的构建号与提交标识。
+
+持续集成由 `.github/workflows/ci.yml` 定义。
+
+- Linux 运行格式检查并解析固定的 Rabbit librime 提交。
+- Windows x64 运行安装、便携打包，调试及发行测试、配置测试、Clippy 和安装升级检查。
+- Windows x86 执行交叉构建及 WOW64 测试，仅上传原始测试构建产物。
+- 原生 Windows ARM64 执行相应打包、测试，并校验 PE 文件架构及 ARM64X 转发组件。
+
+发行任务只接受与 `VERSION` 基础版本匹配的 `<版本>-rabbit.<正整数>` 标签，并验证该提交属于 `rabbit-ime` 历史。通过构建和验证后发布 x64、ARM64 各 4 个用户发行包及各 1 份调试符号，共 10 个资产。
+
+日常开发构建不会自动发布。正式发行使用默认的非实验构建参数。
+
+本地测试和代码检查入口见[测试与诊断](testing.md)。

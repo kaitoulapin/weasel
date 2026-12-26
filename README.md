@@ -1,124 +1,85 @@
-﻿【小狼毫】輸入法
-================
+# 小狼毫输入法
 
-基於 中州韻輸入法引擎／Rime Input Method Engine 等開源技術
+[![发行版本](https://img.shields.io/github/v/release/kaitoulapin/weasel)](https://github.com/kaitoulapin/weasel/releases)
+[![构建状态](https://github.com/kaitoulapin/weasel/actions/workflows/ci.yml/badge.svg?branch=rabbit-ime)](https://github.com/kaitoulapin/weasel/actions/workflows/ci.yml)
 
-式恕堂 版權所無
+小狼毫（Rabbit IME）是上游小狼毫（Weasel）的 Rust 移植版，由个人维护。它使用 Rime 输入法引擎，在 Windows 上提供文本服务、候选窗、配置命令行和图形设置界面。
 
-[![Download](https://img.shields.io/github/v/release/rime/weasel)](https://github.com/rime/weasel/releases/latest)
-[![Build status](https://github.com/rime/weasel/actions/workflows/commit-ci.yml/badge.svg)](https://github.com/rime/weasel/actions/workflows/commit-ci.yml)
-[![GitHub Tag](https://img.shields.io/github/tag/rime/weasel.svg)](https://github.com/rime/weasel)
+本项目包含上游尚未收录的修复及扩展，并保持对上游的单向向后兼容：本项目兼容上游已有的输入协议、配置格式和用户数据；官方小狼毫不保证识别本项目新增的 Rabbit 扩展及行为。本项目不是 Rime 官方发行版本。
 
-授權條款：GPLv3
+项目仍保留 Windows TSF 前端所需的 C++ 接口，其余应用逻辑及候选渲染基础设施逐步移植为 Rust。
 
-項目主頁：https://rime.im
+## 安装
 
-您可能還需要 RIME 用於其他操作系統的發行版：
+从[发行页面](https://github.com/kaitoulapin/weasel/releases)选择与系统架构匹配的安装版或便携版。
 
-  * ibus-rime、fcitx5-rime 或 fcitx-rime 用於 Linux
-  * 【鼠鬚管】用於 macOS （64位）
+- x64：目标为 Windows 10 1903 或更高版本，旧版 Windows 的实际兼容性仍需实机验证。
+- ARM64：需要 Windows 11 24H2 或更高版本。
+- x86：仅构建和持续集成测试，不独立发布。
 
-安裝輸入法
-----------
+Origin 内置原始 Rime 方案，Ice 内置雾凇拼音。两个包共享 Rabbit 外观和扩展，默认每页 6 个候选字。正式发行包不包含实验渲染功能。
 
-本分支的安裝程序最低要求為 x64 Windows 10 1903（Build 18362）。Windows 10 的完整運行相容性仍需實機驗證；目前已在 Windows 11 上測試。
+安装程序提供注册地区、用户数据目录和应用显示语言等选项。使用便携版仍需要注册 Windows 文本服务。
 
-另提供免安裝器的 [7z 便攜版](docs/README-PORTABLE.md)，仍需註冊 Windows 輸入法。
+## 使用与配置
 
-源碼倉庫文檔：[構建與打包](docs/install.md)、[配置命令行](docs/config-cli.md)、[配置界面](docs/config-ui.md)、[系統配色](docs/system-theme-colors.md)。
+从 Windows 输入法列表选择小狼毫开始输入。方案切换快捷键取决于当前 Rime 配置，可以在设置界面的输入方案页面查看。
 
-初次安裝時，安裝程序將顯示「安裝選項」對話框。
+通过托盘菜单、TSF 语言栏或开始菜单打开设置。用户数据目录默认为 `%APPDATA%\Rime`；便携版默认使用相邻的 `userdata\` 目录。编辑配置文件后需要重新部署。也可以通过随包提供的 `rime-install.exe`（plum-rs）安装更多 Rime 方案。
 
-若要將【小狼毫】註冊到繁體中文（臺灣）鍵盤佈局，請在「輸入語言」欄選擇「中文（臺灣）」，再點擊「安裝」按鈕。
+## 文档
 
-安裝完成後，仍可由開始菜單打開「安裝選項」更改輸入語言。
+完整的简体中文文档请见[文档索引](docs/README.md)。
 
-使用輸入法
-----------
+- [安装与更新](docs/user/install.md)
+- [便携版](docs/user/README-PORTABLE.md)
+- [设置界面](docs/user/settings.md)
+- [配置文件与外观](docs/user/configuration.md)
+- [配置命令行](docs/user/cli.md)
+- [项目架构](docs/development/architecture.md)
+- [构建与发布](docs/development/build.md)
 
-選取輸入法指示器菜單裏的【中】字樣圖標，開始用小狼毫寫字。
+Rime 的通用定制方法可参考[《Rime 定制指南》](https://github.com/rime/home/wiki/CustomizationGuide)。官方小狼毫及其原有配置项目见[上游仓库](https://github.com/rime/weasel)。
 
-可通過快捷鍵 <kbd>Ctrl+`</kbd> 或 <kbd>F4</kbd> 呼出方案選單、切換輸入方式。
+## 致谢
 
-定製輸入法
-----------
+本项目基于中州韵输入法引擎（Rime Input Method Engine）及官方小狼毫等开源项目。
 
-通過 開始菜單 » 小狼毫輸入法 訪問設定工具及常用位置。
+式恕堂，版權所無。
 
-用戶詞庫、配置文件位於 `%AppData%\Rime`，可通過菜單中的「用戶文件夾」打開。高水平玩家調教 Rime 輸入法常會用到。
+### 输入方案设计
 
-修改詞庫、配置文件後，須「重新部署」方可生效。
+- [雾凇拼音（Rime Ice）](https://github.com/iDvel/rime-ice)：iDvel 及社区贡献者，Ice 包固定对应 2026.06.30 发行归档（GPL-3.0-only）。
+- 朙月拼音（明月拼音）系列及八股文词典：部分数据来自 CC-CEDICT、Android 拼音、新酷音、OpenCC 等开源项目。维护者：佛振、瑾昀。
+- 注音、地球拼音：维护者为佛振、瑾昀。
+- 仓颉五代：发明人为朱邦复先生，码表源自 www.chinesecj.com，构词码表作者为惜缘。
 
-定製 Rime 的方法，請參考 Wiki [《定製指南》](https://github.com/rime/home/wiki/CustomizationGuide)。如需定製 Weasel 獨有的樣式和行為，請參考本倉庫 [Wiki 頁面](https://github.com/rime/weasel/wiki)。
+五笔、粤拼、上海及苏州吴语、中古汉语拼音和国际音标等方案可以通过 [plum-rs](https://github.com/rime-rs/plum-rs) 获取。
 
-致謝
-----
+### 上游程序设计
 
-### 輸入方案設計：
+- [佛振](https://github.com/lotem)
+- [邹旭](https://github.com/zouxu09)
+- [Xiangyan Sun](https://github.com/wishstudio)
+- [Prcuvu](https://github.com/Prcuvu)
+- [nameoverflow](https://github.com/nameoverflow)
+- [fxliang](https://github.com/fxliang)
+- [Azuk 443](https://github.com/determ1ne)
 
-  * 本分支預裝 [雾凇拼音（Rime Ice）](https://github.com/iDvel/rime-ice)（GPL-3.0-only，2026.06.30），作者 iDvel 及社區貢獻者。
-    - 保留上游的輸入方案及 Weasel 配套配置，候選數默認為 6；Rabbit 提供獨立的外觀配置。
-  * 以下爲原版小狼毫輸入方案的致謝，不再由本分支預裝。
+查看更多[上游代码贡献者](https://github.com/rime/weasel/graphs/contributors)。
 
-  * 【朙月拼音】系列及【八股文】詞典
-    - 部分數據來源於 CC-CEDICT、Android 拼音、新酷音、opencc 等開源項目
-    - 維護者：佛振、瑾昀
-  * 【注音／地球拼音】
-    - 維護者：佛振、瑾昀
-  * 【倉頡五代】
-    - 發明人：朱邦復先生
-    - 碼表源自 www.chinesecj.com
-    - 構詞碼表作者：惜緣
+### 美术
 
-  【五笔】【粵拼】【上海／蘇州吳語】【中古漢語拼音】【國際音標】等衆多方案
-  不再以安裝包預裝形式提供。可使用內置的 [plum-rs](https://github.com/rime-rs/plum-rs)（rime-install.exe）下載安裝。
+- 图标设计：Patricivs。
+- 配色方案：Aben、P1461、Patricivs、skoj、佛振、五磅兔。
+- 雾凇拼音和万象拼音等项目的配置设计亦为 Rabbit 外观提供了参考。
 
-### 程序設計：
+### 开源依赖
 
-  * [佛振](https://github.com/lotem)
-  * [鄒旭](https://github.com/zouxu09)
-  * [Xiangyan Sun](https://github.com/wishstudio)
-  * [Prcuvu](https://github.com/Prcuvu)
-  * [nameoverflow](https://github.com/nameoverflow)
-  * [fxliang](https://github.com/fxliang)
-  * [Azuk 443](https://github.com/determ1ne)
+感谢 [librime](https://github.com/rime/librime)、[OpenCC](https://github.com/BYVoid/OpenCC)、[LevelDB](https://github.com/google/leveldb)、[marisa-trie](https://github.com/s-yata/marisa-trie)、[yaml-cpp](https://github.com/jbeder/yaml-cpp)、[GoogleTest](https://github.com/google/googletest)、[Boost](https://www.boost.org/)（兼容性测试）、[WIL](https://github.com/microsoft/wil)、[WinSparkle](https://github.com/vslavik/winsparkle)、[plum-rs](https://github.com/rime-rs/plum-rs)、GPUI、tray-icon、muda、Vello、wgpu 及其他开源项目。具体构建依赖和版本由本仓库的 Xmake 包定义、Cargo 清单与锁文件维护。
 
-  查看更多 [代碼貢獻者](https://github.com/rime/weasel/graphs/contributors)
+## 许可证
 
-### 美術：
+本项目沿用小狼毫的 GPLv3 许可。详见 [LICENSE.txt](LICENSE.txt)。第三方软件各自适用相应的许可证。
 
-  * 圖標設計／[Patricivs](https://github.com/Patricivs)
-  * 配色方案／Aben、P1461、Patricivs、skoj、佛振、五磅兔
-
-### 本品引用了以下開源軟件：
-
-  * [Boost C++ Libraries](http://www.boost.org/) (Boost Software License, compatibility tests only)
-  * [google-glog](https://github.com/google/glog) (BSD 3-Clause License)
-  * [Google Test](https://github.com/google/googletest) (BSD 3-Clause License)
-  * [LevelDB](https://github.com/google/leveldb) (BSD 3-Clause License)
-  * [librime](https://github.com/rime/librime) (BSD 3-Clause License)
-  * [marisa-trie](https://github.com/s-yata/marisa-trie) (BSD 2-Clause License, LGPL 2.1)
-  * [OpenCC / 開放中文轉換](https://github.com/BYVoid/OpenCC) (Apache License 2.0)
-  * [plum-rs](https://github.com/rime-rs/plum-rs) (GNU Lesser General Public License v3.0)
-  * [tray-icon](https://github.com/tauri-apps/tray-icon) and [muda](https://github.com/tauri-apps/muda) (MIT / Apache License 2.0)
-  * [WinSparkle](https://github.com/vslavik/winsparkle) (MIT License)
-  * [yaml-cpp](https://github.com/jbeder/yaml-cpp) (MIT License)
-
-問題與反饋
-----------
-
-發現程序有 bug，請到 GitHub 反饋
-<https://github.com/rime/weasel/issues>
-
-歡迎提交 pull request
-<https://github.com/rime/weasel/pulls>
-
-Rime 輸入法（不限於 Windows 平臺）功能、使用方法與配置相關的問題，請反饋到
-<https://github.com/rime/home/issues>
-
-聯繫方式
---------
-
-技術交流，歡迎光臨 [Rime 代碼之家](https://github.com/rime/home)，或致信 Rime 開發者 <rimeime@gmail.com>
-
-謝謝！
+Rime 项目主页：[rime.im](https://rime.im)。

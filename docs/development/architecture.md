@@ -1,0 +1,129 @@
+# 项目架构
+
+本项目是上游小狼毫（Weasel）的 Rust 移植版，包含上游尚未收录的修复和扩展。项目对上游的已有协议、配置和用户数据保持单向向后兼容。上游不保证能够识别本项目的专有扩展。
+
+项目将输入引擎、配置管理、候选窗渲染和 Windows 文本服务分别封装，保留小狼毫的系统注册和输入 IPC 协议，便于在迁移期间验证行为一致性。
+
+目前应用服务、设置程序、配置工具和独立渲染进程均使用 Rust。注入 Windows 应用进程的 TSF 前端仍使用 C++23，负责与 Windows COM 接口交互。原有 C++ Server 宿主已移除。
+
+## 运行时进程
+
+| 组件 | 所在进程 | 职责 |
+| --- | --- | --- |
+| `weasel*.dll` | 前台应用进程 | TSF、按键事件、文本组合与上屏、候选窗宿主、呈现和交互 |
+| `WeaselServer.exe` | 独立服务进程 | Rime 生命周期与会话、输入 IPC、托盘、服务提示窗、更新检查 |
+| `weasel-config.exe` | 按需启动的命令行进程 | 配置、部署、同步、词典操作、系统注册和安装辅助 |
+| `weasel-config-ui.exe` | 独立设置进程 | 图形设置、配置草稿、词典操作、配色和布局预览 |
+| `weasel-renderer.exe` | 可选独立渲染进程 | 候选帧绘制、图形设备及跨进程图形资源管理 |
+| `rime.dll` | 由需要 Rime 的进程加载 | Rime 算法、输入方案、词典和配置编译 |
+
+独立渲染进程只在支持该功能的构建中存在。它由 WeaselServer 管理，不承担输入法会话或算法引擎工作。TSF 不启动独立渲染进程。
+
+配置命令行和设置界面都链接同一个 Rust 配置库。因此，设置界面不是命令行工具的外壳，也不需要解析其控制台输出。
+
+## 数据流
+
+以下图示区分同步的输入处理和可选的独立候选窗渲染。
+
+```mermaid
+flowchart TD
+    OS["Windows TSF / 应用"]
+    subgraph TIP["应用进程"]
+        T["WeaselTSF（C++23）"]
+        C["WeaselIPC 客户端"]
+        P["候选窗 HWND / 交互和呈现"]
+        L["传统 Direct2D 绘制"]
+        T --> C
+        T --> P
+        P --> L
+    end
+    subgraph SERVER["WeaselServer（Rust）"]
+        S["weasel-ipc / Dispatcher"]
+        A["引擎 Actor"]
+        E["weasel-engine：会话、样式和回复"]
+        U["桌面线程：托盘、服务提示窗"]
+        V["Renderer 进程监督"]
+        S --> A --> E
+        E -->|"UI 值快照"| U
+    end
+    API["rime-api（安全 Rust API）"]
+    R["librime"]
+    OS <--> T
+    C <-->|"同步 Named Pipe：键事件、会话、候选数据"| S
+    E <--> API <--> R
+    subgraph RENDERER["weasel-renderer（可选）"]
+        Q["Protobuf 接收和 IPC"]
+        G["图形执行线程：Direct2D / Vello"]
+        Q --> G
+    end
+    P <-->|"渲染快照、句柄和完成通知"| Q
+    V -->|"启动、监控和停止"| Q
+    subgraph CONFIG["配置进程"]
+        CLI["weasel-config 命令行"]
+        UI["weasel-config-ui"]
+        CFG["weasel-config 库"]
+        PR["进程内候选预览"]
+        CLI --> CFG
+        UI --> CFG
+        UI --> PR
+    end
+    CFG -->|"维护 / 前端偏好重载"| S
+    CFG --> API
+```
+
+按键处理需要同步返回是否吞掉事件、组合文本和上屏结果。候选窗绘制则可以独立执行，不阻塞按键结果的传递。
+
+独立路径下，传统输入 IPC 仍然由 Server 和 TSF 交换会话数据。渲染端的 Protobuf 通信发生在候选窗所在的呈现端与 Renderer 之间，Server 本身的通知窗口也可以作为呈现端。渲染 IPC 不替代输入 IPC，也不由 `weasel-engine` 解析。
+
+设置应用在进程内构造示例候选快照并调用相同的排版、绘制库，不连接独立 Renderer 来生成预览。
+
+## Rust 工作区
+
+Rust 源码统一位于 `weasel-rs\` 下，使用 Rust 2024 Edition。各 crate 的职责如下。
+
+| crate | 职责 |
+| --- | --- |
+| `weasel-core` | 样式、颜色、候选帧、几何、事件、协议兼容档案及共享本地化 |
+| `weasel-engine` | Rime 会话所有权、输入策略、样式缓存、服务状态、通知决策和回复生成 |
+| `weasel-ipc` | 传统输入管道、消息编解码、独立渲染协议和设置单实例激活通信 |
+| `weasel-server` | 请求协调、引擎 Actor、Windows 服务宿主、托盘和 Renderer 监督接入 |
+| `weasel-render` | 后端无关布局编排、测量接口、窗口状态和可选 Vello 绘制逻辑 |
+| `weasel-platform` | Win32、COM、注册表、系统注册、DPI、DirectWrite、Direct2D、DirectComposition 及跨进程呈现 |
+| `weasel-renderer` | 独立渲染进程入口，调用平台层的渲染服务 |
+| `weasel-config` | 配置 API、前端部署、用户词典、维护事务与 CLI |
+| `weasel-config-ui` | GPUI 设置应用、界面交互、编辑器和预览适配 |
+| `weasel-resource-build` | Windows 版本资源、图标和资源目录生成 |
+| `weasel-core/localization-build` | 共享本地化资源生成 |
+
+算法引擎与配置工具均通过 `rime-api-xbuild` 调用 librime。该 API crate 封装了原生 C ABI 的资源所有权和生命周期；应用层不直接依赖 `librime-sys-xbuild`。
+
+## C++ 和 Rust 的边界
+
+仍需保留的 C++ 生产代码集中在以下目录。
+
+- `WeaselTSF/`：Windows TSF COM 接口、组合文本、焦点和输入事件。
+- `WeaselIPC/`：原生输入管道客户端、旧协议响应读取和兼容投影。
+- `WeaselUI/`：TSF 侧 UI 外观适配、旧调用入口、CXX 转接和窗口事件协调。
+- `weasel-common/`：共享的 C++ 模块和 Windows 辅助接口。
+
+候选窗布局、绘制模型和图形资源所有权已经在 Rust 实现。C++ 侧仍保留 TSF 对象及其调用契约，不再维护一套平行的候选布局算法。
+
+原有 `WeaselIPCServer/` 和 `weasel-rs-native/server/` 已从生产构建移除。旧引擎和管道的兼容性夹具位于 `test/test-common/engine-fixture/` 与 `test/test-common/ipc/legacy-server/`。Server 和 Engine 的 FFI 仅在显式测试特性下编译。
+
+## 线程所有权
+
+- Server 的引擎 Actor 在同一线程上创建、使用和释放 `EngineRuntime`。
+- Server 桌面线程独立拥有服务窗口、托盘、通知窗口及其 Windows 图形资源。
+- IPC 工作线程传递有所有权的命令与快照，不持有可变 Rime 引用。
+- 独立 Renderer 的异步管道连接与实际图形执行线程分离。图形设备和上下文在专用线程中管理。
+- 设置应用在后台执行配置事务，界面线程保留窗口所有权，并负责展示结果。
+
+线程之间传递值、句柄所有权或明确的同步消息，而不是共享可以任意跨线程访问的 COM、Rime 或 HWND 对象。
+
+## 继续阅读
+
+- [输入引擎与通信](engine-and-ipc.md)
+- [候选窗与布局](rendering.md)
+- [独立渲染](independent-rendering.md)
+- [配置与维护](configuration.md)
+- [安全与资源所有权](safety.md)

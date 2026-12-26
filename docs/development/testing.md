@@ -1,0 +1,222 @@
+# 测试与诊断
+
+本项目的测试目标包括兼容旧输入协议、保持候选窗几何与视觉结果、验证资源所有权，以及确认安装程序和设置功能的实际行为。
+
+迁移或修复前应尽量保存可重复的旧版本参照，分别比较协议、功能和画面，不以“能够编译”替代运行结果。
+
+## 常规检查
+
+在仓库根目录运行：
+
+```powershell
+xmake lint
+xmake clippy
+```
+
+`lint` 使用 Xmake 管理的 LLVM（当前为 23.1.4）和 rustfmt 检查 C++ 与 Rust 格式，并拒绝 Rust 应用 crate 直接引入 librime sys 依赖。修正格式时使用：
+
+```powershell
+xmake format
+```
+
+`clippy` 检查当前架构支持的 Rust 工作区、全部特性和测试目标，将警告视为错误。它使用 Xmake 解析的 librime 和 WinSparkle SDK，不要求手动为不同目标准备 DLL。
+
+### C++ 静态分析
+
+根目录的 `.clang-tidy` 遵循 [C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines)。本项目倾向使用 snake_case，并保留 Windows COM 重写、外部 ABI 和生成代码的原始标识符。
+
+```powershell
+xmake tidy
+xmake tidy WeaselUI
+xmake tidy -f weasel-common/geometry.ccm weasel-common
+```
+
+静态分析使用独立的 clang-cl 配置与模块文件，存放在 `build\clang-tidy\` 下，不直接复用 MSVC 的 IFC 文件。默认分析普通构建中的 native 目标；仅测试构建存在的夹具需要在对应配置下验证。
+
+## 自动化回归
+
+使用开启测试的发行配置：
+
+```powershell
+xmake f -p windows -a x64 --toolchain=msvc -m release --tests=y -y
+xmake build
+xmake test -v --output-on-failure -g native
+xmake build weasel-config-test
+xmake build weasel-config-ui-test
+```
+
+`weasel-config-ui-test` 仅适用于支持设置界面的 x64、ARM64 架构。单独运行 Rust Server、Engine 或 IPC 的测试：
+
+```powershell
+xmake build weasel-server-test
+xmake build weasel-engine-test
+xmake build weasel-ipc-test
+```
+
+原生测试使用 GoogleTest。可以只构建并运行特定目标。
+
+```powershell
+xmake test test-engine/native
+xmake run test-render
+xmake run TestRustStyle
+xmake run TestSystemTheme
+```
+
+可通过 `--gtest_filter` 筛选 GoogleTest 用例，例如：
+
+```powershell
+xmake run test-common --gtest_filter=Text.*
+```
+
+原生响应解析、窗口消息循环和管道生命周期测试需要 Debug 配置：
+
+```powershell
+xmake f -p windows -a x64 --toolchain=msvc -m debug --tests=y -y
+xmake test -v --output-on-failure TestResponseParser/native
+```
+
+关停服务、窗口重建和管道重连测试使用独立夹具。交互式 `TestWeaselIPC` 工具不是自动化测试，应根据其参数和测试环境手动使用。
+
+自动测试内容主要包括以下边界。
+
+| 测试领域 | 验证重点 |
+| --- | --- |
+| 会话与输入 | 输入策略、会话标识、焦点、上屏、候选选择、样式和维护恢复 |
+| IPC 与档案 | 旧指令编号、UTF-16 数据、回复边界、Boost 档案对照、读写和取消 |
+| 排版 | 字形自然宽度、行高、基线、候选尺寸、DPI、换行和反向布局 |
+| 交互和窗口 | 版本对应、翻页、高亮、鼠标命中、重入和销毁 |
+| 配色配置 | 动态系统颜色、命令行与界面校验、配置覆盖、主题和预览 |
+| 安装 | 架构、用户目录与语言设置、切换预装资源、升级和卸载清理 |
+
+## Server A/B 实例对照
+
+Server Rust 移植提供了真实旧、新二进制重放工具：`test/test-server-runtime/compare.py`。旧 C++ 兼容性夹具仍保留在测试目录中，用作独立参照。
+
+准备同一 Windows 架构的两份可执行文件，各自保留与之匹配的 `rime.dll` 和 `WinSparkle.dll`。从仓库根目录运行：
+
+```powershell
+python test/test-server-runtime/compare.py <旧版Server.exe> <新版Server.exe>
+```
+
+该测试使用隔离管道、窗口类、临时注册配置和合成词库，对比实际输入 IPC 回复。默认重放 40 项请求，包括双会话、按键、候选选择、高亮和翻页、焦点、维护重连及退出。只归一化与具体进程相关的会话应答标识。
+
+如果有交互式 Windows 桌面，可以再比较服务通知窗：
+
+```powershell
+python test/test-server-runtime/compare.py <旧版Server.exe> <新版Server.exe> --notices
+```
+
+测试在固定背景上检查中英文提示窗的位置、实际 RGB 像素及自动隐藏，产物保留于 `build/server-runtime-ab/`。它不修改真实安装的输入法。
+
+隔离的独立渲染试验不能借用真实安装目录的 Renderer 身份。严格模式的完整视觉验证需要使用真实注册环境或专门的受信测试端点，不能为了让测试通过而关闭生产身份验证。
+
+## 预览像素对照
+
+`weasel-config-ui/src/preview.rs` 提供忽略测试 `preview_backbuffer_parity`，用于捕获实际 Direct2D 的预乘 BGRA 后缓冲区。
+
+使用匹配的 librime SDK、Cargo 目标、运行时 DLL、DPI 和字体，确保参照文件目录存在。直接运行 Cargo 时须提供匹配的 SDK，并使动态库可加载。例如在 Rust 工作区运行：
+
+```powershell
+$env:LIBRIME_SYS_SDK_DIR = "<匹配架构的 librime SDK 绝对路径>"
+$env:PATH = "$env:LIBRIME_SYS_SDK_DIR\bin;$env:PATH"
+$env:WEASEL_PREVIEW_PARITY = "<参照帧目录>"
+cargo test -p weasel-config-ui --features preview-pixel-test --release preview_backbuffer_parity -- --ignored --nocapture
+```
+
+只有显式设置 `WEASEL_PREVIEW_RECORD=1` 才记录参照帧。普通回归测试不得自动更新基准来掩盖差异。
+
+测试覆盖普通横向、竖直、文字竖排、内联预编辑、无阴影及旧布局兼容方式。该测试检查配置颜色、帧范围及预乘 BGRA 字节，不依赖屏幕背景。
+
+系统颜色的截图夹具依赖交互式桌面。创建输出目录后可以运行：
+
+```powershell
+xmake run TestSystemTheme <截图目录>
+```
+
+## 独立 Renderer 测试
+
+在与测试目标相同的架构和编译特性下构建独立 Renderer。使用其实际暂存路径，不使用已经安装并运行的 Renderer。
+
+```powershell
+xmake f -p windows -a x64 -m release --independent-rendering=y --vello=y --vello-gpu=y -y
+xmake build weasel-renderer
+```
+
+在 Rust 工作区设置暂存的可执行文件路径：
+
+```powershell
+$env:WEASEL_RENDERER_TEST_EXE = (Resolve-Path "..\build\renderer-stage\x64\weasel-renderer.exe").Path
+cargo test --release -p weasel-platform --features independent-renderer,independent-presenter,vello-gpu actual_tip_strict_backends -- --ignored --nocapture --test-threads=1
+```
+
+根据验证目的修改过滤测试名。
+
+| 测试 | 目的 |
+| --- | --- |
+| `actual_tip_copy_presenter` | 真实独立进程及共享像素呈现 |
+| `actual_tip_copy_presenter_resizes_slots` | 共享槽容量变化 |
+| `actual_tip_strict_backends` | 禁止传统回退时的后端呈现 |
+| `actual_tip_persistent_surface` | 持久 GPU 合成路径 |
+| `actual_tip_persistent_surface_fallback` | 持久合成不支持时的兼容协商 |
+| `actual_tip_pulls_bgra_handles` | 共享 BGRA 资源的 Pull 句柄方式 |
+| `actual_tip_pulls_persistent_handles` | 持久合成资源的 Pull 句柄方式 |
+| `composition_swapchain_cross_process_retirement_and_reuse` | Windows 11 上合成缓冲区退休与跨进程资源复用 |
+
+这些忽略测试需要真实设备和交互式桌面。部分测试需要特定系统能力或额外夹具，不应将其跳过视为已经通过。
+
+## 性能测量
+
+输入法涉及同步按键处理、排版、进程通信、GPU 提交和屏幕合成，不能用单个绘制耗时代表整个输入体验。
+
+测试记录至少应包含：
+
+- Windows 版本、CPU、GPU、图形驱动、架构、Rust/原生工具链及 DPI。
+- 相同的候选文本、字体、布局和样式。
+- 冷启动、稳定帧、空闲重连或负载争用等测量场景。
+- 耗时中是否包含测量、编码、IPC、GPU 回读以及真实呈现。
+- 内存计数口径，例如进程私有提交、工作集和 GPU 共享内存。
+
+使用 `candidate_backend_benchmark` 可以对比相同的实际候选帧。
+
+```powershell
+$env:WEASEL_BENCH_RENDERER = "dx12"
+$env:WEASEL_VELLO_ALGORITHM = "sparse"
+$env:WEASEL_BENCH_NO_READBACK = "1"
+cargo test --release -p weasel-platform --features independent-renderer,vello-gpu candidate_backend_benchmark -- --ignored --nocapture --test-threads=1
+```
+
+每种设备或算法使用新的独立进程运行。清除上一场景的环境变量再切换测试配置。`WEASEL_BENCH_RENDERER` 支持 `d2d`、`d2d-cpu`、`dx12`、`vulkan`；`WEASEL_VELLO_ALGORITHM` 支持 `classic` 和 `sparse`，需要编译对应实验特性。
+
+以下环境变量用于开发测试，不是用户配置或 GUI 选项。
+
+| 变量 | 用途 |
+| --- | --- |
+| `WEASEL_BENCH_PREWARM=1` | 测量图形设备预热后的首次候选帧 |
+| `WEASEL_BENCH_NO_READBACK=1` | Vello 等待 GPU 完成，不复制像素回 CPU |
+| `WEASEL_BENCH_ALLOCATOR=1` | 输出图形资源分配统计 |
+| `WEASEL_BENCH_CYCLES` | 重复布局及 DPI 的测试周期 |
+| `WEASEL_BENCH_OUTPUT` | 输出回读帧的目录 |
+| `WEASEL_VELLO_TUNING=baseline` | 在实验构建中关闭部分资源复用和默认 Sparse 调优 |
+| `WEASEL_VELLO_MEMORY_BLOCKS` | 实验分配块范围，例如 `4:16`，单位为 MiB |
+| `WEASEL_VELLO_INIT_THREADS` | 指定 Classic 初始化线程数 |
+| `WEASEL_VELLO_DX12_BINDINGS` | Sparse DX12 的非采样器描述符容量 |
+| `WEASEL_VELLO_FONT_COPY=1` | 使用字体数据复制路径，对照共享字体数据 |
+
+只有在具有完整测量边界时，才能比较不同模式的延迟、内存和视觉变化。历史迁移的数字不应当作当前构建在所有机器上的性能保证。
+
+## 运行时诊断
+
+可在设置的“维护”页面打开日志目录，或执行：
+
+```powershell
+weasel-config folder path log
+weasel-config experimental status
+```
+
+后者要求编译实验功能。它读取最近的实际呈现结果及 Renderer 优先级，而不是仅打印配置偏好。输入事件或候选帧的细节不应无目的记录在长期日志中。
+
+独立渲染相关诊断在日志目录中以 `renderer-<session>.log` 和 `renderer-client-<session>.log` 等文件记录。呈现端日志可用于区分连接失败、等待帧、几何校验失败、回退和合成失败。后台进程存在不意味着已经产生并成功呈现第一帧。
+
+分析偶发闪烁时，应区分候选窗 HWND 被隐藏、合成面暂时为空、帧未出队和 TSF 组合输入真正结束。可视化采样和同步事件记录有助于建立时间关联，不应只凭使用了某个后端就推断根因。
+
+对系统注册、安装升级及卸载的测试使用隔离 Windows 环境或适当的测试机，避免覆盖开发者正在使用的输入法及用户词典。
