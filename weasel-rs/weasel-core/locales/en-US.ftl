@@ -287,7 +287,7 @@ experimental-render-backend = Candidate rendering backend
 experimental-render-description = Choose Direct2D or Vello for independent rendering.
 experimental-d2d = Direct2D (default)
 experimental-vello = Vello
-experimental-saved = Rendering backend saved.
+experimental-saved = Rendering preferences saved.
 experimental-d2d-device = Direct2D device preference
 experimental-d2d-device-description = Choose which device Direct2D tries first in independent mode.
 experimental-d2d-gpu-first = GPU first (default)
@@ -299,7 +299,7 @@ experimental-gpu-dx12 = Direct3D 12
 experimental-gpu-vulkan = Vulkan
 
 experimental-priority = Renderer process priority
-experimental-priority-description = Choose the scheduling priority of the independent renderer. Restart Weasel to apply. High can affect other apps.
+experimental-priority-description = Choose the scheduling priority of the independent renderer. The independent renderer restarts automatically to apply the change. High can affect other apps.
 experimental-priority-normal = Normal
 experimental-priority-above-normal = Above Normal (default)
 experimental-priority-high = High

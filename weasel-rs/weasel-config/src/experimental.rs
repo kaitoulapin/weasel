@@ -90,8 +90,15 @@ pub(crate) fn set_renderer_priority(profile: &Profile, value: RendererPriority) 
 
 fn set(profile: &Profile, key: &str, value: &str) -> Result<()> {
     let mut runtime = deployer::open(profile.settings()?)?;
-    deployer::frontend::write_changes(&mut runtime, profile, &[(key.into(), value.into())])?;
-    configuration::deploy_saved_patch(&mut runtime, profile, SavedPatch::Frontend, |runtime| {
+    if deployer::frontend::effective_id(&mut runtime, profile)? != "rabbit" {
+        return Err(crate::config::Error::RabbitUnavailable);
+    }
+    {
+        let mut settings = runtime.user_settings("rabbit", GENERATOR)?;
+        settings.set_string(key, value)?;
+        settings.save()?;
+    }
+    configuration::deploy_saved_patch(&mut runtime, profile, SavedPatch::RabbitRender, |runtime| {
         let settings = deployer::frontend::effective_settings(runtime, profile)?;
         Ok(settings.string(key)?.as_deref() == Some(value))
     })

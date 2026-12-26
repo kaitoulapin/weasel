@@ -667,6 +667,20 @@ transport to the live presenter requires safe resource/lifetime reuse
 across revisions and retaining the persistent D2D device, without
 regressing the no-flash presentation guarantee.
 
+### Frontend-only renderer preference reload
+
+Settings and CLI still persist the Rabbit-specific values in
+`rabbit.custom.yaml` and use the native single-config compiler to rebuild
+`rabbit.yaml`. They hold the configuration writer lock, not the Rime
+maintenance lock. The new bounded `ReloadRenderPreferences` IPC request carries
+the expected compiled mode and priority; the service rejects stale or
+unavailable configuration instead of acknowledging an unapplied update.
+
+The new mode is included in normal TSF responses. No session, dictionary or
+composition is recreated. The server supervisor asynchronously restarts and
+prewarms only the independent renderer when the backend or process priority
+changes; toggling strict fallback alone does not restart it. Cold Rime session
+creation has its own three-second IPC deadline; ordinary input stays at 500 ms.
 ### Resident independent devices
 
 After the server has loaded the effective Rabbit configuration, it passes the

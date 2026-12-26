@@ -278,7 +278,7 @@ experimental-render-backend = 候选窗渲染后端
 experimental-render-description = 选择独立渲染的 Direct2D 或 Vello 后端。
 experimental-d2d = Direct2D（默认）
 experimental-vello = Vello
-experimental-saved = 渲染后端已保存。
+experimental-saved = 渲染设置已保存。
 experimental-d2d-device = Direct2D 设备优先级
 experimental-d2d-device-description = 选择独立模式下 Direct2D 优先尝试的设备。
 experimental-d2d-gpu-first = GPU 优先（默认）
@@ -290,7 +290,7 @@ experimental-gpu-dx12 = Direct3D 12
 experimental-gpu-vulkan = Vulkan
 
 experimental-priority = 渲染器进程优先级
-experimental-priority-description = 选择独立渲染器的调度优先级。重启小狼毫算法服务后生效；高优先级可能影响其他应用。
+experimental-priority-description = 选择独立渲染器的调度优先级。独立渲染器将自动重启以应用此设置；高优先级可能影响其他应用。
 experimental-priority-normal = 普通
 experimental-priority-above-normal = 高于普通（默认）
 experimental-priority-high = 高

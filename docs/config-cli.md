@@ -242,7 +242,7 @@ The setting is stored separately as `experimental/d2d_device_preference` and
 never changes the legacy in-process WARP-first path.
 The independent renderer process priority is stored as
 `experimental/renderer_priority` (normal, above_normal, high). Above Normal is
-the default; restart Weasel to apply it. Realtime is deliberately not supported.
+the default; the independent renderer restarts automatically to apply it. Realtime is deliberately not supported.
 The actual Windows process class is reported by `experimental status`.
 Independent-rendering builds expose both toggles. Enable independent rendering
 first, then select `d2d` or `vello`. Disable render fallback is optional and

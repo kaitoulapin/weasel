@@ -55,7 +55,7 @@ Settings. Run the UI tests with
   Undo/redo affects the currently edited value, not previously applied changes.
 - **Experimental features:** choose the Rabbit candidate-window rendering
   backend (Direct2D or Vello, if compiled in). The selection is saved to
-  `rabbit.custom.yaml` and the service resumes with the new preference.
+  `rabbit.custom.yaml` and only the Rabbit frontend configuration is compiled. The running service reloads renderer preferences without stopping Rime or replacing input sessions.
   Vello offers a second choice of Automatic, Direct3D 12 or Vulkan; it is
   disabled when Direct2D is selected. Unsupported rendering or GPU initialization
   failure falls back to Direct2D. The theme preview reads

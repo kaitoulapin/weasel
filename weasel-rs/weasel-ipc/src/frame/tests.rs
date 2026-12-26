@@ -19,14 +19,15 @@ fn all_command_ids_match_the_native_contract() {
         Command::SelectCandidate,
         Command::HighlightCandidate,
         Command::ChangePage,
+        Command::ReloadRenderPreferences,
     ];
-    for (command, raw) in commands.into_iter().zip(0x8001..=0x8010) {
+    for (command, raw) in commands.into_iter().zip(0x8001..=0x8011) {
         assert_eq!(command as u32, raw);
         let encoded = RequestHeader::new(command, 0, 0).encode();
         assert_eq!(encoded[..4], raw.to_le_bytes());
         assert_eq!(RequestHeader::decode(encoded).command(), Some(command));
     }
-    for raw in [0, 0x8000, 0x8011, u32::MAX] {
+    for raw in [0, 0x8000, 0x8012, u32::MAX] {
         let header = RequestHeader {
             command_id: raw,
             parameter: 0,

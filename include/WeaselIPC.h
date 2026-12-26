@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include <WeaselIPCData.h>
 #include <windows.h>
 #include <functional>
@@ -32,6 +32,7 @@ enum WEASEL_IPC_COMMAND {
   WEASEL_IPC_SELECT_CANDIDATE_ON_CURRENT_PAGE,
   WEASEL_IPC_HIGHLIGHT_CANDIDATE_ON_CURRENT_PAGE,
   WEASEL_IPC_CHANGE_PAGE,
+  WEASEL_IPC_RELOAD_RENDER_PREFERENCES,
   WEASEL_IPC_LAST_COMMAND
 };
 
@@ -70,6 +71,7 @@ struct RequestHandler {
                                 WeaselStyleLayer,
                                 const char*) {}
   virtual void warmup_base_style() {}
+  virtual bool reload_render_preferences(DWORD) { return false; }
   virtual void set_ascii_mode(DWORD session_id, bool enabled) {}
   virtual void UpdateColorTheme(BOOL darkMode) {}
 };

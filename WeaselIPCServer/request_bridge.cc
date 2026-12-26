@@ -58,6 +58,11 @@ int tray_command(void* context,
                  const weasel_native_request* request,
                  std::uint32_t* output) noexcept {
   return invoke_native(context, output, [&](native_context& native) {
+    if (request->command_id == WEASEL_IPC_RELOAD_RENDER_PREFERENCES)
+      return native.handler && native.handler->reload_render_preferences(
+                                   request->parameter)
+                 ? TRUE
+                 : FALSE;
     BOOL handled = TRUE;
     native.server.get().on_command(WEASEL_IPC_TRAY_COMMAND, request->parameter,
                                    request->session_id, handled);

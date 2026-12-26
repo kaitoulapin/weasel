@@ -107,6 +107,7 @@ std::int32_t native_host::run(const desktop_state& desktop) {
   // this call. Server::Run joins the listener before returning.
   auto cleanup = wil::scope_exit([&] {
     impl_->handler->set_update_callback({});
+    impl_->handler->set_renderer_preferences_callback({});
     server.SetTrayRefreshCallback({});
     server.ClearMenuHandlers();
     mailbox.disable();
@@ -116,6 +117,10 @@ std::int32_t native_host::run(const desktop_state& desktop) {
                WM_WEASEL_SERVICE_NOTIFY);
   impl_->handler->set_update_callback(
       [&](bool delayed) { impl_->refresh(mailbox, delayed); });
+  impl_->handler->set_renderer_preferences_callback(
+      [&desktop](std::uint8_t mode, std::uint8_t priority) {
+        desktop.renderer_preferences(mode, priority);
+      });
   server.SetTrayRefreshCallback([&] { mailbox.mark_ready(); });
   for (auto id : commands.ids())
     server.AddMenuHandler(id, [&commands, id] { return commands.enqueue(id); });

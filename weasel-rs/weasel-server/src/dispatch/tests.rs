@@ -21,6 +21,7 @@ fn all_native_routes_and_legacy_acknowledgements() {
         (C::HighlightCandidate, Op::HighlightCandidate, 0),
         (C::ChangePage, Op::ChangePage, 0),
         (C::TrayCommand, Op::TrayCommand, 13),
+        (C::ReloadRenderPreferences, Op::ReloadRenderPreferences, 13),
     ];
     let dispatcher = Dispatcher::default();
     for (command, op, ack) in cases {

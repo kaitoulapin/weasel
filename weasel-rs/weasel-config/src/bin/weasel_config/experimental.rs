@@ -17,7 +17,7 @@ pub(super) enum Experimental {
         #[command(subcommand)]
         command: IndependentCommand,
     },
-    /// Query or select the dedicated renderer process priority (restart Weasel to apply).
+    /// Query or select the dedicated renderer process priority.
     #[cfg(feature = "independent-rendering-settings")]
     RendererPriority {
         #[command(subcommand)]

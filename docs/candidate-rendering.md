@@ -477,7 +477,7 @@ injection/unload have not been executed locally.
 The strict CPU-first Direct2D/WARP path uses the shared BGRA transport. The
 managed independent process starts at Above Normal by default. The Experimental
 page and CLI can explicitly select Normal, Above Normal or High; Realtime is
-not available. The setting applies on restarting Weasel, and the actual Windows
+not available. The independent renderer restarts automatically after a priority or backend change, without restarting the input service. The actual Windows
 class is queried from the live renderer for diagnostics. The TSF host process
 (including its foreground thread) and Server are not reprioritized. The
 transport declares its long-running thread-pool callback, the renderer uses

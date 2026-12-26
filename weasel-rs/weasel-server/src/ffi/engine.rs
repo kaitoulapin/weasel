@@ -97,6 +97,7 @@ impl NativeHost {
             Op::FocusIn => SessionCommand::FocusIn,
             Op::FocusOut => SessionCommand::FocusOut,
             Op::InputPosition => SessionCommand::Position,
+            Op::ReloadRenderPreferences => return None,
             Op::TrayCommand => {
                 // Native OnCommand interprets LOWORD(wParam), even on x64.
                 let menu = invocation.parameter & 0xffff;

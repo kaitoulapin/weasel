@@ -19,6 +19,7 @@ pub(super) mod native {
         fn mailbox(self: &Desktop) -> &TrayMailbox;
         fn commands(self: &Desktop) -> &Commands;
         fn message_loop(self: &Desktop) -> i32;
+        fn renderer_preferences(self: &Desktop, mode: u8, priority: u8);
         fn ids(self: &Commands) -> Vec<u16>;
         fn enqueue(self: &Commands, id: u16) -> bool;
         fn bind(self: &TrayMailbox, hwnd: isize, message: u32);

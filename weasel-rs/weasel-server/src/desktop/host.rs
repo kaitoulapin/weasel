@@ -79,6 +79,8 @@ pub(super) struct Desktop {
     tray: Option<TrayUi>,
     updates: Updates,
     root: PathBuf,
+    #[cfg(feature = "independent-rendering")]
+    independent_renderer: Option<weasel_platform::process::RendererProcess>,
 }
 
 impl Desktop {
@@ -87,6 +89,20 @@ impl Desktop {
     }
     pub(super) fn commands(&self) -> &Commands {
         &self.commands
+    }
+
+    pub(super) fn renderer_preferences(&self, mode: u8, priority: u8) {
+        #[cfg(feature = "independent-rendering")]
+        if let Some(renderer) = &self.independent_renderer
+            && let Err(error) = renderer.reconfigure(
+                mode,
+                weasel_core::render_backend::RendererPriority::from_code(priority),
+            )
+        {
+            log(&format!("independent renderer reconfiguration: {error}"));
+        }
+        #[cfg(not(feature = "independent-rendering"))]
+        let _ = (mode, priority);
     }
 
     pub(super) fn message_loop(&self) -> i32 {
@@ -210,7 +226,7 @@ pub(super) fn run(command_line: &[u16]) -> Result<i32, Box<dyn std::error::Error
     let updates = Updates::new(language_id(), channel.feed())?;
     host.pin_mut().initialize_renderer()?;
     #[cfg(feature = "independent-rendering")]
-    let _independent_renderer = weasel_platform::process::RendererProcess::start(
+    let independent_renderer = weasel_platform::process::RendererProcess::start(
         &desktop::program_dir()?,
         host.independent_render_mode(),
         weasel_core::render_backend::RendererPriority::from_code(host.renderer_priority()),
@@ -234,6 +250,8 @@ pub(super) fn run(command_line: &[u16]) -> Result<i32, Box<dyn std::error::Error
         tray,
         updates,
         root: desktop::program_dir()?,
+        #[cfg(feature = "independent-rendering")]
+        independent_renderer,
     };
     if check_updates {
         desktop.updates.check(None);

@@ -1279,3 +1279,155 @@ fn experimental_backend_is_a_rabbit_only_patch() {
         original
     );
 }
+
+/// Run the existing headless frontend setter in an actual separate process,
+/// exactly as Settings/CLI does while the input service holds a live session.
+#[test]
+#[ignore = "child process for isolated frontend reload fixture"]
+fn frontend_reload_child() {
+    let root = std::env::var_os("WEASEL_FRONTEND_RELOAD_FIXTURE").expect("isolated fixture root");
+    let root = PathBuf::from(root);
+    let profile = Profile::new(
+        &root.join("shared"),
+        &root.join("user"),
+        &root.join("log"),
+        "Weasel frontend reload test",
+    )
+    .unwrap();
+    crate::experimental::set_independent_rendering(&profile, true).unwrap();
+    crate::experimental::set_render_backend(&profile, crate::RenderBackend::Vello).unwrap();
+    crate::experimental::set_vello_gpu_backend(&profile, crate::VelloGpuBackend::Vulkan).unwrap();
+}
+
+#[test]
+fn frontend_only_deployment_preserves_live_input_session() {
+    let _runtime = RUNTIME_TEST.lock().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let shared = root.path().join("shared");
+    let user = root.path().join("user");
+    let log = root.path().join("log");
+    fs::create_dir_all(&shared).unwrap();
+    fs::create_dir_all(&user).unwrap();
+    for (name, data) in [
+        (
+            "default.yaml",
+            include_str!("../../../weasel-engine/testdata/default.yaml"),
+        ),
+        (
+            "fixture.schema.yaml",
+            include_str!("../../../weasel-engine/testdata/fixture.schema.yaml"),
+        ),
+        (
+            "fixture.dict.yaml",
+            include_str!("../../../weasel-engine/testdata/fixture.dict.yaml"),
+        ),
+        (
+            "weasel.yaml",
+            "config_version: '1.0'\nstyle:\n  font_point: 17\n",
+        ),
+        ("rabbit.yaml", RABBIT_FRONTEND_FIXTURE),
+    ] {
+        fs::write(shared.join(name), data).unwrap();
+    }
+    let profile = Profile::new(&shared, &user, &log, "Weasel frontend reload test").unwrap();
+    {
+        let mut deployer = deployer::open(profile.settings().unwrap()).unwrap();
+        assert!(deployer.deploy_workspace().unwrap());
+        assert!(deployer::frontend::deploy(&mut deployer, &profile).unwrap());
+    }
+    let mut traits = rime_api::Traits::new();
+    traits
+        .set_shared_data_dir(shared.to_str().unwrap())
+        .unwrap();
+    traits.set_user_data_dir(user.to_str().unwrap()).unwrap();
+    traits.set_log_dir(log.to_str().unwrap()).unwrap();
+    traits
+        .set_distribution_name("Weasel frontend reload test")
+        .unwrap();
+    traits.set_distribution_code_name("Weasel").unwrap();
+    traits.set_distribution_version("1.0").unwrap();
+    traits.set_app_name("rime.weasel.test").unwrap();
+    let engine = rime_api::Engine::new(traits).unwrap();
+    let session = engine.create_session().unwrap();
+    session.select_schema("fixture").unwrap();
+    assert_eq!(
+        session.process_key(rime_api::KeyEvent::new(i32::from(b'a'), 0)),
+        rime_api::KeyStatus::Accept
+    );
+    let input = session.input_state().unwrap();
+    assert_eq!(input.text, "a");
+    let id = session.id();
+    let config = engine.open_config("rabbit").unwrap().unwrap();
+    assert_ne!(
+        config
+            .string("experimental/render_backend")
+            .unwrap()
+            .as_deref(),
+        Some("vello")
+    );
+    drop(config);
+
+    // Snapshots of compiled scheme and dictionary files must remain unchanged.
+    let files = fs::read_dir(user.join("build"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|p| p.is_file() && p.file_name().unwrap() != "rabbit.yaml")
+        .map(|p| {
+            let modified = fs::metadata(&p).unwrap().modified().unwrap();
+            let data = fs::read(&p).unwrap();
+            (p, modified, data)
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        files
+            .iter()
+            .any(|(p, _, _)| p.file_name().unwrap() == "fixture.schema.yaml")
+    );
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "config::tests::frontend_reload_child",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env("WEASEL_FRONTEND_RELOAD_FIXTURE", root.path())
+        .output()
+        .unwrap();
+    assert!(
+        child.status.success(),
+        "{}",
+        String::from_utf8_lossy(&child.stderr)
+    );
+    assert!(String::from_utf8_lossy(&child.stdout).contains("1 passed"));
+    assert_eq!(session.id(), id);
+    assert_eq!(session.input_state().unwrap(), input);
+    assert_eq!(session.current_schema_id().unwrap(), "fixture");
+    let config = engine.open_config("rabbit").unwrap().unwrap();
+    assert_eq!(
+        config
+            .string("experimental/render_backend")
+            .unwrap()
+            .as_deref(),
+        Some("vello")
+    );
+    assert_eq!(
+        config
+            .string("experimental/vello_gpu_backend")
+            .unwrap()
+            .as_deref(),
+        Some("vulkan")
+    );
+    for (p, modified, data) in files {
+        assert_eq!(
+            fs::metadata(&p).unwrap().modified().unwrap(),
+            modified,
+            "{p:?}"
+        );
+        assert_eq!(fs::read(&p).unwrap(), data, "{p:?}");
+    }
+    assert_eq!(
+        session.process_key(rime_api::KeyEvent::new(i32::from(b'b'), 0)),
+        rime_api::KeyStatus::Accept
+    );
+    assert_eq!(session.input_state().unwrap().text, "ab");
+}

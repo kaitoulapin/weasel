@@ -278,7 +278,7 @@ experimental-render-backend = 후보 창 렌더링 백엔드
 experimental-render-description = 독립 렌더링에 Direct2D 또는 Vello를 선택합니다.
 experimental-d2d = Direct2D(기본값)
 experimental-vello = Vello
-experimental-saved = 렌더링 백엔드를 저장했습니다.
+experimental-saved = 렌더링 설정을 저장했습니다.
 experimental-d2d-device = Direct2D 장치 우선순위
 experimental-d2d-device-description = 독립 모드에서 Direct2D가 먼저 시도할 장치를 선택합니다.
 experimental-d2d-gpu-first = GPU 우선 (기본값)
@@ -290,7 +290,7 @@ experimental-gpu-dx12 = Direct3D 12
 experimental-gpu-vulkan = Vulkan
 
 experimental-priority = 렌더러 프로세스 우선순위
-experimental-priority-description = 독립 렌더러의 스케줄링 우선순위를 선택합니다. Weasel을 다시 시작하면 적용됩니다. 높음은 다른 앱에 영향을 줄 수 있습니다.
+experimental-priority-description = 독립 렌더러의 스케줄링 우선순위를 선택합니다. 독립 렌더러가 자동으로 다시 시작되어 적용됩니다. 높음은 다른 앱에 영향을 줄 수 있습니다.
 experimental-priority-normal = 보통
 experimental-priority-above-normal = 보통 이상 (기본값)
 experimental-priority-high = 높음

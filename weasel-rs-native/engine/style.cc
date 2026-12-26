@@ -56,18 +56,45 @@ void native_engine_handler::apply_base_layer(const WeaselConfig* config,
                                              const char* name) {
   const bool base = layer == WeaselStyleLayer::Base;
   if (base) {
-    independent_render_mode_ = config->independent_render_mode();
-    renderer_priority_ = config->renderer_priority();
-    const auto gpu_backend = config->vello_gpu_backend();
-    ui_->set_vello_requested(
-        config->vello_requested(),
-        std::string_view(gpu_backend.data(), gpu_backend.size()));
+    apply_render_preferences(config);
     base_style_ = capture_style(ui_->style());
   }
   resolve_snapshot(engine::style_reader(config), base_style_, base, name,
                    !base);
   ui_->style() = render_style(base_style_);
   ui_->style().independent_render_mode = independent_render_mode_;
+}
+
+void native_engine_handler::apply_render_preferences(
+    const WeaselConfig* config) {
+  independent_render_mode_ = config->independent_render_mode();
+  renderer_priority_ = config->renderer_priority();
+  const auto gpu_backend = config->vello_gpu_backend();
+  ui_->set_vello_requested(
+      config->vello_requested(),
+      std::string_view(gpu_backend.data(), gpu_backend.size()));
+  if (renderer_preferences_callback_)
+    renderer_preferences_callback_(independent_render_mode_,
+                                   renderer_priority_);
+}
+
+bool native_engine_handler::reload_render_preferences(DWORD expected) {
+  if (is_disabled() || !ui_)
+    return false;
+  const auto config = open_frontend_config(*state_.engine);
+  if (!config->exists())
+    return false;
+  const DWORD actual = static_cast<DWORD>(config->independent_render_mode()) |
+                       (static_cast<DWORD>(config->renderer_priority()) << 8);
+  // Reject a stale cached frontend rather than acknowledging an unapplied
+  // change. Settings can then report the need to restart Weasel.
+  if (actual != expected)
+    return false;
+  apply_render_preferences(&*config);
+  ui_->style().independent_render_mode = independent_render_mode_;
+  // Do not refresh session styles, destroy sessions, or touch Rime policy.
+  // Subsequent responses carry the new rendering mode even for live sessions.
+  return true;
 }
 
 void native_engine_handler::load_base_style(const WeaselConfig* config,

@@ -52,6 +52,10 @@ pub enum Error {
     SyncNotStarted,
     #[error("the dictionary path is not UTF-8: {0}")]
     InvalidPath(PathBuf),
+    #[error(
+        "render preference saved; could not reload the running frontend: {0}; restart Weasel to apply"
+    )]
+    RenderReload(#[source] io::Error),
     #[error("could not resume Weasel after maintenance: {0}")]
     Resume(#[source] io::Error),
     #[error("{operation}; also could not resume Weasel: {resume}")]
@@ -144,7 +148,9 @@ impl Config {
         if !self.render_preferences()?.rabbit_available {
             return Err(Error::RabbitUnavailable);
         }
-        self.run(|profile| crate::experimental::set_independent_rendering(profile, enabled))
+        self.run_render_preferences(|profile| {
+            crate::experimental::set_independent_rendering(profile, enabled)
+        })
     }
 
     pub fn disable_render_fallback(self) -> Result<bool> {
@@ -159,7 +165,9 @@ impl Config {
         if !preferences.independent_rendering {
             return Err(Error::IndependentRenderingDisabled);
         }
-        self.run(|profile| crate::experimental::set_disable_render_fallback(profile, disabled))
+        self.run_render_preferences(|profile| {
+            crate::experimental::set_disable_render_fallback(profile, disabled)
+        })
     }
 
     pub fn render_backend(self) -> Result<crate::RenderBackend> {
@@ -178,7 +186,9 @@ impl Config {
         if !preferences.independent_rendering {
             return Err(Error::IndependentRenderingDisabled);
         }
-        self.run(|profile| crate::experimental::set_d2d_device_preference(profile, preference))
+        self.run_render_preferences(|profile| {
+            crate::experimental::set_d2d_device_preference(profile, preference)
+        })
     }
 
     pub fn renderer_priority(self) -> Result<crate::RendererPriority> {
@@ -193,7 +203,9 @@ impl Config {
         if !preferences.independent_rendering {
             return Err(Error::IndependentRenderingDisabled);
         }
-        self.run(|profile| crate::experimental::set_renderer_priority(profile, priority))
+        self.run_render_preferences(|profile| {
+            crate::experimental::set_renderer_priority(profile, priority)
+        })
     }
 
     pub fn vello_gpu_backend(self) -> Result<crate::VelloGpuBackend> {
@@ -208,7 +220,9 @@ impl Config {
         if cfg!(feature = "independent-rendering-settings") && !preferences.independent_rendering {
             return Err(Error::IndependentRenderingDisabled);
         }
-        self.run(|profile| crate::experimental::set_vello_gpu_backend(profile, backend))
+        self.run_render_preferences(|profile| {
+            crate::experimental::set_vello_gpu_backend(profile, backend)
+        })
     }
 
     pub fn set_render_backend(self, backend: crate::RenderBackend) -> Result<()> {
@@ -222,7 +236,9 @@ impl Config {
         {
             return Err(Error::IndependentRenderingDisabled);
         }
-        self.run(|profile| crate::experimental::set_render_backend(profile, backend))
+        self.run_render_preferences(|profile| {
+            crate::experimental::set_render_backend(profile, backend)
+        })
     }
 
     /// Read deployed theme metadata without suspending the input engine.
@@ -321,6 +337,50 @@ impl Config {
     fn read_profile<T>(self, operation: impl FnOnce(&Profile) -> Result<T>) -> Result<T> {
         let _exclusive = Exclusive::acquire()?.ok_or(Error::DeployerBusy)?;
         operation(&Profile::installed()?)
+    }
+
+    fn run_render_preferences(self, operation: impl FnOnce(&Profile) -> Result<()>) -> Result<()> {
+        use weasel_ipc::{Command, RequestHeader, client::HeaderClient};
+
+        // Serialize with full deployment, but do not enter the Rime maintenance
+        // mutex or stop the input engine. The headless compiler owns only Rabbit.
+        let _exclusive = Exclusive::acquire()?.ok_or(Error::DeployerBusy)?;
+        let profile = Profile::installed()?;
+        operation(&profile)?;
+        let preferences = crate::experimental::read(&profile)?;
+        let mode = if cfg!(feature = "independent-rendering-settings")
+            && preferences.independent_rendering
+        {
+            weasel_core::render_backend::independent_render_mode(
+                preferences.renderer,
+                preferences.gpu,
+                preferences.d2d_device,
+                preferences.disable_render_fallback,
+            )
+        } else {
+            0
+        };
+        let expected = u32::from(mode) | (u32::from(preferences.renderer_priority as u8) << 8);
+        let name = current_user_pipe_name()?;
+        let mut client =
+            match HeaderClient::connect_with_timeout(&name, std::time::Duration::from_secs(3)) {
+                Ok(client) => client,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+                Err(error) => return Err(Error::RenderReload(error)),
+            };
+        let result = client
+            .send(RequestHeader::new(
+                Command::ReloadRenderPreferences,
+                expected,
+                0,
+            ))
+            .map_err(Error::RenderReload)?;
+        if result.0 != 1 {
+            return Err(Error::RenderReload(io::Error::other(
+                "frontend reload not acknowledged",
+            )));
+        }
+        Ok(())
     }
 
     fn run<T>(self, operation: impl FnOnce(&Profile) -> Result<T>) -> Result<T> {

@@ -47,11 +47,16 @@ export class native_engine_handler : public weasel::RequestHandler {
                         WeaselStyleLayer,
                         const char*) override;
   void warmup_base_style() override;
+  bool reload_render_preferences(DWORD expected) override;
   void set_ascii_mode(ipc_session_id ipc_id, bool enabled) override;
   void UpdateColorTheme(BOOL dark_mode) override;
 
   std::uint8_t renderer_priority() const noexcept { return renderer_priority_; }
   void set_update_callback(std::function<void(bool)> const& cb);
+  void set_renderer_preferences_callback(
+      std::function<void(std::uint8_t, std::uint8_t)> cb) {
+    renderer_preferences_callback_ = std::move(cb);
+  }
   bool is_disabled() const {
     return weasel::engine::service_state(state_.engine) !=
            WeaselServiceState::Ready;
@@ -91,6 +96,7 @@ export class native_engine_handler : public weasel::RequestHandler {
 
   void refresh_tray_icon(RimeSessionId session_id);
   void load_base_style(const WeaselConfig*, bool dark);
+  void apply_render_preferences(const WeaselConfig* config);
 
   weasel_engine_view state_{};
   weasel::UI* ui_;  // reference
@@ -98,6 +104,8 @@ export class native_engine_handler : public weasel::RequestHandler {
   std::uint8_t renderer_priority_ = 0;
   weasel::style_data::Style base_style_ = weasel::style_data::default_style();
   std::function<void(bool)> update_ui_callback_;
+  std::function<void(std::uint8_t, std::uint8_t)>
+      renderer_preferences_callback_;
 
   // Windows-only presentation, keyed by the Rust registry's IPC IDs.
   std::map<ipc_session_id, weasel::style_data::Style> session_styles_;

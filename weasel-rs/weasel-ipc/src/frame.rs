@@ -28,6 +28,7 @@ pub enum Command {
     SelectCandidate = 0x800e,
     HighlightCandidate = 0x800f,
     ChangePage = 0x8010,
+    ReloadRenderPreferences = 0x8011,
 }
 
 impl Command {
@@ -49,6 +50,7 @@ impl Command {
             0x800e => Self::SelectCandidate,
             0x800f => Self::HighlightCandidate,
             0x8010 => Self::ChangePage,
+            0x8011 => Self::ReloadRenderPreferences,
             _ => return None,
         })
     }

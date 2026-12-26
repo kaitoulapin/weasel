@@ -14,6 +14,7 @@ use crate::config::{Error, Result};
 pub(crate) enum SavedPatch {
     Schemes,
     Frontend,
+    RabbitRender,
 }
 
 impl SavedPatch {
@@ -21,6 +22,7 @@ impl SavedPatch {
         match self {
             Self::Schemes => "default.custom.yaml",
             Self::Frontend => "weasel.custom.yaml or rabbit.custom.yaml",
+            Self::RabbitRender => "rabbit.custom.yaml",
         }
     }
 }
@@ -39,6 +41,14 @@ pub(crate) fn deploy_saved_patch(
         let success = match patch {
             SavedPatch::Schemes => runtime.deploy_workspace()?,
             SavedPatch::Frontend => super::frontend::deploy(runtime, profile)?,
+            SavedPatch::RabbitRender => {
+                let paths = profile.settings()?;
+                crate::frontend_deploy::compile_rabbit(
+                    Path::new(paths.shared_data_dir),
+                    Path::new(paths.user_data_dir),
+                    |file, key| runtime.deploy_config_file(file, key),
+                )?
+            }
         };
         if !success {
             return Err(Error::DeploymentFailed {
@@ -53,6 +63,7 @@ pub(crate) fn deploy_saved_patch(
             let user = Path::new(paths.user_data_dir);
             match patch {
                 SavedPatch::Schemes => refresh_patch_timestamp(&user.join(patch.file()))?,
+                SavedPatch::RabbitRender => refresh_patch_timestamp(&user.join(patch.file()))?,
                 SavedPatch::Frontend => {
                     let rabbit = crate::frontend_deploy::rabbit_source_available(
                         Path::new(paths.shared_data_dir),

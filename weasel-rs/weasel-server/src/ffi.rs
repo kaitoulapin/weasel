@@ -211,7 +211,10 @@ impl NativeHost {
         // Production only delegates non-engine tray actions. The independent
         // native-host test build uses a single mock callback for all commands.
         #[cfg(feature = "native-engine")]
-        if invocation.operation != Operation::TrayCommand {
+        if !matches!(
+            invocation.operation,
+            Operation::TrayCommand | Operation::ReloadRenderPreferences
+        ) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let call = self.request.ok_or(io::ErrorKind::InvalidInput)?;

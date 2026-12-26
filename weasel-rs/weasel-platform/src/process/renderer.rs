@@ -7,11 +7,11 @@ use std::{
     path::Path,
     process::{Child, Command},
     ptr::null,
-    sync::Arc,
+    sync::{Arc, Mutex},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
-use weasel_core::render_backend::RendererPriority;
+use weasel_core::render_backend::{RendererPriority, decode_independent_mode};
 use windows_sys::Win32::{
     Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
     System::{
@@ -21,7 +21,7 @@ use windows_sys::Win32::{
             SetInformationJobObject,
         },
         Threading::{
-            CREATE_NO_WINDOW, CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects,
+            CREATE_NO_WINDOW, CreateEventW, INFINITE, ResetEvent, SetEvent, WaitForMultipleObjects,
             WaitForSingleObject,
         },
     },
@@ -31,10 +31,54 @@ const INITIAL_DELAY: Duration = Duration::from_millis(250);
 const MAX_DELAY: Duration = Duration::from_secs(8);
 const STABLE_UPTIME: Duration = Duration::from_secs(10);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Preferences {
+    mode: u8,
+    priority: RendererPriority,
+}
+impl Preferences {
+    fn requires_restart(self, next: Self) -> bool {
+        decode_independent_mode(self.mode).map(|(backend, _)| backend)
+            != decode_independent_mode(next.mode).map(|(backend, _)| backend)
+            || self.priority != next.priority
+    }
+}
+
+struct Control {
+    stop: OwnedHandle,
+    changed: OwnedHandle,
+    preferences: Mutex<Preferences>,
+}
+impl Control {
+    fn take_preferences(&self) -> io::Result<Preferences> {
+        let preferences = self.preferences.lock().unwrap_or_else(|e| e.into_inner());
+        // SAFETY: the manual-reset event is live. Clear while holding the
+        // preference lock so a concurrent update cannot lose its notification.
+        if unsafe { ResetEvent(self.changed.as_raw_handle()) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(*preferences)
+    }
+
+    fn reconfigure(&self, next: Preferences) -> io::Result<()> {
+        let mut current = self.preferences.lock().unwrap_or_else(|e| e.into_inner());
+        let restart = current.requires_restart(next);
+        // Even strict-only changes are remembered for subsequent restarts.
+        *current = next;
+        if restart {
+            // SAFETY: owned event is live and worker handles the change asynchronously.
+            if unsafe { SetEvent(self.changed.as_raw_handle()) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
+        Ok(())
+    }
+}
+
 /// A server-owned process supervisor. The kernel job kills the child if the
 /// server exits abruptly; the stop event prevents respawn during normal exit.
 pub struct RendererProcess {
-    stop: Arc<OwnedHandle>,
+    control: Arc<Control>,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -49,48 +93,75 @@ impl RendererProcess {
         if !root.is_absolute() || !exe.is_file() {
             return Err(io::ErrorKind::NotFound.into());
         }
-        let mut command = Command::new(exe);
-        command
-            .arg("--managed")
-            .arg(render_mode.to_string())
-            .arg(priority.as_config())
-            .current_dir(root);
-        Self::start_command(command, log)
+        let root = root.to_owned();
+        Self::start_with(
+            Preferences {
+                mode: render_mode,
+                priority,
+            },
+            move |preferences, job| {
+                let mut command = Command::new(&exe);
+                command
+                    .arg("--managed")
+                    .arg(preferences.mode.to_string())
+                    .arg(preferences.priority.as_config())
+                    .current_dir(&root);
+                spawn_in_job(&mut command, job)
+            },
+            log,
+        )
     }
 
-    fn start_command(mut command: Command, log: fn(&str)) -> io::Result<Self> {
+    fn start_with(
+        preferences: Preferences,
+        spawn: impl FnMut(Preferences, &OwnedHandle) -> io::Result<Child> + Send + 'static,
+        log: fn(&str),
+    ) -> io::Result<Self> {
         let job = new_job()?;
-        // SAFETY: create an unnamed, noninheritable manual-reset event.
-        let raw = unsafe { CreateEventW(null(), 1, 0, null()) };
-        if raw.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: successful creation transfers the event handle.
-        let stop = Arc::new(unsafe { OwnedHandle::from_raw_handle(raw) });
-        command.creation_flags(CREATE_NO_WINDOW);
-        let worker_stop = Arc::clone(&stop);
+        let control = Arc::new(Control {
+            stop: new_event()?,
+            changed: new_event()?,
+            preferences: Mutex::new(preferences),
+        });
+        let worker_control = Arc::clone(&control);
         let worker = thread::Builder::new()
             .name("weasel-renderer-supervisor".into())
             .spawn(move || {
-                if let Err(error) = supervise(command, &job, &worker_stop, log) {
+                if let Err(error) = supervise(spawn, &job, &worker_control, log) {
                     log(&format!("independent renderer supervisor: {error}"));
                 }
             })?;
         Ok(Self {
-            stop,
+            control,
             worker: Some(worker),
         })
+    }
+
+    /// Publish a preference change without waiting for device shutdown,
+    /// an IPC connection, or a new process to launch on the caller's thread.
+    pub fn reconfigure(&self, mode: u8, priority: RendererPriority) -> io::Result<()> {
+        self.control.reconfigure(Preferences { mode, priority })
     }
 }
 
 impl Drop for RendererProcess {
     fn drop(&mut self) {
         // SAFETY: the event is live and remains owned until the worker joins.
-        unsafe { SetEvent(self.stop.as_raw_handle()) };
+        unsafe { SetEvent(self.control.stop.as_raw_handle()) };
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
     }
+}
+
+fn new_event() -> io::Result<OwnedHandle> {
+    // SAFETY: create an unnamed, noninheritable manual-reset event.
+    let raw = unsafe { CreateEventW(null(), 1, 0, null()) };
+    if raw.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: successful creation transfers the event handle.
+    Ok(unsafe { OwnedHandle::from_raw_handle(raw) })
 }
 
 fn new_job() -> io::Result<OwnedHandle> {
@@ -119,7 +190,7 @@ fn new_job() -> io::Result<OwnedHandle> {
 }
 
 fn spawn_in_job(command: &mut Command, job: &OwnedHandle) -> io::Result<Child> {
-    let mut child = command.spawn()?;
+    let mut child = command.creation_flags(CREATE_NO_WINDOW).spawn()?;
     // SAFETY: both process and job are owned handles.
     if unsafe { AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) } == 0 {
         let error = io::Error::last_os_error();
@@ -134,28 +205,37 @@ fn terminate(child: &mut Child) {
     let _ = child.wait();
 }
 
-fn stopped(stop: &OwnedHandle, delay: Duration) -> io::Result<bool> {
-    let timeout = delay.as_millis().try_into().unwrap_or(u32::MAX - 1);
-    // SAFETY: event handle is live; timeout is bounded.
-    match unsafe { WaitForSingleObject(stop.as_raw_handle(), timeout) } {
+fn stopped(stop: &OwnedHandle) -> io::Result<bool> {
+    // SAFETY: event handle is live; nonblocking check.
+    match unsafe { WaitForSingleObject(stop.as_raw_handle(), 0) } {
         WAIT_OBJECT_0 => Ok(true),
         WAIT_TIMEOUT => Ok(false),
         _ => Err(io::Error::last_os_error()),
     }
 }
 
-fn wait_child(child: &Child, stop: &OwnedHandle) -> io::Result<bool> {
-    // Put shutdown first: if both objects are signaled, never restart.
-    let handles = [stop.as_raw_handle(), child.as_raw_handle()];
-    // SAFETY: both handles are live for the whole wait.
-    let result =
-        unsafe { WaitForMultipleObjects(handles.len() as u32, handles.as_ptr(), 0, INFINITE) };
-    if result == WAIT_OBJECT_0 {
-        Ok(true)
-    } else if result == WAIT_OBJECT_0 + 1 {
-        Ok(false)
-    } else {
-        Err(io::Error::last_os_error())
+enum Wake {
+    Stop,
+    Changed,
+    Exited,
+    Timeout,
+}
+fn wait(control: &Control, child: Option<&Child>, timeout: u32) -> io::Result<Wake> {
+    // Put shutdown first, then reconfiguration, then the child.
+    let handles = [
+        control.stop.as_raw_handle(),
+        control.changed.as_raw_handle(),
+        child.map_or(std::ptr::null_mut(), AsRawHandle::as_raw_handle),
+    ];
+    let count = if child.is_some() { 3 } else { 2 };
+    // SAFETY: the first count handles are all live for the duration of the wait.
+    let result = unsafe { WaitForMultipleObjects(count, handles.as_ptr(), 0, timeout) };
+    match result {
+        WAIT_OBJECT_0 => Ok(Wake::Stop),
+        status if status == WAIT_OBJECT_0 + 1 => Ok(Wake::Changed),
+        status if status == WAIT_OBJECT_0 + 2 && child.is_some() => Ok(Wake::Exited),
+        WAIT_TIMEOUT => Ok(Wake::Timeout),
+        _ => Err(io::Error::last_os_error()),
     }
 }
 
@@ -168,26 +248,37 @@ fn next_delay(previous: Duration, uptime: Duration) -> Duration {
 }
 
 fn supervise(
-    mut command: Command,
+    mut spawn: impl FnMut(Preferences, &OwnedHandle) -> io::Result<Child>,
     job: &OwnedHandle,
-    stop: &OwnedHandle,
+    control: &Control,
     log: fn(&str),
 ) -> io::Result<()> {
     let mut delay = INITIAL_DELAY;
-    while !stopped(stop, Duration::ZERO)? {
+    while !stopped(&control.stop)? {
+        let preferences = control.take_preferences()?;
         let started = Instant::now();
-        match spawn_in_job(&mut command, job) {
-            Ok(mut child) => match wait_child(&child, stop) {
-                Ok(true) => {
+        match spawn(preferences, job) {
+            Ok(mut child) => match wait(control, Some(&child), INFINITE) {
+                Ok(Wake::Stop) => {
                     terminate(&mut child);
                     return Ok(());
                 }
-                Ok(false) => {
+                Ok(Wake::Changed) => {
+                    terminate(&mut child);
+                    log("independent renderer preferences changed; prewarming new backend");
+                    delay = INITIAL_DELAY;
+                    continue;
+                }
+                Ok(Wake::Exited) => {
+                    let id = child.id();
                     let status = child.wait()?;
                     log(&format!(
-                        "independent renderer {} exited ({status}); restarting",
-                        child.id()
+                        "independent renderer {id} exited ({status}); restarting"
                     ));
+                }
+                Ok(Wake::Timeout) => {
+                    terminate(&mut child);
+                    return Err(io::Error::other("unexpected renderer wait timeout"));
                 }
                 Err(error) => {
                     terminate(&mut child);
@@ -202,16 +293,17 @@ fn supervise(
         if uptime >= STABLE_UPTIME {
             delay = INITIAL_DELAY;
         }
-        // No polling while the renderer is healthy. A cancellable capped
-        // backoff prevents a broken executable from spinning up continuously.
-        if stopped(stop, delay)? {
-            return Ok(());
+        // Healthy processes never poll. Backoff can also be interrupted by
+        // a preference change, not just by server shutdown.
+        match wait(control, None, delay.as_millis() as u32)? {
+            Wake::Stop => return Ok(()),
+            Wake::Changed => delay = INITIAL_DELAY,
+            Wake::Timeout => delay = next_delay(delay, uptime),
+            Wake::Exited => return Err(io::Error::other("unexpected renderer exit without child")),
         }
-        delay = next_delay(delay, uptime);
     }
     Ok(())
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,11 +342,28 @@ mod tests {
             crate::graphics::independent::endpoint_name().unwrap()
         );
         let launch = || {
-            let mut command = Command::new(&renderer);
-            command
-                .args(["--fixture", &nonce.to_string(), "1", "above_normal"])
-                .env("TEMP", root.path());
-            RendererProcess::start_command(command, |message| eprintln!("{message}")).unwrap()
+            let renderer = renderer.clone();
+            let directory = root.path().to_owned();
+            RendererProcess::start_with(
+                Preferences {
+                    mode: 1,
+                    priority: RendererPriority::AboveNormal,
+                },
+                move |preferences, job| {
+                    let mut command = Command::new(&renderer);
+                    command
+                        .args([
+                            "--fixture",
+                            &nonce.to_string(),
+                            &preferences.mode.to_string(),
+                            preferences.priority.as_config(),
+                        ])
+                        .env("TEMP", &directory);
+                    spawn_in_job(&mut command, job)
+                },
+                |message| eprintln!("{message}"),
+            )
+            .unwrap()
         };
         let supervisor = launch();
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -282,6 +391,15 @@ mod tests {
         };
 
         let mut pid = wait_for_pid(0);
+        supervisor.reconfigure(9, RendererPriority::Normal).unwrap();
+        pid = wait_for_pid(pid);
+        assert_eq!(crate::process::priority_class_name(pid), Some("normal"));
+        // Strict fallback changes do not alter the selected device.
+        supervisor
+            .reconfigure(10, RendererPriority::Normal)
+            .unwrap();
+        thread::sleep(INITIAL_DELAY * 2);
+        assert_eq!(wait_for_pid(0), pid);
         for _ in 0..2 {
             let child = process(pid);
             // SAFETY: terminate only the authenticated isolated test child.
@@ -293,10 +411,7 @@ mod tests {
             );
             // No candidate frames, TSF, or server input are needed to restart.
             pid = wait_for_pid(pid);
-            assert_eq!(
-                crate::process::priority_class_name(pid),
-                Some("above_normal")
-            );
+            assert_eq!(crate::process::priority_class_name(pid), Some("normal"));
         }
         let child = process(pid);
         drop(supervisor);
