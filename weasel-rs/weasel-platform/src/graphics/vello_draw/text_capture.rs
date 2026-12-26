@@ -28,16 +28,78 @@ pub(super) struct CapturedFont {
 }
 
 pub(super) type Fonts = Arc<Mutex<VecDeque<(IDWriteFontFace, CapturedFont)>>>;
-struct Fragment<'a> {
-    stream: &'a IDWriteFontFileStream,
-    context: *mut c_void,
+#[cfg(test)]
+pub(super) fn font_cache_report(fonts: &Fonts) -> (usize, usize, usize) {
+    let cache = fonts.lock().unwrap();
+    let mut ids = std::collections::HashSet::new();
+    let bytes = cache
+        .iter()
+        .map(|(_, font)| &font.data.data)
+        .filter(|blob| ids.insert(blob.id()))
+        .map(|blob| blob.as_ref().len())
+        .sum();
+    (cache.len(), ids.len(), bytes)
 }
-impl Drop for Fragment<'_> {
+/// Owns the DirectWrite fragment lock and the stream. No pointer escapes the
+/// lock's lifetime, including when a glyph run outlives its layout/cache.
+struct FontFragment {
+    stream: IDWriteFontFileStream,
+    context: *mut c_void,
+    bytes: std::ptr::NonNull<u8>,
+    len: usize,
+}
+impl FontFragment {
+    fn read(stream: IDWriteFontFileStream) -> Result<Self> {
+        // SAFETY: the stream is owned and its successful fragment acquisition
+        // is paired with exactly one release, including the null-pointer case.
+        unsafe {
+            let size = stream.GetFileSize()?;
+            if size == 0 || size > 128 * 1024 * 1024 {
+                return Err(E_FAIL.into());
+            }
+            let (mut bytes, mut context) = (std::ptr::null_mut(), std::ptr::null_mut());
+            stream.ReadFileFragment(&mut bytes, 0, size, &mut context)?;
+            let Some(bytes) = std::ptr::NonNull::new(bytes.cast::<u8>()) else {
+                stream.ReleaseFileFragment(context);
+                return Err(E_POINTER.into());
+            };
+            Ok(Self {
+                stream,
+                context,
+                bytes,
+                len: size as usize,
+            })
+        }
+    }
+    fn bytes(&self) -> &[u8] {
+        // SAFETY: DirectWrite supplies a read-only fragment of this length,
+        // retained by the owned lease until Drop. Length is bounded above.
+        unsafe { std::slice::from_raw_parts(self.bytes.as_ptr(), self.len) }
+    }
+}
+impl Drop for FontFragment {
     fn drop(&mut self) {
-        // SAFETY: the fragment was obtained from this stream and is released once.
+        // SAFETY: the context was obtained from this stream; release once.
         unsafe { self.stream.ReleaseFileFragment(self.context) }
     }
 }
+
+/// Only used for the system local-file loader, not arbitrary custom streams.
+/// The SDK's read-only locked fragment can be shared like immutable font bytes.
+struct LocalFontFragment(FontFragment);
+// SAFETY: IDWriteFontFileStream is Send + Sync in windows-rs, and DirectWrite
+// documents that stream methods can be called concurrently from any thread.
+// The context is opaque and is only returned to that stream, never dereferenced.
+unsafe impl Send for LocalFontFragment {}
+// SAFETY: the system-loader fragment is immutable while locked, and the last
+// Arc owner alone releases it, after all borrowed byte slices have ended.
+unsafe impl Sync for LocalFontFragment {}
+impl AsRef<[u8]> for LocalFontFragment {
+    fn as_ref(&self) -> &[u8] {
+        self.0.bytes()
+    }
+}
+
 fn face_coordinates(face: &IDWriteFontFace, data: &FontData) -> Result<Vec<i16>> {
     let Ok(variable) = face.cast::<IDWriteFontFace5>() else {
         return Ok(Vec::new());
@@ -82,22 +144,17 @@ fn font_data(face: &IDWriteFontFace, fonts: &Fonts) -> Result<CapturedFont> {
         let file = file.ok_or_else(|| Error::from_hresult(E_POINTER))?;
         let (mut key, mut key_size) = (std::ptr::null_mut(), 0);
         file.GetReferenceKey(&mut key, &mut key_size)?;
-        let stream = file.GetLoader()?.CreateStreamFromKey(key, key_size)?;
-        let size = stream.GetFileSize()?;
-        if size == 0 || size > 128 * 1024 * 1024 {
-            return Err(E_FAIL.into());
-        }
-        let (mut bytes, mut context) = (std::ptr::null_mut(), std::ptr::null_mut());
-        stream.ReadFileFragment(&mut bytes, 0, size, &mut context)?;
-        let _fragment = Fragment {
-            stream: &stream,
-            context,
+        let loader = file.GetLoader()?;
+        let fragment = FontFragment::read(loader.CreateStreamFromKey(key, key_size)?)?;
+        let blob = if cfg!(feature = "vello-gpu")
+            && std::env::var_os("WEASEL_VELLO_FONT_COPY").is_none()
+            && loader.cast::<IDWriteLocalFontFileLoader>().is_ok()
+        {
+            Blob::new(Arc::new(LocalFontFragment(fragment)))
+        } else {
+            Blob::from(fragment.bytes().to_vec())
         };
-        if bytes.is_null() {
-            return Err(E_POINTER.into());
-        }
-        let data = std::slice::from_raw_parts(bytes.cast::<u8>(), size as usize).to_vec();
-        FontData::new(Blob::from(data), face.GetIndex())
+        FontData::new(blob, face.GetIndex())
     };
     let normalized_coords = face_coordinates(face, &data)?;
     let data = CapturedFont {
@@ -448,6 +505,48 @@ mod tests {
     use super::*;
     use weasel_core::candidate::{layout::Rect, scene::TextDirection};
     use windows::core::w;
+
+    #[test]
+    fn local_font_fragment_outlives_file_and_factory_and_drops_on_another_thread() {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::PCWSTR;
+        let path = std::path::PathBuf::from(std::env::var_os("WINDIR").unwrap())
+            .join("Fonts")
+            .join("arial.ttf");
+        let expected = std::fs::read(&path).unwrap();
+        let path = path
+            .as_os_str()
+            .encode_wide()
+            .chain([0])
+            .collect::<Vec<_>>();
+        // SAFETY: path is terminated, factory/file/key remain alive through
+        // the stream acquisition, and the returned fragment owns the stream.
+        let blob = unsafe {
+            let factory =
+                DWriteCreateFactory::<IDWriteFactory2>(DWRITE_FACTORY_TYPE_ISOLATED).unwrap();
+            let file = factory
+                .CreateFontFileReference(PCWSTR(path.as_ptr()), None)
+                .unwrap();
+            let loader = file.GetLoader().unwrap();
+            assert!(loader.cast::<IDWriteLocalFontFileLoader>().is_ok());
+            let (mut key, mut size) = (std::ptr::null_mut(), 0);
+            file.GetReferenceKey(&mut key, &mut size).unwrap();
+            let stream = loader.CreateStreamFromKey(key, size).unwrap();
+            Blob::new(Arc::new(LocalFontFragment(
+                FontFragment::read(stream).unwrap(),
+            )))
+        };
+        let cloned = blob.clone();
+        assert_eq!(blob.as_ref(), expected.as_slice());
+        drop(blob);
+        std::thread::spawn(move || {
+            assert_eq!(cloned.as_ref(), expected.as_slice());
+            // Last owner releases the fragment and stream on this thread.
+            drop(cloned);
+        })
+        .join()
+        .unwrap();
+    }
 
     fn layout(
         factory: &IDWriteFactory2,

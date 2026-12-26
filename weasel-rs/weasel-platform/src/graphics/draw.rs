@@ -217,13 +217,13 @@ impl WindowGraphics {
         let Some(window) = &self.resources else {
             return E_POINTER.0;
         };
-        // SAFETY: the draw has ended; the swap chain is owned on this thread.
         #[cfg(feature = "independent-presenter")]
         {
             code(window.present_composition(1))
         }
         #[cfg(not(feature = "independent-presenter"))]
         {
+            // SAFETY: the draw has ended; the swap chain is owned on this thread.
             unsafe {
                 window
                     .swap_chain

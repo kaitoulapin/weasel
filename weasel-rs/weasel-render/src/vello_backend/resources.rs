@@ -87,11 +87,10 @@ pub(super) fn memory_hint(sparse: bool, backend: wgpu::Backend) -> wgpu::MemoryH
             suballocated_device_memory_block_size: (min * 1024 * 1024)..(max * 1024 * 1024),
         };
     }
-    // Smaller blocks consistently saved 12 MiB on Sparse/Vulkan without
-    // hurting warm frames. DX12's cold-init variance increased, so preserve
-    // its upstream MemoryUsage policy and keep Classic's large-buffer policy.
+    // Smaller blocks reduce reserved memory on both Sparse backends.
+    // Classic retains its larger-buffer policy.
     if sparse
-        && backend == wgpu::Backend::Vulkan
+        && matches!(backend, wgpu::Backend::Vulkan | wgpu::Backend::Dx12)
         && reuse_enabled()
         && std::env::var_os("WEASEL_VELLO_MEMORY_BLOCKS").is_none()
     {
@@ -112,4 +111,27 @@ pub(super) fn init_threads() -> Option<std::num::NonZeroUsize> {
             .and_then(std::num::NonZeroUsize::new);
     }
     None
+}
+
+/// wgpu defaults to one million shader-visible non-sampler descriptors, a
+/// substantial up-front allocation on integrated GPUs. The candidate renderer
+/// has a small serial workload; 32K leaves ample headroom for live bind groups
+/// from queued frames and persistent presentation targets. Classic keeps its
+/// upstream limit. This is independent of memory block sizes.
+const SPARSE_DX12_BINDINGS: u32 = 32 * 1024;
+
+pub(super) fn device_limits(sparse: bool, backend: wgpu::Backend) -> wgpu::Limits {
+    let mut limits = wgpu::Limits::default();
+    if cfg!(feature = "vello_gpu") && sparse && backend == wgpu::Backend::Dx12 {
+        if let Ok(value) = std::env::var("WEASEL_VELLO_DX12_BINDINGS") {
+            if let Ok(capacity) = value.parse::<u32>()
+                && (4096..=limits.max_non_sampler_bindings).contains(&capacity)
+            {
+                limits.max_non_sampler_bindings = capacity;
+            }
+        } else if reuse_enabled() {
+            limits.max_non_sampler_bindings = SPARSE_DX12_BINDINGS;
+        }
+    }
+    limits
 }

@@ -141,25 +141,33 @@ fn candidate_backend_benchmark() {
     let start = Instant::now();
     let mut renderer = IndependentRenderer::new_selected(backend).unwrap();
     let init = start.elapsed();
+    let initialized = memory();
     let prewarm_start = Instant::now();
     if std::env::var_os("WEASEL_BENCH_PREWARM").is_some() {
         renderer.prewarm().unwrap();
     }
     let prewarm = prewarm_start.elapsed();
+    let warmed = memory();
     let no_readback = std::env::var_os("WEASEL_BENCH_NO_READBACK").is_some();
     let mut times = Vec::new();
     let mut first = 0.0;
     let mut sampled = 0;
-    for revision in 1..=121u64 {
+    let cycles = std::env::var("WEASEL_BENCH_CYCLES")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(1)
+        .clamp(1, 100);
+    for revision in 1..=121u64 * cycles {
+        let phase = (revision - 1) % 121 + 1;
         // Same horizontal/vertical/vertical-text and DPI sequence for every backend.
-        let layout = if revision <= 41 {
+        let layout = if phase <= 41 {
             1
-        } else if revision <= 81 {
+        } else if phase <= 81 {
             0
         } else {
             2
         };
-        let dpi = if revision <= 81 { 96 } else { 144 };
+        let dpi = if phase <= 81 { 96 } else { 144 };
         let snapshot = snapshot(revision, layout, dpi);
         let started = Instant::now();
         let mut frame = renderer
@@ -187,6 +195,7 @@ fn candidate_backend_benchmark() {
         let elapsed = started.elapsed().as_secs_f64() * 1000.0;
         if revision == 1 {
             first = elapsed;
+            println!("FIRST_PRIVATE_MIB={:.2}", memory().2 as f64 / 1048576.0);
         } else {
             times.push(elapsed);
         }
@@ -240,6 +249,14 @@ fn candidate_backend_benchmark() {
     }
     assert_eq!(sampled, 3);
     let hot = memory();
+    let (faces, blobs, bytes) = super::super::text_capture::font_cache_report(&renderer.fonts);
+    println!("FONT_CACHE faces={faces} blobs={blobs} bytes={bytes}");
+    println!(
+        "STAGES initial={:.2} initialized={:.2} prewarmed={:.2}",
+        initial.2 as f64 / 1048576.0,
+        initialized.2 as f64 / 1048576.0,
+        warmed.2 as f64 / 1048576.0
+    );
     if std::env::var_os("WEASEL_BENCH_ALLOCATOR").is_some()
         && let RenderDevice::Vello(gpu) = &renderer.device
         && let Some(report) = gpu.allocator_report()
@@ -268,9 +285,9 @@ fn candidate_backend_benchmark() {
         init.as_secs_f64() * 1000.0,
         prewarm.as_secs_f64() * 1000.0,
         (init + prewarm).as_secs_f64() * 1000.0 + first,
-        times[60],
-        times[113],
-        times[118],
+        times[times.len() / 2],
+        times[(times.len() * 95 / 100).saturating_sub(1)],
+        times[(times.len() * 99 / 100).saturating_sub(1)],
         mib(hot.0),
         mib(hot.1),
         mib(hot.2),

@@ -339,7 +339,10 @@ impl VelloGpu {
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("Rabbit Vello"),
             required_features: adapter.features() & optional_features,
-            required_limits: wgpu::Limits::default(),
+            required_limits: resources::device_limits(
+                sparse_requested(),
+                adapter.get_info().backend,
+            ),
             // Candidate windows are small, not throughput-oriented GPU scenes.
             memory_hints: resources::memory_hint(sparse_requested(), adapter.get_info().backend),
             ..Default::default()
