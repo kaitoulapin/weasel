@@ -10,6 +10,8 @@ pub mod dispatch;
 mod ffi;
 #[cfg(all(windows, feature = "native-host"))]
 mod runtime;
+#[cfg(all(windows, feature = "native-host"))]
+mod service_window;
 pub mod startup;
 
 #[cfg(all(

@@ -37,43 +37,7 @@ impl fmt::Display for PreviewError {
 
 impl std::error::Error for PreviewError {}
 
-pub fn system_palette() -> [u32; 9] {
-    use windows::UI::ViewManagement::{UIColorType, UISettings};
-    use windows_sys::Win32::Graphics::Gdi::{
-        COLOR_HIGHLIGHT, COLOR_WINDOW, COLOR_WINDOWTEXT, GetSysColor,
-    };
-    let settings = UISettings::new().ok();
-    let kinds = [
-        UIColorType::Accent,
-        UIColorType::AccentLight1,
-        UIColorType::AccentLight2,
-        UIColorType::AccentLight3,
-        UIColorType::AccentDark1,
-        UIColorType::AccentDark2,
-        UIColorType::AccentDark3,
-        UIColorType::Foreground,
-        UIColorType::Background,
-    ];
-    std::array::from_fn(|i| {
-        settings
-            .as_ref()
-            .and_then(|s| s.GetColorValue(kinds[i]).ok())
-            .map_or_else(
-                || {
-                    // SAFETY: system color query does not borrow any application object.
-                    0xff000000
-                        | unsafe {
-                            GetSysColor(match i {
-                                7 => COLOR_WINDOWTEXT,
-                                8 => COLOR_WINDOW,
-                                _ => COLOR_HIGHLIGHT,
-                            })
-                        }
-                },
-                |c| u32::from_le_bytes([c.R, c.G, c.B, c.A]),
-            )
-    })
-}
+pub use crate::system::theme::system_palette;
 
 #[inline]
 pub fn pick_desktop_color() -> Result<Option<u32>, PreviewError> {

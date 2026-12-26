@@ -3,14 +3,14 @@
 #[cfg(feature = "native-engine")]
 use std::ptr;
 use std::{
-    ffi::{c_int, c_void},
+    ffi::c_void,
     io,
     panic::{AssertUnwindSafe, catch_unwind},
     slice,
 };
 use windows_sys::Win32::Foundation::{ERROR_GEN_FAILURE, ERROR_INVALID_PARAMETER};
 
-use super::{Callbacks, EngineView, NativeEffect, NativeHost, ServerOptions};
+use super::{Callbacks, EngineView, NativeHost, ServerOptions};
 use crate::runtime::Runtime;
 
 pub(super) fn status(run: impl FnOnce() -> io::Result<()>) -> u32 {
@@ -81,31 +81,6 @@ pub(crate) unsafe extern "C" fn weasel_server_prepare_engine(
     {
         let _ = (runtime, traits, pid);
         EngineView::EMPTY
-    }
-}
-
-/// # Safety
-/// Runtime and native context are live. Effect is synchronous and
-/// non-unwinding; it must not re-enter the same dispatcher.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn weasel_server_try_effect(
-    runtime: *const Runtime,
-    effect: Option<NativeEffect>,
-    context: *mut c_void,
-) -> c_int {
-    // SAFETY: the host retains the runtime for this synchronous effect.
-    let (Some(runtime), Some(effect)) = (unsafe { runtime.as_ref() }, effect) else {
-        return -1;
-    };
-    match catch_unwind(AssertUnwindSafe(|| {
-        runtime.dispatcher().try_run(|| {
-            // SAFETY: the caller's native context lives through this invocation.
-            unsafe { effect(context) != 0 }
-        })
-    })) {
-        Ok(None) => 0,
-        Ok(Some(true)) => 1,
-        Ok(Some(false)) | Err(_) => -1,
     }
 }
 

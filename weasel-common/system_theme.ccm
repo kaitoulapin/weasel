@@ -37,29 +37,17 @@ class runtime_apartment {
   HRESULT result_;
 };
 
-export class observer {
+// The service supplies its platform-owned WinRT palette. Keep this cache
+// while native style resolution still consumes it.
+export class observed_palette {
  public:
-  observer(HWND window, UINT message);
-  ~observer();
-  observer(const observer&) = delete;
-  observer& operator=(const observer&) = delete;
-  observer(observer&&) = delete;
-  observer& operator=(observer&&) = delete;
-  bool refresh() const;
-
- private:
-  // Keep WinRT apartment alive until the COM resources have been released.
-  struct target {
-    explicit target(HWND hwnd) : window(hwnd) {}
-    HWND window;
-    std::mutex mutex;
-  };
-  runtime_apartment apartment_;
-  Microsoft::WRL::ComPtr<ABI::Windows::UI::ViewManagement::IUISettings3>
-      settings_;
-  std::shared_ptr<target> target_;
-  EventRegistrationToken token_{};
-  bool subscribed_ = false;
+  explicit observed_palette(const palette& colors);
+  ~observed_palette();
+  observed_palette(const observed_palette&) = delete;
+  observed_palette& operator=(const observed_palette&) = delete;
+  observed_palette(observed_palette&&) = delete;
+  observed_palette& operator=(observed_palette&&) = delete;
+  bool refresh(const palette& colors) const;
 };
 
 // A scoped, isolated palette override for deterministic theme previews/tests.

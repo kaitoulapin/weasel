@@ -1,5 +1,5 @@
 //! The desktop picker captures one GDI snapshot only in memory.
-use crate::window::owned::{Context, Cursor, Handler, OwnedWindow, WindowSpec};
+use crate::window::owned::{Background, Context, Cursor, Handler, OwnedWindow, WindowSpec};
 use std::{cell::Cell, io, marker::PhantomData, rc::Rc};
 use windows::{
     Win32::{
@@ -217,9 +217,12 @@ impl Bounds {
         (x >= 0 && y >= 0 && x < self.width && y < self.height).then_some((x, y))
     }
 
-    fn spec(self) -> WindowSpec {
+    fn spec(self) -> WindowSpec<'static> {
         WindowSpec {
             class: "WeaselDesktopColorPicker",
+            title: None,
+            class_style: 0,
+            background: Background::None,
             cursor: Cursor::Crosshair,
             ex_style: WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
             style: WS_POPUP,

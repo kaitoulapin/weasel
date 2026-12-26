@@ -125,40 +125,17 @@ runtime_apartment::~runtime_apartment() {
     ::RoUninitialize();
 }
 
-observer::observer(HWND window, UINT message)
-    : settings_(open_settings()), target_(std::make_shared<target>(window)) {
-  if (settings_) {
-    using event = ABI::Windows::Foundation::ITypedEventHandler<UISettings*,
-                                                               IInspectable*>;
-    const auto callback = Microsoft::WRL::Callback<event>(
-        [target = target_, message](IUISettings*, IInspectable*) -> HRESULT {
-          // WinRT may call from a worker: never access Rime or render here.
-          const std::lock_guard guard(target->mutex);
-          if (target->window)
-            ::PostMessageW(target->window, message, 0, 0);
-          return S_OK;
-        });
-    if (callback)
-      subscribed_ =
-          SUCCEEDED(settings_->add_ColorValuesChanged(callback.Get(), &token_));
-  }
-  refresh();
+observed_palette::observed_palette(const palette& colors) {
+  refresh(colors);
 }
 
-observer::~observer() {
-  {
-    const std::lock_guard guard(target_->mutex);
-    target_->window = nullptr;
-  }
-  if (subscribed_)
-    settings_->remove_ColorValuesChanged(token_);
+observed_palette::~observed_palette() {
   auto& state = cache();
   const std::lock_guard guard(state.mutex);
   state.colors.reset();
 }
 
-bool observer::refresh() const {
-  const auto values = read_palette(settings_.Get());
+bool observed_palette::refresh(const palette& values) const {
   auto& state = cache();
   const std::lock_guard guard(state.mutex);
   if (state.colors == values)

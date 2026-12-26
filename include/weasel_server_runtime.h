@@ -8,6 +8,32 @@
 using weasel_server_runtime = ServerRuntime;
 
 extern "C" {
+struct weasel_server_window;
+struct weasel_system_palette {
+  std::uint32_t colors[9];
+};
+struct weasel_server_window_callbacks {
+  int (*created)(void*, std::intptr_t, const weasel_system_palette*);
+  void (*destroyed)(void*);
+  void (*closed)(void*);
+  void (*end_session)(void*);
+  int (*refresh_theme)(void*, const weasel_system_palette*);
+  int (*command)(void*, std::size_t, std::intptr_t);
+  void (*refresh_tray)(void*);
+};
+struct weasel_server_window_options {
+  std::uint32_t notify, ascii_enable, ascii_disable;
+};
+weasel_server_window* weasel_server_window_create(
+    const weasel_server_runtime*,
+    void*,
+    const wchar_t*,
+    std::size_t,
+    const weasel_server_window_callbacks*,
+    weasel_server_window_options,
+    std::uint32_t* error);
+void weasel_server_window_free(weasel_server_window*);
+
 struct weasel_native_position {
   std::int32_t left, top, right, bottom;
 };
@@ -64,9 +90,6 @@ struct weasel_server_callbacks {
 weasel_engine_view weasel_server_prepare_engine(weasel_server_runtime*,
                                                 const WeaselRuntimeTraits*,
                                                 std::uint32_t pid);
-int weasel_server_try_effect(const weasel_server_runtime*,
-                             weasel_native_effect,
-                             void* context);
 // Name and callback table are copied. Context remains valid until stop.
 std::uint32_t weasel_server_start(const weasel_server_runtime*,
                                   const wchar_t* name,

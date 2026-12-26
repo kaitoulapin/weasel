@@ -1,5 +1,5 @@
-#[cfg(feature = "desktop-picker")]
-pub(crate) mod owned;
+#[cfg(feature = "owned-window")]
+pub mod owned;
 
 use std::{
     os::windows::io::{AsRawHandle, OwnedHandle},

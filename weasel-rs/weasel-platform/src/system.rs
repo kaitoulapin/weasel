@@ -1,3 +1,6 @@
+#[cfg(feature = "system-theme")]
+pub mod theme;
+
 use std::{io, path::PathBuf};
 use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 use windows_sys::Win32::System::SystemInformation::{

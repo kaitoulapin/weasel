@@ -25,3 +25,29 @@ Config and Config UI forbid unsafe code for production compilation; only the iso
 The policy covers workspace code, including tests and build scripts; dependencies outside the workspace retain their own lint and safety policies. `deny` is intentional rather than `forbid`: a deliberate, reviewed boundary can override it without relaxing checks elsewhere.
 
 Run `xmake clippy` after configuring Xmake for the intended Windows architecture. It checks every available workspace crate, feature and test/example target with warnings denied, using the native dependencies and Rust SDK from the configured build. The x64 CI invokes the same check; x86 excludes the unsupported GPUI executable.
+
+## Service window ownership
+
+`weasel-platform::window::owned` owns the HWND on its creating thread, using a
+thread-local registry and strong references for reentrant dispatch. Both the
+desktop color picker and `weasel-server::service_window` use this owner.
+The service keeps its legacy hidden top-level window class and title, rather
+than a message-only HWND, so existing discovery and broadcast notifications
+remain compatible.
+
+`weasel-platform::system::theme` owns WinRT color subscriptions and palette
+queries. Callbacks only post value notifications, and delivery is disabled
+before window destruction. The Rust service handles retry timers and uses the
+nonblocking dispatch gate for theme and ASCII effects; tray refresh never
+holds that gate. The remaining C++ adapter borrows the Rust-owned HWND to
+apply effects to the native engine/UI and retains no WinRT subscription.
+
+```mermaid
+flowchart TD
+    OS[Windows message queue / WinRT notification] --> PW[platform: OwnedWindow / theme observer]
+    PW --> SW[server: service_window policy]
+    SW -->|try gate| G[server: Dispatcher]
+    G --> E[Native engine / style effects]
+    SW -->|outside gate| T[Rust tray mailbox]
+    SW -->|shutdown| R[server: Runtime]
+```

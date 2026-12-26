@@ -6,6 +6,7 @@
 mod engine;
 mod runtime;
 mod startup;
+mod window;
 
 use std::ffi::{c_char, c_int, c_void};
 use std::io;

@@ -12,15 +12,15 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::{ERROR_CLASS_ALREADY_EXISTS, HWND, LPARAM, LRESULT, WPARAM},
-    Graphics::Gdi::UpdateWindow,
+    Graphics::Gdi::{COLOR_WINDOW, UpdateWindow},
     System::LibraryLoader::GetModuleHandleW,
     UI::{
         Input::KeyboardAndMouse::SetFocus,
         WindowsAndMessaging::{
             CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-            GetClassInfoW, GetForegroundWindow, GetMessageW, HCURSOR, LoadCursorW, MSG,
-            PostQuitMessage, RegisterClassW, SW_SHOW, SetForegroundWindow, ShowWindow,
-            TranslateMessage, WM_NCCREATE, WM_NCDESTROY, WNDCLASSW,
+            GetClassInfoW, GetForegroundWindow, GetMessageW, HCURSOR, KillTimer, LoadCursorW, MSG,
+            PostMessageW, PostQuitMessage, RegisterClassW, SW_SHOW, SetForegroundWindow, SetTimer,
+            ShowWindow, TranslateMessage, WM_NCCREATE, WM_NCDESTROY, WNDCLASSW,
         },
     },
 };
@@ -46,12 +46,21 @@ impl Drop for Pending {
     }
 }
 
-pub(crate) enum Cursor {
+pub enum Cursor {
+    Arrow,
     Crosshair,
 }
 
-pub(crate) struct WindowSpec {
-    pub class: &'static str,
+pub enum Background {
+    None,
+    SystemWindow,
+}
+
+pub struct WindowSpec<'a> {
+    pub class: &'a str,
+    pub title: Option<&'a str>,
+    pub class_style: u32,
+    pub background: Background,
     pub cursor: Cursor,
     pub ex_style: u32,
     pub style: u32,
@@ -61,7 +70,10 @@ pub(crate) struct WindowSpec {
     pub height: i32,
 }
 
-pub(crate) trait Handler: Sized {
+pub trait Handler: Sized {
+    /// Called after the HWND is detached, before default NCDESTROY processing.
+    fn closed(&self) {}
+
     fn message(
         &self,
         window: &Context<Self>,
@@ -71,7 +83,7 @@ pub(crate) trait Handler: Sized {
     ) -> Option<LRESULT>;
 }
 
-pub(crate) struct Context<H> {
+pub struct Context<H> {
     handler: H,
     hwnd: Cell<HWND>,
     closing: Cell<bool>,
@@ -83,6 +95,26 @@ impl<H> Context<H> {
     }
     pub fn closing(&self) -> bool {
         self.closing.get()
+    }
+
+    pub fn post(&self, message: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
+        let hwnd = self.hwnd();
+        // SAFETY: only posts numeric message values to this live window.
+        !hwnd.is_null() && unsafe { PostMessageW(hwnd, message, wparam, lparam) } != 0
+    }
+
+    pub fn set_timer(&self, id: usize, delay_ms: u32) -> bool {
+        let hwnd = self.hwnd();
+        // SAFETY: the creating thread owns the window; no raw callback.
+        !hwnd.is_null() && unsafe { SetTimer(hwnd, id, delay_ms, None) } != 0
+    }
+
+    pub fn kill_timer(&self, id: usize) {
+        let hwnd = self.hwnd();
+        if !hwnd.is_null() {
+            // SAFETY: timer belongs to this window.
+            unsafe { KillTimer(hwnd, id) };
+        }
     }
 
     pub fn close(&self) {
@@ -98,14 +130,20 @@ impl<H> Context<H> {
     }
 }
 
-pub(crate) struct OwnedWindow<H>(Rc<Context<H>>);
+pub struct OwnedWindow<H>(Rc<Context<H>>);
 
 impl<H: Handler + 'static> OwnedWindow<H> {
-    pub fn create(spec: WindowSpec, handler: H) -> io::Result<Self> {
-        if spec.class.is_empty() || spec.class.contains('\0') {
+    pub fn create(spec: WindowSpec<'_>, handler: H) -> io::Result<Self> {
+        if spec.class.is_empty()
+            || spec.class.contains('\0')
+            || spec.title.is_some_and(|title| title.contains('\0'))
+        {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let class: Vec<u16> = spec.class.encode_utf16().chain([0]).collect();
+        let title = spec
+            .title
+            .map(|value| value.encode_utf16().chain([0]).collect::<Vec<_>>());
         // SAFETY: null requests the process image module, valid for this process.
         let module = unsafe { GetModuleHandleW(null()) };
         if module.is_null() {
@@ -116,11 +154,18 @@ impl<H: Handler + 'static> OwnedWindow<H> {
             LoadCursorW(
                 null_mut(),
                 match spec.cursor {
+                    Cursor::Arrow => windows_sys::Win32::UI::WindowsAndMessaging::IDC_ARROW,
                     Cursor::Crosshair => windows_sys::Win32::UI::WindowsAndMessaging::IDC_CROSS,
                 },
             )
         };
         let wc = WNDCLASSW {
+            style: spec.class_style,
+            hbrBackground: match spec.background {
+                Background::None => null_mut(),
+                // Win32 encodes system color brushes as COLOR_* + 1.
+                Background::SystemWindow => (COLOR_WINDOW as usize + 1) as _,
+            },
             hInstance: module,
             lpfnWndProc: Some(window_proc::<H>),
             hCursor: cursor,
@@ -157,7 +202,7 @@ impl<H: Handler + 'static> OwnedWindow<H> {
             CreateWindowExW(
                 spec.ex_style,
                 class.as_ptr(),
-                null(),
+                title.as_ref().map_or(null(), |value| value.as_ptr()),
                 spec.style,
                 spec.x,
                 spec.y,
@@ -177,7 +222,6 @@ impl<H: Handler + 'static> OwnedWindow<H> {
         Ok(Self(context))
     }
 
-    #[cfg(test)]
     pub fn context(&self) -> &Context<H> {
         &self.0
     }
@@ -260,6 +304,7 @@ fn detach<H: Handler + 'static>(hwnd: HWND) {
         .and_then(|context| context.downcast::<Context<H>>().ok());
     if let Some(context) = context {
         context.hwnd.set(null_mut());
+        let _ = catch_unwind(AssertUnwindSafe(|| context.handler.closed()));
     }
 }
 

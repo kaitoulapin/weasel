@@ -12,14 +12,10 @@ import weasel.system_theme;
 
 using namespace weasel;
 
-constexpr UINT_PTR color_refresh_timer = 1;
-constexpr UINT_PTR tray_refresh_timer = 2;
-constexpr UINT color_refresh_retry_ms = 30;
-constexpr UINT tray_refresh_delay_ms = 100;
-
 struct server_impl::theme_observer {
-  theme_observer(HWND window, UINT message) : value(window, message) {}
-  system_theme::observer value;
+  explicit theme_observer(const weasel_system_palette& palette)
+      : value(std::to_array(palette.colors)) {}
+  system_theme::observed_palette value;
 };
 
 server_impl::server_impl()
@@ -50,101 +46,112 @@ void server_impl::stop_listener() noexcept {
 
 void server_impl::finalize() {
   stop_listener();
-  if (window_ && ::IsWindow(window_))
-    ::DestroyWindow(window_);
+  window_owner_.reset();
 }
 
-LRESULT server_impl::on_color_change(UINT message,
-                                     WPARAM wparam,
-                                     LPARAM lparam,
-                                     BOOL& handled) {
-  if (message == WM_TIMER && wparam == tray_refresh_timer) {
-    ::KillTimer(window_, tray_refresh_timer);
-    if (tray_refresh_callback_)
-      tray_refresh_callback_();
-    return 0;
+bool server_impl::refresh_color_theme(const weasel_system_palette& palette) {
+  const bool palette_changed =
+      system_colors_ &&
+      system_colors_->value.refresh(std::to_array(palette.colors));
+  const BOOL dark_mode = weasel::is_user_dark_mode();
+  if (request_handler_ && (dark_mode != dark_mode_ || palette_changed)) {
+    dark_mode_ = dark_mode;
+    request_handler_->UpdateColorTheme(dark_mode_);
   }
-  if (message == WM_TIMER && wparam != color_refresh_timer) {
-    handled = FALSE;
-    return 0;
-  }
-  // A pipe worker may be waiting for a window operation on this thread.
-  // The Rust gate must be tried, never waited on by the message loop.
-  const int result = weasel_server_try_effect(
-      &*runtime_,
-      [](void* context) noexcept -> int {
-        try {
-          auto& self = *static_cast<server_impl*>(context);
-          ::KillTimer(self.window_, color_refresh_timer);
-          const bool palette_changed =
-              self.system_colors_ && self.system_colors_->value.refresh();
-          const BOOL dark_mode = weasel::is_user_dark_mode();
-          if (self.request_handler_ &&
-              (dark_mode != self.dark_mode_ || palette_changed)) {
-            self.dark_mode_ = dark_mode;
-            self.request_handler_->UpdateColorTheme(self.dark_mode_);
-          }
-          return 1;
-        } catch (...) {
-          return 0;
-        }
-      },
-      this);
-  if (!result)
-    ::SetTimer(window_, color_refresh_timer, color_refresh_retry_ms, nullptr);
-  else if (result < 0)
-    weasel::log(weasel::log_level::error) << "Color theme update failed";
-  return 0;
+  return true;
 }
 
-LRESULT server_impl::on_create(UINT message,
-                               WPARAM wparam,
-                               LPARAM lparam,
-                               BOOL& handled) {
-  // The title is set at creation, including for the isolated test window.
-  system_colors_ =
-      std::make_unique<theme_observer>(window_, WM_WEASEL_SERVICE_NOTIFY + 1);
-  return 0;
-}
-
-LRESULT server_impl::on_close(UINT message,
-                              WPARAM wparam,
-                              LPARAM lparam,
-                              BOOL& handled) {
-  stop();
-  return 0;
-}
-
-LRESULT server_impl::on_destroy(UINT message,
-                                WPARAM wparam,
-                                LPARAM lparam,
-                                BOOL& handled) {
-  ::KillTimer(window_, color_refresh_timer);
-  ::KillTimer(window_, tray_refresh_timer);
-  system_colors_.reset();
-  handled = FALSE;
-  return 1;
-}
-
-LRESULT server_impl::on_query_end_system_session(UINT message,
-                                                 WPARAM wparam,
-                                                 LPARAM lparam,
-                                                 BOOL& handled) {
-  return TRUE;
-}
-
-LRESULT server_impl::on_end_system_session(UINT message,
-                                           WPARAM wparam,
-                                           LPARAM lparam,
-                                           BOOL& handled) {
-  if (!wparam)
-    return 0;
+void server_impl::end_system_session() {
   stop_listener();
   if (request_handler_) {
     request_handler_->Finalize();
     request_handler_ = nullptr;
   }
-  return 0;
+}
+
+void server_impl::refresh_tray() {
+  if (tray_refresh_callback_)
+    tray_refresh_callback_();
+}
+
+HWND server_impl::create_message_window(const wchar_t* class_name) {
+  if (window())
+    return window();
+  window_owner_.reset();
+  // Native callbacks only touch the remaining C++ engine/UI effects. The
+  // Rust owner routes messages and serializes the applicable effects.
+  constexpr weasel_server_window_callbacks callbacks{
+      .created = [](void* context, std::intptr_t hwnd,
+                    const weasel_system_palette* palette) noexcept -> int {
+        try {
+          auto& self = *static_cast<server_impl*>(context);
+          // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+          self.window_.store(reinterpret_cast<HWND>(hwnd));
+          self.system_colors_ = std::make_unique<theme_observer>(*palette);
+          return 1;
+        } catch (...) {
+          return 0;
+        }
+      },
+      .destroyed =
+          [](void* context) noexcept {
+            static_cast<server_impl*>(context)->system_colors_.reset();
+          },
+      .closed =
+          [](void* context) noexcept {
+            static_cast<server_impl*>(context)->window_.store(nullptr);
+          },
+      .end_session =
+          [](void* context) noexcept {
+            try {
+              static_cast<server_impl*>(context)->end_system_session();
+            } catch (...) {
+            }
+          },
+      .refresh_theme =
+          [](void* context,
+             const weasel_system_palette* palette) noexcept -> int {
+        try {
+          return static_cast<server_impl*>(context)->refresh_color_theme(
+              *palette);
+        } catch (...) {
+          try {
+            weasel::log(weasel::log_level::error)
+                << "Color theme update failed";
+          } catch (...) {
+          }
+          return 0;
+        }
+      },
+      .command = [](void* context, std::size_t wparam,
+                    std::intptr_t lparam) noexcept -> int {
+        try {
+          BOOL handled = TRUE;
+          static_cast<server_impl*>(context)->on_command(WM_COMMAND, wparam,
+                                                         lparam, handled);
+          return handled;
+        } catch (...) {
+          return TRUE;
+        }
+      },
+      .refresh_tray =
+          [](void* context) noexcept {
+            try {
+              static_cast<server_impl*>(context)->refresh_tray();
+            } catch (...) {
+            }
+          },
+  };
+  constexpr weasel_server_window_options options{WM_WEASEL_SERVICE_NOTIFY,
+                                                 ID_WEASELTRAY_ENABLE_ASCII,
+                                                 ID_WEASELTRAY_DISABLE_ASCII};
+  std::uint32_t error{};
+  window_owner_.reset(weasel_server_window_create(
+      &*runtime_, this, class_name, std::wstring_view(class_name).size(),
+      &callbacks, options, &error));
+  if (!window_owner_)
+    ::SetLastError(error);
+  return window();
 }
 
 LRESULT server_impl::on_command(UINT message,
@@ -158,35 +165,10 @@ LRESULT server_impl::on_command(UINT message,
     return 0;
   }
   if (id == ID_WEASELTRAY_ENABLE_ASCII || id == ID_WEASELTRAY_DISABLE_ASCII) {
-    // IPC commands already run under the Rust dispatch gate. A direct
-    // WM_COMMAND on the window thread must not borrow engine state while
-    // a pipe worker holds it, or block a worker making a sent window call.
+    // IPC and direct WM_COMMAND ASCII actions are gated by Rust.
     const bool ascii = id == ID_WEASELTRAY_ENABLE_ASCII;
-    if (message == WEASEL_IPC_TRAY_COMMAND) {
-      if (request_handler_)
-        request_handler_->set_ascii_mode(static_cast<DWORD>(lparam), ascii);
-    } else {
-      struct option_effect {
-        RequestHandler* handler;
-        DWORD session;
-        bool value;
-      } effect{request_handler_, static_cast<DWORD>(lparam), ascii};
-      const int result = weasel_server_try_effect(
-          &*runtime_,
-          [](void* context) noexcept -> int {
-            try {
-              const auto& option = *static_cast<const option_effect*>(context);
-              if (option.handler)
-                option.handler->set_ascii_mode(option.session, option.value);
-              return 1;
-            } catch (...) {
-              return 0;
-            }
-          },
-          &effect);
-      if (result == 0)
-        ::PostMessageW(window_, WM_COMMAND, wparam, lparam);
-    }
+    if (request_handler_)
+      request_handler_->set_ascii_mode(static_cast<DWORD>(lparam), ascii);
     return 0;
   }
 
@@ -196,24 +178,6 @@ LRESULT server_impl::on_command(UINT message,
     return 0;
   }
   it->second();  // execute command
-  return 0;
-}
-
-LRESULT server_impl::on_service_notify(UINT message,
-                                       WPARAM wparam,
-                                       LPARAM lparam,
-                                       BOOL& handled) {
-  // Runs on the server message thread, NOT on a pipe worker thread and
-  // without holding the dispatch gate, so that Shell_NotifyIcon inside the tray
-  // update can never deadlock against the taskbar UI thread.
-  if (wparam) {
-    // The Explorer workaround delays applying the newest captured snapshot.
-    ::SetTimer(window_, tray_refresh_timer, tray_refresh_delay_ms, nullptr);
-  } else {
-    ::KillTimer(window_, tray_refresh_timer);
-    if (tray_refresh_callback_)
-      tray_refresh_callback_();
-  }
   return 0;
 }
 
@@ -239,6 +203,7 @@ HWND server_impl::start() {
 int server_impl::stop() noexcept {
   // DO NOT exit process or finalize here
   // Let WeaselServer handle this
-  ::PostMessageW(window_, WM_QUIT, 0, 0);
+  if (const auto hwnd = window())
+    ::PostMessageW(hwnd, WM_QUIT, 0, 0);
   return 0;
 }

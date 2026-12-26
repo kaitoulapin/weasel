@@ -19,7 +19,7 @@ class server_impl {
 
   HWND start();
   HWND create_message_window(const wchar_t* class_name);
-  HWND window() const noexcept { return window_; }
+  HWND window() const noexcept { return window_.load(); }
   int stop() noexcept;
   int run(const std::function<int()>& message_loop);
   int run_with_callbacks(const weasel_server_callbacks&,
@@ -45,20 +45,16 @@ class server_impl {
   LRESULT on_command(UINT message, WPARAM wparam, LPARAM lparam, BOOL& handled);
 
  private:
-  LRESULT on_color_change(UINT, WPARAM, LPARAM, BOOL&);
-  LRESULT on_create(UINT, WPARAM, LPARAM, BOOL&);
-  LRESULT on_close(UINT, WPARAM, LPARAM, BOOL&);
-  LRESULT on_destroy(UINT, WPARAM, LPARAM, BOOL&);
-  LRESULT on_query_end_system_session(UINT, WPARAM, LPARAM, BOOL&);
-  LRESULT on_end_system_session(UINT, WPARAM, LPARAM, BOOL&);
-  LRESULT on_service_notify(UINT, WPARAM, LPARAM, BOOL&);
-
-  static LRESULT CALLBACK window_proc(HWND, UINT, WPARAM, LPARAM);
-  LRESULT dispatch_message(HWND, UINT, WPARAM, LPARAM);
+  bool refresh_color_theme(const weasel_system_palette& palette);
+  void end_system_session();
+  void refresh_tray();
   void finalize();
   void stop_listener() noexcept;
 
-  HWND window_ = nullptr;
+  // Non-owning published HWND for worker shutdown messages. Rust owns it.
+  std::atomic<HWND> window_{nullptr};
+  std::unique_ptr<weasel_server_window, decltype(&weasel_server_window_free)>
+      window_owner_{nullptr, &weasel_server_window_free};
   std::optional<rust::Box<ServerInstance>> instance_guard_;
   std::wstring pipe_name_;
   rust::Box<ServerRuntime> runtime_;
