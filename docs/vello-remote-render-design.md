@@ -677,6 +677,15 @@ publish any candidate or diagnostic presentation acknowledgement. Direct2D
 initializes the selected hardware/WARP preference. A disabled independent mode
 starts no device, and the unselected Vello/D2D backend is not initialized.
 
+WeaselServer owns the Renderer supervisor. Its dedicated thread waits on the
+child process handle and a shutdown event without polling or involving input
+IPC. An unexpected exit triggers a restart with the original mode and priority.
+Rapid exits or launch failures back off from 250 ms to a maximum of 8 seconds;
+a stable run resets the delay. Shutdown takes precedence over a simultaneous
+child exit. The unnamed kill-on-close job still owns the renderer if the server
+terminates abruptly. The TIP reconnects through its existing authenticated
+render transport; it never launches a renderer itself.
+
 The BGRA executor keeps either selected device alive across idle periods and
 connections. Direct2D still trims size-dependent surfaces on idle. Vello keeps
 its pipelines and cached GPU allocation; this deliberately prioritizes input
