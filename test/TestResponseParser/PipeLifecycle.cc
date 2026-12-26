@@ -355,6 +355,32 @@ TEST(PipeLifecycle, DeadlineCancelsAndNeverReplaysARequest) {
   EXPECT_EQ(1u, delayed.load());
 }
 
+TEST(PipeLifecycle, SlowSessionStartupHasItsOwnDeadline) {
+  const auto name = L"\\\\.\\pipe\\WeaselIpcSessionDeadline-" +
+                    std::to_wstring(::GetCurrentProcessId());
+  TestListener listener(
+      name, [&](weasel::PipeMessage msg,
+                weasel::test::pipe_test_connection& connection) {
+        if (msg.Msg == WEASEL_IPC_START_SESSION ||
+            msg.Msg == WEASEL_IPC_PROCESS_KEY_EVENT)
+          std::this_thread::sleep_for(std::chrono::milliseconds(700));
+        connection.send(msg.wParam);
+      });
+  ASSERT_TRUE(listener.Ready());
+  weasel::PipeChannel<weasel::PipeMessage> client(name);
+  ASSERT_TRUE(client.Connect());
+  weasel::PipeMessage start{WEASEL_IPC_START_SESSION, 17, 0};
+  EXPECT_EQ(17u, client.Transact(start, 3000));
+  EXPECT_TRUE(client.Connected());
+  weasel::PipeMessage key{WEASEL_IPC_PROCESS_KEY_EVENT, 1, 17};
+  try {
+    client.Transact(key);
+    ADD_FAILURE() << "ordinary input must retain its bounded deadline";
+  } catch (DWORD error) {
+    EXPECT_EQ(static_cast<DWORD>(ERROR_TIMEOUT), error);
+  }
+  EXPECT_FALSE(client.Connected());
+}
 TEST(PipeLifecycle, BusyConnectionHasATotalDeadline) {
   const auto name =
       L"\\\\.\\pipe\\WeaselIpcBusy-" + std::to_wstring(::GetCurrentProcessId());

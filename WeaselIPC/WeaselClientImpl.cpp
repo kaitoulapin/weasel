@@ -1,4 +1,4 @@
-﻿#include <windows.h>
+#include <windows.h>
 #include "WeaselClientImpl.h"
 
 import std;
@@ -212,7 +212,11 @@ LRESULT ClientImpl::_SendMessage(WEASEL_IPC_COMMAND Msg,
     return 0;
   try {
     PipeMessage req{Msg, wParam, lParam};
-    return channel.Transact(req);
+    // Session creation may load dictionaries and Lua components. Keep the
+    // ordinary 500 ms input deadline, but allow a bounded cold startup.
+    constexpr DWORD session_start_timeout_ms = 3000;
+    return channel.Transact(
+        req, Msg == WEASEL_IPC_START_SESSION ? session_start_timeout_ms : 0);
   } catch (DWORD /* ex */) {
     // A missing acknowledgement is ambiguous: forget this session and
     // never replay its input. Recover with a fresh session after backoff.

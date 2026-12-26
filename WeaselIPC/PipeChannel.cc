@@ -16,8 +16,8 @@ PipeChannelBase::PipeChannelBase(std::wstring name,
                                  DWORD timeout_ms)
     : buff_size(size), timeout_ms_(timeout_ms), pname_(std::move(name)) {}
 
-void PipeChannelBase::begin_request() noexcept {
-  deadline_ = ::GetTickCount64() + timeout_ms_;
+void PipeChannelBase::begin_request(DWORD timeout_ms) noexcept {
+  deadline_ = ::GetTickCount64() + (timeout_ms ? timeout_ms : timeout_ms_);
 }
 
 DWORD PipeChannelBase::remaining() const noexcept {

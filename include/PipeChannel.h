@@ -26,7 +26,7 @@ class PipeChannelBase {
   };
 
   explicit PipeChannelBase(std::wstring name, size_t size, DWORD timeout_ms);
-  void begin_request() noexcept;
+  void begin_request(DWORD timeout_ms = 0) noexcept;
 
   bool _Ensure();
   void _Reconnect();
@@ -93,8 +93,8 @@ class PipeChannel : public PipeChannelBase {
     return *this;
   }
 
-  Res Transact(Msg& message) {
-    Send(message);
+  Res Transact(Msg& message, DWORD timeout_ms = 0) {
+    Send(message, timeout_ms);
     return Receive();
   }
 
@@ -120,8 +120,8 @@ class PipeChannel : public PipeChannelBase {
   }
 
   // The wire format remains one message: fixed header followed by UTF-16 data.
-  void Send(Msg& message) {
-    begin_request();
+  void Send(Msg& message, DWORD timeout_ms = 0) {
+    begin_request(timeout_ms);
     if (!_Ensure()) {
       Disconnect();
       throw static_cast<DWORD>(ERROR_PIPE_NOT_CONNECTED);
