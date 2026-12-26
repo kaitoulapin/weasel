@@ -76,7 +76,7 @@ Rime 的通用定制方法可参考[《Rime 定制指南》](https://github.com/
 
 ### 开源依赖
 
-感谢 [librime](https://github.com/rime/librime)、[OpenCC](https://github.com/BYVoid/OpenCC)、[LevelDB](https://github.com/google/leveldb)、[marisa-trie](https://github.com/s-yata/marisa-trie)、[yaml-cpp](https://github.com/jbeder/yaml-cpp)、[GoogleTest](https://github.com/google/googletest)、[Boost](https://www.boost.org/)（兼容性测试）、[WIL](https://github.com/microsoft/wil)、[WinSparkle](https://github.com/vslavik/winsparkle)、[plum-rs](https://github.com/rime-rs/plum-rs)、GPUI、tray-icon、muda、Vello、wgpu 及其他开源项目。具体构建依赖和版本由本仓库的 Xmake 包定义、Cargo 清单与锁文件维护。
+感谢 [librime](https://github.com/rime/librime)、[OpenCC](https://github.com/BYVoid/OpenCC)、[LevelDB](https://github.com/google/leveldb)、[marisa-trie](https://github.com/s-yata/marisa-trie)、[yaml-cpp](https://github.com/jbeder/yaml-cpp)、[GoogleTest](https://github.com/google/googletest)、[Boost](https://www.boost.org/)（兼容性测试）、[WIL](https://github.com/microsoft/wil)、[WinSparkle](https://github.com/vslavik/winsparkle)、[plum-rs](https://github.com/rime-rs/plum-rs)、[GPUI](https://github.com/zed-industries/gpui)、[tray-icon](https://github.com/tauri-apps/tray-icon)、[muda](https://github.com/tauri-apps/muda)、[Vello](https://github.com/linebender/vello)、[wgpu](https://github.com/gfx-rs/wgpu) 及其他开源项目。具体构建依赖和版本由本仓库的 Xmake 包定义、Cargo 清单与锁文件维护。
 
 ## 许可证
 
