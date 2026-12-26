@@ -792,6 +792,32 @@ mod tests {
     }
 
     #[test]
+    fn click_is_cancelled_if_presentation_is_lost_or_geometry_changes() {
+        let mut fixture = Fixture::default();
+        let old = fixture.frame();
+        let mut state = InteractionState::default();
+        state.publish(&old);
+        state.presented(&old, false);
+        state.press(7, first(), false);
+        state.unpresented();
+        assert_eq!(state.release(first(), false).action, CandidateAction::None);
+        state.presented(&old, false);
+        state.press(7, first(), false);
+        fixture.revision += 1;
+        fixture.layout.candidates[0].bounds.right += 1;
+        let changed = fixture.frame();
+        assert!(!state.publish(&changed));
+        assert!(!state.can_interact(false));
+        assert_eq!(state.release(first(), false).action, CandidateAction::None);
+        state.presented(&changed, false);
+        state.press(8, first(), false);
+        assert_eq!(
+            state.release(first(), false).action,
+            CandidateAction::Select
+        );
+    }
+
+    #[test]
     fn replacing_page_cancels_press_and_blocks_unpainted_geometry() {
         let mut fixture = Fixture::default();
         let old = fixture.frame();

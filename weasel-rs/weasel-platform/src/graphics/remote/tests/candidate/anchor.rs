@@ -5,7 +5,12 @@ use crate::graphics::{
     independent::{IndependentRenderer, RendererBackend},
 };
 use weasel_core::{
-    candidate::position::{PanelPositionInput, position_panel},
+    candidate::{
+        frame::{
+            CandidateAction, CandidateEvent, InteractionState, PointerPoint, make_candidate_frame,
+        },
+        position::{PanelPositionInput, position_panel},
+    },
     render_backend::D2dDevicePreference,
 };
 use weasel_ipc::render::wire::Lease;
@@ -74,7 +79,7 @@ fn positioned_caret_remains_valid_for_independent_hover() {
         right: 102,
         bottom: 995,
     };
-    for mode in [5, 10] {
+    for mode in [5, 10, 7, 8] {
         let mut state = PanelState::default();
         state.move_to(MoveInput {
             caret,
@@ -169,6 +174,106 @@ fn positioned_caret_remains_valid_for_independent_hover() {
             window.remote.shown(),
             "the existing candidate frame was cleared"
         );
+        // Simulate the actual host press, synchronous highlight callback,
+        // asynchronous redraw, and mouse-up before the new image arrives.
+        let mut interaction = InteractionState::default();
+        interaction.publish(&frame);
+        interaction.presented(&frame, false);
+        let first = frame.presentation(false).hits[0];
+        let first_point = PointerPoint {
+            x: (first.left + first.right) / 2,
+            y: (first.top + first.bottom) / 2,
+        };
+        assert_eq!(
+            interaction
+                .press(frame.revision(), first_point, false)
+                .action,
+            CandidateAction::None
+        );
+        assert!(interaction.has_press());
+        assert_eq!(
+            window.prepare_remote_frame(
+                &frame,
+                RemoteDrawRequest {
+                    bar_scale: 0.8,
+                    ..request(&state, 0)
+                },
+            ),
+            RemoteFrameState::Pending
+        );
+        assert!(window.remote_retains_frame(mode));
+        assert_eq!(
+            interaction.release(first_point, false).action,
+            CandidateAction::Select,
+            "already-highlighted candidate remains clickable during bar animation"
+        );
+        let hit = frame.presentation(false).hits[1];
+        let point = PointerPoint {
+            x: (hit.left + hit.right) / 2,
+            y: (hit.top + hit.bottom) / 2,
+        };
+        assert_eq!(
+            interaction.press(frame.revision(), point, false).action,
+            CandidateAction::Highlight
+        );
+        let mut content = frame.content().clone();
+        content.highlighted = 1;
+        let highlighted = make_candidate_frame(
+            content,
+            frame.status().clone(),
+            frame.style().clone(),
+            frame.layout().clone(),
+            frame.revision() + 1,
+            frame.dpi_scale(),
+            false,
+        );
+        assert!(!interaction.publish(&highlighted));
+        assert!(window.remote_retains_frame(mode));
+        let result = window.prepare_remote_frame(&highlighted, request(&state, 1));
+        assert_eq!(result, RemoteFrameState::Pending);
+        if !window.remote_retains_frame(mode) {
+            interaction.unpresented();
+        }
+        assert_eq!(
+            interaction.release(point, false),
+            CandidateEvent {
+                revision: highlighted.revision(),
+                action: CandidateAction::Select,
+                index: 1,
+            },
+            "release on retained image must commit the selected candidate"
+        );
+        // New page or lost presentation must never commit old hit targets.
+        interaction.press(highlighted.revision(), point, false);
+        window.remote_clear();
+        assert!(!window.remote_retains_frame(mode));
+        interaction.unpresented();
+        assert_eq!(
+            interaction.release(point, false).action,
+            CandidateAction::None
+        );
+        let frame = make_candidate_frame(
+            frame.content().clone(),
+            frame.status().clone(),
+            frame.style().clone(),
+            frame.layout().clone(),
+            highlighted.revision() + 1,
+            frame.dpi_scale(),
+            false,
+        );
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            match window.prepare_remote_frame(&frame, request(&state, -1)) {
+                RemoteFrameState::Ready => {
+                    assert!(window.remote_frame(&frame, request(&state, -1)));
+                    break;
+                }
+                RemoteFrameState::Pending => {}
+                other => panic!("restore candidate after clearing: {other:?}"),
+            }
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(2));
+        }
         let old_stream = window.remote.allocation().unwrap().0;
         for hover in [0, -1, 1, -1] {
             let deadline = Instant::now() + TIMEOUT;

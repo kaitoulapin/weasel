@@ -139,6 +139,9 @@ struct D2D {
                        bool reversed,
                        int hover_index,
                        float bar_scale);
+  bool RetainsRemoteFrame(unsigned char mode) const {
+    return native_window_->remote_retains_frame(mode);
+  }
   void ClearRemoteFrame() { native_window_->remote_clear(); }
   void HideRemoteFrame() { native_window_->remote_hide(); }
   graphics::RenderOutcome DrawFrame(const layout_data::CandidateFrame& frame,

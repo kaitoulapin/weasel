@@ -285,9 +285,11 @@ void WeaselPanel::Refresh() {
   }
   if (!m_preview_mode &&
       graphics::independent_remote_mode(m_style.independent_render_mode)) {
-    // Keep the old HWND extent, position and surface while the producer
-    // prepares the exact new revision. DoPaint commits only a ready image.
-    interaction_->unpresented();
+    // Keep the old HWND extent, position, pixels and hit snapshot while the
+    // producer prepares the new revision. InteractionState rejects changed
+    // pages and hit geometry; highlight-only revisions must keep the press.
+    if (!m_pD2D->RetainsRemoteFrame(m_style.independent_render_mode))
+      interaction_->unpresented();
     if (NeedsCaret() && state_->show_requested() && !state_->first_presented())
       DoPaint();
     else
@@ -413,9 +415,10 @@ void WeaselPanel::DoPaint() {
         device->PrepareRemoteFrame(frame->model(), anchor, monitor.work, mode,
                                    position.reversed, hover, bar);
     if (remote == graphics::RemoteFrameState::Pending) {
-      // The previous remote frame remains visible, but its hit targets must
-      // not act on the newly published input revision.
-      interaction_->unpresented();
+      // Do not cancel the press merely because a highlight/bar redraw is
+      // waiting on IPC. The actual presented snapshot remains the hit oracle.
+      if (!device->RetainsRemoteFrame(mode))
+        interaction_->unpresented();
       return;
     }
     if (remote == graphics::RemoteFrameState::Ready) {
@@ -465,6 +468,10 @@ void WeaselPanel::DoPaint() {
 std::shared_ptr<const candidate_frame> WeaselPanel::interactive_frame() const {
   if (destroying_ || !m_frame ||
       !interaction_->can_interact(state_->reversed()))
+    return {};
+  if (!m_preview_mode &&
+      graphics::independent_remote_mode(m_style.independent_render_mode) &&
+      (!m_pD2D || !m_pD2D->RetainsRemoteFrame(m_style.independent_render_mode)))
     return {};
   return m_frame;
 }

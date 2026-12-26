@@ -644,6 +644,7 @@ pub(in crate::graphics) struct RemotePresenter {
     image: Option<Image>,
     last_connection: Option<Instant>,
     shown: bool,
+    local_shown: bool,
     blanked: bool,
     #[cfg(test)]
     pub(in crate::graphics) expected: Option<std::path::PathBuf>,
@@ -690,6 +691,7 @@ impl RemotePresenter {
             self.image = None;
             self.last_connection = None;
             self.shown = false;
+            self.local_shown = false;
             self.blanked = false;
         }
         let size = frame.layout().size;
@@ -903,20 +905,31 @@ impl RemotePresenter {
     pub(in crate::graphics) fn shown(&self) -> bool {
         self.shown
     }
+    pub(in crate::graphics) fn retains_content(&self, strict: bool) -> bool {
+        self.shown || (!strict && self.local_shown)
+    }
+    pub(in crate::graphics) fn invalidate_presentation(&mut self) {
+        self.shown = false;
+        self.local_shown = false;
+    }
     pub(in crate::graphics) fn needs_blank(&self) -> bool {
         !self.blanked
     }
     pub(in crate::graphics) fn mark_blank(&mut self) {
-        self.shown = false;
+        self.invalidate_presentation();
         self.shown_stream = None;
         self.retiring = None;
         self.blanked = true;
     }
     pub(in crate::graphics) fn mark_local(&mut self) {
-        self.shown = false;
+        self.invalidate_presentation();
         self.shown_stream = None;
         self.retiring = None;
         self.blanked = false;
+    }
+    pub(in crate::graphics) fn mark_local_presented(&mut self) {
+        self.mark_local();
+        self.local_shown = true;
     }
     pub(in crate::graphics) fn present(&mut self, window: &mut WindowResources) -> bool {
         let (Some(connection), Some(image)) = (&self.connection, &self.image) else {
@@ -979,6 +992,7 @@ impl RemotePresenter {
         }
         if result.is_ok() {
             self.shown = true;
+            self.local_shown = false;
             self.shown_stream = Some(connection.stream);
             self.retiring = None;
             self.blanked = false;
@@ -1015,6 +1029,23 @@ mod tests {
         assert_eq!(slot_capacity(0, 10), None);
         assert_eq!(slot_capacity(-1, 10), None);
         assert_eq!(slot_capacity(i32::MAX, i32::MAX), None);
+    }
+
+    #[test]
+    fn retention_tracks_successful_presentation_and_strict_policy() {
+        let mut remote = RemotePresenter::default();
+        assert!(!remote.retains_content(false));
+        remote.mark_local();
+        assert!(!remote.retains_content(false));
+        remote.mark_local_presented();
+        assert!(remote.retains_content(false));
+        assert!(!remote.retains_content(true));
+        remote.mark_blank();
+        assert!(!remote.retains_content(false));
+        remote.shown = true;
+        assert!(remote.retains_content(true));
+        remote.invalidate_presentation();
+        assert!(!remote.retains_content(true));
     }
 
     #[tokio::test(flavor = "current_thread")]

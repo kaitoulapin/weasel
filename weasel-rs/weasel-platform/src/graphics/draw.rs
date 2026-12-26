@@ -381,6 +381,12 @@ impl WindowGraphics {
                     || outcome.hr >= 0
                     || outcome.stage != RenderStage::Begin
                 {
+                    #[cfg(feature = "independent-presenter")]
+                    if outcome.hr >= 0 {
+                        self.remote.mark_local_presented();
+                    } else {
+                        self.remote.invalidate_presentation();
+                    }
                     return outcome;
                 }
                 // Release the failed GPU owner and disable only this preference
@@ -479,6 +485,10 @@ impl WindowGraphics {
         #[cfg(feature = "preview-pixel-test")]
         super::pixel_test::capture(self);
         let hr = self.present();
+        #[cfg(feature = "independent-presenter")]
+        if hr >= 0 {
+            self.remote.mark_local_presented();
+        }
         #[cfg(feature = "vello-base")]
         if hr >= 0 {
             crate::render_diagnostics::direct2d();

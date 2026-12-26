@@ -271,6 +271,7 @@ pub mod bridge {
             request: RemoteDrawRequest,
         ) -> bool;
         fn remote_hide(self: &mut WindowGraphics);
+        fn remote_retains_frame(self: &WindowGraphics, mode: u8) -> bool;
         fn strict_remote_mode(mode: u8) -> bool;
         fn independent_remote_mode(mode: u8) -> bool;
         fn remote_clear(self: &mut WindowGraphics);
@@ -963,6 +964,20 @@ impl WindowGraphics {
         let _ = (frame, request);
         false
     }
+    /// True only while a successfully presented candidate image is retained.
+    pub fn remote_retains_frame(&self, mode: u8) -> bool {
+        #[cfg(feature = "independent-presenter")]
+        {
+            independent_remote_mode(mode)
+                && self.resources.is_some()
+                && self.remote.retains_content(strict_remote_mode(mode))
+        }
+        #[cfg(not(feature = "independent-presenter"))]
+        {
+            let _ = mode;
+            false
+        }
+    }
     pub fn remote_clear(&mut self) {
         #[cfg(feature = "independent-presenter")]
         if self.remote.needs_blank()
@@ -1029,6 +1044,8 @@ impl WindowGraphics {
                     if self.remote.ready() {
                         return resource.stage_resize(width, height, self.remote_work);
                     }
+                    #[cfg(feature = "independent-presenter")]
+                    self.remote.invalidate_presentation();
                     resource.resize(width, height)
                 }),
         )
