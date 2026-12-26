@@ -174,8 +174,8 @@ fn positioned_caret_remains_valid_for_independent_hover() {
             window.remote.shown(),
             "the existing candidate frame was cleared"
         );
-        // Simulate the actual host press, synchronous highlight callback,
-        // asynchronous redraw, and mouse-up before the new image arrives.
+        // Simulate the actual host press, asynchronous feedback redraw,
+        // and mouse-up before a new image or engine highlight arrives.
         let mut interaction = InteractionState::default();
         interaction.publish(&frame);
         interaction.presented(&frame, false);
@@ -214,8 +214,24 @@ fn positioned_caret_remains_valid_for_independent_hover() {
         };
         assert_eq!(
             interaction.press(frame.revision(), point, false).action,
-            CandidateAction::Highlight
+            CandidateAction::None
         );
+        assert_eq!(interaction.hover_index(), 1);
+        assert_eq!(
+            window.prepare_remote_frame(&frame, request(&state, 1)),
+            RemoteFrameState::Pending
+        );
+        assert!(window.remote_retains_frame(mode));
+        assert_eq!(
+            interaction.release(point, false),
+            CandidateEvent {
+                revision: frame.revision(),
+                action: CandidateAction::Select,
+                index: 1,
+            },
+            "mouse-up must commit even if both highlight and feedback frame are pending"
+        );
+        interaction.press(frame.revision(), point, false);
         let mut content = frame.content().clone();
         content.highlighted = 1;
         let highlighted = make_candidate_frame(

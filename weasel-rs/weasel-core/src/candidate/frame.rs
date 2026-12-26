@@ -387,6 +387,7 @@ impl InteractionState {
 
     pub fn clear_current(&mut self) {
         self.current = None;
+        self.cancel_press();
     }
 
     pub fn unpresented(&mut self) {
@@ -423,6 +424,16 @@ impl InteractionState {
         self.hover_index = -1;
     }
     pub fn hover_index(&self) -> i32 {
+        // While pressed, provide local visual feedback without changing the
+        // engine's highlighted candidate. Keep the ordinary hover state intact.
+        if let Some(pressed) = &self.pressed
+            && let Some(frame) = &self.current
+        {
+            if usize::try_from(frame.content.highlighted).ok() == Some(pressed.index) {
+                return -1;
+            }
+            return i32::try_from(pressed.index).unwrap_or(-1);
+        }
         self.hover_index
     }
     pub fn has_press(&self) -> bool {
@@ -462,13 +473,10 @@ impl InteractionState {
         let Some(index) = geometry.hits.iter().position(|rect| point.inside(*rect)) else {
             return CandidateEvent::none();
         };
-        let event = if usize::try_from(frame.content.highlighted).ok() != Some(index) {
-            frame.event(CandidateAction::Highlight, index)
-        } else {
-            CandidateEvent::none()
-        };
+        // Press records the hit target only. Asking the engine to highlight
+        // first creates an asynchronous edit-session race with mouse-up.
         self.pressed = Some(Pressed { frame, index });
-        event
+        CandidateEvent::none()
     }
 
     pub fn release(&mut self, point: PointerPoint, reversed: bool) -> CandidateEvent {
@@ -478,8 +486,9 @@ impl InteractionState {
         let Some(frame) = self.interactive(reversed) else {
             return CandidateEvent::none();
         };
-        if usize::try_from(frame.content.highlighted).ok() == Some(pressed.index)
-            && pressed.frame.same_candidate_page(frame)
+        // A click selects the recorded index, not the engine's current
+        // highlight. A highlight-only update cannot consume the click.
+        if pressed.frame.same_candidate_page(frame)
             && frame
                 .presentation(reversed)
                 .hits
@@ -519,12 +528,12 @@ impl InteractionState {
                 continue;
             };
             if index_i32 != frame.content.highlighted {
-                if kind == HILITE {
+                if kind == HILITE && self.pressed.is_none() {
                     return HoverDecision {
                         event: frame.event(CandidateAction::Highlight, index),
                         redraw,
                     };
-                } else if self.hover_index != index_i32 {
+                } else if kind == SEMI_HILITE && self.hover_index != index_i32 {
                     self.hover_index = index_i32;
                     redraw = true;
                 }
@@ -762,6 +771,76 @@ mod tests {
     }
 
     #[test]
+    fn unhighlighted_click_commits_without_waiting_for_highlight() {
+        let frame = Fixture::default().frame();
+        let mut state = InteractionState::default();
+        state.publish(&frame);
+        state.presented(&frame, false);
+        let down = state.press(7, second(), false);
+        assert!(state.has_press());
+        assert_eq!(state.hover_index(), 1);
+        // No response from the engine between the mouse messages.
+        assert_eq!(
+            state.release(second(), false),
+            CandidateEvent {
+                revision: 7,
+                action: CandidateAction::Select,
+                index: 1,
+            }
+        );
+        assert_eq!(down.action, CandidateAction::None);
+        assert_eq!(state.hover_index(), -1);
+        assert_eq!(state.release(second(), false).action, CandidateAction::None);
+    }
+
+    #[test]
+    fn drag_out_and_context_gap_cancel_an_unhighlighted_click() {
+        let frame = Fixture::default().frame();
+        let mut state = InteractionState::default();
+        state.publish(&frame);
+        state.presented(&frame, false);
+        state.press(7, second(), false);
+        assert_eq!(state.release(first(), false).action, CandidateAction::None);
+        state.press(7, second(), false);
+        assert_eq!(
+            state.release(point(0, 0), false).action,
+            CandidateAction::None
+        );
+        state.press(7, second(), false);
+        state.clear_current();
+        state.publish(&frame);
+        state.presented(&frame, false);
+        assert_eq!(state.release(second(), false).action, CandidateAction::None);
+        state.press(7, second(), false);
+        state.reset();
+        assert_eq!(state.release(second(), false).action, CandidateAction::None);
+    }
+
+    #[test]
+    fn engine_hover_is_suppressed_during_click_but_not_after_release() {
+        let mut fixture = Fixture::default();
+        fixture.style.values.hover_type = 2;
+        let frame = fixture.frame();
+        let mut state = InteractionState::default();
+        state.publish(&frame);
+        state.presented(&frame, false);
+        assert_eq!(
+            state.hover(second(), false).event.action,
+            CandidateAction::Highlight
+        );
+        state.press(7, second(), false);
+        assert_eq!(
+            state.hover(second(), false).event.action,
+            CandidateAction::None
+        );
+        assert_eq!(state.release(second(), false).index, 1);
+        assert_eq!(
+            state.hover(second(), false).event.action,
+            CandidateAction::Highlight
+        );
+    }
+
+    #[test]
     fn highlight_revision_stays_clickable_before_repaint() {
         let mut fixture = Fixture::default();
         let old = fixture.frame();
@@ -769,13 +848,10 @@ mod tests {
         state.publish(&old);
         state.presented(&old, false);
         assert_eq!(
-            state.press(7, second(), false),
-            CandidateEvent {
-                revision: 7,
-                action: CandidateAction::Highlight,
-                index: 1
-            }
+            state.press(7, second(), false).action,
+            CandidateAction::None
         );
+        assert!(state.has_press());
         fixture.revision = 8;
         fixture.content.highlighted = 1;
         let highlighted = fixture.frame();
@@ -929,7 +1005,14 @@ mod tests {
         assert_eq!(decision.event.index, 1);
         // Mouse-down chooses first matching candidate, not first non-highlighted.
         state.press(8, second(), false);
-        assert_eq!(state.release(second(), false).index, 0);
+        assert_eq!(
+            state.release(second(), false),
+            CandidateEvent {
+                revision: 8,
+                action: CandidateAction::Select,
+                index: 0,
+            }
+        );
     }
 
     #[test]

@@ -136,6 +136,59 @@ TEST(CandidateFrame, UnchangedStyleSharesRustOwnerAndNewStyleInvalidatesIt) {
   EXPECT_FALSE(updated.model().same_hit_geometry(changed.model()));
 }
 
+TEST(CandidateFrame, UnhighlightedCandidateCommitsOnSingleClick) {
+  const auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
+  auto model = std::make_shared<ui_model>();
+  model->style.layout_type = UIStyle::LAYOUT_VERTICAL;
+  model->style.font_face = L"Segoe UI";
+  model->style.font_point = 14;
+  model->style.margin_x = model->style.margin_y = 8;
+  model->style.hover_type = UIStyle::NONE;
+  model->context.cinfo.candies = {Text(L"first"), Text(L"second")};
+  model->context.cinfo.labels = {Text(L"1"), Text(L"2")};
+  model->context.cinfo.comments = {Text(), Text()};
+  model->context.cinfo.highlighted = 0;
+  model->status.composing = true;
+  model->in_server = true;
+  int selections = 0, highlights = 0;
+  model->callback = [&](size_t* selection, size_t* highlight, bool*, bool*) {
+    if (selection) {
+      EXPECT_EQ(*selection, 1u);
+      ++selections;
+    }
+    if (highlight)
+      ++highlights;  // Deliberately do not update the engine's highlight.
+  };
+  auto panel = std::make_shared<WeaselPanel>(model);
+  ASSERT_TRUE(panel->Create(nullptr));
+  panel->Refresh();
+  SendMessageW(panel->hwnd(), WM_PAINT, 0, 0);
+  const auto frame = panel->current_frame();
+  ASSERT_TRUE(frame);
+  ASSERT_EQ(frame->count(), 2);
+  const auto& geometry = frame->model().presentation(panel->GetIsReposition());
+  const auto rect = candidate_hit_rect(geometry, 1);
+  ASSERT_FALSE(IsRectEmpty(&rect));
+  const auto point =
+      MAKELPARAM((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
+  SendMessageW(panel->hwnd(), WM_LBUTTONDOWN, MK_LBUTTON, point);
+  EXPECT_EQ(selections, 0);
+  EXPECT_EQ(highlights, 0);
+  SendMessageW(panel->hwnd(), WM_LBUTTONUP, 0, point);
+  EXPECT_EQ(selections, 1);
+  EXPECT_EQ(highlights, 0);
+  SendMessageW(panel->hwnd(), WM_LBUTTONUP, 0, point);
+  EXPECT_EQ(selections, 1);
+  // A release outside the nonactivating HWND is not delivered. Moving the
+  // mouse back with no button held must discard that press.
+  SendMessageW(panel->hwnd(), WM_LBUTTONDOWN, MK_LBUTTON, point);
+  SendMessageW(panel->hwnd(), WM_MOUSEMOVE, 0, point);
+  SendMessageW(panel->hwnd(), WM_LBUTTONUP, 0, point);
+  EXPECT_EQ(selections, 1);
+  EXPECT_EQ(highlights, 0);
+  panel->DestroyWindow();
+}
+
 TEST(CandidateFrame, WindowRejectsReleaseAfterCandidateReplacement) {
   const auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
   UI ui;

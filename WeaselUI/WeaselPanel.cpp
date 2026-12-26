@@ -557,6 +557,15 @@ LRESULT WeaselPanel::OnMouseMove(UINT uMsg, WPARAM wParam, LPARAM lParam) {
     native_host_->move_drag();
     return 0;
   }
+  // This nonactivating window does not capture the mouse. A release outside
+  // it may not deliver WM_LBUTTONUP; the next move without MK_LBUTTON
+  // must retire the stale press before evaluating hover.
+  if (interaction_->has_press() && !(wParam & MK_LBUTTON)) {
+    interaction_->cancel_press();
+    native_host_->cancel_click();
+    state_->reset_bar();
+    RedrawWindow();
+  }
   const auto frame = interactive_frame();
   if (!frame || !m_pD2D || frame->native().hidden ||
       frame->native().style.hover_type == UIStyle::NONE)
@@ -640,12 +649,14 @@ LRESULT WeaselPanel::OnLeftClickDown(UINT uMsg, WPARAM wParam, LPARAM lParam) {
     return 0;
   }
   if (interaction_->has_press()) {
-    state_->press_bar();
-    const HWND window = this->hwnd();
-    if (event.action == candidate_action::Highlight)
-      dispatch_event(event);
+    // The pressed target is local feedback until mouse-up. Only animate the
+    // existing selection mark when the press actually targets that candidate.
+    if (interaction_->hover_index() < 0)
+      state_->press_bar();
     else
-      RedrawWindow();
+      state_->reset_bar();
+    const HWND window = this->hwnd();
+    RedrawWindow();
     if (this->hwnd() == window && window && interaction_->has_press())
       native_host_->arm_click(1000);
     else
