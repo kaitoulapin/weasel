@@ -50,6 +50,7 @@ export class native_engine_handler : public weasel::RequestHandler {
   void set_ascii_mode(ipc_session_id ipc_id, bool enabled) override;
   void UpdateColorTheme(BOOL dark_mode) override;
 
+  std::uint8_t renderer_priority() const noexcept { return renderer_priority_; }
   void set_update_callback(std::function<void(bool)> const& cb);
   bool is_disabled() const {
     return weasel::engine::service_state(state_.engine) !=
@@ -94,6 +95,7 @@ export class native_engine_handler : public weasel::RequestHandler {
   weasel_engine_view state_{};
   weasel::UI* ui_;  // reference
   std::uint8_t independent_render_mode_ = 0;
+  std::uint8_t renderer_priority_ = 0;
   weasel::style_data::Style base_style_ = weasel::style_data::default_style();
   std::function<void(bool)> update_ui_callback_;
 

@@ -289,6 +289,14 @@ experimental-gpu-auto = 自動
 experimental-gpu-dx12 = Direct3D 12
 experimental-gpu-vulkan = Vulkan
 
+experimental-priority = レンダラープロセスの優先度
+experimental-priority-description = 独立レンダラーのスケジューリング優先度を選択します。Weasel を再起動すると適用されます。高は他のアプリに影響する場合があります。
+experimental-priority-normal = 通常
+experimental-priority-above-normal = 通常以上（既定）
+experimental-priority-high = 高
+experimental-priority-above-normal-actual = 通常以上
+experimental-priority-actual = 実際のプロセス優先度
+
 experimental-status = 実際の候補ウィンドウレンダラー
 experimental-status-description = 入力方式が最後に描画した結果です。候補ウィンドウを表示して状態を取得してください。
 experimental-status-unavailable = 動作中のレンダラー診断はありません

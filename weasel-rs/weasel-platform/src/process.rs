@@ -116,7 +116,11 @@ pub struct RendererProcess {
 }
 #[cfg(feature = "renderer-supervisor")]
 impl RendererProcess {
-    pub fn start(root: &std::path::Path, render_mode: u8) -> io::Result<Self> {
+    pub fn start(
+        root: &std::path::Path,
+        render_mode: u8,
+        priority: weasel_core::render_backend::RendererPriority,
+    ) -> io::Result<Self> {
         use std::os::windows::{io::AsRawHandle, process::CommandExt};
         use windows_sys::Win32::System::{JobObjects::*, Threading::CREATE_NO_WINDOW};
         let exe = root.join("weasel-renderer.exe");
@@ -147,6 +151,7 @@ impl RendererProcess {
         let mut child = std::process::Command::new(exe)
             .arg("--managed")
             .arg(render_mode.to_string())
+            .arg(priority.as_config())
             .current_dir(root)
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()?;
@@ -165,6 +170,33 @@ impl Drop for RendererProcess {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+/// Read the actual Windows scheduling class of an identified live process.
+pub(crate) fn priority_class_name(pid: u32) -> Option<&'static str> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Threading::{
+        ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS, GetPriorityClass,
+        HIGH_PRIORITY_CLASS, IDLE_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS, OpenProcess,
+        PROCESS_QUERY_LIMITED_INFORMATION, REALTIME_PRIORITY_CLASS,
+    };
+    // SAFETY: query-only process access; a successful handle is owned.
+    let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if raw.is_null() {
+        return None;
+    }
+    // SAFETY: successful OpenProcess transfers ownership.
+    let process = unsafe { OwnedHandle::from_raw_handle(raw) };
+    // SAFETY: the owned process handle is live.
+    match unsafe { GetPriorityClass(process.as_raw_handle()) } {
+        IDLE_PRIORITY_CLASS => Some("idle"),
+        BELOW_NORMAL_PRIORITY_CLASS => Some("below_normal"),
+        NORMAL_PRIORITY_CLASS => Some("normal"),
+        ABOVE_NORMAL_PRIORITY_CLASS => Some("above_normal"),
+        HIGH_PRIORITY_CLASS => Some("high"),
+        REALTIME_PRIORITY_CLASS => Some("realtime"),
+        _ => None,
     }
 }
 

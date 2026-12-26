@@ -289,6 +289,14 @@ experimental-gpu-auto = 자동
 experimental-gpu-dx12 = Direct3D 12
 experimental-gpu-vulkan = Vulkan
 
+experimental-priority = 렌더러 프로세스 우선순위
+experimental-priority-description = 독립 렌더러의 스케줄링 우선순위를 선택합니다. Weasel을 다시 시작하면 적용됩니다. 높음은 다른 앱에 영향을 줄 수 있습니다.
+experimental-priority-normal = 보통
+experimental-priority-above-normal = 보통 이상 (기본값)
+experimental-priority-high = 높음
+experimental-priority-above-normal-actual = 보통 이상
+experimental-priority-actual = 실제 프로세스 우선순위
+
 experimental-status = 실제 후보 창 렌더러
 experimental-status-description = 입력기가 마지막으로 표시한 결과입니다. 후보 창을 열어 상태를 확인하세요.
 experimental-status-unavailable = 실행 중인 렌더러 진단 없음

@@ -298,6 +298,14 @@ experimental-gpu-auto = Automatic
 experimental-gpu-dx12 = Direct3D 12
 experimental-gpu-vulkan = Vulkan
 
+experimental-priority = Renderer process priority
+experimental-priority-description = Choose the scheduling priority of the independent renderer. Restart Weasel to apply. High can affect other apps.
+experimental-priority-normal = Normal
+experimental-priority-above-normal = Above Normal (default)
+experimental-priority-high = High
+experimental-priority-above-normal-actual = Above Normal
+experimental-priority-actual = Actual process priority
+
 experimental-status = Actual candidate renderer
 experimental-status-description = Most recent presentation by the input method. Open a candidate window to obtain a result.
 experimental-status-unavailable = No live renderer diagnostics

@@ -87,6 +87,14 @@ impl<'a> WeaselConfig<'a> {
             ),
         )
     }
+    pub(crate) fn renderer_priority(&self) -> u8 {
+        use weasel_core::render_backend::RendererPriority;
+        let value = self
+            .rabbit_config()
+            .and_then(|config| config.string(RendererPriority::KEY).ok().flatten());
+        RendererPriority::from_config(value.as_deref()) as u8
+    }
+
     pub(super) fn vello_requested(&self) -> bool {
         use weasel_core::render_backend::RenderBackend;
         let value = self

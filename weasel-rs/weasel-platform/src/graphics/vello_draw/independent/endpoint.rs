@@ -15,7 +15,7 @@ use tokio::{
     net::windows::named_pipe::{NamedPipeServer, ServerOptions},
     sync::Semaphore,
 };
-use weasel_core::render_backend::VelloGpuBackend;
+use weasel_core::render_backend::{RendererPriority, VelloGpuBackend};
 use weasel_ipc::render::{
     transport::{Reader, Writer},
     wire::{
@@ -38,7 +38,7 @@ use windows_sys::Win32::{
         Memory::{CreateFileMappingW, FILE_MAP_READ, PAGE_READWRITE},
         Pipes::{GetNamedPipeClientProcessId, GetNamedPipeClientSessionId},
         Threading::{
-            ABOVE_NORMAL_PRIORITY_CLASS, GetCurrentProcess, GetPriorityClass,
+            ABOVE_NORMAL_PRIORITY_CLASS, GetCurrentProcess, GetPriorityClass, HIGH_PRIORITY_CLASS,
             NORMAL_PRIORITY_CLASS, OpenProcess, PROCESS_DUP_HANDLE,
             PROCESS_QUERY_LIMITED_INFORMATION, SetPriorityClass,
         },
@@ -354,15 +354,21 @@ async fn accept_candidate(
 /// Starts the per-user, per-logon-session renderer endpoint. The first pipe
 /// instance prevents duplicate renderers. Only this process allocates surfaces.
 pub fn run_endpoint() -> Result<(), String> {
-    run_endpoint_named(endpoint_name().map_err(|e| e.to_string())?, None, true)
+    run_endpoint_named(
+        endpoint_name().map_err(|e| e.to_string())?,
+        None,
+        true,
+        None,
+    )
 }
 
 /// Warm the configured device asynchronously after the authenticated endpoint is bound.
-pub fn run_managed_endpoint(mode: u8) -> Result<(), String> {
+pub fn run_managed_endpoint(mode: u8, priority: RendererPriority) -> Result<(), String> {
     run_endpoint_named(
         endpoint_name().map_err(|e| e.to_string())?,
         RendererBackend::from_render_mode(mode),
         true,
+        Some(priority),
     )
 }
 /// An isolated same-user endpoint for real-process developer fixtures.
@@ -374,6 +380,15 @@ pub fn run_fixture_endpoint(nonce: u64) -> Result<(), String> {
     run_warm_fixture_endpoint(nonce, 0)
 }
 pub fn run_warm_fixture_endpoint(nonce: u64, mode: u8) -> Result<(), String> {
+    run_priority_fixture_endpoint(nonce, mode, None)
+}
+
+/// The isolated fixture exercises exactly the same process priority selection.
+pub fn run_priority_fixture_endpoint(
+    nonce: u64,
+    mode: u8,
+    priority: Option<RendererPriority>,
+) -> Result<(), String> {
     if nonce == 0 {
         return Err("invalid fixture endpoint nonce".into());
     }
@@ -384,23 +399,39 @@ pub fn run_warm_fixture_endpoint(nonce: u64, mode: u8) -> Result<(), String> {
         ),
         RendererBackend::from_render_mode(mode),
         std::env::var_os("WEASEL_TEST_DISABLE_PERSISTENT").is_none(),
+        priority,
     )
 }
 fn run_endpoint_named(
     name: String,
     initial: Option<RendererBackend>,
     allow_persistent: bool,
+    priority: Option<RendererPriority>,
 ) -> Result<(), String> {
     // The independent renderer does brief interactive work, but is not
     // part of the foreground input host. A modest process-wide boost also
     // covers the WARP driver's CPU worker threads. Never boost an injected TIP
-    // or use HIGH/REALTIME priority. Preserve an externally chosen class.
+    // or use REALTIME. Unmanaged/legacy fixtures preserve an externally chosen
+    // non-normal class; explicitly managed preferences always take precedence.
     // SAFETY: the pseudo-handle is this dedicated renderer process only.
     unsafe {
         let process = GetCurrentProcess();
-        if GetPriorityClass(process) == NORMAL_PRIORITY_CLASS
-            && SetPriorityClass(process, ABOVE_NORMAL_PRIORITY_CLASS) == 0
-        {
+        let current = GetPriorityClass(process);
+        let requested = priority.map_or_else(
+            || {
+                if current == NORMAL_PRIORITY_CLASS {
+                    ABOVE_NORMAL_PRIORITY_CLASS
+                } else {
+                    current
+                }
+            },
+            |priority| match priority {
+                RendererPriority::Normal => NORMAL_PRIORITY_CLASS,
+                RendererPriority::AboveNormal => ABOVE_NORMAL_PRIORITY_CLASS,
+                RendererPriority::High => HIGH_PRIORITY_CLASS,
+            },
+        );
+        if requested != 0 && current != requested && SetPriorityClass(process, requested) == 0 {
             eprintln!(
                 "renderer scheduling priority unchanged: {}",
                 io::Error::last_os_error()

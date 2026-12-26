@@ -10,7 +10,7 @@ use crate::{
 };
 use weasel_core::render_backend::{
     D2dDevicePreference, DISABLE_RENDER_FALLBACK_KEY, INDEPENDENT_RENDERING_KEY, RenderBackend,
-    VelloGpuBackend, independent_rendering,
+    RendererPriority, VelloGpuBackend, independent_rendering,
 };
 
 /// Configuration-tool snapshot; availability belongs to the selected frontend,
@@ -22,6 +22,7 @@ pub struct RenderPreferences {
     pub renderer: RenderBackend,
     pub gpu: VelloGpuBackend,
     pub d2d_device: D2dDevicePreference,
+    pub renderer_priority: RendererPriority,
     pub rabbit_available: bool,
 }
 const GENERATOR: &str = "Weasel::Config";
@@ -35,6 +36,9 @@ pub(crate) fn read(profile: &Profile) -> Result<RenderPreferences> {
     let settings = runtime.user_settings(id, GENERATOR)?;
     Ok(RenderPreferences {
         rabbit_available: true,
+        renderer_priority: RendererPriority::from_config(
+            settings.string(RendererPriority::KEY)?.as_deref(),
+        ),
         independent_rendering: independent_rendering(
             settings.string(INDEPENDENT_RENDERING_KEY)?.as_deref(),
         ),
@@ -78,6 +82,10 @@ pub(crate) fn set_d2d_device_preference(
     value: D2dDevicePreference,
 ) -> Result<()> {
     set(profile, D2dDevicePreference::KEY, value.as_config())
+}
+
+pub(crate) fn set_renderer_priority(profile: &Profile, value: RendererPriority) -> Result<()> {
+    set(profile, RendererPriority::KEY, value.as_config())
 }
 
 fn set(profile: &Profile, key: &str, value: &str) -> Result<()> {

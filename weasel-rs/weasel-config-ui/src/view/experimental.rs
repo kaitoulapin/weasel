@@ -9,7 +9,7 @@ use crate::{
 use gpui::{AnyElement, Context, Task, div, prelude::*, px};
 use weasel_config::{
     Config, D2dDevicePreference, RenderBackend, RenderPreferences, RenderStatusKind,
-    VelloGpuBackend,
+    RendererPriority, VelloGpuBackend,
 };
 
 const RENDERERS: [(RenderBackend, &str); 2] = [
@@ -26,6 +26,18 @@ const D2D_DEVICES: [(D2dDevicePreference, &str); 2] = [
     (D2dDevicePreference::GpuFirst, "experimental-d2d-gpu-first"),
     (D2dDevicePreference::CpuFirst, "experimental-d2d-cpu-first"),
 ];
+const PRIORITIES: [(RendererPriority, &str); 3] = [
+    (RendererPriority::Normal, "experimental-priority-normal"),
+    (
+        RendererPriority::AboveNormal,
+        "experimental-priority-above-normal",
+    ),
+    (RendererPriority::High, "experimental-priority-high"),
+];
+fn priority_visible(p: Option<RenderPreferences>) -> bool {
+    cfg!(feature = "independent-rendering-settings")
+        && p.is_some_and(|p| p.rabbit_available && p.independent_rendering)
+}
 fn d2d_selected(p: Option<RenderPreferences>) -> bool {
     p.is_some_and(|p| p.renderer == RenderBackend::D2d)
 }
@@ -40,6 +52,7 @@ fn device_selected(p: Option<RenderPreferences>) -> Option<usize> {
 pub(super) struct ExperimentalDropdowns {
     renderer: Dropdown,
     gpu: Dropdown,
+    priority: Dropdown,
 }
 
 fn selected<T: PartialEq>(items: &[(T, &str)], value: Option<T>) -> Option<usize> {
@@ -135,6 +148,26 @@ impl Settings {
                     .child(tr("experimental-status-description")),
             )
             .when_some(
+                self.render_status
+                    .as_ref()
+                    .and_then(|s| s.process_priority.as_deref())
+                    .filter(|_| priority_visible(self.render_preferences)),
+                |el, priority| {
+                    let value = match priority {
+                        "normal" => tr("experimental-priority-normal"),
+                        "above_normal" => tr("experimental-priority-above-normal-actual"),
+                        "high" => tr("experimental-priority-high"),
+                        _ => priority.to_owned(),
+                    };
+                    el.child(
+                        div()
+                            .text_sm()
+                            .text_color(p.muted)
+                            .child(format!("{}: {value}", tr("experimental-priority-actual"))),
+                    )
+                },
+            )
+            .when_some(
                 self.render_status.as_ref().filter(|s| !s.detail.is_empty()),
                 |el, status| {
                     el.child(
@@ -180,6 +213,7 @@ impl Settings {
             return;
         }
         self.experimental_dropdowns.gpu.close();
+        self.experimental_dropdowns.priority.close();
         self.experimental_dropdowns.renderer.toggle(selected(
             &RENDERERS,
             self.render_preferences.map(|p| p.renderer),
@@ -192,16 +226,50 @@ impl Settings {
             return;
         }
         self.experimental_dropdowns.renderer.close();
+        self.experimental_dropdowns.priority.close();
         self.experimental_dropdowns
             .gpu
             .toggle(device_selected(self.render_preferences));
         cx.notify();
     }
 
+    fn toggle_priority_popup(&mut self, cx: &mut Context<Self>) {
+        if self.busy || !priority_visible(self.render_preferences) {
+            return;
+        }
+        self.experimental_dropdowns.renderer.close();
+        self.experimental_dropdowns.gpu.close();
+        self.experimental_dropdowns.priority.toggle(selected(
+            &PRIORITIES,
+            self.render_preferences.map(|p| p.renderer_priority),
+        ));
+        cx.notify();
+    }
+
+    fn choose_priority(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.close_experimental_popup(cx);
+        let Some(&(priority, _)) = PRIORITIES.get(index) else {
+            return;
+        };
+        if self.busy
+            || !priority_visible(self.render_preferences)
+            || self
+                .render_preferences
+                .is_some_and(|p| p.renderer_priority == priority)
+        {
+            return;
+        }
+        self.run(cx, move |config| {
+            config.set_renderer_priority(priority)?;
+            config.render_preferences().map(Update::ExperimentalSaved)
+        });
+    }
+
     pub(super) fn close_experimental_popup(&mut self, cx: &mut Context<Self>) {
         let renderer = self.experimental_dropdowns.renderer.close();
         let gpu = self.experimental_dropdowns.gpu.close();
-        if renderer || gpu {
+        let priority = self.experimental_dropdowns.priority.close();
+        if renderer || gpu || priority {
             cx.notify();
         }
     }
@@ -261,7 +329,12 @@ impl Settings {
 
     pub(super) fn experimental_popup_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
         let renderer = self.experimental_dropdowns.renderer.is_open();
-        let action = if renderer {
+        let priority = self.experimental_dropdowns.priority.is_open();
+        let action = if priority {
+            self.experimental_dropdowns
+                .priority
+                .key(key, PRIORITIES.len())
+        } else if renderer {
             self.experimental_dropdowns
                 .renderer
                 .key(key, RENDERERS.len())
@@ -286,7 +359,9 @@ impl Settings {
                 true
             }
             KeyAction::Selected(index) => {
-                if renderer {
+                if priority {
+                    self.choose_priority(index, cx);
+                } else if renderer {
                     self.choose_renderer(index, cx);
                 } else {
                     self.choose_gpu(index, cx);
@@ -302,7 +377,22 @@ impl Settings {
         }
         let preference = self.render_preferences?;
         let (renderer_enabled, gpu_enabled) = enabled(Some(preference), self.busy);
-        if renderer_enabled && self.experimental_dropdowns.renderer.is_open() {
+        if !self.busy
+            && priority_visible(Some(preference))
+            && self.experimental_dropdowns.priority.is_open()
+        {
+            self.experimental_dropdowns.priority.popup(
+                PopupOptions {
+                    id: "experimental-priority-popup",
+                    choices: choices(&PRIORITIES),
+                    selected: selected(&PRIORITIES, Some(preference.renderer_priority)),
+                },
+                p,
+                Self::choose_priority,
+                Self::close_experimental_popup,
+                cx,
+            )
+        } else if renderer_enabled && self.experimental_dropdowns.renderer.is_open() {
             self.experimental_dropdowns.renderer.popup(
                 PopupOptions {
                     id: "experimental-render-popup",
@@ -479,6 +569,34 @@ impl Settings {
                         cx,
                     )),
             )
+            .when(priority_visible(self.render_preferences), |el| {
+                el.child(
+                    card(p)
+                        .child(side(
+                            "experimental-priority",
+                            "experimental-priority-description",
+                            false,
+                        ))
+                        .child(self.experimental_dropdowns.priority.trigger(
+                            TriggerOptions {
+                                id: "experimental-priority-expand",
+                                title: tr("experimental-priority"),
+                                value: label(
+                                    &PRIORITIES,
+                                    selected(
+                                        &PRIORITIES,
+                                        self.render_preferences.map(|p| p.renderer_priority),
+                                    ),
+                                ),
+                                width: px(184.),
+                                enabled: !self.busy,
+                            },
+                            p,
+                            Self::toggle_priority_popup,
+                            cx,
+                        )),
+                )
+            })
             .child(self.render_status_card(p))
             .child(
                 div()
@@ -497,12 +615,22 @@ mod tests {
     fn device_choice_tracks_renderer_and_rabbit_configuration() {
         let mut preferences = RenderPreferences::default();
         assert_eq!(enabled(None, false), (false, false));
+        assert!(!priority_visible(None));
+        assert!(!priority_visible(Some(preferences)));
         assert_eq!(enabled(Some(preferences), false), (false, false));
         preferences.rabbit_available = true;
         if cfg!(feature = "independent-rendering-settings") {
             assert_eq!(enabled(Some(preferences), false), (false, false));
         }
         preferences.independent_rendering = true;
+        assert_eq!(
+            priority_visible(Some(preferences)),
+            cfg!(feature = "independent-rendering-settings")
+        );
+        assert_eq!(
+            selected(&PRIORITIES, Some(preferences.renderer_priority)),
+            Some(1)
+        );
         assert_eq!(
             enabled(Some(preferences), false),
             (true, cfg!(feature = "independent-rendering-settings"))

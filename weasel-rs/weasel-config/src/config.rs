@@ -181,6 +181,21 @@ impl Config {
         self.run(|profile| crate::experimental::set_d2d_device_preference(profile, preference))
     }
 
+    pub fn renderer_priority(self) -> Result<crate::RendererPriority> {
+        self.render_preferences().map(|p| p.renderer_priority)
+    }
+
+    pub fn set_renderer_priority(self, priority: crate::RendererPriority) -> Result<()> {
+        let preferences = self.render_preferences()?;
+        if !preferences.rabbit_available {
+            return Err(Error::RabbitUnavailable);
+        }
+        if !preferences.independent_rendering {
+            return Err(Error::IndependentRenderingDisabled);
+        }
+        self.run(|profile| crate::experimental::set_renderer_priority(profile, priority))
+    }
+
     pub fn vello_gpu_backend(self) -> Result<crate::VelloGpuBackend> {
         self.render_preferences().map(|preferences| preferences.gpu)
     }

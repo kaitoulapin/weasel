@@ -475,9 +475,11 @@ injection/unload have not been executed locally.
 ## Independent renderer latency under CPU contention
 
 The strict CPU-first Direct2D/WARP path uses the shared BGRA transport. The
-independent process is now started at Above Normal priority when its inherited
-priority class is Normal. The TSF host process (including its foreground
-thread) is not reprioritized; no High or Realtime priority is used. The
+managed independent process starts at Above Normal by default. The Experimental
+page and CLI can explicitly select Normal, Above Normal or High; Realtime is
+not available. The setting applies on restarting Weasel, and the actual Windows
+class is queried from the live renderer for diagnostics. The TSF host process
+(including its foreground thread) and Server are not reprioritized. The
 transport declares its long-running thread-pool callback, the renderer uses
 the supplied authoritative host layout without repeating DirectWrite layout,
 and a still-hidden composing HWND no longer presents an unnecessary transparent
@@ -511,3 +513,5 @@ The ignored `actual_warp_affinity_contention` platform test runs against
 a staged renderer via `WEASEL_RENDERER_TEST_EXE` and confines the artificial
 load to two CPUs. The regular `owner_geometry_preserves_actual_warp_pixels`
 test verifies geometry and premultiplied pixels without desktop capture.
+
+The isolated `actual_renderer_priority_preferences` regression launches a real renderer for each supported class, rejects Realtime to the default, verifies the host class stays unchanged, compares Windows with reported diagnostics, and checks that terminated renderers leave no live priority status.

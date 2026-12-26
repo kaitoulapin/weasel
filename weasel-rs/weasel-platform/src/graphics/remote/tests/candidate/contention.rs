@@ -13,8 +13,8 @@ use std::sync::{
 use weasel_core::{candidate::frame::make_candidate_frame, render_backend::D2dDevicePreference};
 use weasel_ipc::render::wire::Lease;
 use windows_sys::Win32::System::Threading::{
-    ABOVE_NORMAL_PRIORITY_CLASS, GetPriorityClass, GetProcessAffinityMask, NORMAL_PRIORITY_CLASS,
-    SetPriorityClass, SetProcessAffinityMask,
+    ABOVE_NORMAL_PRIORITY_CLASS, GetPriorityClass, GetProcessAffinityMask, HIGH_PRIORITY_CLASS,
+    NORMAL_PRIORITY_CLASS, SetPriorityClass, SetProcessAffinityMask,
 };
 
 struct Affinity(usize);
@@ -134,6 +134,76 @@ fn wait_ready(
                 windows_sys::Win32::Foundation::WAIT_FAILED
             );
         }
+    }
+}
+
+#[test]
+#[ignore = "isolated renderer executable; query real Windows priority"]
+fn actual_renderer_priority_preferences() {
+    let binary = std::path::PathBuf::from(
+        std::env::var_os("WEASEL_RENDERER_TEST_EXE").expect("staged renderer"),
+    )
+    .canonicalize()
+    .unwrap();
+    let session = crate::process::session_id().unwrap();
+    // SAFETY: query this test process only; no priority change to the host.
+    let parent = unsafe { GetPriorityClass(GetCurrentProcess()) };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    for (i, value, expected) in [
+        (1, "normal", NORMAL_PRIORITY_CLASS),
+        (2, "above_normal", ABOVE_NORMAL_PRIORITY_CLASS),
+        (3, "high", HIGH_PRIORITY_CLASS),
+        (4, "realtime", ABOVE_NORMAL_PRIORITY_CLASS),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let nonce = u64::from(std::process::id()) * 100 + i;
+        let endpoint = format!(
+            "{}-fixture-{nonce}",
+            crate::graphics::independent::endpoint_name().unwrap()
+        );
+        let worker = Worker(
+            Command::new(&binary)
+                .args(["--fixture", &nonce.to_string(), "0", value])
+                .env("TEMP", root.path())
+                .spawn()
+                .unwrap(),
+        );
+        runtime.block_on(async {
+            let deadline = Instant::now() + TIMEOUT;
+            loop {
+                if ClientOptions::new().open(&endpoint).is_ok() {
+                    break;
+                }
+                assert!(Instant::now() < deadline);
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        });
+        // SAFETY: only the isolated fixture child and this test process are queried.
+        unsafe {
+            assert_eq!(GetPriorityClass(worker.0.as_raw_handle()), expected);
+            assert_eq!(GetPriorityClass(GetCurrentProcess()), parent);
+        }
+        let directory = root.path().join("rime.weasel");
+        let status = crate::render_diagnostics::read(&directory, session)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            status.process_priority.as_deref(),
+            Some(if value == "realtime" {
+                "above_normal"
+            } else {
+                value
+            })
+        );
+        drop(worker);
+        assert!(
+            crate::render_diagnostics::read(&directory, session)
+                .unwrap()
+                .is_none()
+        );
     }
 }
 

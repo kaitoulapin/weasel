@@ -91,6 +91,10 @@ std::uint8_t native_host::independent_render_mode() const noexcept {
   return impl_->ui.style().independent_render_mode;
 }
 
+std::uint8_t native_host::renderer_priority() const noexcept {
+  return impl_->handler->renderer_priority();
+}
+
 bool native_host::tray_visible() const noexcept {
   return impl_->ui.style().display_tray_icon;
 }

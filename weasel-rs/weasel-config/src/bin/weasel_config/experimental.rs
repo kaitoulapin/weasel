@@ -17,6 +17,12 @@ pub(super) enum Experimental {
         #[command(subcommand)]
         command: IndependentCommand,
     },
+    /// Query or select the dedicated renderer process priority (restart Weasel to apply).
+    #[cfg(feature = "independent-rendering-settings")]
+    RendererPriority {
+        #[command(subcommand)]
+        command: PriorityCommand,
+    },
     /// Print the actual last-presented renderer and any fallback reason.
     Status,
     /// Query or select the candidate-window renderer.
@@ -60,6 +66,22 @@ pub(super) enum D2dCommand {
 pub(super) enum D2dValue {
     GpuFirst,
     CpuFirst,
+}
+#[cfg(feature = "independent-rendering-settings")]
+#[derive(Subcommand)]
+pub(super) enum PriorityCommand {
+    Get,
+    Set {
+        #[arg(value_enum)]
+        priority: PriorityValue,
+    },
+}
+#[cfg(feature = "independent-rendering-settings")]
+#[derive(Clone, Copy, ValueEnum)]
+pub(super) enum PriorityValue {
+    Normal,
+    AboveNormal,
+    High,
 }
 #[derive(Subcommand)]
 pub(super) enum GpuCommand {
@@ -140,9 +162,25 @@ impl Experimental {
                     })?
                 }
             },
+            #[cfg(feature = "independent-rendering-settings")]
+            Self::RendererPriority { command } => match command {
+                PriorityCommand::Get => {
+                    writeln!(out, "{}", config.renderer_priority()?.as_config())?
+                }
+                PriorityCommand::Set { priority } => {
+                    config.set_renderer_priority(match priority {
+                        PriorityValue::Normal => weasel_config::RendererPriority::Normal,
+                        PriorityValue::AboveNormal => weasel_config::RendererPriority::AboveNormal,
+                        PriorityValue::High => weasel_config::RendererPriority::High,
+                    })?
+                }
+            },
             Self::Status => match config.render_status()? {
                 Some(status) => {
                     writeln!(out, "{}", status.kind.as_str())?;
+                    if let Some(priority) = status.process_priority {
+                        writeln!(out, "renderer_priority={priority}")?;
+                    }
                     if !status.detail.is_empty() {
                         writeln!(out, "{}", status.detail)?;
                     }
@@ -252,6 +290,25 @@ mod tests {
             ])
             .is_err()
         );
+    }
+    #[test]
+    fn renderer_priority_command_matches_feature() {
+        let parse = |value| {
+            Cli::try_parse_from([
+                "weasel-config",
+                "experimental",
+                "renderer-priority",
+                "set",
+                value,
+            ])
+        };
+        for value in ["normal", "above-normal", "high"] {
+            assert_eq!(
+                parse(value).is_ok(),
+                cfg!(feature = "independent-rendering-settings")
+            );
+        }
+        assert!(parse("realtime").is_err());
     }
     #[test]
     fn gpu_backend_uses_closed_enum() {

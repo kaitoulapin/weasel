@@ -45,6 +45,8 @@ pub(super) mod native {
         fn tray_visible(self: &NativeHost) -> bool;
         #[allow(dead_code)]
         fn independent_render_mode(self: &NativeHost) -> u8;
+        #[allow(dead_code)]
+        fn renderer_priority(self: &NativeHost) -> u8;
         fn run(self: Pin<&mut NativeHost>, desktop: &Desktop) -> Result<i32>;
         fn shutdown(self: Pin<&mut NativeHost>) -> Result<()>;
     }

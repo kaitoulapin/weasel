@@ -20,6 +20,7 @@ class native_host {
   void initialize_renderer();
   bool tray_visible() const noexcept;
   std::uint8_t independent_render_mode() const noexcept;
+  std::uint8_t renderer_priority() const noexcept;
   std::int32_t run(const desktop_state& desktop);
   void shutdown();
 

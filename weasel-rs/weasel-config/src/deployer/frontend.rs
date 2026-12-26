@@ -105,6 +105,7 @@ fn is_extension(key: &str, value: &str) -> bool {
         || key == weasel_core::render_backend::RenderBackend::KEY
         || key == weasel_core::render_backend::VelloGpuBackend::KEY
         || key == weasel_core::render_backend::D2dDevicePreference::KEY
+        || key == weasel_core::render_backend::RendererPriority::KEY
         || crate::style::style_fields().any(|field| field.key == key && field.rabbit_extension())
         || (preset_id(key).is_some() && crate::theme::SYSTEM_COLORS.contains(&value))
 }

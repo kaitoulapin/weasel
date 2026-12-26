@@ -1155,7 +1155,31 @@ fn experimental_backend_is_a_rabbit_only_patch() {
             .contains("experimental/vello_gpu_backend")
     );
     crate::experimental::set_vello_gpu_backend(&profile, VelloGpuBackend::Vulkan).unwrap();
-    use crate::D2dDevicePreference;
+    use crate::{D2dDevicePreference, RendererPriority};
+    assert_eq!(
+        crate::experimental::read(&profile)
+            .unwrap()
+            .renderer_priority,
+        RendererPriority::AboveNormal
+    );
+    for priority in [
+        RendererPriority::Normal,
+        RendererPriority::High,
+        RendererPriority::AboveNormal,
+    ] {
+        crate::experimental::set_renderer_priority(&profile, priority).unwrap();
+        assert_eq!(
+            crate::experimental::read(&profile)
+                .unwrap()
+                .renderer_priority,
+            priority
+        );
+    }
+    assert!(
+        fs::read_to_string(user.join("rabbit.custom.yaml"))
+            .unwrap()
+            .contains("experimental/renderer_priority")
+    );
     assert_eq!(
         crate::experimental::read(&profile).unwrap().d2d_device,
         D2dDevicePreference::GpuFirst
@@ -1211,6 +1235,10 @@ fn experimental_backend_is_a_rabbit_only_patch() {
             Err(Error::RabbitUnavailable)
         ));
     }
+    assert!(matches!(
+        crate::experimental::set_renderer_priority(&profile, RendererPriority::Normal),
+        Err(Error::RabbitUnavailable)
+    ));
     assert!(matches!(
         crate::experimental::set_d2d_device_preference(&profile, D2dDevicePreference::GpuFirst),
         Err(Error::RabbitUnavailable)

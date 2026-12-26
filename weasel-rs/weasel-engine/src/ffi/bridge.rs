@@ -71,6 +71,7 @@ pub(super) mod generated {
         fn exists(self: &WeaselConfig) -> bool;
         fn vello_requested(self: &WeaselConfig) -> bool;
         fn independent_render_mode(self: &WeaselConfig) -> u8;
+        fn renderer_priority(self: &WeaselConfig) -> u8;
         fn vello_gpu_backend(self: &WeaselConfig) -> String;
         fn integer(self: &WeaselConfig, key: &[u8]) -> ConfigNumber;
         fn boolean(self: &WeaselConfig, key: &[u8]) -> ConfigNumber;

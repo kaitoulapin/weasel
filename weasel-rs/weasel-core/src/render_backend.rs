@@ -56,6 +56,40 @@ impl RenderBackend {
         }
     }
 }
+/// Scheduling class of the dedicated renderer process, not the input host.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RendererPriority {
+    #[default]
+    AboveNormal = 0,
+    Normal = 1,
+    High = 2,
+}
+impl RendererPriority {
+    pub const KEY: &str = "experimental/renderer_priority";
+    pub fn from_config(value: Option<&str>) -> Self {
+        match value {
+            Some("normal") => Self::Normal,
+            Some("high") => Self::High,
+            _ => Self::AboveNormal,
+        }
+    }
+    pub const fn as_config(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::AboveNormal => "above_normal",
+            Self::High => "high",
+        }
+    }
+    pub const fn from_code(code: u8) -> Self {
+        match code {
+            1 => Self::Normal,
+            2 => Self::High,
+            _ => Self::AboveNormal,
+        }
+    }
+}
+
 /// Device initialization order for the independent Direct2D renderer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum D2dDevicePreference {
@@ -108,6 +142,26 @@ impl VelloGpuBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn priority_round_trips_and_excludes_realtime() {
+        for value in [
+            RendererPriority::Normal,
+            RendererPriority::AboveNormal,
+            RendererPriority::High,
+        ] {
+            assert_eq!(
+                RendererPriority::from_config(Some(value.as_config())),
+                value
+            );
+            assert_eq!(RendererPriority::from_code(value as u8), value);
+        }
+        for value in [None, Some(""), Some("realtime"), Some("unknown")] {
+            assert_eq!(
+                RendererPriority::from_config(value),
+                RendererPriority::AboveNormal
+            );
+        }
+    }
     #[test]
     fn gpu_backend_round_trips_and_defaults_to_auto() {
         for backend in [

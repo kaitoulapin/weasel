@@ -289,6 +289,14 @@ experimental-gpu-auto = 自動
 experimental-gpu-dx12 = Direct3D 12
 experimental-gpu-vulkan = Vulkan
 
+experimental-priority = 渲染器行程優先順序
+experimental-priority-description = 選擇獨立渲染器的排程優先順序。重新啟動小狼毫演算法服務後生效；高優先順序可能影響其他應用程式。
+experimental-priority-normal = 一般
+experimental-priority-above-normal = 高於一般（預設）
+experimental-priority-high = 高
+experimental-priority-above-normal-actual = 高於一般
+experimental-priority-actual = 實際行程優先順序
+
 experimental-status = 實際候選視窗繪製器
 experimental-status-description = 顯示輸入法最近一次呈現的結果。請叫出候選視窗以取得狀態。
 experimental-status-unavailable = 未取得執行中的繪製診斷

@@ -213,6 +213,7 @@ pub(super) fn run(command_line: &[u16]) -> Result<i32, Box<dyn std::error::Error
     let _independent_renderer = weasel_platform::process::RendererProcess::start(
         &desktop::program_dir()?,
         host.independent_render_mode(),
+        weasel_core::render_backend::RendererPriority::from_code(host.renderer_priority()),
     )
     .map_err(|error| log(&format!("independent renderer startup: {error}")))
     .ok();

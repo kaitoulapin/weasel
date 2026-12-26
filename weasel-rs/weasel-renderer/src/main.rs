@@ -4,7 +4,8 @@
 #[cfg(windows)]
 fn main() {
     use weasel_platform::graphics::independent::{
-        endpoint_name, run_endpoint, run_managed_endpoint, run_warm_fixture_endpoint,
+        RendererPriority, endpoint_name, run_endpoint, run_managed_endpoint,
+        run_priority_fixture_endpoint,
     };
     match std::env::args().nth(1).as_deref() {
         Some("--endpoint") => match endpoint_name() {
@@ -19,7 +20,7 @@ fn main() {
                 std::process::exit(2);
             };
             let _diagnostics = std::env::var_os("TEMP").and_then(|temp| {
-                weasel_platform::render_diagnostics::start(
+                weasel_platform::render_diagnostics::start_renderer(
                     &std::path::PathBuf::from(temp).join("rime.weasel"),
                     weasel_platform::process::session_id().ok()?,
                 )
@@ -29,14 +30,17 @@ fn main() {
                 .nth(3)
                 .and_then(|s| s.parse::<u8>().ok())
                 .unwrap_or(0);
-            if let Err(error) = run_warm_fixture_endpoint(nonce, mode) {
+            let priority = std::env::args()
+                .nth(4)
+                .map(|value| RendererPriority::from_config(Some(&value)));
+            if let Err(error) = run_priority_fixture_endpoint(nonce, mode, priority) {
                 eprintln!("{error}");
                 std::process::exit(1);
             }
         }
         Some("--managed") => {
             let _diagnostics = std::env::var_os("TEMP").and_then(|temp| {
-                weasel_platform::render_diagnostics::start(
+                weasel_platform::render_diagnostics::start_renderer(
                     &std::path::PathBuf::from(temp).join("rime.weasel"),
                     weasel_platform::process::session_id().ok()?,
                 )
@@ -46,7 +50,8 @@ fn main() {
                 .nth(2)
                 .and_then(|s| s.parse::<u8>().ok())
                 .unwrap_or(0);
-            if let Err(error) = run_managed_endpoint(mode) {
+            let priority = RendererPriority::from_config(std::env::args().nth(3).as_deref());
+            if let Err(error) = run_managed_endpoint(mode, priority) {
                 eprintln!("{error}");
                 std::process::exit(1);
             }

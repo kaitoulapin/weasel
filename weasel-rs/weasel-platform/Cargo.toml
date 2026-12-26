@@ -22,7 +22,7 @@ desktop = []
 updates = []
 independent-renderer = ["vello-base", "remote-transport"]
 independent-presenter = ["graphics", "remote-transport"]
-renderer-supervisor = ["windows-sys/Win32_System_JobObjects"]
+renderer-supervisor = ["windows-sys/Win32_System_JobObjects", "dep:weasel-core"]
 remote-transport = ["graphics-base", "dep:weasel-ipc", "weasel-ipc/render-transport", "dep:tokio", "windows-sys/Win32_System_Memory", "windows-sys/Win32_System_Pipes", "windows-sys/Win32_Security_Authorization"]
 
 [lints]

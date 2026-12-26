@@ -496,7 +496,7 @@ style:
     .unwrap();
     fs::write(
         user.join("rabbit.custom.yaml"),
-        "patch:\n  style/font_point: 23\n  experimental/independent_rendering: true\n  experimental/disable_render_fallback: true\n  experimental/render_backend: vello\n  experimental/vello_gpu_backend: vulkan\n",
+        "patch:\n  style/font_point: 23\n  experimental/independent_rendering: true\n  experimental/disable_render_fallback: true\n  experimental/render_backend: vello\n  experimental/vello_gpu_backend: vulkan\n  experimental/renderer_priority: high\n",
     )
     .unwrap();
     fs::remove_file(user.join("build/rabbit.yaml")).unwrap();
@@ -513,6 +513,10 @@ style:
         .unwrap()
         .unwrap();
         assert_eq!(config.integer("style/label_font_point").unwrap(), Some(12));
+        assert_eq!(
+            crate::WeaselConfig::borrowed(&config).renderer_priority(),
+            weasel_core::render_backend::RendererPriority::High as u8
+        );
         assert_eq!(
             crate::WeaselConfig::borrowed(&config).independent_render_mode(),
             if cfg!(feature = "independent-rendering") {

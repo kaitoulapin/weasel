@@ -27,6 +27,8 @@ use windows::Win32::{
     System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
 };
 
+pub use weasel_core::render_backend::RendererPriority;
+
 mod connection;
 mod d2d;
 mod endpoint;
@@ -37,7 +39,7 @@ pub use crate::graphics::remote::model::{SnapshotInput, encode_snapshot};
 use crate::graphics::remote::model::{checked_rect, model};
 pub use endpoint::{
     endpoint_name, run_endpoint, run_fixture_endpoint, run_managed_endpoint,
-    run_warm_fixture_endpoint,
+    run_priority_fixture_endpoint, run_warm_fixture_endpoint,
 };
 mod worker;
 pub use connection::serve;

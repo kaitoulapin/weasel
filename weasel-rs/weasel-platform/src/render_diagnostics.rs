@@ -60,6 +60,8 @@ impl RenderStatusKind {
 pub struct RenderStatus {
     pub kind: RenderStatusKind,
     pub detail: String,
+    /// Queried from the live independent renderer, not a configured preference.
+    pub process_priority: Option<String>,
 }
 
 fn journal(directory: &Path, session: u32) -> PathBuf {
@@ -72,11 +74,13 @@ fn marker_name(session: u32, token: &str) -> Vec<u16> {
         .collect()
 }
 
-fn decode(line: &str) -> Option<(&str, RenderStatus)> {
+fn decode(line: &str) -> Option<(&str, bool, RenderStatus)> {
     let mut fields = line.splitn(5, '\t');
-    if fields.next()? != "v1" {
-        return None;
-    }
+    let independent = match fields.next()? {
+        "v1" => false,
+        "v2-renderer" => true,
+        _ => return None,
+    };
     let token = fields.next()?;
     if token.is_empty()
         || token.len() > 80
@@ -87,7 +91,15 @@ fn decode(line: &str) -> Option<(&str, RenderStatus)> {
     fields.next()?.parse::<u64>().ok()?;
     let kind = RenderStatusKind::parse(fields.next()?)?;
     let detail = fields.next()?.to_owned();
-    Some((token, RenderStatus { kind, detail }))
+    Some((
+        token,
+        independent,
+        RenderStatus {
+            kind,
+            detail,
+            process_priority: None,
+        },
+    ))
 }
 
 /// Read at most the tail of the current session's journal. A dead or legacy
@@ -115,10 +127,30 @@ pub fn read(directory: &Path, session: u32) -> io::Result<Option<RenderStatus>> 
     let Ok(line) = std::str::from_utf8(line) else {
         return Ok(None);
     };
-    let Some((token, status)) = decode(line) else {
+    let Some((token, _, mut status)) = decode(line) else {
         return Ok(None);
     };
-    Ok(NamedMutex::exists(&marker_name(session, token))?.then_some(status))
+    if !NamedMutex::exists(&marker_name(session, token))? {
+        return Ok(None);
+    }
+    // A server may publish a more recent frame while the renderer is still
+    // alive. Find its latest role-tagged record independently of frame state.
+    for line in bytes[..last_end].rsplit(|&byte| byte == b'\n') {
+        let Some((token, true, _)) = std::str::from_utf8(line).ok().and_then(decode) else {
+            continue;
+        };
+        let marker = marker_name(session, token);
+        if !NamedMutex::exists(&marker)? {
+            continue;
+        }
+        let pid = token.split_once('-').and_then(|(pid, _)| pid.parse().ok());
+        let priority = pid.and_then(crate::process::priority_class_name);
+        if NamedMutex::exists(&marker)? {
+            status.process_priority = priority.map(str::to_owned);
+            break;
+        }
+    }
+    Ok(Some(status))
 }
 
 #[cfg(any(feature = "vello-base", test))]
@@ -159,13 +191,19 @@ mod producer {
             let status = RenderStatus {
                 kind,
                 detail: detail.to_owned(),
+                process_priority: None,
             };
             let _ = self.tx.send(status.clone());
             self.last = status;
         }
     }
 
-    fn record(file: &mut File, token: &str, status: &RenderStatus) -> io::Result<()> {
+    fn record(
+        file: &mut File,
+        token: &str,
+        independent: bool,
+        status: &RenderStatus,
+    ) -> io::Result<()> {
         let time = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -177,7 +215,11 @@ mod producer {
             .take(1000)
             .map(|c| if c.is_control() { ' ' } else { c })
             .collect();
-        let line = format!("v1\t{token}\t{time}\t{}\t{detail}\n", status.kind.as_str());
+        let version = if independent { "v2-renderer" } else { "v1" };
+        let line = format!(
+            "{version}\t{token}\t{time}\t{}\t{detail}\n",
+            status.kind.as_str()
+        );
         file.write_all(line.as_bytes())
     }
 
@@ -202,6 +244,19 @@ mod producer {
     /// Only the real desktop server opts in; settings previews and render tests
     /// never publish a production record unless explicitly instrumented.
     pub fn start(directory: &Path, session: u32) -> io::Result<DiagnosticsGuard> {
+        start_with_role(directory, session, false)
+    }
+
+    #[cfg(feature = "independent-renderer")]
+    pub fn start_renderer(directory: &Path, session: u32) -> io::Result<DiagnosticsGuard> {
+        start_with_role(directory, session, true)
+    }
+
+    fn start_with_role(
+        directory: &Path,
+        session: u32,
+        independent: bool,
+    ) -> io::Result<DiagnosticsGuard> {
         let mut reporter = REPORTER
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -230,18 +285,19 @@ mod producer {
         let initial = RenderStatus {
             kind: RenderStatusKind::Pending,
             detail: String::new(),
+            process_priority: None,
         };
         // Separate any interrupted record left by a previous server.
         file.write_all(b"\n")?;
         // A new server starts with an unambiguous, live pending record.
-        record(&mut file, &token, &initial)?;
+        record(&mut file, &token, independent, &initial)?;
         let (tx, rx) = mpsc::channel();
         let worker = thread::Builder::new()
             .name("renderer-diagnostics".into())
             .spawn(move || {
                 let _marker = marker;
                 while let Ok(status) = rx.recv() {
-                    if record(&mut file, &token, &status).is_err() {
+                    if record(&mut file, &token, independent, &status).is_err() {
                         break;
                     }
                 }
@@ -324,6 +380,8 @@ mod producer {
 
 #[cfg(feature = "vello-base")]
 pub use producer::start;
+#[cfg(feature = "independent-renderer")]
+pub use producer::start_renderer;
 #[cfg(feature = "vello-base")]
 pub(crate) use producer::{direct2d, failed, request, vello, vello_failed};
 #[cfg(feature = "independent-renderer")]
@@ -361,7 +419,10 @@ mod tests {
         let session = 42;
         assert_eq!(read(root.path(), session).unwrap(), None);
         let guard = start(root.path(), session).unwrap();
-        await_kind(root.path(), session, RenderStatusKind::Pending);
+        assert_eq!(
+            await_kind(root.path(), session, RenderStatusKind::Pending).process_priority,
+            None
+        );
         request(false, "auto");
         direct2d();
         await_kind(root.path(), session, RenderStatusKind::Direct2d);
