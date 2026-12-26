@@ -12,7 +12,7 @@ fn main() {
                 .set_icon_with_id(icon.path.to_str().expect("icon path"), &icon.id.to_string());
         }
         resources
-            .set("FileDescription", "Weasel independent renderer")
+            .set("FileDescription", "Weasel Renderer")
             .compile_for("weasel-renderer")
             .expect("compile renderer resources");
     }

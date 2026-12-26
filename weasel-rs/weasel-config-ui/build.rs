@@ -14,7 +14,7 @@ fn main() {
                 .set_icon_with_id(icon.path.to_str().expect("icon path"), &icon.id.to_string());
         }
         resources
-            .set("FileDescription", "Weasel settings")
+            .set("FileDescription", "Weasel Settings")
             .append_rc_content(&format!(r#"FLUENT_ICON_LICENSE RCDATA "{ICON_LICENSE}""#))
             .compile_for("weasel-config-ui")
             .expect("could not compile the Weasel settings icon");
