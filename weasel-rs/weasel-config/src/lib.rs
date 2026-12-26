@@ -28,7 +28,11 @@ pub use experimental::RenderPreferences;
 #[cfg(all(windows, feature = "config-api"))]
 pub use weasel_core::render_backend::{D2dDevicePreference, RenderBackend, VelloGpuBackend};
 #[cfg(all(windows, feature = "config-api"))]
+mod preview;
+#[cfg(all(windows, feature = "config-api"))]
 mod theme;
+#[cfg(all(windows, feature = "config-api"))]
+pub use preview::{PreviewScope, PreviewSnapshot, ResolvedPreview};
 
 #[cfg(all(windows, feature = "config-api"))]
 pub use style::{GlobalStyleEdit, StyleField, StyleKind, style_fields};

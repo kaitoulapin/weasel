@@ -982,7 +982,7 @@ fn missing_rabbit_source_uses_stock_settings_and_preserves_inactive_patch() {
         ));
         assert!(!theme.valid_color("system.accent"));
         assert!(theme.valid_color("0x123456"));
-        assert!(!theme.preview_yaml.contains("rabbit_config_version"));
+        assert!(!theme.preview.rabbit_available());
         let behavior = crate::behavior::read(&profile).unwrap();
         assert!(!behavior.global_schema);
         assert!(!behavior.supports(crate::BehaviorOption::GlobalSchema));

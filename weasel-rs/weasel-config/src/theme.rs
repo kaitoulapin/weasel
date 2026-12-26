@@ -1,6 +1,7 @@
 //! Preset-only color overrides. The preview and persistence use the same
 //! deployed snapshot; no selection or global layout is edited here.
-use std::{collections::BTreeMap, fs, path::Path};
+use crate::PreviewSnapshot;
+use std::collections::BTreeMap;
 
 use rime_api::Deployer;
 use weasel_core::{ColorFormat, parse_color};
@@ -23,9 +24,8 @@ pub struct ThemeEdit {
     pub format: ColorFormat,
     pub colors: Vec<ThemeColorValue>,
     pub rabbit_available: bool,
-    /// Immutable snapshot of the merged YAML, consumed only by the native
-    /// preview's independent config object (not the live Rime service).
-    pub preview_yaml: String,
+    /// Typed snapshot captured via the safe API; no live Rime handle.
+    pub preview: PreviewSnapshot,
 }
 
 impl ThemeEdit {
@@ -97,24 +97,9 @@ fn prefix(id: &str) -> Result<String> {
     Ok(format!("preset_color_schemes/{id}"))
 }
 
-fn read_snapshot(shared: &Path, user: &Path, id: &str) -> std::io::Result<String> {
-    match fs::read_to_string(user.join(format!("build/{id}.yaml"))) {
-        Err(error) if id == "weasel" && error.kind() == std::io::ErrorKind::NotFound => {
-            fs::read_to_string(shared.join("weasel.yaml"))
-        }
-        result => result,
-    }
-}
-
 pub(crate) fn read(profile: &Profile, id: &str) -> Result<ThemeEdit> {
-    let paths = profile.settings()?;
     let mut runtime = deployer::open(profile.settings()?)?;
     let frontend = deployer::frontend::effective_id(&mut runtime, profile)?;
-    let preview_yaml = read_snapshot(
-        Path::new(paths.shared_data_dir),
-        Path::new(paths.user_data_dir),
-        frontend,
-    )?;
     let prefix = prefix(id)?;
     let settings = runtime.user_settings(frontend, "Weasel::Config")?;
     if !settings
@@ -149,7 +134,7 @@ pub(crate) fn read(profile: &Profile, id: &str) -> Result<ThemeEdit> {
         name,
         format,
         colors,
-        preview_yaml,
+        preview: PreviewSnapshot::read(&settings, id)?,
     })
 }
 
@@ -260,7 +245,7 @@ mod tests {
                 key: "back_color".into(),
                 value: Some("0xff123456".into()),
             }],
-            preview_yaml: String::new(),
+            preview: PreviewSnapshot::default(),
         };
         let mut draft = BTreeMap::from([("back_color".into(), "0xff123456".into())]);
         assert!(edit.changes(&draft).unwrap().is_empty());

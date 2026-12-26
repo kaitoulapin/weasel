@@ -231,7 +231,7 @@ mod tests {
                     value: None,
                 },
             ],
-            preview_yaml: String::new(),
+            preview: weasel_config::PreviewSnapshot::default(),
         };
         assert_eq!(
             color_value(&edit, "back_color").unwrap(),

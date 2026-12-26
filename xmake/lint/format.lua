@@ -33,6 +33,17 @@ task("lint")
     print("clang-format " .. (option.get("fix") and "formatted " or "checked ") .. count .. " files")
 
     local cargo = assert(find_tool("cargo"), "install Rust with rustup (Cargo is required)")
+    import("core.base.json")
+    local manifest = path.join(root, "weasel-rs", "Cargo.toml")
+    local metadata = json.decode(os.iorunv(cargo.program, {"metadata", "--no-deps", "--locked",
+      "--format-version", "1", "--manifest-path", manifest}))
+    for _, package in ipairs(metadata.packages) do
+      for _, dependency in ipairs(package.dependencies) do
+        assert(not dependency.name:match("^librime%-sys") and not dependency.name:match("^rime%-sys"),
+          package.name .. " must use the safe rime-api crate instead of " .. dependency.name)
+      end
+    end
+    print("Rust workspace: no direct librime sys dependencies")
     os.vrunv(cargo.program, table.join({"fmt", "--manifest-path", path.join(root, "weasel-rs", "Cargo.toml"), "--all"},
       option.get("fix") and {} or {"--check"}))
   end)

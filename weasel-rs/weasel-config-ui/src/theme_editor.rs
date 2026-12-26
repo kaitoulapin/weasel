@@ -4,8 +4,8 @@ use gpui::{
     Context, FocusHandle, KeyDownEvent, Render, Subscription, Task, WeakEntity, Window, div,
     prelude::*, px, rgba,
 };
+use weasel_config::PreviewScope;
 use weasel_config::{Config, GlobalStyleEdit, SYSTEM_COLORS, ThemeEdit, color_keys};
-use weasel_platform::preview::PreviewScope;
 
 use crate::{
     appearance::{ColorWatch, Palette, SystemColors},
@@ -511,7 +511,7 @@ impl ThemeEditor {
         let job = cx.background_executor().spawn(async move {
             let result = crate::worker::run(|| draft.apply());
             // Preserve the other tab's unsaved edits. Only update the shared
-            // preview YAML after applying; keep its original baselines so an
+            // preview snapshot after applying; keep its original baselines so an
             // external change still causes the stale-draft check to fail.
             let refreshed = if result.is_ok() && other_pending {
                 Some(crate::worker::run(|| Config.edit_appearance(&id)))
@@ -536,7 +536,7 @@ impl ThemeEditor {
                             Some(Ok((theme, style))) => {
                                 if global {
                                     if let Some(edit) = &mut state.edit {
-                                        edit.preview_yaml = theme.preview_yaml;
+                                        edit.preview = theme.preview;
                                         edit.rabbit_available = theme.rabbit_available;
                                     }
                                     state.style.load(style);

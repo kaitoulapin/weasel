@@ -2,8 +2,11 @@
 use gpui::Window;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::collections::BTreeMap;
-use weasel_config::{ThemeEdit, color_keys};
-use weasel_platform::preview::{NativePreview, PreviewScope};
+use weasel_config::{PreviewScope, PreviewSnapshot, ThemeEdit};
+use weasel_core::candidate::frame::{
+    FrameAttribute, FrameContent, FrameRange, FrameStatus, FrameText,
+};
+use weasel_platform::preview::{NativePreview, PreviewRequest, system_palette};
 
 pub(crate) fn hwnd(window: &Window) -> Result<isize, String> {
     match HasWindowHandle::window_handle(window)
@@ -35,16 +38,64 @@ impl Preview {
         changes: &BTreeMap<String, String>,
         scope: PreviewScope,
     ) -> Result<Vec<u32>, String> {
-        self.0
-            .update(
-                &edit.preview_yaml,
-                &edit.id,
-                changes,
-                scope,
-                color_keys().count(),
-            )
-            .map_err(|error| error.to_string())
+        update_preview(&mut self.0, &edit.preview, &edit.id, changes, scope)
     }
+}
+
+fn text(s: &str) -> FrameText {
+    FrameText {
+        text: s.encode_utf16().collect(),
+        attributes: vec![],
+    }
+}
+fn model() -> (FrameContent, FrameStatus) {
+    let mut preedit = text("小狼毫pei se\u{2038}");
+    preedit.attributes.push(FrameAttribute {
+        range: FrameRange {
+            start: 3,
+            end: 9,
+            cursor: 9,
+        },
+        kind: 1,
+    });
+    (
+        FrameContent {
+            preedit,
+            total_pages: 2,
+            candidates: ["配色", "陪", "配", "赔", "培"].map(text).to_vec(),
+            labels: ["1", "2", "3", "4", "5"].map(text).to_vec(),
+            comments: ["pei se", "pei", "pei", "pei", "pei"].map(text).to_vec(),
+            ..Default::default()
+        },
+        FrameStatus {
+            schema_id: "luna_pinyin".encode_utf16().collect(),
+            schema_name: "朙月拼音".encode_utf16().collect(),
+            composing: true,
+            ..Default::default()
+        },
+    )
+}
+fn update_preview(
+    preview: &mut NativePreview,
+    snapshot: &PreviewSnapshot,
+    preset: &str,
+    changes: &BTreeMap<String, String>,
+    scope: PreviewScope,
+) -> Result<Vec<u32>, String> {
+    let resolved = snapshot
+        .resolve(preset, changes, scope, system_palette())
+        .map_err(|e| e.to_string())?;
+    let (content, status) = model();
+    preview
+        .update(PreviewRequest {
+            style: resolved.style,
+            content,
+            status,
+            vello: resolved.vello,
+            gpu: resolved.gpu,
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(resolved.colors)
 }
 
 #[cfg(test)]
@@ -56,6 +107,61 @@ mod tests {
         Foundation::HWND,
         UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_OVERLAPPED},
     };
+
+    use weasel_config::color_keys;
+
+    struct FixturePreview(NativePreview);
+    impl FixturePreview {
+        fn new(window: isize, owner: isize) -> Result<Self, String> {
+            NativePreview::new(window, owner)
+                .map(Self)
+                .map_err(|e| e.to_string())
+        }
+        fn update(
+            &mut self,
+            yaml: &str,
+            preset: &str,
+            changes: &BTreeMap<String, String>,
+            scope: PreviewScope,
+            count: usize,
+        ) -> Result<Vec<u32>, String> {
+            if count != color_keys().count() || yaml.contains('\0') {
+                return Err("invalid fixture".into());
+            }
+            static CONFIG: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            let _guard = CONFIG
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let root = tempfile::tempdir().map_err(|e| e.to_string())?;
+            let shared = root.path().join("shared");
+            let user = root.path().join("user");
+            std::fs::create_dir_all(&shared).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(user.join("build")).map_err(|e| e.to_string())?;
+            std::fs::write(shared.join("weasel.yaml"), yaml).map_err(|e| e.to_string())?;
+            std::fs::write(user.join("build/weasel.yaml"), yaml).map_err(|e| e.to_string())?;
+            let mut traits = rime_api::Traits::new();
+            traits
+                .set_shared_data_dir(shared.to_str().unwrap())
+                .map_err(|e| e.to_string())?;
+            traits
+                .set_prebuilt_data_dir(shared.to_str().unwrap())
+                .map_err(|e| e.to_string())?;
+            traits
+                .set_user_data_dir(user.to_str().unwrap())
+                .map_err(|e| e.to_string())?;
+            traits
+                .set_log_dir(root.path().to_str().unwrap())
+                .map_err(|e| e.to_string())?;
+            let mut deployer = rime_api::Deployer::new(traits).map_err(|e| e.to_string())?;
+            let settings = deployer
+                .user_settings("weasel", "Preview fixture")
+                .map_err(|e| e.to_string())?;
+            let snapshot = PreviewSnapshot::read(&settings, preset).map_err(|e| e.to_string())?;
+            drop(settings);
+            drop(deployer);
+            update_preview(&mut self.0, &snapshot, preset, changes, scope)
+        }
+    }
 
     #[test]
     fn rust_preview_resolves_colors_and_global_style() {
@@ -88,7 +194,7 @@ mod tests {
         });
         assert!(!owner.0.is_null());
         let mut preview =
-            NativePreview::new(owner.0 as isize, 0).expect("create static native preview");
+            FixturePreview::new(owner.0 as isize, 0).expect("create static native preview");
         let yaml = "style:\n  font_face: Segoe UI\n  font_point: 14\n  color_scheme: light\n  layout:\n    type: horizontal\npreset_color_schemes:\n  light:\n    color_format: rgba\n    back_color: 0x112233FF\n    text_color: 0x000000FF\n";
         let colors = preview
             .update(
@@ -148,8 +254,8 @@ mod tests {
         let mut owner = Owner(editor);
         let yaml = "style:\n  font_face: Microsoft YaHei\n  font_point: 14\n  layout:\n    type: horizontal\npreset_color_schemes:\n  light:\n    color_format: rgba\n    back_color: 0x112233FF\n    text_color: 0x000000FF\n  other:\n    back_color: 0xFF010203\n";
         let count = color_keys().count();
-        assert!(NativePreview::new(0, 0).is_err());
-        let mut preview = NativePreview::new(editor as isize, 0).unwrap();
+        assert!(FixturePreview::new(0, 0).is_err());
+        let mut preview = FixturePreview::new(editor as isize, 0).unwrap();
         for (key, value, valid) in [
             ("style/layout/border", "+3", true),
             ("style/layout/border", "+", false),
@@ -288,7 +394,7 @@ mod tests {
         unsafe {
             ShowWindow(owner.0, SW_SHOWNOACTIVATE);
         }
-        let mut preview = NativePreview::new(owner.0 as isize, 0).unwrap();
+        let mut preview = FixturePreview::new(owner.0 as isize, 0).unwrap();
         for (name, kind, inline, shadow) in [
             ("horizontal", "horizontal", false, 8),
             ("vertical", "vertical", false, 8),

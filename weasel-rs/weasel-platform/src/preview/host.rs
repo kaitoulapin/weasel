@@ -1,4 +1,4 @@
-use super::{PreviewError, config};
+use super::{PreviewError, PreviewRequest};
 use crate::{
     graphics::{
         local::{CandidateRequest, LocalCandidateRenderer},
@@ -14,7 +14,7 @@ use std::{
 use weasel_core::{
     Style,
     candidate::{
-        frame::{FrameAttribute, FrameContent, FrameRange, FrameStatus, FrameText},
+        frame::{FrameContent, FrameStatus},
         layout::{Extent, Rect},
     },
 };
@@ -32,44 +32,11 @@ struct State {
     renderer: RefCell<LocalCandidateRenderer>,
     style: RefCell<Option<Style>>,
     content: RefCell<FrameContent>,
-    status: FrameStatus,
+    status: RefCell<FrameStatus>,
     detached: Cell<bool>,
     positioned: Cell<bool>,
     refreshing: Cell<bool>,
     recovering: Cell<bool>,
-}
-fn text(s: &str) -> FrameText {
-    FrameText {
-        text: s.encode_utf16().collect(),
-        attributes: vec![],
-    }
-}
-fn model() -> (FrameContent, FrameStatus) {
-    let mut preedit = text("小狼毫pei se\u{2038}");
-    preedit.attributes.push(FrameAttribute {
-        range: FrameRange {
-            start: 3,
-            end: 9,
-            cursor: 9,
-        },
-        kind: 1,
-    });
-    (
-        FrameContent {
-            preedit,
-            total_pages: 2,
-            candidates: ["配色", "陪", "配", "赔", "培"].map(text).to_vec(),
-            labels: ["1", "2", "3", "4", "5"].map(text).to_vec(),
-            comments: ["pei se", "pei", "pei", "pei", "pei"].map(text).to_vec(),
-            ..Default::default()
-        },
-        FrameStatus {
-            schema_id: "luna_pinyin".encode_utf16().collect(),
-            schema_name: "朙月拼音".encode_utf16().collect(),
-            composing: true,
-            ..Default::default()
-        },
-    )
 }
 struct RefreshGuard<'a>(&'a Cell<bool>);
 impl Drop for RefreshGuard<'_> {
@@ -112,16 +79,16 @@ impl State {
         self.positioned.set(false);
         Ok(panel)
     }
-    fn update(self: &Rc<Self>, resolved: config::Resolved) -> Result<Vec<u32>, PreviewError> {
+    fn update(self: &Rc<Self>, request: PreviewRequest) -> Result<(), PreviewError> {
         if self.editor.get().is_null() {
             return Err(PreviewError::ResolveFailed);
         }
         self.recovering.set(false);
-        set_vello_requested(resolved.vello, &resolved.gpu);
-        let mut content = model().0;
+        set_vello_requested(request.vello, &request.gpu);
+        let mut content = request.content;
         // Match UI::Update: an unchanged context only refreshes its style.
         let changed = *self.content.borrow() != content;
-        let length = resolved.style.values.candidate_abbreviate_length;
+        let length = request.style.values.candidate_abbreviate_length;
         if changed && length > 0 {
             for candidate in &mut content.candidates {
                 let length = length as usize;
@@ -134,11 +101,12 @@ impl State {
             }
         }
         *self.content.borrow_mut() = content;
-        *self.style.borrow_mut() = Some(resolved.style);
+        *self.style.borrow_mut() = Some(request.style);
+        *self.status.borrow_mut() = request.status;
         self.ensure_host()?;
         self.refresh()?;
         self.sync();
-        Ok(resolved.colors)
+        Ok(())
     }
     fn refresh(&self) -> Result<(), PreviewError> {
         if self.refreshing.replace(true) {
@@ -158,7 +126,7 @@ impl State {
             .prepare(CandidateRequest {
                 hwnd: panel.hwnd(),
                 content: self.content.borrow().clone(),
-                status: self.status.clone(),
+                status: self.status.borrow().clone(),
                 style,
                 dpi: panel::window_dpi(panel.hwnd()).y,
                 work_area: Rect::default(),
@@ -292,14 +260,13 @@ impl Host {
             Err(hr) if hr == 0x80010106u32 as i32 => None,
             Err(_) => return Err(PreviewError::CreateFailed),
         };
-        let (_, status) = model();
         let state = Rc::new(State {
             editor: Cell::new(editor as HWND),
             panel: RefCell::new(None),
             renderer: RefCell::new(Default::default()),
             style: RefCell::new(None),
             content: RefCell::new(FrameContent::default()),
-            status,
+            status: RefCell::new(FrameStatus::default()),
             detached: Cell::new(false),
             positioned: Cell::new(false),
             refreshing: Cell::new(false),
@@ -321,8 +288,8 @@ impl Host {
             _apartment: apartment,
         })
     }
-    pub fn update(&self, resolved: config::Resolved) -> Result<Vec<u32>, PreviewError> {
-        self.state.update(resolved)
+    pub fn update(&self, request: PreviewRequest) -> Result<(), PreviewError> {
+        self.state.update(request)
     }
 }
 impl Drop for Host {

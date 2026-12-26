@@ -1,13 +1,17 @@
 //! Native candidate preview and Rust desktop picker.
-use std::{collections::BTreeMap, ffi::NulError, fmt};
-mod config;
+use std::fmt;
+use weasel_core::{
+    Style,
+    candidate::frame::{FrameContent, FrameStatus},
+};
 mod host;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PreviewScope {
-    #[default]
-    PresetColors,
-    GlobalStyle,
+pub struct PreviewRequest {
+    pub style: Style,
+    pub content: FrameContent,
+    pub status: FrameStatus,
+    pub vello: bool,
+    pub gpu: String,
 }
 
 #[derive(Debug)]
@@ -16,7 +20,6 @@ pub enum PreviewError {
     CreateFailed,
     ResolveFailed,
     PickerFailed,
-    InvalidString(NulError),
 }
 
 impl fmt::Display for PreviewError {
@@ -28,24 +31,48 @@ impl fmt::Display for PreviewError {
                 f.write_str("native candidate preview could not resolve this theme")
             }
             Self::PickerFailed => f.write_str("native desktop color picker failed"),
-            Self::InvalidString(error) => error.fmt(f),
         }
     }
 }
 
-impl std::error::Error for PreviewError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::InvalidString(error) => Some(error),
-            _ => None,
-        }
-    }
-}
+impl std::error::Error for PreviewError {}
 
-impl From<NulError> for PreviewError {
-    fn from(error: NulError) -> Self {
-        Self::InvalidString(error)
-    }
+pub fn system_palette() -> [u32; 9] {
+    use windows::UI::ViewManagement::{UIColorType, UISettings};
+    use windows_sys::Win32::Graphics::Gdi::{
+        COLOR_HIGHLIGHT, COLOR_WINDOW, COLOR_WINDOWTEXT, GetSysColor,
+    };
+    let settings = UISettings::new().ok();
+    let kinds = [
+        UIColorType::Accent,
+        UIColorType::AccentLight1,
+        UIColorType::AccentLight2,
+        UIColorType::AccentLight3,
+        UIColorType::AccentDark1,
+        UIColorType::AccentDark2,
+        UIColorType::AccentDark3,
+        UIColorType::Foreground,
+        UIColorType::Background,
+    ];
+    std::array::from_fn(|i| {
+        settings
+            .as_ref()
+            .and_then(|s| s.GetColorValue(kinds[i]).ok())
+            .map_or_else(
+                || {
+                    // SAFETY: system color query does not borrow any application object.
+                    0xff000000
+                        | unsafe {
+                            GetSysColor(match i {
+                                7 => COLOR_WINDOWTEXT,
+                                8 => COLOR_WINDOW,
+                                _ => COLOR_HIGHLIGHT,
+                            })
+                        }
+                },
+                |c| u32::from_le_bytes([c.R, c.G, c.B, c.A]),
+            )
+    })
 }
 
 #[inline]
@@ -59,15 +86,7 @@ impl NativePreview {
     pub fn new(window: isize, owner: isize) -> Result<Self, PreviewError> {
         host::Host::new(window, owner).map(Self)
     }
-    pub fn update(
-        &mut self,
-        yaml: &str,
-        preset: &str,
-        changes: &BTreeMap<String, String>,
-        scope: PreviewScope,
-        color_count: usize,
-    ) -> Result<Vec<u32>, PreviewError> {
-        self.0
-            .update(config::resolve(yaml, preset, changes, scope, color_count)?)
+    pub fn update(&mut self, request: PreviewRequest) -> Result<(), PreviewError> {
+        self.0.update(request)
     }
 }

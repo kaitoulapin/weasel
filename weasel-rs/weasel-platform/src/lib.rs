@@ -16,10 +16,7 @@ pub mod desktop_picker;
 )]
 pub mod graphics;
 #[cfg(feature = "preview")]
-#[allow(
-    unsafe_code,
-    reason = "detached librime configuration and Win32 window ownership"
-)]
+#[allow(unsafe_code, reason = "Win32 preview window and graphics ownership")]
 pub mod preview;
 #[allow(unsafe_code, reason = "Win32 COM and synchronization ownership")]
 pub mod process;

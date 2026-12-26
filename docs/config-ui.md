@@ -27,7 +27,9 @@ xmake build weasel-config-ui
 ```
 
 For the installed profile, place `weasel-config-ui.exe` beside the matching
-`rime.dll` and the installation's `data` directory. The candidate preview is implemented in Rust and uses the same
+`rime.dll` and the installation's `data` directory. The preview captures typed, immutable configuration through the safe `rime-api` crate in `weasel-config`.
+The platform library receives only a resolved style, sample candidate content, status, and renderer preference.
+The candidate preview is implemented in Rust and uses the same
 render and platform libraries as the input frontend. It runs in the
 settings process without a native C++ preview archive or extra process. Xmake stages the DLL and
 OpenCC data from its SDK and the bundled scheme installer from plum-rs.
@@ -139,6 +141,9 @@ theme colors, frame extent and every premultiplied BGRA byte.
 | Inline preedit | 832 × 141 | 0 |
 | Vertical without shadow | 300 × 386 | 0 |
 | Unknown layout spelling (legacy fallback) | 300 × 386 | 0 |
+
+The safe API migration was also compared against these six reference frames;
+all six matched byte-for-byte without recording new baselines.
 
 The baseline files remain under `build/preview-parity`. With the same SDK,
 Cargo target/profile, font files, DPI and GPU driver, run
