@@ -62,6 +62,32 @@ impl LocalCandidateRenderer {
         self.size = Extent::default();
         self.hwnd = 0;
     }
+    #[cfg(feature = "independent-renderer")]
+    pub(super) fn prewarm_standalone(
+        &mut self,
+        preference: weasel_core::render_backend::D2dDevicePreference,
+        gpu: Option<weasel_core::render_backend::VelloGpuBackend>,
+    ) -> std::result::Result<(), String> {
+        self.shared
+            .ensure_standalone(preference)
+            .map_err(|e| e.to_string())?;
+        #[cfg(feature = "vello-base")]
+        if let Some(gpu) = gpu {
+            self.window.prewarm_vello(gpu)?;
+        }
+        #[cfg(not(feature = "vello-base"))]
+        let _ = gpu;
+        Ok(())
+    }
+    #[cfg(feature = "independent-renderer")]
+    pub(super) fn prepare_standalone(
+        &mut self,
+        request: CandidateRequest,
+        preference: weasel_core::render_backend::D2dDevicePreference,
+    ) -> Result<Extent> {
+        self.shared.ensure_standalone(preference)?;
+        self.prepare(request)
+    }
     pub fn prepare(&mut self, request: CandidateRequest) -> Result<Extent> {
         self.prepare_for_role(request, false)
     }
@@ -92,6 +118,10 @@ impl LocalCandidateRenderer {
             self.dpi = dpi;
         }
         if self.hwnd != hwnd || self.window.resources.is_none() {
+            // A prewarmed standalone Vello device owns no HWND yet. Retain it
+            // when creating its first native composition target.
+            #[cfg(feature = "vello-base")]
+            let warmed = (self.hwnd == 0).then(|| self.window.vello.take()).flatten();
             let hr = self.window.rebuild(
                 &self.shared,
                 hwnd,
@@ -101,6 +131,10 @@ impl LocalCandidateRenderer {
             );
             if hr < 0 {
                 return Err(Error::from_hresult(windows::core::HRESULT(hr)));
+            }
+            #[cfg(feature = "vello-base")]
+            if warmed.is_some() {
+                self.window.vello = warmed;
             }
             self.hwnd = hwnd;
             self.size = initial_size;
@@ -185,6 +219,17 @@ impl LocalCandidateRenderer {
             .as_deref()
             .is_some_and(|frame| self.window.remote_frame(frame, request))
     }
+    #[cfg(all(test, feature = "independent-presenter"))]
+    pub(in crate::graphics) fn configure_fixture_remote(
+        &mut self,
+        exe: std::path::PathBuf,
+        endpoint: String,
+        direct: bool,
+    ) {
+        self.window.remote.expected = Some(exe);
+        self.window.remote.endpoint = Some(endpoint);
+        self.window.remote.test_direct = direct;
+    }
     pub fn hide_remote(&mut self) {
         self.window.remote_hide();
     }
@@ -195,11 +240,31 @@ impl LocalCandidateRenderer {
         self.present_reversed(false)
     }
     pub fn present_reversed(&mut self, reversed: bool) -> Result<()> {
+        self.present_interaction(reversed, -1)
+    }
+    pub(super) fn present_interaction(&mut self, reversed: bool, hover: i32) -> Result<()> {
+        self.present_impl(reversed, hover, None)
+    }
+    #[cfg(feature = "independent-renderer")]
+    pub(super) fn present_standalone(
+        &mut self,
+        reversed: bool,
+        hover: i32,
+        gpu: Option<weasel_core::render_backend::VelloGpuBackend>,
+    ) -> Result<()> {
+        self.present_impl(reversed, hover, gpu)
+    }
+    fn present_impl(
+        &mut self,
+        reversed: bool,
+        hover: i32,
+        gpu: Option<weasel_core::render_backend::VelloGpuBackend>,
+    ) -> Result<()> {
         let frame = self
             .frame
             .as_ref()
             .ok_or_else(|| Error::from_hresult(E_POINTER))?;
-        let scene = build_render_scene(frame, reversed, -1, 1.0);
+        let scene = build_render_scene(frame, reversed, hover, 1.0);
         let formats = self.text.active_handles();
         let scale = self.dpi / 96.0;
         let v = &frame.style().values;
@@ -214,8 +279,20 @@ impl LocalCandidateRenderer {
         };
         // SAFETY: native format projections are borrowed from this live text owner for the synchronous draw.
         let result = unsafe {
-            self.window
-                .draw_scene(&self.text, &scene, frame.style(), &inputs)
+            #[cfg(feature = "vello-base")]
+            if let Some(gpu) = gpu {
+                self.window
+                    .draw_scene_vello(&self.text, &scene, frame.style(), &inputs, gpu)
+            } else {
+                self.window
+                    .draw_scene(&self.text, &scene, frame.style(), &inputs)
+            }
+            #[cfg(not(feature = "vello-base"))]
+            {
+                let _ = gpu;
+                self.window
+                    .draw_scene(&self.text, &scene, frame.style(), &inputs)
+            }
         };
         if result.hr < 0 {
             return Err(Error::from_hresult(windows::core::HRESULT(result.hr)));

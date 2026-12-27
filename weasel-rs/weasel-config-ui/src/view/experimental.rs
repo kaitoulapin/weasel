@@ -194,6 +194,20 @@ impl Settings {
         });
     }
 
+    fn toggle_renderer_owned_presentation(&mut self, cx: &mut Context<Self>) {
+        let Some(preferences) = self.render_preferences else {
+            return;
+        };
+        if self.busy || !preferences.rabbit_available || !preferences.independent_rendering {
+            return;
+        }
+        self.close_experimental_popup(cx);
+        self.run(cx, move |config| {
+            config.set_renderer_owned_presentation(!preferences.renderer_owned_presentation)?;
+            config.render_preferences().map(Update::ExperimentalSaved)
+        });
+    }
+
     fn toggle_disable_render_fallback(&mut self, cx: &mut Context<Self>) {
         let Some(preferences) = self.render_preferences else {
             return;
@@ -507,18 +521,20 @@ impl Settings {
                 )
             })
             .when(cfg!(feature = "independent-rendering-settings"), |el| {
-                let checked = self.render_preferences.map(|p| p.disable_render_fallback);
+                let checked = self
+                    .render_preferences
+                    .map(|p| p.renderer_owned_presentation);
                 el.child(
                     card(p)
                         .child(side(
-                            "experimental-disable-fallback",
-                            "experimental-disable-fallback-description",
+                            "experimental-renderer-owned",
+                            "experimental-renderer-owned-description",
                             unavailable,
                         ))
                         .child(fluent_toggle(
-                            "experimental-disable-fallback",
+                            "experimental-renderer-owned",
                             ToggleVisual {
-                                label: tr("experimental-disable-fallback"),
+                                label: tr("experimental-renderer-owned"),
                                 status: tr(match checked {
                                     Some(true) => "style-choice-true",
                                     Some(false) => "style-choice-false",
@@ -528,11 +544,44 @@ impl Settings {
                                 enabled: renderer_enabled,
                             },
                             p,
-                            Self::toggle_disable_render_fallback,
+                            Self::toggle_renderer_owned_presentation,
                             cx,
                         )),
                 )
             })
+            .when(
+                cfg!(feature = "independent-rendering-settings")
+                    && !self
+                        .render_preferences
+                        .is_some_and(|p| p.renderer_owned_presentation),
+                |el| {
+                    let checked = self.render_preferences.map(|p| p.disable_render_fallback);
+                    el.child(
+                        card(p)
+                            .child(side(
+                                "experimental-disable-fallback",
+                                "experimental-disable-fallback-description",
+                                unavailable,
+                            ))
+                            .child(fluent_toggle(
+                                "experimental-disable-fallback",
+                                ToggleVisual {
+                                    label: tr("experimental-disable-fallback"),
+                                    status: tr(match checked {
+                                        Some(true) => "style-choice-true",
+                                        Some(false) => "style-choice-false",
+                                        None => "behavior-not-loaded",
+                                    }),
+                                    checked,
+                                    enabled: renderer_enabled,
+                                },
+                                p,
+                                Self::toggle_disable_render_fallback,
+                                cx,
+                            )),
+                    )
+                },
+            )
             .child(
                 card(p)
                     .child(side(

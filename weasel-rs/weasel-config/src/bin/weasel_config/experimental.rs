@@ -11,6 +11,12 @@ pub(super) enum Experimental {
         #[command(subcommand)]
         command: IndependentCommand,
     },
+    /// Query or change the renderer-owned candidate window.
+    #[cfg(feature = "independent-rendering-settings")]
+    RendererOwnedPresentation {
+        #[command(subcommand)]
+        command: IndependentCommand,
+    },
     /// Disable fallback in independent mode for diagnostics and benchmarking.
     #[cfg(feature = "independent-rendering-settings")]
     DisableRenderFallback {
@@ -142,6 +148,17 @@ impl Experimental {
             Self::IndependentRendering { command } => match command {
                 IndependentCommand::Get => writeln!(out, "{}", config.independent_rendering()?)?,
                 IndependentCommand::Set { enabled } => config.set_independent_rendering(enabled)?,
+            },
+            #[cfg(feature = "independent-rendering-settings")]
+            Self::RendererOwnedPresentation { command } => match command {
+                IndependentCommand::Get => writeln!(
+                    out,
+                    "{}",
+                    config.render_preferences()?.renderer_owned_presentation
+                )?,
+                IndependentCommand::Set { enabled } => {
+                    config.set_renderer_owned_presentation(enabled)?
+                }
             },
             #[cfg(feature = "independent-rendering-settings")]
             Self::DisableRenderFallback { command } => match command {

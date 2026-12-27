@@ -35,14 +35,18 @@ impl RendererPreferences {
         let mode = {
             use weasel_core::render_backend::{
                 D2dDevicePreference, DISABLE_RENDER_FALLBACK_KEY, INDEPENDENT_RENDERING_KEY,
-                independent_render_mode, independent_rendering,
+                RENDERER_OWNED_PRESENTATION_KEY, independent_render_mode, independent_rendering,
+                with_renderer_owned_mode,
             };
             if independent_rendering(read(INDEPENDENT_RENDERING_KEY).as_deref()) {
-                independent_render_mode(
-                    backend,
-                    gpu,
-                    D2dDevicePreference::from_config(read(D2dDevicePreference::KEY).as_deref()),
-                    independent_rendering(read(DISABLE_RENDER_FALLBACK_KEY).as_deref()),
+                with_renderer_owned_mode(
+                    independent_render_mode(
+                        backend,
+                        gpu,
+                        D2dDevicePreference::from_config(read(D2dDevicePreference::KEY).as_deref()),
+                        independent_rendering(read(DISABLE_RENDER_FALLBACK_KEY).as_deref()),
+                    ),
+                    independent_rendering(read(RENDERER_OWNED_PRESENTATION_KEY).as_deref()),
                 )
             } else {
                 0

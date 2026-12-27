@@ -1,0 +1,437 @@
+//! Real foreground fixture for the three presentation paths; no installed TIP
+//! or user configuration is touched. Each benchmark invocation is a new process.
+use super::*;
+use crate::{
+    graphics::{
+        bridge::{ExternalDrawRequest, RemoteDrawRequest, RemoteFrameState},
+        local::{CandidateRequest, LocalCandidateRenderer},
+        remote::client::external::Presenter,
+    },
+    panel,
+};
+use weasel_core::{
+    candidate::{frame::CandidateAction, layout::Extent, position::PanelPositionInput},
+    render_backend::D2dDevicePreference,
+};
+use windows_sys::Win32::{
+    Foundation::{HWND, LPARAM, RECT},
+    System::{
+        ProcessStatus::{
+            K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+        },
+        Threading::GetCurrentProcess,
+    },
+};
+fn memory(handle: windows_sys::Win32::Foundation::HANDLE) -> (usize, usize) {
+    let mut c = PROCESS_MEMORY_COUNTERS_EX {
+        cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: live process handle and correctly sized out-structure.
+    assert_ne!(
+        unsafe {
+            K32GetProcessMemoryInfo(
+                handle,
+                (&mut c as *mut PROCESS_MEMORY_COUNTERS_EX).cast::<PROCESS_MEMORY_COUNTERS>(),
+                c.cb,
+            )
+        },
+        0
+    );
+    (c.PrivateUsage, c.WorkingSetSize)
+}
+fn rect(hwnd: HWND) -> RECT {
+    let mut rect = RECT::default();
+    // SAFETY: OS validates HWND; rect is a writable stack output.
+    assert_ne!(unsafe { GetWindowRect(hwnd, &mut rect) }, 0);
+    rect
+}
+struct Search {
+    pid: u32,
+    hwnd: HWND,
+}
+unsafe extern "system" fn enumerate(hwnd: HWND, param: LPARAM) -> i32 {
+    // SAFETY: EnumWindows is synchronous and param points to this call's live Search.
+    let found = unsafe { &mut *(param as *mut Search) };
+    let mut pid = 0;
+    let mut class = [0u16; 64];
+    // SAFETY: HWND is supplied by EnumWindows, and outputs live through the synchronous calls.
+    unsafe {
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == found.pid && IsWindowVisible(hwnd) != 0 {
+            let n = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32);
+            if n > 0 && String::from_utf16_lossy(&class[..n as usize]) == "WeaselPanel" {
+                found.hwnd = hwnd;
+                return 0;
+            }
+        }
+    }
+    1
+}
+fn owned_visible(pid: u32) -> HWND {
+    let mut result = Search {
+        pid,
+        hwnd: std::ptr::null_mut(),
+    };
+    // SAFETY: result outlives the synchronous enumeration.
+    unsafe {
+        EnumWindows(Some(enumerate), (&mut result as *mut Search) as LPARAM);
+    }
+    result.hwnd
+}
+fn wait(mut f: impl FnMut() -> bool, what: &str) {
+    let end = Instant::now() + Duration::from_secs(15);
+    while !f() {
+        assert!(Instant::now() < end, "timeout: {what}");
+        pump();
+        thread::sleep(Duration::from_micros(250));
+    }
+}
+fn pixels(hwnd: HWND) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let r = rect(hwnd);
+    // SAFETY: a read-only desktop DC; only the isolated fixture candidate rectangle is sampled.
+    let dc = unsafe { GetDC(std::ptr::null_mut()) };
+    assert!(!dc.is_null());
+    let mut h = DefaultHasher::new();
+    for y in (r.top..r.bottom).step_by(2) {
+        for x in (r.left..r.right).step_by(2) {
+            // SAFETY: coordinates lie within the known visible test window.
+            unsafe { GetPixel(dc, x, y) }.hash(&mut h);
+        }
+    }
+    // SAFETY: matches the successful GetDC(NULL) call.
+    unsafe {
+        ReleaseDC(std::ptr::null_mut(), dc);
+    }
+    h.finish()
+}
+
+#[test]
+#[ignore = "interactive isolated HWND benchmark; run once per WEASEL_WINDOW_BENCH_MODE"]
+fn renderer_window_ab() {
+    let _sta = crate::process::Sta::new().unwrap();
+    // SAFETY: both fixture windows and synthetic mouse coordinates use physical pixels.
+    let previous =
+        unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    assert!(!previous.is_null());
+    let _dpi = DesktopScope(previous);
+    let mode = std::env::var("WEASEL_WINDOW_BENCH_MODE").expect("legacy, split or owned");
+    let backend = std::env::var("WEASEL_WINDOW_BENCH_BACKEND").unwrap_or_else(|_| "cpu".into());
+    let gpu_first = backend != "cpu";
+    let pref = if gpu_first {
+        D2dDevicePreference::GpuFirst
+    } else {
+        D2dDevicePreference::CpuFirst
+    };
+    let native_mode = match backend.as_str() {
+        "cpu" => 10,
+        "gpu" => 5,
+        "dx12" => 7,
+        "vulkan" => 8,
+        _ => panic!("cpu, gpu, dx12 or vulkan"),
+    };
+    let owned_mode = native_mode + 16;
+    let foreground = create_window(0, WS_VISIBLE, 800, 600);
+    // SAFETY: this visible window is an isolated test fixture, not a user application.
+    unsafe {
+        ShowWindow(foreground.0, SW_SHOW);
+        SetForegroundWindow(foreground.0);
+    }
+    pump();
+    let interactive = unsafe { GetForegroundWindow() == foreground.0 };
+    if !interactive {
+        println!(
+            "WINDOW_AB locked desktop: simulated foreground identity; screen pixels not sampled"
+        );
+    }
+    let monitor = panel::monitor_area(Rect {
+        left: 100,
+        top: 100,
+        right: 102,
+        bottom: 125,
+    });
+    let anchor = Rect {
+        left: 100,
+        top: 100,
+        right: 102,
+        bottom: 125,
+    };
+    let work = monitor.work;
+    assert!(monitor.valid);
+    let dpi = panel::window_dpi(foreground.0 as isize).y as u32;
+    let client = panel::new_panel_host();
+    assert!(client.create_with_handler(0, false, std::rc::Rc::new(|_, _, _, _| {})));
+    let exe = std::env::current_exe().unwrap().canonicalize().unwrap();
+    let nonce = u64::from(std::process::id()) * 100 + 83;
+    let endpoint = format!(
+        "{}-fixture-{nonce}",
+        crate::graphics::independent::endpoint_name().unwrap()
+    );
+    let temp = tempfile::tempdir().unwrap();
+    let worker = if mode == "legacy" {
+        None
+    } else {
+        let w = Worker(
+            Command::new(&exe)
+                .args([
+                    "--exact",
+                    "graphics::remote::tests::candidate::owned::owned_fixture_child",
+                    "--ignored",
+                    "--nocapture",
+                    "--test-threads=1",
+                ])
+                .env("WEASEL_TEST_NONCE", nonce.to_string())
+                .env(
+                    "WEASEL_TEST_MODE",
+                    if mode == "owned" {
+                        owned_mode
+                    } else {
+                        native_mode
+                    }
+                    .to_string(),
+                )
+                .env(
+                    "WEASEL_TEST_FOREGROUND_WINDOW",
+                    (foreground.0 as usize).to_string(),
+                )
+                .env("TEMP", temp.path())
+                .spawn()
+                .unwrap(),
+        );
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let end = Instant::now() + TIMEOUT;
+            loop {
+                if ClientOptions::new().open(&endpoint).is_ok() {
+                    break;
+                }
+                assert!(Instant::now() < end);
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        });
+        Some(w)
+    };
+    let get_mem = || {
+        // SAFETY: current process pseudo-handle is always live.
+        let a = memory(unsafe { GetCurrentProcess() });
+        let b = worker
+            .as_ref()
+            .map_or((0, 0), |w| memory(w.0.as_raw_handle()));
+        (a, b)
+    };
+    let idle_ms = std::env::var("WEASEL_WINDOW_BENCH_IDLE_MS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    thread::sleep(Duration::from_millis(idle_ms));
+    let before = get_mem();
+    let mut local = LocalCandidateRenderer::default();
+    if mode == "split" {
+        local.configure_fixture_remote(
+            exe.clone(),
+            endpoint.clone(),
+            gpu_first && backend != "vulkan",
+        );
+    }
+    let mut external =
+        Presenter::fixture(exe.clone(), endpoint.clone(), foreground.0 as usize as u64);
+    let mut latencies = Vec::new();
+    // All paths use exactly the same candidate content, DPI, anchor, colors and layout.
+    for i in 0..81 {
+        let mut s = snapshot(i + 1, 1, dpi);
+        s.content.as_mut().unwrap().highlighted = if i == 80 { 0 } else { i as i32 % 3 };
+        let (content, status, style) = crate::graphics::remote::model::model(&s).unwrap();
+        let now = Instant::now();
+        if mode == "owned" {
+            assert!(external.submit(
+                &content,
+                &status,
+                &style,
+                ExternalDrawRequest {
+                    hwnd: client.hwnd(),
+                    anchor,
+                    work,
+                    dpi,
+                    mode: owned_mode
+                }
+            ));
+            let id = external.latest_id();
+            wait(
+                || external.shown().is_some_and(|s| s.visible && s.id == id),
+                "renderer-window present",
+            );
+        } else {
+            let size = local
+                .prepare(CandidateRequest {
+                    hwnd: client.hwnd(),
+                    content,
+                    status,
+                    style,
+                    dpi: dpi as f32,
+                    work_area: work,
+                    icon_size: panel::icon_size(),
+                    initial_size: Extent {
+                        width: 10,
+                        height: 10,
+                    },
+                })
+                .unwrap();
+            let pos = local
+                .position(&PanelPositionInput {
+                    caret: anchor,
+                    work_area: work,
+                    window: size,
+                    dpi_scale: dpi as f32 / 96.0,
+                    adjust: true,
+                    sticky: false,
+                    reversed: false,
+                })
+                .unwrap();
+            assert!(client.resize(size.width, size.height));
+            assert!(client.place(pos.origin.x, pos.origin.y, false));
+            local.resize(size).unwrap();
+            if mode == "legacy" {
+                local.present_reversed(pos.reversed).unwrap();
+            } else {
+                let req = RemoteDrawRequest {
+                    hwnd: client.hwnd(),
+                    anchor,
+                    work,
+                    dpi,
+                    mode: native_mode,
+                    reversed: pos.reversed,
+                    hover: -1,
+                    bar_scale: 1.0,
+                };
+                wait(
+                    || local.prepare_remote(req) == RemoteFrameState::Ready,
+                    "split frame ready",
+                );
+                assert!(local.present_remote(req));
+            }
+            client.show(SW_SHOWNA);
+        }
+        latencies.push(now.elapsed().as_secs_f64() * 1e3);
+    }
+    thread::sleep(Duration::from_millis(150));
+    pump();
+    let after = get_mem();
+    let visible = if mode == "owned" {
+        owned_visible(worker.as_ref().unwrap().0.id())
+    } else {
+        client.hwnd() as HWND
+    };
+    assert!(!visible.is_null());
+    let r = rect(visible);
+    let hash = if interactive {
+        format!("{:016x}", pixels(visible))
+    } else {
+        "not-sampled".into()
+    };
+    let mut steady = latencies[1..].to_vec();
+    steady.sort_by(f64::total_cmp);
+    println!(
+        "WINDOW_AB mode={mode} backend={backend} dpi={dpi} idle_ms={idle_ms} cold_ms={:.3} median_ms={:.3} p95_ms={:.3} before={before:?} after={after:?} rect={},{},{},{} pixels={hash}",
+        latencies[0],
+        steady[steady.len() / 2],
+        steady[steady.len() * 95 / 100],
+        r.left,
+        r.top,
+        r.right,
+        r.bottom
+    );
+    if mode == "owned" {
+        // The TSF-side benchmark never initializes local graphics until after memory sampling.
+        let s = snapshot(1, 1, dpi);
+        let (content, status, style) = crate::graphics::remote::model::model(&s).unwrap();
+        let size = local
+            .prepare_standalone(
+                CandidateRequest {
+                    hwnd: client.hwnd(),
+                    content,
+                    status,
+                    style,
+                    dpi: dpi as f32,
+                    work_area: work,
+                    icon_size: panel::icon_size(),
+                    initial_size: Extent {
+                        width: 10,
+                        height: 10,
+                    },
+                },
+                pref,
+            )
+            .unwrap();
+        assert_eq!(
+            (r.right - r.left, r.bottom - r.top),
+            (size.width, size.height)
+        );
+        let frame = local.frame().unwrap();
+        let hit = frame.presentation(false).hits[1];
+        let x = (hit.left + hit.right) / 2;
+        let y = (hit.top + hit.bottom) / 2;
+        let lp = ((y as u32) << 16 | (x as u32 & 0xffff)) as isize;
+        // SAFETY: value-only mouse messages to the isolated renderer fixture's own HWND.
+        unsafe {
+            assert_ne!(PostMessageW(visible, WM_LBUTTONDOWN, 1, lp), 0);
+            assert_ne!(PostMessageW(visible, WM_LBUTTONUP, 0, lp), 0);
+        }
+        wait(
+            || {
+                let action = external.take_action();
+                if action.action == CandidateAction::None {
+                    return false;
+                }
+                assert_eq!((action.action, action.index), (CandidateAction::Select, 1));
+                true
+            },
+            "one click selects an unhighlighted candidate",
+        );
+        external.hide();
+        wait(
+            || owned_visible(worker.as_ref().unwrap().0.id()).is_null(),
+            "disconnect hides renderer window",
+        );
+        assert!(external.take_action().action == CandidateAction::None);
+        // Same authenticated PID but a different HWND cannot revive a candidate
+        // window; exact foreground validation is required in addition to peer PID.
+        let different = create_window(0, 0, 100, 100);
+        let mut invalid = Presenter::fixture(exe, endpoint, different.0 as usize as u64);
+        let s = snapshot(1, 1, dpi);
+        let (content, status, style) = crate::graphics::remote::model::model(&s).unwrap();
+        assert!(invalid.submit(
+            &content,
+            &status,
+            &style,
+            ExternalDrawRequest {
+                hwnd: client.hwnd(),
+                anchor,
+                work,
+                dpi,
+                mode: owned_mode
+            }
+        ));
+        wait(
+            || invalid.shown().is_some_and(|state| !state.visible),
+            "foreign foreground HWND rejected",
+        );
+        assert!(owned_visible(worker.as_ref().unwrap().0.id()).is_null());
+        invalid.hide();
+        println!(
+            "WINDOW_AB geometry parity, one-click selection, disconnect hide and stale foreground rejection passed"
+        );
+    }
+    client.show(SW_HIDE);
+}
+
+#[test]
+#[ignore = "isolated renderer window benchmark subprocess"]
+fn owned_fixture_child() {
+    let nonce = std::env::var("WEASEL_TEST_NONCE").unwrap().parse().unwrap();
+    let mode = std::env::var("WEASEL_TEST_MODE").unwrap().parse().unwrap();
+    crate::graphics::independent::run_warm_fixture_endpoint(nonce, mode).unwrap();
+}

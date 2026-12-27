@@ -1,6 +1,7 @@
 //! Nonblocking TSF-side render transport. The compatibility path copies a
 //! completed read-only BGRA slot into an owned image before returning the lease;
 //! the compositor never sees the shared mapping. No Vello code enters the TIP.
+pub(in crate::graphics) mod external;
 use super::{
     identity,
     model::{SnapshotInput, encode_snapshot},
@@ -162,6 +163,7 @@ struct Connection {
     requests: watch::Sender<Option<RenderSnapshot>>,
     presented: watch::Sender<Option<PresentationReport>>,
     result: FrameSlot,
+    external_mailbox: Arc<Mutex<external::Mailbox>>,
     failed: Arc<AtomicBool>,
 }
 impl Connection {
@@ -187,6 +189,7 @@ impl Connection {
         let (requests, rx) = watch::channel(None);
         let (presented, presented_rx) = watch::channel(None);
         let result = Arc::new(Mutex::new(None));
+        let external_mailbox = Arc::new(Mutex::new(external::Mailbox::default()));
         let failed = Arc::new(AtomicBool::new(false));
         // Hold an actual DLL reference until the Windows threadpool callback
         // has returned. TSF can otherwise unload while a request is in flight.
@@ -212,6 +215,7 @@ impl Connection {
             rx,
             presented: presented_rx,
             result: result.clone(),
+            external_mailbox: external_mailbox.clone(),
             failed: failed.clone(),
             #[cfg(test)]
             expected,
@@ -235,6 +239,7 @@ impl Connection {
             requests,
             presented,
             result,
+            external_mailbox,
             failed,
         })
     }
@@ -267,6 +272,7 @@ struct Context {
     rx: watch::Receiver<Option<RenderSnapshot>>,
     presented: watch::Receiver<Option<PresentationReport>>,
     result: FrameSlot,
+    external_mailbox: Arc<Mutex<external::Mailbox>>,
     failed: Arc<AtomicBool>,
     #[cfg(test)]
     expected: Option<std::path::PathBuf>,
@@ -410,6 +416,9 @@ async fn run(mut context: Context) -> Result<(), String> {
         4 => GpuApi::Vulkan,
         _ => GpuApi::Auto,
     };
+    if context.byte_capacity == 0 && context.extent.is_none() {
+        return external::run(context, reader, writer, gpu).await;
+    }
     let direct = context.extent.is_some();
     let connect = Connect {
         extent: context.extent,

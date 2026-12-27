@@ -8,6 +8,7 @@
 
 import weasel.log;
 import weasel.geometry;
+import weasel.style.snapshot;
 
 using namespace weasel;
 
@@ -21,15 +22,59 @@ WeaselPanel::WeaselPanel(std::shared_ptr<ui_model> model)
       state_(render::new_panel_state()),
       interaction_(layout_data::new_interaction()),
       m_uiCallback(model_->callback),
-      native_host_(panel::new_panel_host()) {
-  // Prepare shared graphics resources early to reduce first paint latency.
-  m_pD2D = std::make_shared<D2D>(m_style);
+      native_host_(panel::new_panel_host()),
+      external_(graphics::new_external_presenter()) {
+  // Only legacy and TSF-presented windows need a local graphics device.
+  if (!ExternalMode())
+    m_pD2D = std::make_shared<D2D>(m_style);
 }
 
 WeaselPanel::~WeaselPanel() {
   if (IsWindow())
     DestroyWindow();
   ReleaseAllResources();
+}
+
+bool WeaselPanel::ExternalMode() const {
+  return !m_preview_mode && !m_in_server &&
+         graphics::renderer_owned_mode(m_style.independent_render_mode);
+}
+
+bool WeaselPanel::IsShown() const {
+  return ExternalMode() ? external_->shown()
+                        : ::IsWindowVisible(hwnd()) != FALSE;
+}
+
+void WeaselPanel::SubmitExternal() {
+  if (!hwnd() || destroying_ || !state_->show_requested() ||
+      !state_->input_valid() || IsLoaderLockHeld())
+    return;
+  const auto anchor = state_->anchor_rect();
+  const auto monitor = panel::monitor_area(anchor);
+  if (!monitor.valid)
+    return;
+  // Use the document window's DPI, not the hidden dispatch window's initial
+  // monitor. NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  const auto dpi = panel::window_dpi(
+      reinterpret_cast<SSIZE_T>(m_parent ? m_parent : hwnd()));
+  auto style = style_data::capture_style(m_style);
+  const graphics::ExternalDrawRequest request{
+      native_host_->hwnd(), anchor, monitor.work, static_cast<uint32_t>(dpi.y),
+      m_style.independent_render_mode};
+  // The bridge receives only owned value projections; it queues the immutable
+  // snapshot.
+  external_->submit(project_frame_content(m_ctx),
+                    project_frame_status(m_status), style, request);
+}
+
+void WeaselPanel::ReceiveExternal() {
+  if (!state_->show_requested() || destroying_)
+    return;
+  if (external_->shown())
+    state_->reveal_after_present();
+  const auto action = external_->take_action();
+  if (action.action != candidate_action::None)
+    dispatch_action(action.action, action.index);
 }
 
 BOOL WeaselPanel::IsWindow() const {
@@ -60,6 +105,7 @@ void WeaselPanel::ShowWindow(int nCmdShow) {
   if (IsLoaderLockHeld())
     return;
   if (nCmdShow == SW_HIDE) {
+    external_->hide();
     state_->cancel_show();
     if (!m_preview_mode &&
         graphics::independent_remote_mode(m_style.independent_render_mode))
@@ -71,6 +117,12 @@ void WeaselPanel::ShowWindow(int nCmdShow) {
     native_host_->show(SW_HIDE);
     if (m_pD2D)
       m_pD2D->HideRemoteFrame();
+    return;
+  }
+  if (ExternalMode()) {
+    state_->request_show();
+    native_host_->show(SW_HIDE);
+    SubmitExternal();
     return;
   }
   if (m_pD2D && !m_pD2D->swapChain) {
@@ -96,6 +148,7 @@ void WeaselPanel::DestroyWindow() {
   destroying_ = true;
   const auto finish = wil::scope_exit([&] { destroying_ = false; });
   // clear timers before releasing window resources
+  external_->hide();
   _ClearTimers();
 
   if (painting_) {
@@ -112,6 +165,7 @@ void WeaselPanel::DestroyWindow() {
 
 void WeaselPanel::ReleaseAllResources() {
   // ensure timers are killed before releasing window/device resources
+  external_->hide();
   _ClearTimers();
   if (painting_) {
     release_all_pending_ = true;
@@ -134,6 +188,18 @@ void WeaselPanel::ReleaseAllResources() {
 void WeaselPanel::MoveTo(RECT rc) {
   if (IsLoaderLockHeld())
     return;
+  if (ExternalMode()) {
+    const render::MoveRequest input{{rc.left, rc.top, rc.right, rc.bottom},
+                                    m_ctx.cinfo.candies.empty(),
+                                    false,
+                                    false,
+                                    {},
+                                    false,
+                                    0};
+    if (render::move_input(*state_, input) != render::MoveDecision::Ignore)
+      SubmitExternal();
+    return;
+  }
   // The TSF location can arrive before the first layout or HWND exists.
   // Preserve it instead of dropping the valid caret on window recreation.
   if (!this->hwnd() || !m_frame || !m_pD2D) {
@@ -245,6 +311,19 @@ void WeaselPanel::Refresh() {
     native_host_->request_refresh();
     return;
   }
+  if (ExternalMode()) {
+    native_host_->show(SW_HIDE);
+    if (m_pD2D) {
+      m_pD2D->ReleaseWindowResources();
+      DeviceResources::Get().Reset();
+      m_pD2D.reset();
+    }
+    m_frame.reset();
+    interaction_->reset();
+    SubmitExternal();
+    return;
+  }
+  external_->hide();
   if (!m_pD2D)
     m_pD2D = std::make_shared<D2D>(m_style);
   if (m_pD2D->m_style != m_style)
@@ -340,7 +419,7 @@ BOOL WeaselPanel::Create(HWND parent, bool preview_mode) {
   if (!native_host_->create(reinterpret_cast<std::intptr_t>(parent),
                             preview_mode, std::move(dispatch)))
     return FALSE;
-  if (this->hwnd()) {
+  if (this->hwnd() && !ExternalMode()) {
     if (!m_pD2D) {
       weasel::debug_stream() << "m_style.font_face: " << m_style.font_face;
       m_pD2D = std::make_shared<D2D>(m_style);
@@ -372,6 +451,10 @@ void WeaselPanel::FinishPresentation(
 }
 
 void WeaselPanel::DoPaint() {
+  if (ExternalMode()) {
+    SubmitExternal();
+    return;
+  }
   // Retain the published frame even if a nested Windows message replaces it.
   const auto frame = m_frame;
   const auto device = m_pD2D;
@@ -485,9 +568,14 @@ bool WeaselPanel::dispatch_event(candidate_event event) {
   // callback itself alive through dispatch; never use borrowed event fields.
   if (!this->hwnd() || !frame || !interaction_->accepts(event) || !m_uiCallback)
     return false;
+  return dispatch_action(event.action, event.index);
+}
+
+bool WeaselPanel::dispatch_action(candidate_action action, size_t index) {
+  if (!m_uiCallback || destroying_)
+    return false;
   const auto callback = m_uiCallback;
-  auto index = event.index;
-  switch (event.action) {
+  switch (action) {
     case candidate_action::None:
     default:
       return false;
@@ -499,13 +587,13 @@ bool WeaselPanel::dispatch_event(candidate_event event) {
       break;
     case candidate_action::PreviousPage:
     case candidate_action::NextPage: {
-      bool next = event.action == candidate_action::NextPage;
+      bool next = action == candidate_action::NextPage;
       callback(nullptr, nullptr, &next, nullptr);
       break;
     }
     case candidate_action::ScrollUp:
     case candidate_action::ScrollDown: {
-      bool down = event.action == candidate_action::ScrollDown;
+      bool down = action == candidate_action::ScrollDown;
       callback(nullptr, nullptr, nullptr, &down);
       break;
     }
@@ -540,6 +628,7 @@ bool WeaselPanel::_Reposition(bool adj) {
 }
 
 void WeaselPanel::OnDestroy() {
+  external_->hide();
   remote_adjust_position_ = false;
   dpi_refresh_pending_ = false;
   m_frame.reset();
@@ -699,6 +788,11 @@ void WeaselPanel::HandleEvent(panel::Event event,
       DoPaint();
       return;
     case Event::RemoteFrame:
+      if (ExternalMode()) {
+        if (window == hwnd())
+          ReceiveExternal();
+        return;
+      }
       if (window == hwnd() &&
           (::IsWindowVisible(window) || state_->show_requested()))
         DoPaint();

@@ -119,6 +119,17 @@ pub mod bridge {
         pub hover: i32,
         pub bar_scale: f32,
     }
+    pub struct ExternalDrawRequest {
+        pub hwnd: isize,
+        pub anchor: Rect,
+        pub work: Rect,
+        pub dpi: u32,
+        pub mode: u8,
+    }
+    pub struct ExternalAction {
+        pub action: CandidateAction,
+        pub index: usize,
+    }
     pub struct FillSettings {
         pub radius: u32,
         pub shadow: bool,
@@ -182,6 +193,8 @@ pub mod bridge {
         type Style = weasel_core::Style;
         #[namespace = "weasel::layout_data"]
         type FrameContent = weasel_core::candidate::frame::FrameContent;
+        #[namespace = "weasel::layout_data"]
+        type CandidateAction = weasel_core::candidate::frame::CandidateAction;
         #[namespace = "weasel::layout_data"]
         type CandidateFrame = weasel_core::candidate::frame::CandidateFrame;
         #[namespace = "weasel::layout_data"]
@@ -276,6 +289,20 @@ pub mod bridge {
         fn strict_remote_mode(mode: u8) -> bool;
         fn independent_remote_mode(mode: u8) -> bool;
         fn remote_clear(self: &mut WindowGraphics);
+        type ExternalPresenter;
+        fn new_external_presenter() -> Box<ExternalPresenter>;
+        fn renderer_owned_mode(mode: u8) -> bool;
+        fn submit(
+            self: &mut ExternalPresenter,
+            content: &FrameContent,
+            status: &FrameStatus,
+            style: &Style,
+            request: ExternalDrawRequest,
+        ) -> bool;
+        fn hide(self: &mut ExternalPresenter);
+        fn shown(self: &ExternalPresenter) -> bool;
+        fn reversed(self: &ExternalPresenter) -> bool;
+        fn take_action(self: &mut ExternalPresenter) -> ExternalAction;
         type SharedGraphics;
         type WindowGraphics;
         fn new_shared_graphics() -> Box<SharedGraphics>;
@@ -299,6 +326,8 @@ pub mod bridge {
 
 use bridge::{SharedHandles, WindowHandles};
 mod draw;
+mod external;
+use external::{ExternalPresenter, new_external_presenter, renderer_owned_mode};
 mod icon;
 mod recovery;
 #[cfg(any(feature = "remote-transport", all(test, feature = "vello-base")))]
@@ -390,7 +419,9 @@ fn create_independent_direct3d_device(
 }
 impl SharedResources {
     fn create() -> Result<Self> {
-        let direct3d = create_direct3d_device()?;
+        Self::with_device(create_direct3d_device()?)
+    }
+    fn with_device(direct3d: ID3D11Device) -> Result<Self> {
         let dxgi_device = direct3d.cast::<IDXGIDevice>()?;
         // SAFETY: factory creation needs no borrowed resources; the current
         // UI thread owns this factory and has initialized COM.
@@ -458,6 +489,18 @@ pub fn new_shared_graphics() -> Box<SharedGraphics> {
 }
 
 impl SharedGraphics {
+    #[cfg(feature = "independent-renderer")]
+    fn ensure_standalone(
+        &mut self,
+        preference: weasel_core::render_backend::D2dDevicePreference,
+    ) -> Result<()> {
+        if self.resources.is_none() {
+            self.resources = Some(SharedResources::with_device(
+                create_independent_direct3d_device(preference)?,
+            )?);
+        }
+        Ok(())
+    }
     pub fn ensure(&mut self) -> i32 {
         code((|| {
             if self.resources.is_none() {
@@ -841,6 +884,7 @@ pub fn new_window_graphics() -> Box<WindowGraphics> {
 }
 pub fn independent_remote_mode(mode: u8) -> bool {
     cfg!(feature = "independent-presenter")
+        && !weasel_core::render_backend::renderer_owned_mode(mode)
         && weasel_core::render_backend::decode_independent_mode(mode).is_some()
 }
 pub fn strict_remote_mode(mode: u8) -> bool {

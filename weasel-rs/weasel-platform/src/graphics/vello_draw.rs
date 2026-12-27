@@ -97,6 +97,13 @@ impl WindowResources {
     }
 }
 impl WindowGraphics {
+    #[cfg(feature = "independent-renderer")]
+    pub(super) fn prewarm_vello(&mut self, backend: VelloGpuBackend) -> Result<(), String> {
+        let mut state = VelloState::new(backend)?;
+        state.gpu.warm_up()?;
+        self.vello = Some(state);
+        Ok(())
+    }
     pub(super) fn restore_native_presentation(&mut self) -> windows::core::Result<()> {
         if let Some(window) = &mut self.resources {
             window.restore_native_root()?;

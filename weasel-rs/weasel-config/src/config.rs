@@ -153,6 +153,18 @@ impl Config {
         })
     }
 
+    pub fn set_renderer_owned_presentation(self, enabled: bool) -> Result<()> {
+        let preferences = self.render_preferences()?;
+        if !preferences.rabbit_available {
+            return Err(Error::RabbitUnavailable);
+        }
+        if !preferences.independent_rendering {
+            return Err(Error::IndependentRenderingDisabled);
+        }
+        self.run_render_preferences(|profile| {
+            crate::experimental::set_renderer_owned_presentation(profile, enabled)
+        })
+    }
     pub fn disable_render_fallback(self) -> Result<bool> {
         self.render_preferences().map(|p| p.disable_render_fallback)
     }
@@ -351,11 +363,14 @@ impl Config {
         let mode = if cfg!(feature = "independent-rendering-settings")
             && preferences.independent_rendering
         {
-            weasel_core::render_backend::independent_render_mode(
-                preferences.renderer,
-                preferences.gpu,
-                preferences.d2d_device,
-                preferences.disable_render_fallback,
+            weasel_core::render_backend::with_renderer_owned_mode(
+                weasel_core::render_backend::independent_render_mode(
+                    preferences.renderer,
+                    preferences.gpu,
+                    preferences.d2d_device,
+                    preferences.disable_render_fallback,
+                ),
+                preferences.renderer_owned_presentation,
             )
         } else {
             0

@@ -28,7 +28,10 @@ class WeaselPanel : public std::enable_shared_from_this<WeaselPanel> {
   void ReleaseAllResources();
   BOOL Create(HWND parent, bool preview_mode = false);
   void SetPreviewMode(bool enabled) { m_preview_mode = enabled; }
-  bool GetIsReposition() { return state_->reversed(); }
+  bool GetIsReposition() {
+    return ExternalMode() ? external_->reversed() : state_->reversed();
+  }
+  bool IsShown() const;
 
   HWND hwnd() const;
 
@@ -44,6 +47,10 @@ class WeaselPanel : public std::enable_shared_from_this<WeaselPanel> {
   [[nodiscard]] std::shared_ptr<const candidate_frame> interactive_frame()
       const;
   bool dispatch_event(candidate_event event);
+  bool dispatch_action(candidate_action action, size_t index);
+  [[nodiscard]] bool ExternalMode() const;
+  void SubmitExternal();
+  void ReceiveExternal();
 
   void DoPaint();
   void OnDestroy();
@@ -77,6 +84,7 @@ class WeaselPanel : public std::enable_shared_from_this<WeaselPanel> {
   candidate_renderer m_renderer;
   const UICallbackFunc& m_uiCallback;
   rust::Box<panel::PanelHost> native_host_;
+  rust::Box<graphics::ExternalPresenter> external_;
   HWND m_parent = nullptr;
   bool m_preview_mode = false;
   bool m_preview_positioned = false;

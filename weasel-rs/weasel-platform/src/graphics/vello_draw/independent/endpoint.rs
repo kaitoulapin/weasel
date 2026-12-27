@@ -336,10 +336,6 @@ async fn accept_candidate(
     if !connect.valid() {
         return Err("invalid connection request".into());
     }
-    let push = can_push && !force_pull;
-    if !push && !connect.allow_pull_handles {
-        return Err("peer cannot receive pushed handles and did not negotiate pull".into());
-    }
     let kind = TransportKind::try_from(connect.transport).map_err(|_| "invalid transport")?;
     let backend = match weasel_ipc::render::wire::RendererKind::try_from(connect.renderer)
         .map_err(|_| "invalid renderer")?
@@ -359,6 +355,21 @@ async fn accept_candidate(
             },
         ),
     };
+    if kind == TransportKind::RendererWindow {
+        // The process handle was opened only after SID/session authentication.
+        // SAFETY: this is a live process handle, borrowed for the identity check.
+        let pid =
+            unsafe { windows_sys::Win32::System::Threading::GetProcessId(peer.as_raw_handle()) };
+        let stream = connect.stream.ok_or("missing window stream")?;
+        if pid == 0 || stream.session != pid {
+            return Err("renderer-window peer mismatch".into());
+        }
+        return super::window_host::serve(reader, writer, stream, backend, pid).await;
+    }
+    let push = can_push && !force_pull;
+    if !push && !connect.allow_pull_handles {
+        return Err("peer cannot receive pushed handles and did not negotiate pull".into());
+    }
     if kind == TransportKind::PersistentSurface {
         if !allow_persistent {
             return Err("fixture surface capability unavailable".into());
@@ -431,6 +442,7 @@ pub fn run_endpoint() -> Result<(), String> {
     run_endpoint_named(
         endpoint_name().map_err(|e| e.to_string())?,
         None,
+        false,
         true,
         false,
         None,
@@ -442,6 +454,7 @@ pub fn run_managed_endpoint(mode: u8, priority: RendererPriority) -> Result<(), 
     run_endpoint_named(
         endpoint_name().map_err(|e| e.to_string())?,
         RendererBackend::from_render_mode(mode),
+        weasel_core::render_backend::renderer_owned_mode(mode),
         true,
         false,
         Some(priority),
@@ -474,6 +487,7 @@ pub fn run_priority_fixture_endpoint(
             endpoint_name().map_err(|e| e.to_string())?
         ),
         RendererBackend::from_render_mode(mode),
+        weasel_core::render_backend::renderer_owned_mode(mode),
         std::env::var_os("WEASEL_TEST_DISABLE_PERSISTENT").is_none(),
         std::env::var_os("WEASEL_TEST_FORCE_PULL_HANDLES").is_some(),
         priority,
@@ -482,6 +496,7 @@ pub fn run_priority_fixture_endpoint(
 fn run_endpoint_named(
     name: String,
     initial: Option<RendererBackend>,
+    owned_window: bool,
     allow_persistent: bool,
     force_pull: bool,
     priority: Option<RendererPriority>,
@@ -529,7 +544,11 @@ fn run_endpoint_named(
         let permits = std::sync::Arc::new(Semaphore::new(MAX_CONNECTIONS));
         let mut listener = acl.create(&name, true).map_err(|e| e.to_string())?;
         if let Some(backend) = initial {
-            super::executor::prewarm(backend);
+            if owned_window {
+                super::window_host::prewarm(backend);
+            } else {
+                super::executor::prewarm(backend);
+            }
         }
         loop {
             listener.connect().await.map_err(|e| e.to_string())?;

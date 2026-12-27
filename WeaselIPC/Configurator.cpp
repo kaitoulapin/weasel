@@ -35,6 +35,13 @@ void Configurator::Store(Deserializer::KeyType const& key,
           static_cast<unsigned char>(value[0] - L'0');
     else if (m_pTarget->p_style && value == L"10")
       m_pTarget->p_style->independent_render_mode = 10;
+    else if (m_pTarget->p_style && value.size() == 2 && value[0] >= L'1' &&
+             value[0] <= L'2' && value[1] >= L'0' && value[1] <= L'9') {
+      const int mode = (value[0] - L'0') * 10 + value[1] - L'0';
+      if (mode >= 17 && mode <= 26)
+        m_pTarget->p_style->independent_render_mode =
+            static_cast<unsigned char>(mode);
+    }
     return;
   }
   if (!m_pTarget->p_context || !m_pTarget->p_config)

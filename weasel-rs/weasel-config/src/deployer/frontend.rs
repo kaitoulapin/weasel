@@ -102,6 +102,7 @@ fn is_extension(key: &str, value: &str) -> bool {
     key == "global_schema"
         || key == weasel_core::render_backend::DISABLE_RENDER_FALLBACK_KEY
         || key == weasel_core::render_backend::INDEPENDENT_RENDERING_KEY
+        || key == weasel_core::render_backend::RENDERER_OWNED_PRESENTATION_KEY
         || key == weasel_core::render_backend::RenderBackend::KEY
         || key == weasel_core::render_backend::VelloGpuBackend::KEY
         || key == weasel_core::render_backend::D2dDevicePreference::KEY

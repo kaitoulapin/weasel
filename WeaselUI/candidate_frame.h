@@ -15,6 +15,8 @@
 namespace weasel {
 // Native solver adapter: geometry policies are supplied by the Rust core.
 class layout_metrics;
+layout_data::FrameContent project_frame_content(const Context& context);
+layout_data::FrameStatus project_frame_status(const Status& status);
 
 // Value-only geometry. Neither the window nor the painter retains a layout
 // algorithm, its borrowed input, or its mutable measurement resources.

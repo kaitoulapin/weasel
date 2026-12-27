@@ -9,8 +9,9 @@ use crate::{
     },
 };
 use weasel_core::render_backend::{
-    D2dDevicePreference, DISABLE_RENDER_FALLBACK_KEY, INDEPENDENT_RENDERING_KEY, RenderBackend,
-    RendererPriority, VelloGpuBackend, independent_rendering,
+    D2dDevicePreference, DISABLE_RENDER_FALLBACK_KEY, INDEPENDENT_RENDERING_KEY,
+    RENDERER_OWNED_PRESENTATION_KEY, RenderBackend, RendererPriority, VelloGpuBackend,
+    independent_rendering,
 };
 
 /// Configuration-tool snapshot; availability belongs to the selected frontend,
@@ -18,6 +19,7 @@ use weasel_core::render_backend::{
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RenderPreferences {
     pub independent_rendering: bool,
+    pub renderer_owned_presentation: bool,
     pub disable_render_fallback: bool,
     pub renderer: RenderBackend,
     pub gpu: VelloGpuBackend,
@@ -42,6 +44,9 @@ pub(crate) fn read(profile: &Profile) -> Result<RenderPreferences> {
         independent_rendering: independent_rendering(
             settings.string(INDEPENDENT_RENDERING_KEY)?.as_deref(),
         ),
+        renderer_owned_presentation: independent_rendering(
+            settings.string(RENDERER_OWNED_PRESENTATION_KEY)?.as_deref(),
+        ),
         disable_render_fallback: independent_rendering(
             settings.string(DISABLE_RENDER_FALLBACK_KEY)?.as_deref(),
         ),
@@ -61,6 +66,13 @@ pub(crate) fn set_independent_rendering(profile: &Profile, value: bool) -> Resul
     )
 }
 
+pub(crate) fn set_renderer_owned_presentation(profile: &Profile, value: bool) -> Result<()> {
+    set(
+        profile,
+        RENDERER_OWNED_PRESENTATION_KEY,
+        if value { "true" } else { "false" },
+    )
+}
 pub(crate) fn set_disable_render_fallback(profile: &Profile, value: bool) -> Result<()> {
     set(
         profile,

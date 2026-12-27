@@ -39,7 +39,7 @@ BOOL UI::IsCountingDown() const {
 
 BOOL UI::IsShown() const {
   const auto panel = panel_;
-  return panel && panel->IsWindow() && ::IsWindowVisible(panel->hwnd());
+  return panel && panel->IsWindow() && panel->IsShown();
 }
 
 void UI::UpdateInputPosition(const RECT& rc) {

@@ -142,6 +142,12 @@ layout_result native_layout(const layout_data::FrameLayout& r) {
 }
 }  // namespace
 
+layout_data::FrameContent project_frame_content(const Context& context) {
+  return frame_content(context);
+}
+layout_data::FrameStatus project_frame_status(const Status& status) {
+  return frame_status(status);
+}
 namespace {
 rust::Box<layout_data::CandidateFrame> snapshot(
     const frame_projection& native,

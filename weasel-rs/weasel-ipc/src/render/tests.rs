@@ -815,3 +815,25 @@ fn negotiated_source_handles_reject_mixed_ambiguous_and_duplicate_offers() {
     source.slots[1].source_handle = source.slots[0].source_handle;
     assert!(!source.valid());
 }
+
+#[test]
+fn renderer_window_requires_value_only_handshake() {
+    let mut request = Connect {
+        stream: Some(stream()),
+        transport: TransportKind::RendererWindow as i32,
+        gpu: GpuApi::Auto as i32,
+        renderer: RendererKind::Direct2d as i32,
+        ..Default::default()
+    };
+    assert!(request.valid());
+    request.allow_pull_handles = true;
+    assert!(!request.valid());
+    request.allow_pull_handles = false;
+    request.byte_capacity = 4;
+    assert!(!request.valid());
+    request.byte_capacity = 0;
+    request.gpu = GpuApi::Vulkan as i32;
+    assert!(!request.valid());
+    request.renderer = RendererKind::Vello as i32;
+    assert!(request.valid());
+}

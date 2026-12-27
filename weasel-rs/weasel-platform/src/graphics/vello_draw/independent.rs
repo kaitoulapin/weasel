@@ -35,6 +35,7 @@ mod endpoint;
 mod executor;
 mod flexible_surface;
 mod persistent;
+mod window_host;
 pub use crate::graphics::remote::model::{SnapshotInput, encode_snapshot};
 use crate::graphics::remote::model::{checked_rect, model};
 pub use endpoint::{

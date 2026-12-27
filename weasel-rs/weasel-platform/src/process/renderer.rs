@@ -40,6 +40,8 @@ impl Preferences {
     fn requires_restart(self, next: Self) -> bool {
         decode_independent_mode(self.mode).map(|(backend, _)| backend)
             != decode_independent_mode(next.mode).map(|(backend, _)| backend)
+            || weasel_core::render_backend::renderer_owned_mode(self.mode)
+                != weasel_core::render_backend::renderer_owned_mode(next.mode)
             || self.priority != next.priority
     }
 }

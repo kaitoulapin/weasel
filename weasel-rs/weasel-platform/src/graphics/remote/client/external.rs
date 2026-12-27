@@ -1,0 +1,289 @@
+//! Renderer-window client reuses the authenticated pipe and DLL-pinned callback.
+use super::*;
+use crate::graphics::bridge::{ExternalAction, ExternalDrawRequest};
+use std::collections::VecDeque;
+use tokio::io::AsyncRead;
+use weasel_core::{
+    Style,
+    candidate::frame::{CandidateAction, FrameContent, FrameStatus},
+};
+use weasel_ipc::render::wire::{RendererKind, WindowAction, WindowState};
+
+#[derive(Default)]
+pub(super) struct Mailbox {
+    state: Option<WindowState>,
+    actions: VecDeque<WindowAction>,
+}
+
+#[derive(Default)]
+pub(in crate::graphics) struct Presenter {
+    connection: Option<Connection>,
+    latest: Option<RenderSnapshot>,
+    next_revision: u64,
+    mode: u8,
+    last_retry: Option<Instant>,
+    #[cfg(test)]
+    pub(in crate::graphics) expected: Option<std::path::PathBuf>,
+    #[cfg(test)]
+    pub(in crate::graphics) endpoint: Option<String>,
+    #[cfg(test)]
+    fixture_foreground: u64,
+}
+
+impl Presenter {
+    fn foreground_window(&self) -> u64 {
+        #[cfg(test)]
+        if self.fixture_foreground != 0 {
+            return self.fixture_foreground;
+        }
+        // SAFETY: querying the current foreground HWND returns a borrowed numeric identity.
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() as usize as u64
+        }
+    }
+    pub fn hide(&mut self) {
+        self.connection = None;
+        self.latest = None;
+        self.last_retry = None;
+    }
+    pub fn submit(
+        &mut self,
+        content: &FrameContent,
+        status: &FrameStatus,
+        style: &Style,
+        r: ExternalDrawRequest,
+    ) -> bool {
+        let Some((mode, _)) = weasel_core::render_backend::decode_independent_mode(r.mode) else {
+            self.hide();
+            return false;
+        };
+        if self.mode != mode {
+            self.hide();
+            self.mode = mode;
+        }
+        if self
+            .connection
+            .as_ref()
+            .is_some_and(|c| c.failed.load(Ordering::Acquire))
+        {
+            self.connection = None;
+            self.latest = None;
+        }
+        if self.connection.is_none() {
+            if self
+                .last_retry
+                .is_some_and(|at| at.elapsed() < Duration::from_millis(250))
+            {
+                return false;
+            }
+            self.last_retry = Some(Instant::now());
+            self.connection = Connection::start(
+                r.hwnd,
+                mode,
+                0,
+                None,
+                #[cfg(test)]
+                self.expected.clone(),
+                #[cfg(test)]
+                self.endpoint.clone(),
+            );
+        }
+        let Some(connection) = self.connection.as_ref() else {
+            return false;
+        };
+        self.next_revision = self.next_revision.wrapping_add(1).max(1);
+        let id = FrameId {
+            stream: Some(connection.stream),
+            revision: self.next_revision,
+            input_revision: self.next_revision,
+        };
+        let Ok(mut snapshot) = encode_snapshot(SnapshotInput {
+            id,
+            content,
+            status,
+            style,
+            anchor: r.anchor,
+            work_area: r.work,
+            dpi: r.dpi,
+            pointer: None,
+            reversed: false,
+        }) else {
+            self.hide();
+            return false;
+        };
+        snapshot.foreground_window = self.foreground_window();
+        if snapshot.foreground_window == 0 {
+            self.hide();
+            return false;
+        }
+        if let Some(previous) = &self.latest {
+            let current = snapshot.id;
+            snapshot.id = previous.id;
+            if &snapshot == previous && self.shown().is_none_or(|s| s.visible) {
+                return true;
+            }
+            snapshot.id = current;
+        }
+        connection.requests.send_replace(Some(snapshot.clone()));
+        self.latest = Some(snapshot);
+        true
+    }
+    #[cfg(test)]
+    pub(in crate::graphics) fn fixture(
+        expected: std::path::PathBuf,
+        endpoint: String,
+        foreground: u64,
+    ) -> Self {
+        Self {
+            expected: Some(expected),
+            endpoint: Some(endpoint),
+            fixture_foreground: foreground,
+            ..Default::default()
+        }
+    }
+    #[cfg(test)]
+    pub(in crate::graphics) fn latest_id(&self) -> Option<FrameId> {
+        self.latest.as_ref()?.id
+    }
+    pub fn shown(&self) -> Option<WindowState> {
+        let c = self.connection.as_ref()?;
+        if c.failed.load(Ordering::Acquire) {
+            return None;
+        }
+        c.external_mailbox.try_lock().ok()?.state
+    }
+    pub fn take_action(&mut self) -> ExternalAction {
+        let empty = ExternalAction {
+            action: CandidateAction::None,
+            index: 0,
+        };
+        let Some(connection) = self.connection.as_ref() else {
+            return empty;
+        };
+        let Some(latest) = self.latest.as_ref() else {
+            return empty;
+        };
+        if latest.foreground_window != self.foreground_window() {
+            return empty;
+        }
+        // The IPC worker releases this short value-only lock before notifying us.
+        let Ok(mut mailbox) = connection.external_mailbox.lock() else {
+            return empty;
+        };
+        while let Some(event) = mailbox.actions.pop_front() {
+            if event.id == latest.id
+                && (event.action > 2
+                    || (event.index as usize)
+                        < latest.content.as_ref().map_or(0, |c| c.candidates.len()))
+            {
+                return ExternalAction {
+                    action: match event.action {
+                        1 => CandidateAction::Select,
+                        2 => CandidateAction::Highlight,
+                        3 => CandidateAction::PreviousPage,
+                        4 => CandidateAction::NextPage,
+                        5 => CandidateAction::ScrollUp,
+                        6 => CandidateAction::ScrollDown,
+                        _ => CandidateAction::None,
+                    },
+                    index: event.index as usize,
+                };
+            }
+        }
+        empty
+    }
+}
+pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
+    context: Context,
+    mut reader: Reader<R>,
+    mut writer: Writer<W>,
+    gpu: GpuApi,
+) -> Result<(), String> {
+    let connect = Connect {
+        stream: Some(context.stream),
+        transport: TransportKind::RendererWindow as i32,
+        gpu: gpu as i32,
+        byte_capacity: 0,
+        renderer: if matches!(context.mode, 1 | 9) {
+            RendererKind::Direct2d
+        } else {
+            RendererKind::Vello
+        } as i32,
+        d2d_cpu_first: context.mode == 9,
+        extent: None,
+        allow_pull_handles: false,
+    };
+    writer
+        .send(&Envelope::new(Payload::Connect(connect)), CONNECT_TIMEOUT)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    match reader
+        .receive(CONNECT_TIMEOUT)
+        .await
+        .map_err(|e| format!("{e:?}"))?
+        .payload
+    {
+        Some(Payload::WindowReady(stream)) if stream == context.stream => {}
+        _ => return Err("invalid renderer-window handshake".into()),
+    }
+    let mut rx = context.rx.clone();
+    let stream = context.stream;
+    let latest = context.rx.clone();
+    // Read and write loops own distinct halves. No partial frame is cancelled except on terminal shutdown.
+    let send = async {
+        loop {
+            if rx.has_changed().is_err() {
+                return Ok(());
+            }
+            let snapshot = rx.borrow_and_update().clone();
+            if let Some(snapshot) = snapshot {
+                writer
+                    .send(
+                        &Envelope::new(Payload::Snapshot(Box::new(snapshot))),
+                        CONNECT_TIMEOUT,
+                    )
+                    .await
+                    .map_err(|e| format!("{e:?}"))?;
+            }
+            if rx.changed().await.is_err() {
+                return Ok(());
+            }
+        }
+    };
+    let receive = async {
+        loop {
+            let payload = reader
+                .receive(Duration::from_secs(300))
+                .await
+                .map_err(|e| format!("{e:?}"))?
+                .payload;
+            let mut box_ = context
+                .external_mailbox
+                .lock()
+                .map_err(|_| "window mailbox poisoned")?;
+            match payload {
+                Some(Payload::WindowState(state))
+                    if state.id.and_then(|i| i.stream) == Some(stream) =>
+                {
+                    box_.state = Some(state);
+                }
+                Some(Payload::WindowAction(action))
+                    if action.id == latest.borrow().as_ref().and_then(|s| s.id) =>
+                {
+                    if box_.actions.len() >= 32 {
+                        return Err("renderer action queue overflow".into());
+                    }
+                    box_.actions.push_back(action);
+                }
+                Some(Payload::WindowAction(_)) => continue,
+                _ => return Err("invalid renderer-window message".into()),
+            }
+            drop(box_);
+            // SAFETY: a value-only notification; the owning TIP thread checks its live connection.
+            unsafe {
+                PostMessageW(context.hwnd as *mut _, WM_APP + 2, 0, 0);
+            }
+        }
+    };
+    tokio::select! { result=send => result, result=receive => result }
+}

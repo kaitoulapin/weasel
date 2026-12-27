@@ -225,6 +225,12 @@ impl Connect {
                 (Ok(TransportKind::D2dSurface), Ok(GpuApi::Auto), Ok(RendererKind::Direct2d)) => {
                     self.byte_capacity == 0
                 }
+                (Ok(TransportKind::RendererWindow), Ok(_), Ok(RendererKind::Vello))
+                | (
+                    Ok(TransportKind::RendererWindow),
+                    Ok(GpuApi::Auto),
+                    Ok(RendererKind::Direct2d),
+                ) => self.byte_capacity == 0 && !self.allow_pull_handles,
                 (Ok(TransportKind::SharedBgra), Ok(_), Ok(RendererKind::Vello))
                 | (Ok(TransportKind::SharedBgra), Ok(GpuApi::Auto), Ok(RendererKind::Direct2d)) => {
                     (4..=MAX_SURFACE_BYTES).contains(&self.byte_capacity)
@@ -294,7 +300,15 @@ impl Envelope {
                 Payload::Close(v)
                 | Payload::SurfaceHeartbeat(v)
                 | Payload::HandlesAcquired(v)
-                | Payload::HandlesConfirmed(v) => v.valid(),
+                | Payload::HandlesConfirmed(v)
+                | Payload::WindowReady(v) => v.valid(),
+                Payload::WindowState(v) => v.id.is_some_and(FrameId::valid),
+                Payload::WindowAction(v) => {
+                    v.id.is_some_and(FrameId::valid)
+                        && (1..=6).contains(&v.action)
+                        && v.index < 1024
+                        && (v.action <= 2 || v.index == 0)
+                }
                 Payload::Connect(v) => v.valid(),
                 Payload::CopyPresented(v) | Payload::SurfacePresented(v) => v.valid(),
                 Payload::CopyRejected(v) => {

@@ -10,6 +10,8 @@ enum TransportKind {
   TRANSPORT_KIND_D2D_SURFACE = 3;
   // One stable composition surface; its native API owns buffer retirement.
   TRANSPORT_KIND_PERSISTENT_SURFACE = 4;
+  // No native resources are transported: the renderer owns the HWND.
+  TRANSPORT_KIND_RENDERER_WINDOW = 5;
 }
 
 enum ReleaseKind {
@@ -222,6 +224,8 @@ message RenderSnapshot {
   bool owner_presentation = 10;
   float bar_scale = 11;
   CandidateLayout host_layout = 12;
+  // Numeric foreground HWND identity only; not an owned handle. Renderer-window path checks it against Win32.
+  fixed64 foreground_window = 13;
 }
 
 message SlotOffer {
@@ -306,6 +310,19 @@ message CopyRejection {
   CopyRejectReason reason = 2;
 }
 
+// Renderer-window interaction is tied to the exact logical frame that was displayed.
+message WindowAction {
+  FrameId id = 1;
+  // 1=select, 2=highlight, 3=previous, 4=next, 5=scroll up, 6=scroll down.
+  uint32 action = 2;
+  uint32 index = 3;
+}
+message WindowState {
+  FrameId id = 1;
+  bool visible = 2;
+  bool reversed = 3;
+}
+
 message Envelope {
   uint32 version = 1;
   oneof payload {
@@ -327,5 +344,8 @@ message Envelope {
     // confirms the offer still exists before the recipient uses any handle.
     StreamId handles_acquired = 14;
     StreamId handles_confirmed = 15;
+    StreamId window_ready = 16;
+    WindowState window_state = 17;
+    WindowAction window_action = 18;
   }
 }

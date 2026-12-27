@@ -386,6 +386,7 @@ pub fn encode_snapshot(input: SnapshotInput<'_>) -> Result<RenderSnapshot, Strin
         owner_presentation: false,
         bar_scale: 1.0,
         host_layout: None,
+        foreground_window: 0,
     };
     if !snapshot.valid() {
         return Err("invalid candidate snapshot".into());

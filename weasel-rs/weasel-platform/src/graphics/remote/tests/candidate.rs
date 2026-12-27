@@ -21,6 +21,12 @@ use windows_sys::Win32::System::Memory::{
 mod anchor;
 #[cfg(feature = "independent-presenter")]
 mod contention;
+#[cfg(all(
+    feature = "independent-renderer",
+    feature = "independent-presenter",
+    feature = "vello-gpu"
+))]
+mod owned;
 
 const CHILD: &str = "graphics::remote::tests::candidate::candidate_worker_child";
 

@@ -44,7 +44,10 @@ pub mod window;
 
 // The host imports the native PanelDispatch implementation; its integration
 // tests run via Xmake test-render, which links the generated CXX bridge.
-#[cfg(all(feature = "graphics", any(not(test), feature = "preview")))]
+#[cfg(all(
+    feature = "graphics",
+    any(not(test), feature = "preview", feature = "independent-renderer")
+))]
 #[allow(
     unsafe_code,
     reason = "Win32 candidate window ownership and CXX callback boundary"
