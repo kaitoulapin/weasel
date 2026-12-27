@@ -164,6 +164,25 @@ fn positioned_caret_remains_valid_for_independent_hover() {
         assert!(state.input_rect().bottom < state.input_rect().top);
         assert!(state.anchor_rect().top <= state.anchor_rect().bottom);
         assert!(window.remote.shown());
+        state.request_show();
+        assert!(state.reveal_after_present());
+        let anchor = state.anchor_rect();
+        let mut refined = caret;
+        refined.top -= 1;
+        refined.bottom -= 1;
+        assert_eq!(
+            state.move_to(MoveInput {
+                caret: refined,
+                content_empty: false,
+                follow_cursor: false,
+                show_status_icon: false,
+                cursor: None,
+                icon_size: 0,
+            }),
+            weasel_render::MoveDecision::Ignore
+        );
+        assert_eq!(state.anchor_rect(), anchor);
+        assert_eq!(state.input_rect().bottom, placed.origin.y);
         let result = window.prepare_remote_frame(&frame, request(&state, 0));
         assert_ne!(
             result,

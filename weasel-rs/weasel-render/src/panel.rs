@@ -184,10 +184,19 @@ impl PanelState {
             self.input_valid = true;
             return MoveDecision::RepositionAndRedraw;
         }
+        // Compare actual caret coordinates in the same space. The retained
+        // popup Y includes shadow/above-caret placement; it is not an anchor.
+        // Before first presentation, always accept the host's latest extent.
         let small_vertical_move = self.input_valid
+            && self.first_presented
+            && !request.content_empty
             && caret.left == self.input.left
-            && caret.bottom != self.input_rect().bottom
-            && caret.bottom.abs_diff(self.input_rect().bottom) < CARET_GAP as u32;
+            && caret.top.abs_diff(self.input.top) < CARET_GAP as u32
+            && caret
+                .bottom
+                .saturating_add(CARET_GAP)
+                .abs_diff(self.input.bottom)
+                < CARET_GAP as u32;
         if small_vertical_move && !request.show_status_icon {
             return MoveDecision::Ignore;
         }
@@ -263,6 +272,8 @@ mod tests {
             MoveDecision::Reposition
         );
         assert_eq!(state.input_rect().bottom, 116);
+        state.request_show();
+        assert!(state.reveal_after_present());
         assert_eq!(state.move_to(request(rect(100, 103))), MoveDecision::Ignore);
         state.positioned(true, true, 116);
         assert_eq!(
@@ -271,6 +282,39 @@ mod tests {
         );
         assert!(!state.sticky());
         assert!(state.reversed());
+    }
+    #[test]
+    fn first_anchor_tracks_layout_then_filters_small_moves_in_caret_coordinates() {
+        let mut state = PanelState::default();
+        state.request_show();
+        let start = rect(100, 100);
+        let settled = rect(100, 99);
+        assert_eq!(state.move_to(request(start)), MoveDecision::Reposition);
+        // The host can refine the caret before the first image is visible.
+        assert_eq!(state.move_to(request(settled)), MoveDecision::Reposition);
+        assert_eq!(state.anchor_rect().top, 99);
+        // Shadow offsets or above-caret placement can put the popup far from
+        // the real caret. A tiny host adjustment must still be filtered.
+        state.positioned(false, false, 72);
+        assert!(state.reveal_after_present());
+        for y in [98, 99, 100] {
+            assert_eq!(state.move_to(request(rect(100, y))), MoveDecision::Ignore);
+            assert_eq!(state.anchor_rect().top, 99);
+            assert_eq!(state.input_rect().bottom, 72);
+        }
+        assert_eq!(
+            state.move_to(request(rect(100, 110))),
+            MoveDecision::Reposition
+        );
+        assert_eq!(state.anchor_rect().top, 110);
+        state.positioned(false, false, 72);
+        state.cancel_show();
+        state.request_show();
+        assert_eq!(
+            state.move_to(request(rect(100, 109))),
+            MoveDecision::Reposition
+        );
+        assert_eq!(state.anchor_rect().top, 109);
     }
     #[test]
     fn cursor_tip_requires_a_valid_cursor() {

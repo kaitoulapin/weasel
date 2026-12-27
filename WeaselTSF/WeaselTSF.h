@@ -5,6 +5,8 @@
 #include <wil/com.h>
 #include "Globals.h"
 #include "TsfSinkSubscription.h"
+#include "TsfCandidatePresentation.h"
+#include <optional>
 #include <cstdint>
 #include <WeaselIPC.h>
 #include <WeaselIPCData.h>
@@ -115,21 +117,38 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   HRESULT _SetCompartmentDWORD(const DWORD& value, const GUID guid);
 
   /* Composition */
-  void _StartComposition(wil::com_ptr_nothrow<ITfContext> pContext,
-                         BOOL fCUASWorkaroundEnabled);
+  bool _StartComposition(wil::com_ptr_nothrow<ITfContext> pContext,
+                         BOOL fCUASWorkaroundEnabled,
+                         std::optional<TsfCandidatePresentation::Revision>
+                             pending_revision = std::nullopt);
   void _EndComposition(wil::com_ptr_nothrow<ITfContext> pContext,
                        BOOL clear,
                        BOOL endUI = TRUE);
-  BOOL _ShowInlinePreedit(wil::com_ptr_nothrow<ITfContext> pContext,
-                          const std::shared_ptr<weasel::Context> context);
+  // Both response and start callbacks already hold a writable edit cookie.
+  void _PreparePendingUI(TfEditCookie ec,
+                         wil::com_ptr_nothrow<ITfContext> document,
+                         TsfCandidatePresentation::Revision revision,
+                         bool allow_inline_write = true);
+  bool _IsPendingUIRevision(ITfContext* document,
+                            TsfCandidatePresentation::Revision revision) const;
+  TsfCandidatePresentation::Revision _CandidatePositionRevision() const {
+    return _candidatePresentation.revision();
+  }
+  bool _CanUpdateCompositionPosition(
+      TsfCandidatePresentation::Revision revision) const {
+    return _candidatePresentation.may_position(revision);
+  }
   void _UpdateComposition(wil::com_ptr_nothrow<ITfContext> pContext);
   BOOL _IsComposing();
   BOOL _IsCurrentComposition(ITfComposition* pComposition);
   void _SetComposition(wil::com_ptr_nothrow<ITfComposition> pComposition);
-  void _SetCompositionPosition(const RECT& rc, ITfContext* document);
+  void _SetCompositionPosition(const RECT& rc,
+                               ITfContext* document,
+                               TsfCandidatePresentation::Revision revision);
   BOOL _UpdateCompositionWindow(wil::com_ptr_nothrow<ITfContext> pContext);
-  // Publish UI data after the composition position has been updated.
-  void _FlushPendingUI(ITfContext* document);
+  // Publish UI data after the matching preedit and position have been updated.
+  void _FlushPendingUI(ITfContext* document,
+                       TsfCandidatePresentation::Revision revision);
   void _FinalizeComposition();
   void _AbortComposition(bool clear = true, bool notify_engine = true);
 
@@ -260,5 +279,5 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   std::shared_ptr<weasel::Context> _pendingUIContext;
   wil::com_ptr_nothrow<ITfContext> _pendingUIDocument;
   weasel::Status _pendingUIStatus;
-  bool _hasPendingUI = false;
+  TsfCandidatePresentation _candidatePresentation;
 };

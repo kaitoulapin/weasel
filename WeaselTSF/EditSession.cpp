@@ -36,7 +36,7 @@ HRESULT WeaselTSF::HandleResponse(TfEditCookie ec,
     _pendingUIContext = context;
     _pendingUIDocument = document;
     _pendingUIStatus = _status;
-    _hasPendingUI = true;
+    _candidatePresentation.begin(config.inline_preedit);
   } else if (ok) {
     _ResetPendingUI();
   }
@@ -62,27 +62,26 @@ HRESULT WeaselTSF::HandleResponse(TfEditCookie ec,
     } else {
       _committed = FALSE;
     }
-    if (_status.composing && (compositionEnded || !_IsComposing())) {
-      _StartComposition(document,
-                        _fCUASWorkaroundEnabled && !config.inline_preedit);
+    if (_status.composing && IsCurrentFocusGeneration(focus) &&
+        _pendingUIContext == context) {
+      const auto revision = _CandidatePositionRevision();
+      if (compositionEnded || !_IsComposing()) {
+        // The new composition writes inline preedit under its own write lock,
+        // then requests a fresh read-only extent. No empty-range first frame.
+        if (!_StartComposition(
+                document, _fCUASWorkaroundEnabled && !config.inline_preedit,
+                revision))
+          _PreparePendingUI(ec, document, revision, false);
+      } else {
+        // StartUI is idempotent after a document focus change. Reuse this
+        // response's write cookie instead of scheduling another write session.
+        candidate->StartUI();
+        if (IsCurrentFocusGeneration(focus))
+          _PreparePendingUI(ec, document, revision);
+      }
     } else if (!_status.composing && _IsComposing()) {
       _EndComposition(document, true);
     }
-    if (_IsComposing() && config.inline_preedit) {
-      _ShowInlinePreedit(document, context);
-    }
-  }
-
-  // For a normal update, position the panel before publishing new candidates.
-  // After a commit, the replacement composition's extent session flushes the
-  // pending UI from _SetCompositionPosition().
-  if (ok && _status.composing && !compositionEnded &&
-      IsCurrentFocusGeneration(focus)) {
-    // StartUI is idempotent. A document focus change may have retired
-    // the old HWND even if the host has not ended its composition yet.
-    candidate->StartUI();
-    if (IsCurrentFocusGeneration(focus))
-      _UpdateCompositionWindow(document);
   }
 
   // Wait for the current composition's real text extent before painting new

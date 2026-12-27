@@ -65,7 +65,7 @@ STDMETHODIMP WeaselTSF::OnEndEdit(ITfContext* pContext,
 STDMETHODIMP WeaselTSF::OnLayoutChange(ITfContext* pContext,
                                        TfLayoutCode lcode,
                                        ITfContextView* pContextView) {
-  if (!IsActive() || (!_IsComposing() && !_hasPendingUI))
+  if (!IsActive() || (!_IsComposing() && !_candidatePresentation.pending()))
     return S_OK;
 
   if (pContext != _pTextEditSinkContext)

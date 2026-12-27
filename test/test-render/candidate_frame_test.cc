@@ -325,6 +325,17 @@ TEST(CandidateFrame, FirstShowWaitsForCurrentCaretAndRecreatesSafely) {
   ASSERT_TRUE(GetWindowRect(panel->hwnd(), &placed));
   EXPECT_EQ(placed.left, first.left);
   EXPECT_GE(placed.top, first.bottom);
+  // A one-pixel host layout refinement must not move a visible candidate.
+  const RECT refined{first.left, first.top - 1, first.right, first.bottom - 1};
+  panel->MoveTo(refined);
+  RECT stable{};
+  ASSERT_TRUE(GetWindowRect(panel->hwnd(), &stable));
+  EXPECT_TRUE(EqualRect(&stable, &placed));
+  // A genuine caret move must still reposition the same window.
+  const RECT moved{first.left, first.top + 20, first.right, first.bottom + 20};
+  panel->MoveTo(moved);
+  ASSERT_TRUE(GetWindowRect(panel->hwnd(), &stable));
+  EXPECT_EQ(stable.top, placed.top + 20);
   panel->DestroyWindow();
   ASSERT_TRUE(panel->Create(nullptr));
   panel->Refresh();
