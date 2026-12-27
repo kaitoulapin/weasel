@@ -219,6 +219,6 @@ xmake sync-version
 
 发行任务只接受与 `VERSION` 基础版本匹配的 `<版本>-rabbit.<正整数>` 标签，并验证该提交属于 `rabbit-ime` 历史。通过构建和验证后发布 x64、ARM64 各 4 个用户发行包及各 1 份调试符号，共 10 个资产。
 
-主线 `rabbit-ime` 的 push 在所有架构构建及验证成功后，自动更新固定 `latest` 标签的 Nightly 预发布。Nightly 与正式发行共享上述 10 个资产的筛选规则，使用默认的非实验构建参数；其他构建产物仅保留在 GitHub Actions。Nightly 不取代最新正式发行，也不会由其他分支、PR 或正式发行标签触发。
+主线 `rabbit-ime` 的 push 在所有架构构建及验证成功后，自动更新固定 `latest` 标签的 Nightly 预发布。Nightly 保留上述 10 个非实验资产，另提供 5 个 x64 实验资产（Origin、Ice 各自的安装包及便携包，以及共用的调试符号）。实验包名包含 `-independent-vello-gpu`，构建时启用 `--independent-rendering=y --vello=y --vello-gpu=y`，ETW 诊断默认关闭，运行时仍可选择传统模式。正式发行不包含实验资产，其他构建产物仅保留在 GitHub Actions。Nightly 不取代最新正式发行，也不会由其他分支、PR 或正式发行标签触发。
 
 本地测试和代码检查入口见[测试与诊断](testing.md)。

@@ -131,6 +131,15 @@ jobs:
       - name: Verify distribution contents
         shell: pwsh
         run: ./test/TestWeaselPackages.ps1 -Arch x64 -Version ${{ needs.lint.outputs.artifact_version }}
+      - name: Build Nightly x64 experimental installer and portable packages
+        if: github.event_name == 'push' && !github.event.deleted && github.repository == 'kaitoulapin/weasel' && github.ref == 'refs/heads/rabbit-ime'
+        shell: pwsh
+        run: |
+          xmake installer --arch=x64 --flavor=all --independent-rendering=y --vello=y --vello-gpu=y --tsf-diagnostics=n
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake portable --arch=x64 --flavor=all --independent-rendering=y --vello=y --vello-gpu=y --tsf-diagnostics=n
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./test/TestWeaselPackages.ps1 -Arch x64 -Version ${{ needs.lint.outputs.artifact_version }} -ExperimentalVelloGpu
       - name: Remove temporary signing certificate
         if: always() && (github.repository == 'kaitoulapin/weasel' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
         shell: pwsh
@@ -140,7 +149,15 @@ jobs:
           name: weasel-x64-${{ needs.lint.outputs.artifact_version }}
           if-no-files-found: error
           path: |
-            output/archives/weasel-x64-${{ needs.lint.outputs.artifact_version }}-*
+            output/archives/weasel-x64-${{ needs.lint.outputs.artifact_version }}-origin-*
+            output/archives/weasel-x64-${{ needs.lint.outputs.artifact_version }}-ice-*
+            output/archives/weasel-x64-${{ needs.lint.outputs.artifact_version }}-symbols.7z
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push' && !github.event.deleted && github.repository == 'kaitoulapin/weasel' && github.ref == 'refs/heads/rabbit-ime'
+        with:
+          name: weasel-x64-${{ needs.lint.outputs.artifact_version }}-independent-vello-gpu
+          if-no-files-found: error
+          path: output/archives/weasel-x64-${{ needs.lint.outputs.artifact_version }}-independent-vello-gpu-*
 
   build-x86:
     name: Windows x86 (cross build)
@@ -346,6 +363,11 @@ jobs:
         with:
           name: weasel-arm64-${{ needs.lint.outputs.artifact_version }}
           path: artifacts/arm64
+      - uses: actions/download-artifact@v8
+        if: github.ref == 'refs/heads/rabbit-ime'
+        with:
+          name: weasel-x64-${{ needs.lint.outputs.artifact_version }}-independent-vello-gpu
+          path: artifacts/x64-experimental
       - name: Package and publish Rabbit release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -381,9 +403,23 @@ jobs:
               exit 0
             fi
 
+            # Experimental assets are exclusive to the rolling x64 Nightly.
+            stem="weasel-x64-$ARTIFACT_VERSION-independent-vello-gpu"
+            for flavor in origin ice; do
+              for suffix in installer.exe portable.7z; do
+                asset="artifacts/x64-experimental/$stem-$flavor-$suffix"
+                test -s "$asset"
+                assets+=("$asset")
+              done
+            done
+            asset="artifacts/x64-experimental/$stem-symbols.7z"
+            test -s "$asset"
+            assets+=("$asset")
+            [[ ${#assets[@]} -eq 15 ]]
+
             tag=latest
             title="Rabbit IME Nightly Build"
-            notes=$(printf 'Rolling build of rabbit-ime at `%s`.\n\n%s' "$GITHUB_SHA" "$notes")
+            notes=$(printf 'Rolling build of rabbit-ime at `%s`.\n\n%s\n\nThe x64 independent-vello-gpu assets are optional experimental builds with independent rendering and the Vello GPU (sparse strips) backend. Ordinary assets remain non-experimental.' "$GITHUB_SHA" "$notes")
             old_assets=()
             release_exists=false
             if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets > nightly-release.json 2> nightly-release.error; then

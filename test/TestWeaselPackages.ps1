@@ -5,12 +5,17 @@ param(
   [string]$Arch,
   [Parameter(Mandatory = $true)]
   [ValidatePattern('^\d+\.\d+\.\d+\.\d+\.[0-9a-f]+$')]
-  [string]$Version
+  [string]$Version,
+  [switch]$ExperimentalVelloGpu
 )
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'AssertWeaselSignature.ps1')
 $stem = "weasel-$Arch-$Version"
+if ($ExperimentalVelloGpu) {
+  if ($Arch -ne 'x64') { throw 'Experimental Vello GPU packages are x64 only' }
+  $stem += '-independent-vello-gpu'
+}
 $archives = Join-Path $PSScriptRoot '..\output\archives'
 $sevenZip = (Get-Command 7z.exe -ErrorAction SilentlyContinue).Source
 if (!$sevenZip) {
@@ -38,6 +43,9 @@ function Assert-BundleManifest([string]$Root, [string]$Flavor) {
   }
   if ($Flavor -eq 'ice') {
     $expected['docs/COPYING-rime-ice.txt'] = Join-Path $Root 'docs/COPYING-rime-ice.txt'
+  }
+  if ($ExperimentalVelloGpu) {
+    $expected['weasel-renderer.exe'] = Join-Path $Root 'weasel-renderer.exe'
   }
   $seen = @{}
   foreach ($line in ($lines | Select-Object -Skip 1)) {
@@ -69,13 +77,20 @@ function Assert-Machine([string]$Path, [int]$Machine) {
 $machine = @{ x64 = 0x8664; arm64 = 0xaa64 }[$Arch]
 $runtime = @('WeaselServer.exe', 'weasel-config.exe', 'rime-install.exe', 'rime.dll', 'WinSparkle.dll')
 $runtime += 'weasel-config-ui.exe'
+if ($ExperimentalVelloGpu) { $runtime += 'weasel-renderer.exe' }
 $tsf = @{ 'weasel.dll' = 0x14c }
 $tsf['weaselx64.dll'] = 0x8664
 if ($Arch -eq 'arm64') { $tsf['weaselARM64.dll'] = 0xaa64 }
 $temp = Join-Path ([IO.Path]::GetTempPath()) ("weasel-packages-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $temp | Out-Null
 try {
-  Assert-File (Join-Path $archives "$stem-symbols.7z")
+  $symbolArchive = Join-Path $archives "$stem-symbols.7z"
+  Assert-File $symbolArchive
+  $symbolEntries = @(& $sevenZip l -slt $symbolArchive)
+  if ($LASTEXITCODE) { throw "Cannot list symbols: $symbolArchive" }
+  if (($symbolEntries -contains 'Path = weasel_renderer.pdb') -ne $ExperimentalVelloGpu.IsPresent) {
+    throw 'Renderer symbols do not match the package variant'
+  }
   $hashes = @{}
   foreach ($flavor in 'origin', 'ice') {
     $name = "$stem-$flavor-portable"
@@ -88,7 +103,21 @@ try {
     if ($LASTEXITCODE) { throw "Archive extraction failed: $archive" }
     $root = Join-Path $temp $name
     foreach ($file in $runtime) { Assert-Machine (Join-Path $root $file) $machine }
-    foreach ($file in $tsf.Keys) { Assert-Machine (Join-Path $root $file) $tsf[$file] }
+    if ($ExperimentalVelloGpu) {
+      Assert-WeaselSignature (Join-Path $root 'weasel-renderer.exe')
+      foreach ($file in 'weasel-renderer.exe', 'weasel-config-ui.exe') {
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $root $file))
+        if ([Text.Encoding]::ASCII.GetString($bytes).IndexOf('Vello GPU (sparse strips)', [StringComparison]::Ordinal) -lt 0) {
+          throw "Vello GPU backend missing from $file"
+        }
+      }
+    } elseif (Test-Path -LiteralPath (Join-Path $root 'weasel-renderer.exe')) {
+      throw 'Experimental renderer leaked into an ordinary package'
+    }
+    foreach ($file in $tsf.Keys) {
+      Assert-Machine (Join-Path $root $file) $tsf[$file]
+      & (Join-Path $PSScriptRoot 'TestTsfDiagnostics.ps1') -Dll (Join-Path $root $file)
+    }
     if ($Arch -eq 'arm64') { Assert-File (Join-Path $root 'weaselARM64X.dll') }
     foreach ($file in @('WeaselServer.exe', 'weasel-config.exe', 'weasel-config-ui.exe', 'rime.dll') + @($tsf.Keys)) {
       Assert-WeaselSignature (Join-Path $root $file)
