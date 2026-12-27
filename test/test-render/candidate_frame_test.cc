@@ -386,11 +386,18 @@ TEST(CandidateFrame, FirstShowAppliesShadowOffsetBeforeCaretRefinement) {
   RECT initial{};
   ASSERT_TRUE(GetWindowRect(panel->hwnd(), &initial));
   EXPECT_EQ(initial.top, caret.bottom + 6 - frame->native().layout.offset_y);
-  // Same-X, 2px shorter extent was the actual ETW sequence that failed.
+  // QQ's actual ETW sequence first moves both horizontal edges by two
+  // physical pixels, then restores X and shortens the extent by two pixels.
+  auto shifted = caret;
+  shifted.left -= 2;
+  shifted.right -= 2;
+  panel->MoveTo(shifted);
+  RECT unchanged{};
+  ASSERT_TRUE(GetWindowRect(panel->hwnd(), &unchanged));
+  EXPECT_TRUE(EqualRect(&initial, &unchanged));
   auto refined = caret;
   refined.bottom -= 2;
   panel->MoveTo(refined);
-  RECT unchanged{};
   ASSERT_TRUE(GetWindowRect(panel->hwnd(), &unchanged));
   EXPECT_TRUE(EqualRect(&initial, &unchanged));
   auto moved = caret;

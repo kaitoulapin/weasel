@@ -7,6 +7,8 @@ use weasel_core::{
 };
 
 const CARET_GAP: i32 = 6;
+// QQ can refine either horizontal edge by two physical pixels after layout.
+const CARET_HORIZONTAL_JITTER: u32 = 2;
 const STICKY_RESET_DISTANCE: i32 = 50;
 const PRESSED_BAR_SCALE: f32 = 0.8;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,17 +189,18 @@ impl PanelState {
         // Compare actual caret coordinates in the same space. The retained
         // popup Y includes shadow/above-caret placement; it is not an anchor.
         // Before first presentation, always accept the host's latest extent.
-        let small_vertical_move = self.input_valid
+        let small_caret_move = self.input_valid
             && self.first_presented
             && !request.content_empty
-            && caret.left == self.input.left
+            && caret.left.abs_diff(self.input.left) <= CARET_HORIZONTAL_JITTER
+            && caret.right.abs_diff(self.input.right) <= CARET_HORIZONTAL_JITTER
             && caret.top.abs_diff(self.input.top) < CARET_GAP as u32
             && caret
                 .bottom
                 .saturating_add(CARET_GAP)
                 .abs_diff(self.input.bottom)
                 < CARET_GAP as u32;
-        if small_vertical_move && !request.show_status_icon {
+        if small_caret_move && !request.show_status_icon {
             return MoveDecision::Ignore;
         }
         set_caret(self);
@@ -315,6 +318,55 @@ mod tests {
             MoveDecision::Reposition
         );
         assert_eq!(state.anchor_rect().top, 109);
+    }
+    #[test]
+    fn qq_two_pixel_caret_refinement_does_not_move_visible_candidate() {
+        // The real QQ ETW sequence had a 2px horizontal oscillation followed
+        // by a 2px height refinement. The panel had already presented.
+        let start = Rect {
+            left: 420,
+            top: 1364,
+            right: 420,
+            bottom: 1402,
+        };
+        let shifted = Rect {
+            left: 418,
+            right: 418,
+            ..start
+        };
+        let settled = Rect {
+            bottom: 1400,
+            ..start
+        };
+        let mut state = PanelState::default();
+        state.request_show();
+        assert_eq!(state.move_to(request(start)), MoveDecision::Reposition);
+        state.positioned(false, false, 1364);
+        assert!(state.reveal_after_present());
+        let anchor = state.anchor_rect();
+        assert_eq!(state.move_to(request(shifted)), MoveDecision::Ignore);
+        assert_eq!(state.anchor_rect(), anchor);
+        assert_eq!(state.move_to(request(settled)), MoveDecision::Ignore);
+        assert_eq!(state.anchor_rect(), anchor);
+        assert_eq!(state.move_to(request(start)), MoveDecision::Ignore);
+        assert_eq!(state.anchor_rect(), anchor);
+        assert_eq!(state.input_rect().bottom, 1364);
+        // The threshold is relative to the last accepted anchor. Genuine
+        // horizontal movement still repositions instead of accumulating drift.
+        let moved = Rect {
+            left: 423,
+            right: 423,
+            ..start
+        };
+        assert_eq!(state.move_to(request(moved)), MoveDecision::Reposition);
+        state.cancel_show();
+        state.request_show();
+        let new_anchor = Rect {
+            left: 422,
+            right: 422,
+            ..start
+        };
+        assert_eq!(state.move_to(request(new_anchor)), MoveDecision::Reposition);
     }
     #[test]
     fn cursor_tip_requires_a_valid_cursor() {
