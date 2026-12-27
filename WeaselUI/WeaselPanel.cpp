@@ -395,10 +395,12 @@ void WeaselPanel::DoPaint() {
   const auto window = this->hwnd();
   const auto mode = m_style.independent_render_mode;
   if (!m_preview_mode && graphics::independent_remote_mode(mode)) {
-    const auto input = state_->input_rect();
-    // The position solver retains the previous HWND Y in input.bottom.
-    // A physical caret sent over IPC must instead keep its ordered edges.
+    // The first frame must subtract the shadow padding from the fresh caret
+    // regardless of whether a layout notification arrived before presentation.
+    // Subsequent redraws reuse the placed popup Y without subtracting twice.
     const auto anchor = state_->anchor_rect();
+    const bool adjust = first || remote_adjust_position_;
+    const auto input = adjust ? anchor : state_->input_rect();
     const auto monitor = panel::monitor_area(anchor);
     const auto size = frame->native().layout.size;
     const auto position =
@@ -406,7 +408,7 @@ void WeaselPanel::DoPaint() {
                                                      monitor.work,
                                                      {size.cx, size.cy},
                                                      device->m_dpiScaleLayout,
-                                                     remote_adjust_position_,
+                                                     adjust,
                                                      state_->sticky(),
                                                      state_->reversed()});
     const auto hover = interaction_->hover_index();
@@ -455,9 +457,10 @@ void WeaselPanel::DoPaint() {
       _Reposition(remote_adjust_position_);
     remote_adjust_position_ = false;
   }
-  if (first && (!_ResizeWindow() || m_frame != frame ||
-                this->hwnd() != window || !_Reposition() || m_frame != frame ||
-                this->hwnd() != window || dpi_refresh_pending_))
+  if (first &&
+      (!_ResizeWindow() || m_frame != frame || this->hwnd() != window ||
+       !_Reposition(true) || m_frame != frame || this->hwnd() != window ||
+       dpi_refresh_pending_))
     return;
   const bool reversed = state_->reversed();
   if (m_renderer.draw(*device, *frame, reversed, interaction_->hover_index(),
@@ -514,8 +517,10 @@ bool WeaselPanel::_Reposition(bool adj) {
   if (!m_frame || !this->hwnd() || !m_pD2D || IsLoaderLockHeld() ||
       (NeedsCaret() && !state_->input_valid()))
     return false;
-  const auto input = state_->input_rect();
-  const auto monitor = panel::monitor_area(input);
+  // A fresh placement uses the physical caret, never a previously adjusted
+  // popup Y (including when a hidden first-paint attempt is retried).
+  const auto input = adj ? state_->anchor_rect() : state_->input_rect();
+  const auto monitor = panel::monitor_area(state_->anchor_rect());
   if (monitor.monitor && monitor.monitor != m_monitor) {
     m_monitor = monitor.monitor;
     m_redraw_by_monitor_change = true;

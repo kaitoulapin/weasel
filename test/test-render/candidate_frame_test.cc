@@ -354,6 +354,55 @@ TEST(CandidateFrame, FirstShowWaitsForCurrentCaretAndRecreatesSafely) {
   panel->DestroyWindow();
 }
 
+// Reproduces the initial-versus-settled shadow offset seen in the QQ trace.
+// A fresh caret came before layout; the initial show must already use the
+// same correction as a subsequent real move, even if no layout change follows.
+TEST(CandidateFrame, FirstShowAppliesShadowOffsetBeforeCaretRefinement) {
+  const auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
+  auto model = std::make_shared<ui_model>();
+  model->style.font_face = L"Segoe UI";
+  model->style.font_point = 14;
+  model->style.margin_x = model->style.margin_y = 8;
+  model->style.shadow_radius = 16;
+  model->style.shadow_offset_y = 8;
+  model->style.shadow_color = 0x80000000;
+  model->context.cinfo.candies.emplace_back(L"fixture");
+  model->context.cinfo.labels.emplace_back(L"1");
+  model->context.cinfo.comments.emplace_back();
+  model->status.composing = true;
+  auto panel = std::make_shared<WeaselPanel>(model);
+  RECT work{};
+  ASSERT_TRUE(SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0));
+  const RECT caret{work.left + 240, work.top + 160, work.left + 240,
+                   work.top + 198};
+  ASSERT_TRUE(panel->Create(nullptr));
+  panel->MoveTo(caret);
+  panel->Refresh();
+  panel->ShowWindow(SW_SHOWNA);
+  ASSERT_TRUE(IsWindowVisible(panel->hwnd()));
+  const auto frame = panel->current_frame();
+  ASSERT_TRUE(frame);
+  ASSERT_GT(frame->native().layout.offset_y, 0);
+  RECT initial{};
+  ASSERT_TRUE(GetWindowRect(panel->hwnd(), &initial));
+  EXPECT_EQ(initial.top, caret.bottom + 6 - frame->native().layout.offset_y);
+  // Same-X, 2px shorter extent was the actual ETW sequence that failed.
+  auto refined = caret;
+  refined.bottom -= 2;
+  panel->MoveTo(refined);
+  RECT unchanged{};
+  ASSERT_TRUE(GetWindowRect(panel->hwnd(), &unchanged));
+  EXPECT_TRUE(EqualRect(&initial, &unchanged));
+  auto moved = caret;
+  moved.top += 20;
+  moved.bottom += 20;
+  panel->MoveTo(moved);
+  RECT settled{};
+  ASSERT_TRUE(GetWindowRect(panel->hwnd(), &settled));
+  EXPECT_EQ(settled.top, initial.top + 20);
+  panel->DestroyWindow();
+}
+
 TEST(CandidateFrame, IndependentFirstShowCannotUseDefaultOrigin) {
   const auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
   auto model = std::make_shared<ui_model>();
