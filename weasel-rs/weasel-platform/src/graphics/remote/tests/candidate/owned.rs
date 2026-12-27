@@ -87,24 +87,115 @@ fn wait(mut f: impl FnMut() -> bool, what: &str) {
         thread::sleep(Duration::from_micros(250));
     }
 }
-fn pixels(hwnd: HWND) -> u64 {
+fn pixels(hwnd: HWND, mode: &str, backend: &str) -> u64 {
     use std::hash::{DefaultHasher, Hash, Hasher};
-    let r = rect(hwnd);
-    // SAFETY: a read-only desktop DC; only the isolated fixture candidate rectangle is sampled.
-    let dc = unsafe { GetDC(std::ptr::null_mut()) };
-    assert!(!dc.is_null());
-    let mut h = DefaultHasher::new();
-    for y in (r.top..r.bottom).step_by(2) {
-        for x in (r.left..r.right).step_by(2) {
-            // SAFETY: coordinates lie within the known visible test window.
-            unsafe { GetPixel(dc, x, y) }.hash(&mut h);
+    use windows_sys::Win32::Graphics::Gdi::*;
+    struct Screen(HDC);
+    impl Drop for Screen {
+        fn drop(&mut self) {
+            // SAFETY: paired with GetDC(NULL) on this thread.
+            unsafe {
+                ReleaseDC(std::ptr::null_mut(), self.0);
+            }
         }
     }
-    // SAFETY: matches the successful GetDC(NULL) call.
-    unsafe {
-        ReleaseDC(std::ptr::null_mut(), dc);
+    struct Memory(HDC);
+    impl Drop for Memory {
+        fn drop(&mut self) {
+            // SAFETY: owns a compatible memory DC.
+            unsafe {
+                DeleteDC(self.0);
+            }
+        }
     }
-    h.finish()
+    struct Bitmap(HBITMAP);
+    impl Drop for Bitmap {
+        fn drop(&mut self) {
+            // SAFETY: the selection guard restored the previous bitmap.
+            unsafe {
+                DeleteObject(self.0);
+            }
+        }
+    }
+    struct Selection(HDC, HGDIOBJ);
+    impl Drop for Selection {
+        fn drop(&mut self) {
+            // SAFETY: both the DC and prior selection remain live.
+            unsafe {
+                SelectObject(self.0, self.1);
+            }
+        }
+    }
+    let r = rect(hwnd);
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    assert!(w > 0 && h > 0 && w < 8192 && h < 8192);
+    // SAFETY: only capture the fixture candidate region. RAII restores the
+    // selected bitmap before releasing the owned GDI objects.
+    let pixels = unsafe {
+        let screen = Screen(GetDC(std::ptr::null_mut()));
+        assert!(!screen.0.is_null());
+        let memory = Memory(CreateCompatibleDC(screen.0));
+        assert!(!memory.0.is_null());
+        let mut info = BITMAPINFO::default();
+        info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+        info.bmiHeader.biWidth = w;
+        info.bmiHeader.biHeight = -h;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+        let mut bits = std::ptr::null_mut();
+        let bitmap = Bitmap(CreateDIBSection(
+            screen.0,
+            &info,
+            DIB_RGB_COLORS,
+            &mut bits,
+            std::ptr::null_mut(),
+            0,
+        ));
+        assert!(!bitmap.0.is_null() && !bits.is_null());
+        let prior = SelectObject(memory.0, bitmap.0);
+        assert!(!prior.is_null() && prior as isize != -1);
+        let _selection = Selection(memory.0, prior);
+        assert_ne!(
+            BitBlt(
+                memory.0,
+                0,
+                0,
+                w,
+                h,
+                screen.0,
+                r.left,
+                r.top,
+                SRCCOPY | CAPTUREBLT
+            ),
+            0
+        );
+        assert_ne!(GdiFlush(), 0);
+        std::slice::from_raw_parts(bits.cast::<u8>(), (w * h * 4) as usize)
+            .chunks_exact(4)
+            .flat_map(|p| [p[0], p[1], p[2]])
+            .collect::<Vec<_>>()
+    };
+    let mut hash = DefaultHasher::new();
+    pixels.hash(&mut hash);
+    let green = pixels
+        .chunks_exact(3)
+        .filter(|p| p[1] > 180 && p[0] < 140 && p[2] < 140)
+        .count();
+    let dark = pixels
+        .chunks_exact(3)
+        .filter(|p| p.iter().all(|v| *v < 80))
+        .count();
+    println!("WINDOW_AB captured {w}x{h}, green={green}, dark={dark}");
+    assert!(
+        green > 20 && dark > 20,
+        "candidate text/highlight not present in capture"
+    );
+    if let Some(dir) = std::env::var_os("WEASEL_WINDOW_BENCH_CAPTURE_DIR") {
+        let file = std::path::PathBuf::from(dir).join(format!("{mode}-{backend}-{w}x{h}.bgr"));
+        std::fs::write(file, &pixels).unwrap();
+    }
+    hash.finish()
 }
 
 #[test]
@@ -172,33 +263,35 @@ fn renderer_window_ab() {
     let worker = if mode == "legacy" {
         None
     } else {
-        let w = Worker(
-            Command::new(&exe)
-                .args([
-                    "--exact",
-                    "graphics::remote::tests::candidate::owned::owned_fixture_child",
-                    "--ignored",
-                    "--nocapture",
-                    "--test-threads=1",
-                ])
-                .env("WEASEL_TEST_NONCE", nonce.to_string())
-                .env(
-                    "WEASEL_TEST_MODE",
-                    if mode == "owned" {
-                        owned_mode
-                    } else {
-                        native_mode
-                    }
-                    .to_string(),
-                )
-                .env(
-                    "WEASEL_TEST_FOREGROUND_WINDOW",
-                    (foreground.0 as usize).to_string(),
-                )
-                .env("TEMP", temp.path())
-                .spawn()
-                .unwrap(),
-        );
+        let mut command = Command::new(&exe);
+        command
+            .args([
+                "--exact",
+                "graphics::remote::tests::candidate::owned::owned_fixture_child",
+                "--ignored",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env("WEASEL_TEST_NONCE", nonce.to_string())
+            .env(
+                "WEASEL_TEST_MODE",
+                if mode == "owned" {
+                    owned_mode
+                } else {
+                    native_mode
+                }
+                .to_string(),
+            )
+            .env("TEMP", temp.path());
+        if interactive {
+            command.env_remove("WEASEL_TEST_FOREGROUND_WINDOW");
+        } else {
+            command.env(
+                "WEASEL_TEST_FOREGROUND_WINDOW",
+                (foreground.0 as usize).to_string(),
+            );
+        }
+        let w = Worker(command.spawn().unwrap());
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -237,8 +330,15 @@ fn renderer_window_ab() {
             gpu_first && backend != "vulkan",
         );
     }
-    let mut external =
-        Presenter::fixture(exe.clone(), endpoint.clone(), foreground.0 as usize as u64);
+    let mut external = Presenter::fixture(
+        exe.clone(),
+        endpoint.clone(),
+        if interactive {
+            0
+        } else {
+            foreground.0 as usize as u64
+        },
+    );
     let mut latencies = Vec::new();
     // All paths use exactly the same candidate content, DPI, anchor, colors and layout.
     for i in 0..81 {
@@ -328,7 +428,7 @@ fn renderer_window_ab() {
     assert!(!visible.is_null());
     let r = rect(visible);
     let hash = if interactive {
-        format!("{:016x}", pixels(visible))
+        format!("{:016x}", pixels(visible, &mode, &backend))
     } else {
         "not-sampled".into()
     };
@@ -391,6 +491,35 @@ fn renderer_window_ab() {
             },
             "one click selects an unhighlighted candidate",
         );
+        if interactive {
+            assert_eq!(
+                unsafe { GetForegroundWindow() },
+                foreground.0,
+                "candidate did not steal focus"
+            );
+            let other = create_window(0, WS_VISIBLE, 160, 160);
+            // SAFETY: activate only a test-owned window to trigger the production foreground hook.
+            unsafe {
+                ShowWindow(other.0, SW_SHOW);
+                SetForegroundWindow(other.0);
+            }
+            wait(
+                || unsafe { GetForegroundWindow() == other.0 },
+                "second fixture receives actual focus",
+            );
+            wait(
+                || owned_visible(worker.as_ref().unwrap().0.id()).is_null(),
+                "real foreground switch hides renderer window",
+            );
+            unsafe {
+                SetForegroundWindow(foreground.0);
+            }
+            wait(
+                || unsafe { GetForegroundWindow() == foreground.0 },
+                "fixture regained actual focus",
+            );
+            println!("WINDOW_AB real foreground preservation and hide passed");
+        }
         external.hide();
         wait(
             || owned_visible(worker.as_ref().unwrap().0.id()).is_null(),
