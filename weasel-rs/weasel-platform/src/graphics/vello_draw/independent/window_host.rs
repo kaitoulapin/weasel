@@ -125,6 +125,9 @@ struct Host {
 fn foreground_window() -> u64 {
     #[cfg(test)]
     {
+        if let Some(value) = crate::graphics::remote::model::fixture_foreground_file() {
+            return value;
+        }
         static FIXTURE: OnceLock<Option<u64>> = OnceLock::new();
         if let Some(value) = *FIXTURE.get_or_init(|| {
             std::env::var("WEASEL_TEST_FOREGROUND_WINDOW")

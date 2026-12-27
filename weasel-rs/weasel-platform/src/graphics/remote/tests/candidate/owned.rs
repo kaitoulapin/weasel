@@ -564,3 +564,5 @@ fn owned_fixture_child() {
     let mode = std::env::var("WEASEL_TEST_MODE").unwrap().parse().unwrap();
     crate::graphics::independent::run_warm_fixture_endpoint(nonce, mode).unwrap();
 }
+
+mod multihost;

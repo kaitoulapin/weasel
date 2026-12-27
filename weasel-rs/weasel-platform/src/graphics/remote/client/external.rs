@@ -36,6 +36,10 @@ impl Presenter {
         if self.fixture_foreground != 0 {
             return self.fixture_foreground;
         }
+        #[cfg(test)]
+        if let Some(value) = crate::graphics::remote::model::fixture_foreground_file() {
+            return value;
+        }
         // SAFETY: querying the current foreground HWND returns a borrowed numeric identity.
         unsafe {
             windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() as usize as u64
