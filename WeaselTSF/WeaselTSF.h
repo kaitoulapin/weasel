@@ -8,6 +8,7 @@
 #include "TsfCandidatePresentation.h"
 #include <optional>
 #include <cstdint>
+#include "CompositionTrace.h"
 #include <WeaselIPC.h>
 #include <WeaselIPCData.h>
 
@@ -123,7 +124,7 @@ class WeaselTSF : public ITfTextInputProcessorEx,
                              pending_revision = std::nullopt);
   void _EndComposition(wil::com_ptr_nothrow<ITfContext> pContext,
                        BOOL clear,
-                       BOOL endUI = TRUE);
+                       BOOL endUI = TRUE TSF_TRACE_CALLER_DECL);
   // Both response and start callbacks already hold a writable edit cookie.
   void _PreparePendingUI(TfEditCookie ec,
                          wil::com_ptr_nothrow<ITfContext> document,
@@ -150,7 +151,8 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   void _FlushPendingUI(ITfContext* document,
                        TsfCandidatePresentation::Revision revision);
   void _FinalizeComposition();
-  void _AbortComposition(bool clear = true, bool notify_engine = true);
+  void _AbortComposition(bool clear = true,
+                         bool notify_engine = true TSF_TRACE_CALLER_DECL);
 
   /* Language bar */
   HWND _GetFocusedContextWindow();
@@ -181,6 +183,9 @@ class WeaselTSF : public ITfTextInputProcessorEx,
     return IsActive() && generation == _activationGeneration;
   }
   std::uint64_t FocusGeneration() const { return _focusGeneration; }
+#ifdef WEASEL_TSF_DIAGNOSTICS
+  std::uint64_t CompositionGeneration() const { return _compositionGeneration; }
+#endif
   bool IsCurrentFocusGeneration(std::uint64_t generation) const {
     return IsActive() && generation == _focusGeneration;
   }
@@ -259,6 +264,9 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   bool _deactivating = false;
   std::uint64_t _activationGeneration = 0;
   std::uint64_t _focusGeneration = 0;
+#ifdef WEASEL_TSF_DIAGNOSTICS
+  std::uint64_t _compositionGeneration = 0;
+#endif
   unsigned int _reconnectRetries = 0;
   ULONGLONG retry_reconnect_at_ = 0;
 

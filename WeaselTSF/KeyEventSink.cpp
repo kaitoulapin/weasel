@@ -3,6 +3,7 @@
 #include <wil/com.h>
 #include "WeaselIPC.h"
 #include "WeaselTSF.h"
+#include "CompositionTrace.h"
 #include <KeyEvent.h>
 #include "CandidateList.h"
 
@@ -85,6 +86,8 @@ void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
 }
 
 STDMETHODIMP WeaselTSF::OnSetFocus(BOOL fForeground) {
+  TSF_TRACE("KeyboardFocus", TSF_OBJECT(this),
+            TSF_VALUE(fForeground, "foreground"));
   if (!IsActive())
     return S_OK;
   if (fForeground)

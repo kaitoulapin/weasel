@@ -950,6 +950,23 @@ impl WindowGraphics {
                     staged || before_surface.is_some()
                 };
                 if staged || !was_shown {
+                    #[cfg(feature = "tsf-diagnostics")]
+                    {
+                        let mut bounds = windows::Win32::Foundation::RECT::default();
+                        // SAFETY: GetWindowRect validates the borrowed HWND and writes only bounds.
+                        let valid = unsafe {
+                            windows::Win32::UI::WindowsAndMessaging::GetWindowRect(
+                                HWND(request.hwnd as *mut std::ffi::c_void),
+                                &mut bounds,
+                            )
+                        }
+                        .is_ok();
+                        self.trace_remote(format_args!(
+                        "presented direct={direct} staged={staged} previous_visible={was_shown} bounds_valid={valid} bounds={},{},{},{}",
+                        bounds.left, bounds.top, bounds.right, bounds.bottom,
+                    ));
+                    }
+                    #[cfg(not(feature = "tsf-diagnostics"))]
                     self.trace_remote(format_args!(
                         "presented direct={direct} staged={staged} previous_visible={was_shown}"
                     ));

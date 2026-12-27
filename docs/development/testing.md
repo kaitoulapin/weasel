@@ -219,4 +219,34 @@ weasel-config experimental status
 
 分析偶发闪烁时，应区分候选窗 HWND 被隐藏、合成面暂时为空、帧未出队和 TSF 组合输入真正结束。可视化采样和同步事件记录有助于建立时间关联，不应只凭使用了某个后端就推断根因。
 
+### TSF ETW 诊断
+
+TSF 生命周期和候选窗坐标跟踪可以通过编译选项开启，默认不进入普通构建，无需维护单独的诊断分支。该选项与独立渲染、Vello 的编译选项相互独立。
+
+```powershell
+xmake f -p windows -a x64 -m release --tsf-diagnostics=y --tests=y -y
+xmake build WeaselTSF
+xmake test -v --output-on-failure TestTsfLifecycle/native
+xmake installer --arch=x64 --flavor=origin --tsf-diagnostics=y
+```
+
+如需对照独立渲染路径，可同时指定 `--independent-rendering=y --vello=y`，以及可选的 `--vello-gpu=y`。便携包同样支持 `--tsf-diagnostics=y`。诊断产物在名称中附加 `-tsf-diagnostics`。恢复普通编译时使用 `--tsf-diagnostics=n`；普通安装包和便携包显式关闭该选项。
+
+诊断构建使用 Windows TraceLogging，Provider 名称为 `RabbitIME.TsfComposition`，GUID 为 `{9f4e4338-3d96-4ad7-ae64-4bde3e78d797}`。它只在外部 ETW 会话启用后发出事件，无须改动 Rime 词库、输入方案或配置文件。事件包括组合输入和焦点的生命周期、HRESULT、布局通知、原始与修正后的光标矩形、实际候选窗矩形和呈现状态。独立呈现端现有严格模式日志会额外记录成功呈现时的 HWND 矩形。**不记录按键码、输入文字、预编辑或候选文本。** 原始 ETL 仍可能包含进程、线程、对象地址和屏幕坐标，应作为本地诊断资料保存。
+
+安装诊断构建后，完全重启需要测试的应用，或注销 Windows 会话再重新登录，以确保宿主加载新的 TSF DLL。在管理员 PowerShell 中启动有界循环采集：
+
+```powershell
+logman create trace RabbitTsfComposition -f bincirc -max 32 -ft 00:00:05 -bs 64 -nb 4 32 -p '{9f4e4338-3d96-4ad7-ae64-4bde3e78d797}' 0xFFFFFFFFFFFFFFFF 4 -o 'composition.etl' -ets
+```
+
+该会话最多保留 32 MiB，定期刷新缓冲区。发生问题时记录宿主应用、触发时刻和必要的录屏，尽快停止会话并解析，以防循环日志覆盖相关事件：
+
+```powershell
+logman stop RabbitTsfComposition -ets
+tracerpt composition.etl -o composition.xml -of XML -y
+```
+
+保留原始 ETL；若继续诊断，应使用不同的日志文件名重新启动采集。在同一系统启动期间，停止或重新启动宿主应用通常无需重启 ETW 会话。重新启动 Windows 后应检查并按需重新启动采集。默认编译不包含 Provider、组合输入诊断代数、调用位置参数或额外的坐标探测；原有运行日志机制不受影响。
+
 对系统注册、安装升级及卸载的测试使用隔离 Windows 环境或适当的测试机，避免覆盖开发者正在使用的输入法及用户词典。

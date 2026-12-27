@@ -12,7 +12,7 @@ task("portable")
     local signer = signing.settings()
     local arch = option.get("arch")
     local flavors = install_data.flavors(option.get("flavor"))
-    payload.build(root, arch, option.get("vello"), option.get("independent-rendering"), option.get("vello-gpu"))
+    payload.build(root, arch, option.get("vello"), option.get("independent-rendering"), option.get("vello-gpu"), option.get("tsf-diagnostics"))
     local archives = path.join(root, "output", "archives")
     local staging = os.tmpfile()
     os.mkdir(archives)
@@ -20,7 +20,7 @@ task("portable")
       function()
         for _, flavor in ipairs(flavors) do
           local independent = option.get("independent-rendering")
-          local variant = payload.variant_suffix(independent, option.get("vello-gpu"))
+          local variant = payload.variant_suffix(independent, option.get("vello-gpu"), option.get("tsf-diagnostics"))
           local stem = "weasel-" .. arch .. "-" .. version.artifact_version(root) .. variant .. "-" .. flavor .. "-portable"
           local dest = path.join(staging, stem)
           local archive = path.join(staging, stem .. ".7z")
@@ -60,6 +60,7 @@ task("portable")
       {nil, "vello", "kv", "n", "Include the experimental Vello renderer: y, n."},
       {nil, "vello-gpu", "kv", "n", "Use the sparse strips Vello GPU renderer: y, n."},
       {nil, "independent-rendering", "kv", "n", "Include the independent candidate renderer: y, n."},
+      {nil, "tsf-diagnostics", "kv", "n", "Include TSF ETW and candidate-coordinate diagnostics: y, n."},
       {nil, "sevenzip", "kv", nil, "Path to 7z.exe or the 7-Zip installation directory."},
     }
   }

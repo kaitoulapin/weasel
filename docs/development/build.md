@@ -75,11 +75,12 @@ WIL、WinSparkle、GoogleTest 及其他原生依赖由 Xmake 管理。Boost.Seri
 | 选项 | 默认值 | 说明 |
 | --- | --- | --- |
 | `--tests` | `y` | 启用原生兼容测试目标 |
+| `--tsf-diagnostics` | `n` | 编译 TSF ETW 与候选窗呈现坐标诊断 |
 | `--independent-rendering` | `n` | 编译独立渲染呈现端及对应配置入口 |
 | `--vello` | `n` | 编译可选 Vello 后端 |
 | `--vello-gpu` | `n` | 在支持的实验目标中使用 Vello GPU（Sparse Strips） |
 
-正常发布配置不包含实验渲染功能。独立渲染包需要同时开启 `--independent-rendering=y` 和 `--vello=y`。Sparse Strips 打包选项要求开启独立渲染。
+正常发布配置不包含实验渲染功能或 TSF ETW 诊断。独立渲染包需要同时开启 `--independent-rendering=y` 和 `--vello=y`。Sparse Strips 打包选项要求开启独立渲染。
 
 例如，构建完整实验版的运行时：
 
@@ -125,7 +126,7 @@ weasel-<arch>-<version.commit>-<origin|ice>-portable.7z
 weasel-<arch>-<version.commit>-symbols.7z
 ```
 
-`<version.commit>` 包含三段基础版本、Git 构建号和短提交 SHA。独立渲染包额外插入 `-independent`，其中 Vello GPU 实验包使用 `-independent-vello-gpu`。同一架构、同一构建的两种方案包共用调试符号压缩包。
+`<version.commit>` 包含三段基础版本、Git 构建号和短提交 SHA。独立渲染包额外插入 `-independent`，其中 Vello GPU 实验包使用 `-independent-vello-gpu`。诊断构建通过 `--tsf-diagnostics=y` 启用，产物名称额外插入 `-tsf-diagnostics`，避免与同一提交的普通构建相互覆盖。同一架构、同一构建的两种方案包共用调试符号压缩包。
 
 安装版和便携版的实际注册行为、数据目录及升级方法见[安装与更新](../user/install.md)和[便携版](../user/README-PORTABLE.md)。打包本身不会注册或改动已经安装的输入法。
 

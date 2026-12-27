@@ -6,12 +6,13 @@ function tsf_files(arch)
 end
 
 -- Distinguish opt-in renderer artifacts from Classic builds of the same commit.
-function variant_suffix(independent, sparse)
-  if sparse == "y" or sparse == true then return "-independent-vello-gpu" end
-  return (independent == "y" or independent == true) and "-independent" or ""
+function variant_suffix(independent, sparse, diagnostics)
+  local renderer = (sparse == "y" or sparse == true) and "-independent-vello-gpu" or
+    ((independent == "y" or independent == true) and "-independent" or "")
+  return renderer .. ((diagnostics == "y" or diagnostics == true) and "-tsf-diagnostics" or "")
 end
 
-function build(root, arch, vello, independent, sparse)
+function build(root, arch, vello, independent, sparse, diagnostics)
   tsf_files(arch)
   -- Xmake normalizes y/n task option values to booleans.
   if type(vello) == "boolean" then vello = vello and "y" or "n" end
@@ -21,6 +22,9 @@ function build(root, arch, vello, independent, sparse)
   if type(sparse) == "boolean" then sparse = sparse and "y" or "n" end
   sparse = sparse or "n"
   assert(sparse == "y" or sparse == "n", "--vello-gpu must be y or n")
+  if type(diagnostics) == "boolean" then diagnostics = diagnostics and "y" or "n" end
+  diagnostics = diagnostics or "n"
+  assert(diagnostics == "y" or diagnostics == "n", "--tsf-diagnostics must be y or n")
   assert(sparse ~= "y" or independent == "y", "--vello-gpu=y requires --independent-rendering=y")
   assert(independent ~= "y" or vello == "y", "independent rendering currently requires --vello=y")
   import("librime_head", {rootdir = path.join(root, "xmake", "packages")})
@@ -32,7 +36,7 @@ function build(root, arch, vello, independent, sparse)
   local function configure_and_build(target_arch, target)
     local renderer = target and "n" or vello
     print("Configuring Weasel for " .. target_arch .. " (Vello: " .. renderer .. ")")
-    xmake({"f", "-p", "windows", "-a", target_arch, "-m", "release", "--toolchain=msvc", "--tests=n", "--vello=" .. renderer, "--independent-rendering=" .. independent, "--vello-gpu=" .. (target and "n" or sparse), "-y"})
+    xmake({"f", "-p", "windows", "-a", target_arch, "-m", "release", "--toolchain=msvc", "--tests=n", "--vello=" .. renderer, "--independent-rendering=" .. independent, "--vello-gpu=" .. (target and "n" or sparse), "--tsf-diagnostics=" .. diagnostics, "-y"})
     print("Building Weasel for " .. target_arch)
     xmake(target and {"build", target} or {"build"})
   end

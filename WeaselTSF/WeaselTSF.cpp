@@ -6,6 +6,7 @@
 #include <wil/resource.h>
 #include <tlhelp32.h>
 #include "WeaselTSF.h"
+#include "CompositionTrace.h"
 #include "CandidateList.h"
 #include "LanguageBar.h"
 #include "Compartment.h"
@@ -16,7 +17,13 @@ import weasel.process;
 import weasel.log;
 import weasel.system;
 
+#ifdef WEASEL_TSF_DIAGNOSTICS
+WeaselTSF::WeaselTSF() {
+  initialize_composition_trace();
+}
+#else
 WeaselTSF::WeaselTSF() = default;
+#endif
 WeaselTSF::~WeaselTSF() {
   // Active sinks or outstanding edit sessions own references to this service.
   // A never-activated or fully deactivated service has no live owner callbacks.
@@ -84,6 +91,8 @@ STDMETHODIMP WeaselTSF::Deactivate() {
     return S_OK;
   // Unadvise can release the last TSF-held reference or re-enter a callback.
   const wil::com_ptr_nothrow<WeaselTSF> keepAlive(this);
+  TSF_TRACE("Deactivate", TSF_OBJECT(this),
+            TSF_VALUE(ActivationGeneration(), "activation"));
   _deactivating = true;
   _UninitThreadFocusSink();
   _UninitThreadMgrEventSink();
@@ -127,6 +136,8 @@ STDMETHODIMP WeaselTSF::ActivateEx(ITfThreadMgr* pThreadMgr,
   try {
     _cand.attach(new CCandidateList(this));
     ++_activationGeneration;
+    TSF_TRACE("Activate", TSF_OBJECT(this),
+              TSF_VALUE(ActivationGeneration(), "activation"));
     weasel::load_log_level();
     _pThreadMgr = pThreadMgr;
     _tfClientId = tfClientId;
@@ -157,6 +168,8 @@ STDMETHODIMP WeaselTSF::ActivateEx(ITfThreadMgr* pThreadMgr,
 }
 
 STDMETHODIMP WeaselTSF::OnSetThreadFocus() {
+  TSF_TRACE("ThreadFocusIn", TSF_OBJECT(this),
+            TSF_VALUE(FocusGeneration(), "focus"));
   if (!IsActive())
     return S_OK;
   std::wstring _ToggleImeOnOpenClose{};
@@ -173,6 +186,8 @@ STDMETHODIMP WeaselTSF::OnSetThreadFocus() {
   return S_OK;
 }
 STDMETHODIMP WeaselTSF::OnKillThreadFocus() {
+  TSF_TRACE("ThreadFocusOut", TSF_OBJECT(this),
+            TSF_VALUE(FocusGeneration(), "focus"));
   if (IsActive())
     _AbortComposition();
   return S_OK;

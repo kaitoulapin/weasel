@@ -69,6 +69,11 @@ jobs:
       - name: Build portable archive
         shell: pwsh
         run: xmake portable --arch=x64 --flavor=all
+      - name: Verify normal TSF excludes diagnostics
+        shell: pwsh
+        run: |
+          ./test/TestTsfDiagnostics.ps1 -Dll ./output/weasel.dll
+          ./test/TestTsfDiagnostics.ps1 -Dll ./output/weaselx64.dll
       - name: Test response parser
         shell: pwsh
         run: |
@@ -93,6 +98,16 @@ jobs:
           rustup component add clippy
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           xmake clippy
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Test opt-in TSF diagnostics
+        shell: pwsh
+        run: |
+          xmake f -a x64 -m release --tests=y --tsf-diagnostics=y -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake test -v --output-on-failure TestTsfLifecycle/native
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./test/TestTsfDiagnostics.ps1 -Dll ./output/weaselx64.dll -Enabled
+          xmake f -a x64 -m release --tests=y --tsf-diagnostics=n -y
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Test language profile helper
         shell: powershell

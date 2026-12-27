@@ -16,7 +16,7 @@ task("installer")
     local signer = signing.settings()
     local arch = option.get("arch")
     local flavors = install_data.flavors(option.get("flavor"))
-    payload.build(root, arch, option.get("vello"), option.get("independent-rendering"), option.get("vello-gpu"))
+    payload.build(root, arch, option.get("vello"), option.get("independent-rendering"), option.get("vello-gpu"), option.get("tsf-diagnostics"))
 
     local vars = {}
     for _, define in ipairs(version.defines(root)) do
@@ -30,7 +30,7 @@ task("installer")
     os.mkdir(dest)
     os.mkdir(archives)
     local independent = option.get("independent-rendering")
-    local variant = payload.variant_suffix(independent, option.get("vello-gpu"))
+    local variant = payload.variant_suffix(independent, option.get("vello-gpu"), option.get("tsf-diagnostics"))
     local stem = "weasel-" .. arch .. "-" .. version.artifact_version(root) .. variant
     local symbols = stem .. "-symbols.7z"
 
@@ -95,6 +95,7 @@ task("installer")
       {nil, "vello", "kv", "n", "Include the experimental Vello renderer: y, n."},
       {nil, "vello-gpu", "kv", "n", "Use the sparse strips Vello GPU renderer: y, n."},
       {nil, "independent-rendering", "kv", "n", "Include the independent candidate renderer: y, n."},
+      {nil, "tsf-diagnostics", "kv", "n", "Include TSF ETW and candidate-coordinate diagnostics: y, n."},
       {nil, "iscc", "kv", nil, "Path to ISCC.exe or the Inno Setup 7 directory."},
       {nil, "sevenzip", "kv", nil, "Path to 7z.exe or the 7-Zip installation directory."},
     }

@@ -2,19 +2,24 @@
 #include <msctf.h>
 #include <wil/com.h>
 #include "WeaselTSF.h"
+#include "CompositionTrace.h"
 
 static BOOL IsRangeCovered(TfEditCookie ec,
                            ITfRange* pRangeTest,
                            ITfRange* pRangeCover) {
-  LONG lResult;
-
-  if (pRangeCover->CompareStart(ec, pRangeTest, TF_ANCHOR_START, &lResult) !=
-          S_OK ||
-      lResult > 0)
+  LONG lResult = 0;
+  const auto start =
+      pRangeCover->CompareStart(ec, pRangeTest, TF_ANCHOR_START, &lResult);
+  TSF_TRACE("CompareStart", TSF_VALUE(start, "hr"),
+            TSF_VALUE(lResult, "comparison"));
+  if (start != S_OK || lResult > 0)
     return FALSE;
-  if (pRangeCover->CompareEnd(ec, pRangeTest, TF_ANCHOR_END, &lResult) !=
-          S_OK ||
-      lResult < 0)
+  lResult = 0;
+  const auto end =
+      pRangeCover->CompareEnd(ec, pRangeTest, TF_ANCHOR_END, &lResult);
+  TSF_TRACE("CompareEnd", TSF_VALUE(end, "hr"),
+            TSF_VALUE(lResult, "comparison"));
+  if (end != S_OK || lResult < 0)
     return FALSE;
   return TRUE;
 }
@@ -24,29 +29,46 @@ STDMETHODIMP WeaselTSF::OnEndEdit(ITfContext* pContext,
                                   ITfEditRecord* pEditRecord) {
   if (!IsActive() || pContext != _pTextEditSinkContext.get())
     return S_OK;
-  BOOL fSelectionChanged;
+  BOOL fSelectionChanged = FALSE;
   IEnumTfRanges* pEnumTextChanges;
   ITfRange* pRange;
 
   /* did the selection change? */
-  if (pEditRecord->GetSelectionStatus(&fSelectionChanged) == S_OK &&
-      fSelectionChanged) {
+  const auto selection_status =
+      pEditRecord->GetSelectionStatus(&fSelectionChanged);
+  TSF_TRACE(
+      "OnEndEdit", TSF_OBJECT(this), TraceLoggingPointer(pContext, "context"),
+      TraceLoggingPointer(_pComposition.get(), "composition"),
+      TSF_VALUE(CompositionGeneration(), "generation"),
+      TSF_VALUE(FocusGeneration(), "focus"), TSF_VALUE(selection_status, "hr"),
+      TSF_VALUE(fSelectionChanged, "selection_changed"),
+      TSF_VALUE(_status.composing, "engine_composing"));
+  if (selection_status == S_OK && fSelectionChanged) {
     if (_IsComposing()) {
       /* if the caret moves out of composition range, stop the composition */
       TF_SELECTION tfSelection{};
       ULONG cFetched = 0;
 
-      if (pContext->GetSelection(ecReadOnly, TF_DEFAULT_SELECTION, 1,
-                                 &tfSelection, &cFetched) == S_OK &&
-          cFetched == 1) {
+      const auto selection_hr = pContext->GetSelection(
+          ecReadOnly, TF_DEFAULT_SELECTION, 1, &tfSelection, &cFetched);
+      TSF_TRACE("GetSelection", TSF_OBJECT(this), TSF_VALUE(selection_hr, "hr"),
+                TSF_VALUE(cFetched, "fetched"));
+      if (selection_hr == S_OK && cFetched == 1) {
         wil::com_ptr_nothrow<ITfRange> selectionRange;
         selectionRange.attach(tfSelection.range);
         auto composition = _pComposition;
         wil::com_ptr_nothrow<ITfRange> range;
-        if (composition && selectionRange &&
-            composition->GetRange(range.put()) == S_OK && range &&
-            !IsRangeCovered(ecReadOnly, selectionRange.get(), range.get()))
-          _EndComposition(pContext, true);
+        if (composition && selectionRange) {
+          const auto range_hr = composition->GetRange(range.put());
+          TSF_TRACE("GetCompositionRange", TSF_OBJECT(this),
+                    TSF_VALUE(range_hr, "hr"));
+          if (range_hr == S_OK && range &&
+              !IsRangeCovered(ecReadOnly, selectionRange.get(), range.get())) {
+            TSF_TRACE("SelectionOutsideComposition", TSF_OBJECT(this),
+                      TSF_VALUE(CompositionGeneration(), "generation"));
+            _EndComposition(pContext, true);
+          }
+        }
       }
     }
   }
@@ -65,6 +87,11 @@ STDMETHODIMP WeaselTSF::OnEndEdit(ITfContext* pContext,
 STDMETHODIMP WeaselTSF::OnLayoutChange(ITfContext* pContext,
                                        TfLayoutCode lcode,
                                        ITfContextView* pContextView) {
+  TSF_TRACE("LayoutChange", TSF_OBJECT(this),
+            TraceLoggingPointer(pContext, "context"),
+            TraceLoggingPointer(pContextView, "view"),
+            TSF_VALUE(static_cast<int>(lcode), "code"),
+            TSF_VALUE(_CandidatePositionRevision(), "revision"));
   if (!IsActive() || (!_IsComposing() && !_candidatePresentation.pending()))
     return S_OK;
 

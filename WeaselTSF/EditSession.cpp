@@ -2,6 +2,7 @@
 #include <msctf.h>
 #include <wil/com.h>
 #include "WeaselTSF.h"
+#include "CompositionTrace.h"
 #include "CandidateList.h"
 #include "ResponseParser.h"
 
@@ -26,6 +27,11 @@ HRESULT WeaselTSF::HandleResponse(TfEditCookie ec,
                                 &candidate->style());
 
   bool ok = m_client.GetResponseData(std::ref(parser));
+  TSF_TRACE("EngineResponse", TSF_OBJECT(this),
+            TSF_VALUE(CompositionGeneration(), "generation"),
+            TSF_VALUE(ok, "ok"), TSF_VALUE(_status.composing, "composing"),
+            TSF_VALUE(!commit.empty(), "has_commit"),
+            TSF_VALUE(config.inline_preedit, "inline_preedit"));
 
   _UpdateLanguageBar(_status);
   if (!IsActiveGeneration(generation) || !IsCurrentFocusGeneration(focus))

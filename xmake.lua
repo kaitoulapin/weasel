@@ -1,4 +1,8 @@
 set_project("weasel")
+option("tsf-diagnostics")
+  set_default(false)
+  set_description("Compile opt-in TSF ETW and candidate-coordinate diagnostics")
+option_end()
 option("tests")
   set_default(true)
   set_description("Enable GoogleTest suites")

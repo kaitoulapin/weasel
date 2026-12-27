@@ -3,6 +3,11 @@ target("WeaselTSF")
   add_deps("weasel-common")
   set_kind("shared")
   add_files("./*.cpp", "WeaselTSF.def")
+  if has_config("tsf-diagnostics") then
+    add_defines("WEASEL_TSF_DIAGNOSTICS")
+  else
+    remove_files("CompositionTrace.cpp")
+  end
   add_rules("add_rcfiles")
   add_deps("WeaselIPC", "WeaselUI", "weasel_native")
   add_rules("weasel.link-rust-native")

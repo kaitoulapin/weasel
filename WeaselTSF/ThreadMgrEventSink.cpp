@@ -2,6 +2,7 @@
 #include <msctf.h>
 #include <wil/com.h>
 #include "WeaselTSF.h"
+#include "CompositionTrace.h"
 #include "CandidateList.h"
 
 STDMETHODIMP WeaselTSF::OnInitDocumentMgr(ITfDocumentMgr* pDocMgr) {
@@ -17,6 +18,8 @@ STDMETHODIMP WeaselTSF::OnSetFocus(ITfDocumentMgr* pDocMgrFocus,
   if (!IsActive())
     return S_OK;
   const bool changed = pDocMgrFocus != pDocMgrPrevFocus;
+  TSF_TRACE("DocumentFocus", TSF_OBJECT(this), TSF_VALUE(changed, "changed"),
+            TSF_VALUE(FocusGeneration(), "focus"));
   if (changed)
     _ResetPendingUI(true);
   const auto focus = FocusGeneration();

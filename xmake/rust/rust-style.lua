@@ -4,7 +4,9 @@ target("weasel_native")
   set_default(false)
   on_build(function(target)
     import("rust-native", {alias = "rust_native", rootdir = path.join(os.projectdir(), "xmake", "rust")})
-    rust_native.build(target, "weasel-platform", has_config("independent-rendering") and "native-bridge,independent-presenter" or (has_config("vello") and "native-bridge,vello" or "native-bridge"))
+    local features = has_config("independent-rendering") and "native-bridge,independent-presenter" or (has_config("vello") and "native-bridge,vello" or "native-bridge")
+    if has_config("tsf-diagnostics") then features = features .. ",tsf-diagnostics" end
+    rust_native.build(target, "weasel-platform", features)
   end)
 target_end()
 

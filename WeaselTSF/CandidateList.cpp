@@ -4,6 +4,7 @@
 #include <cassert>
 #include <oleauto.h>
 #include "WeaselTSF.h"
+#include "CompositionTrace.h"
 #include "CandidateList.h"
 #include <KeyEvent.h>
 #include <math.h>
@@ -82,11 +83,32 @@ STDMETHODIMP CCandidateList::GetGUID(GUID* pguid) {
   return S_OK;
 }
 
+#ifdef WEASEL_TSF_DIAGNOSTICS
+namespace {
+void trace_candidate_bounds(WeaselTSF* tsf, weasel::UI& ui, const char* phase) {
+  if (!TSF_TRACE_ENABLED())
+    return;
+  const auto hwnd = ui.hwnd();
+  RECT bounds{};
+  const BOOL valid = hwnd && GetWindowRect(hwnd, &bounds);
+  TSF_TRACE(
+      "CandidateBounds", TSF_OBJECT(tsf), TraceLoggingPointer(hwnd, "hwnd"),
+      TraceLoggingString(phase, "phase"),
+      TSF_VALUE(tsf ? tsf->_CandidatePositionRevision() : 0, "revision"),
+      TSF_VALUE(valid, "valid"),
+      TSF_VALUE(hwnd && IsWindowVisible(hwnd), "visible"), TSF_RECT(bounds));
+}
+}  // namespace
+#endif
+
 STDMETHODIMP CCandidateList::Show(BOOL showCandidateWindow) {
+  TSF_TRACE("CandidateShow", TSF_OBJECT(_tsf),
+            TSF_VALUE(showCandidateWindow, "show"));
   if (showCandidateWindow && _tsf)
     _ui->Show();
   else
     _ui->Hide();
+  TSF_DIAGNOSTIC(trace_candidate_bounds(_tsf, *_ui, "show");)
   return S_OK;
 }
 
@@ -237,10 +259,13 @@ void CCandidateList::UpdateUI(const Context& ctx, const Status& status) {
 }
 
 void CCandidateList::UpdateInputPosition(RECT const& rc) {
+  TSF_DIAGNOSTIC(trace_candidate_bounds(_tsf, *_ui, "before_move");)
   _ui->UpdateInputPosition(rc);
+  TSF_DIAGNOSTIC(trace_candidate_bounds(_tsf, *_ui, "after_move");)
 }
 
 void CCandidateList::Destroy() {
+  TSF_TRACE("CandidateDestroy", TSF_OBJECT(_tsf));
   // EndUI();
   Show(FALSE);
   _DisposeUIWindow();
@@ -289,6 +314,8 @@ HRESULT CCandidateList::_UpdateUIElement() {
 }
 
 void CCandidateList::StartUI() {
+  TSF_TRACE("CandidateStartUI", TSF_OBJECT(_tsf),
+            TSF_VALUE(_uiStarted, "started"));
   if (_uiStarted || _uiStarting || !_tsf || !_tsf->IsActive())
     return;
   const wil::com_ptr_nothrow<CCandidateList> self(this);
@@ -332,6 +359,8 @@ void CCandidateList::StartUI() {
 }
 
 void CCandidateList::EndUI() {
+  TSF_TRACE("CandidateEndUI", TSF_OBJECT(_tsf),
+            TSF_VALUE(_uiStarted, "started"));
   ++_uiGeneration;
   if (!_uiStarted)
     return;
@@ -463,6 +492,10 @@ void WeaselTSF::HandleUICallback(size_t* const sel,
                                  bool* const scroll_next) {
   if (!IsActive())
     return;
+  TSF_TRACE("CandidateInteraction", TSF_OBJECT(this),
+            TSF_VALUE(sel != nullptr, "selection"),
+            TSF_VALUE(hov != nullptr, "hover"),
+            TSF_VALUE(next != nullptr || scroll_next != nullptr, "page"));
   if (sel)
     _SelectCandidateOnCurrentPage(*sel);
   else if (hov)
