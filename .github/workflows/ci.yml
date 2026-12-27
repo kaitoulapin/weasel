@@ -311,17 +311,18 @@ jobs:
           fi
 
   rabbit-release:
-    name: Publish Rabbit IME release
+    name: ${{ github.ref_type == 'tag' && 'Publish Rabbit IME release' || 'Publish Rabbit IME Nightly' }}
     needs: [lint, build, build-x86, build-arm64]
     if: >-
       github.event_name == 'push' && !github.event.deleted &&
-      github.repository == 'kaitoulapin/weasel' && github.ref_type == 'tag' &&
-      contains(github.ref_name, '-rabbit.')
+      github.repository == 'kaitoulapin/weasel' &&
+      (github.ref == 'refs/heads/rabbit-ime' ||
+        (github.ref_type == 'tag' && contains(github.ref_name, '-rabbit.')))
     runs-on: ubuntu-latest
     permissions:
       contents: write
     concurrency:
-      group: rabbit-release-${{ github.ref }}
+      group: rabbit-release-${{ github.ref_type == 'branch' && 'latest' || github.ref }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
@@ -329,6 +330,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Verify Rabbit release tag
+        if: github.ref_type == 'tag'
         env:
           TAG: ${{ github.ref_name }}
         run: |
@@ -348,6 +350,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          KIND: ${{ github.ref_type }}
           ARTIFACT_VERSION: ${{ needs.lint.outputs.artifact_version }}
           LIBRIME_REVISION: ${{ needs.lint.outputs.librime_revision }}
         run: |
@@ -368,13 +371,70 @@ jobs:
           done
           [[ ${#assets[@]} -eq 10 ]]
 
+          notes=$(printf 'Rabbit librime revision: `%s`\n\nOrigin bundles the original Weasel schemas; Ice bundles Rime Ice with Rabbit smart quotes. Each architecture includes an installer, a portable archive, and shared debug symbols. x86 remains a CI-only build target; ARM64 requires Windows 11 24H2 or later.' "$LIBRIME_REVISION")
+
+          if [[ "$KIND" == branch ]]; then
+            # Older, slower runs must not overwrite a newer main-branch build.
+            main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/rabbit-ime" --jq '.object.sha')
+            if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
+              echo "Skipping stale Nightly build: main is now $main_sha"
+              exit 0
+            fi
+
+            tag=latest
+            title="Rabbit IME Nightly Build"
+            notes=$(printf 'Rolling build of rabbit-ime at `%s`.\n\n%s' "$GITHUB_SHA" "$notes")
+            old_assets=()
+            release_exists=false
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets > nightly-release.json 2> nightly-release.error; then
+              # Never repurpose a stable or draft release as Nightly.
+              jq -e '.isPrerelease and (.isDraft | not)' nightly-release.json >/dev/null
+              mapfile -t old_assets < <(jq -r '.assets[].name' nightly-release.json)
+              release_exists=true
+              gh release upload "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            elif ! grep -Fxq "release not found" nightly-release.error; then
+              cat nightly-release.error >&2
+              exit 1
+            fi
+
+            # The fork may already have an inherited upstream latest tag but no release.
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+              gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag" \
+                -f sha="$GITHUB_SHA" -F force=true >/dev/null
+            else
+              gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+                -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null
+            fi
+
+            if [[ "$release_exists" == true ]]; then
+              # New assets are uploaded before old versions are removed.
+              for old in "${old_assets[@]}"; do
+                keep=false
+                for asset in "${assets[@]}"; do
+                  if [[ "$old" == "${asset##*/}" ]]; then
+                    keep=true
+                    break
+                  fi
+                done
+                if [[ "$keep" == false ]]; then
+                  gh release delete-asset "$tag" "$old" --repo "$GITHUB_REPOSITORY" --yes
+                fi
+              done
+              gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "$title" \
+                --notes "$notes" --prerelease --latest=false
+            else
+              gh release create "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
+                --verify-tag --title "$title" --notes "$notes" --prerelease --latest=false
+            fi
+            exit 0
+          fi
+
           notes_start=()
           if previous=$(git describe --tags --abbrev=0 --match '*-rabbit.*' --exclude "$TAG" HEAD); then
             notes_start=(--notes-start-tag "$previous")
           elif previous=$(git describe --tags --abbrev=0 --match '[0-9]*.[0-9]*.[0-9]*' --exclude '*[^0-9.]*' HEAD); then
             notes_start=(--notes-start-tag "$previous")
           fi
-          notes=$(printf 'Rabbit librime revision: `%s`\n\nOrigin bundles the original Weasel schemas; Ice bundles Rime Ice with Rabbit smart quotes. Each architecture includes an installer, a portable archive, and shared debug symbols. x86 remains a CI-only build target; ARM64 requires Windows 11 24H2 or later.' "$LIBRIME_REVISION")
           gh release create "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --generate-notes "${notes_start[@]}" --notes "$notes" \
             --title "Rabbit IME ${TAG%-rabbit.*} · Release ${TAG##*-rabbit.}"
