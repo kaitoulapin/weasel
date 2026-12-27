@@ -1,6 +1,7 @@
 param(
   [Parameter(Mandatory = $true)] [string] $Dll,
-  [switch] $Enabled
+  [switch] $Enabled,
+  [switch] $IndependentPresenter
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,4 +16,9 @@ foreach ($marker in @('RabbitIME.TsfComposition', 'EnhancedPositionCorrection', 
     throw "Unexpected TSF diagnostic marker '$marker' in '$path': present=$present; expected=$($Enabled.IsPresent)"
   }
 }
-Write-Host "TSF diagnostics marker check passed: $path; enabled=$($Enabled.IsPresent)"
+$coordinatesPresent = $metadata.IndexOf(' bounds_valid=', [System.StringComparison]::Ordinal) -ge 0
+$coordinatesExpected = $Enabled.IsPresent -and $IndependentPresenter.IsPresent
+if ($coordinatesPresent -ne $coordinatesExpected) {
+  throw "Unexpected Rust presenter diagnostic coordinates in '$path': present=$coordinatesPresent; expected=$coordinatesExpected"
+}
+Write-Host "TSF diagnostics marker check passed: $path; enabled=$($Enabled.IsPresent); presenter=$($IndependentPresenter.IsPresent)"

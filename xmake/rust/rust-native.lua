@@ -26,9 +26,14 @@ function build(target, crate, features)
   os.execv(cargo.program, args, {envs = envs})
   local built = path.join(cargo_dir, triple, profile_dir, crate:gsub("%-", "_") .. ".lib")
   local output = target:targetfile()
-  if not os.isfile(output) or os.mtime(built) > os.mtime(output) then
+  -- Cargo can restore an older cached artifact when a feature is disabled.
+  -- Compare the selected artifact, not its timestamp, to the linked archive.
+  if not os.isfile(output) or hash.sha256(built) ~= hash.sha256(output) then
     os.mkdir(path.directory(output))
     os.cp(built, output)
+    -- The copy can retain the cached artifact's old timestamp. Mark the
+    -- changed native archive fresh so dependent targets relink it.
+    os.touch(output, {atime = os.time(), mtime = os.time()})
   end
 end
 
