@@ -103,7 +103,7 @@ STDMETHODIMP WeaselTSF::Deactivate() {
 
   if (_pComposition && _pEditSessionContext)
     _EndComposition(_pEditSessionContext, TRUE);
-  _pComposition.reset();
+  _FinalizeComposition();
   if (_cand) {
     _cand->DetachOwner();
     _cand.reset();

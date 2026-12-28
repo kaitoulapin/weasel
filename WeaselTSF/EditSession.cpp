@@ -61,13 +61,20 @@ HRESULT WeaselTSF::HandleResponse(TfEditCookie ec,
       // composition instead of observing the old one.
       if (!_IsComposing()) {
         _StartComposition(document,
-                          _fCUASWorkaroundEnabled && !config.inline_preedit);
+                          _fCUASWorkaroundEnabled && !config.inline_preedit,
+                          TsfCompositionLifetime::Purpose::Commit);
       }
+      if (!IsCurrentFocusGeneration(focus))
+        return S_OK;
       _InsertText(document, commit);
+      if (!IsCurrentFocusGeneration(focus))
+        return S_OK;
       // Keep the candidate UI alive while the replacement composition is
       // being created; otherwise the key-down path destroys the old window
       // and the new one cannot be positioned until key-up.
       _EndComposition(document, false, !_status.composing);
+      if (!IsCurrentFocusGeneration(focus))
+        return S_OK;
       compositionEnded = true;
       _committed = TRUE;
     } else {
@@ -81,6 +88,9 @@ HRESULT WeaselTSF::HandleResponse(TfEditCookie ec,
         // then requests a fresh read-only extent. No empty-range first frame.
         if (!_StartComposition(
                 document, _fCUASWorkaroundEnabled && !config.inline_preedit,
+                config.inline_preedit
+                    ? TsfCompositionLifetime::Purpose::InlinePreedit
+                    : TsfCompositionLifetime::Purpose::NonInlinePlaceholder,
                 revision))
           _PreparePendingUI(ec, document, revision, false);
       } else {

@@ -518,6 +518,38 @@ preset_color_schemes:
       EXPECT_EQ(final_text.commit, prefix + L"\u554a");
       EXPECT_FALSE(final_text.status.composing);
       EXPECT_EQ(send(channel, WEASEL_IPC_CLEAR_COMPOSITION, 0, id), 0u);
+
+      // Replay the host-termination recovery: the application keeps the
+      // existing preedit, while the frontend cancels the engine composition.
+      // A new key must never recommit the previously selected prefix.
+      for (const auto key : continued) {
+        ASSERT_EQ(send(channel, WEASEL_IPC_PROCESS_KEY_EVENT, key, id), 1u);
+        parsed = {};
+        ASSERT_TRUE(read_response(channel, parsed));
+      }
+      selection = 0;
+      while (selection < parsed.context.cinfo.candies.size() &&
+             parsed.context.cinfo.candies[selection].str != expected)
+        ++selection;
+      ASSERT_LT(selection, parsed.context.cinfo.candies.size());
+      ASSERT_EQ(send(channel, WEASEL_IPC_PROCESS_KEY_EVENT,
+                     static_cast<DWORD>('1' + selection), id),
+                1u);
+      partial = {};
+      ASSERT_TRUE(read_response(channel, partial));
+      ASSERT_EQ(partial.context.preedit.str, prefix + L"a");
+      EXPECT_EQ(send(channel, WEASEL_IPC_CLEAR_COMPOSITION, 0, id), 0u);
+      EXPECT_EQ(send(channel, WEASEL_IPC_PROCESS_KEY_EVENT, 'a', id), 1u);
+      client_response fresh;
+      ASSERT_TRUE(read_response(channel, fresh));
+      EXPECT_TRUE(fresh.status.composing);
+      EXPECT_EQ(fresh.context.preedit.str, L"a");
+      EXPECT_TRUE(fresh.commit.empty());
+      ASSERT_EQ(send(channel, WEASEL_IPC_PROCESS_KEY_EVENT, ' ', id), 1u);
+      client_response fresh_commit;
+      ASSERT_TRUE(read_response(channel, fresh_commit));
+      EXPECT_EQ(fresh_commit.commit, L"\u554a");
+      EXPECT_FALSE(fresh_commit.status.composing);
     }
     EXPECT_EQ(send(channel, WEASEL_IPC_TRAY_COMMAND, 40013u), 1u);
     EXPECT_EQ(send(channel, WEASEL_IPC_TRAY_COMMAND, 0xabcd0000u | 40014u), 1u);

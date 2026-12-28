@@ -6,6 +6,8 @@
 #include "Globals.h"
 #include "TsfSinkSubscription.h"
 #include "TsfCandidatePresentation.h"
+#include "TsfCompositionLifetime.h"
+#include <memory>
 #include <optional>
 #include <cstdint>
 #include "CompositionTrace.h"
@@ -120,6 +122,7 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   /* Composition */
   bool _StartComposition(wil::com_ptr_nothrow<ITfContext> pContext,
                          BOOL fCUASWorkaroundEnabled,
+                         TsfCompositionLifetime::Purpose purpose,
                          std::optional<TsfCandidatePresentation::Revision>
                              pending_revision = std::nullopt);
   void _EndComposition(wil::com_ptr_nothrow<ITfContext> pContext,
@@ -142,7 +145,8 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   void _UpdateComposition(wil::com_ptr_nothrow<ITfContext> pContext);
   BOOL _IsComposing();
   BOOL _IsCurrentComposition(ITfComposition* pComposition);
-  void _SetComposition(wil::com_ptr_nothrow<ITfComposition> pComposition);
+  void _SetComposition(wil::com_ptr_nothrow<ITfComposition> pComposition,
+                       std::shared_ptr<TsfCompositionLifetime> lifetime);
   void _SetCompositionPosition(const RECT& rc,
                                ITfContext* document,
                                TsfCandidatePresentation::Revision revision);
@@ -254,6 +258,8 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   wil::com_ptr_nothrow<CCompartmentEventSink> _pConvertionCompartmentSink;
 
   wil::com_ptr_nothrow<ITfComposition> _pComposition;
+  // Every queued write/end retains the state of the composition it captured.
+  std::shared_ptr<TsfCompositionLifetime> _compositionLifetime;
 
   wil::com_ptr_nothrow<ITfLangBarItemMgr> _langBarManager;
   wil::com_ptr_nothrow<CLangBarItemButton> _pLangBarButton;
