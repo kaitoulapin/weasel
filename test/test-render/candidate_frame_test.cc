@@ -156,8 +156,10 @@ TEST(CandidateFrame, UnhighlightedCandidateCommitsOnSingleClick) {
       EXPECT_EQ(*selection, 1u);
       ++selections;
     }
-    if (highlight)
+    if (highlight) {
+      EXPECT_EQ(*highlight, 1u);
       ++highlights;  // Deliberately do not update the engine's highlight.
+    }
   };
   auto panel = std::make_shared<WeaselPanel>(model);
   ASSERT_TRUE(panel->Create(nullptr));
@@ -173,10 +175,10 @@ TEST(CandidateFrame, UnhighlightedCandidateCommitsOnSingleClick) {
       MAKELPARAM((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
   SendMessageW(panel->hwnd(), WM_LBUTTONDOWN, MK_LBUTTON, point);
   EXPECT_EQ(selections, 0);
-  EXPECT_EQ(highlights, 0);
+  EXPECT_EQ(highlights, 1);
   SendMessageW(panel->hwnd(), WM_LBUTTONUP, 0, point);
   EXPECT_EQ(selections, 1);
-  EXPECT_EQ(highlights, 0);
+  EXPECT_EQ(highlights, 1);
   SendMessageW(panel->hwnd(), WM_LBUTTONUP, 0, point);
   EXPECT_EQ(selections, 1);
   // A release outside the nonactivating HWND is not delivered. Moving the
@@ -185,7 +187,15 @@ TEST(CandidateFrame, UnhighlightedCandidateCommitsOnSingleClick) {
   SendMessageW(panel->hwnd(), WM_MOUSEMOVE, 0, point);
   SendMessageW(panel->hwnd(), WM_LBUTTONUP, 0, point);
   EXPECT_EQ(selections, 1);
-  EXPECT_EQ(highlights, 0);
+  EXPECT_EQ(highlights, 2);
+  // Press changes the highlight even if mouse-up misses the candidate.
+  SendMessageW(panel->hwnd(), WM_LBUTTONDOWN, MK_LBUTTON, point);
+  EXPECT_EQ(highlights, 3);
+  model->context.cinfo.highlighted = 1;
+  panel->Refresh();
+  SendMessageW(panel->hwnd(), WM_LBUTTONUP, 0, MAKELPARAM(0, 0));
+  EXPECT_EQ(selections, 1);
+  EXPECT_EQ(model->context.cinfo.highlighted, 1);
   panel->DestroyWindow();
 }
 

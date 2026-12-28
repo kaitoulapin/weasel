@@ -640,6 +640,7 @@ struct Key {
     reversed: bool,
     hover: i32,
     bar_scale: f32,
+    highlighted_override: i32,
 }
 
 #[derive(Default)]
@@ -684,6 +685,7 @@ impl RemotePresenter {
             reversed,
             hover,
             bar_scale,
+            highlighted_override,
         } = request;
         let Some((backend_mode, _)) =
             weasel_core::render_backend::decode_independent_mode(mode).filter(|_| !frame.hidden())
@@ -795,6 +797,7 @@ impl RemotePresenter {
             reversed,
             hover,
             bar_scale,
+            highlighted_override,
         };
         if self.key != Some(key) {
             self.image = None;
@@ -839,6 +842,14 @@ impl RemotePresenter {
             snapshot.owner_presentation = true;
             snapshot.host_layout = Some(super::model::encode_layout(frame.layout()));
             snapshot.bar_scale = bar_scale;
+            // The wire snapshot is a drawing projection, not the logical input
+            // frame. Retain the host layout and input revision, overriding only
+            // the candidate to paint as highlighted while a press is active.
+            if let Some(content) = snapshot.content.as_mut()
+                && usize::try_from(highlighted_override).is_ok_and(|i| i < content.candidates.len())
+            {
+                content.highlighted = highlighted_override;
+            }
             connection.requests.send_replace(Some(snapshot));
             self.key = Some(key);
         }

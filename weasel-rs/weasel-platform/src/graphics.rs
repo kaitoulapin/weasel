@@ -118,6 +118,7 @@ pub mod bridge {
         pub reversed: bool,
         pub hover: i32,
         pub bar_scale: f32,
+        pub highlighted_override: i32,
     }
     pub struct ExternalDrawRequest {
         pub hwnd: isize,

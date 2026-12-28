@@ -335,6 +335,7 @@ fn actual_warp_affinity_contention() {
                 reversed: false,
                 hover: -1,
                 bar_scale: 1.0,
+                highlighted_override: -1,
             };
             for revision in 1..=5 {
                 let candidate = make_candidate_frame(

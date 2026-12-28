@@ -120,6 +120,7 @@ fn positioned_caret_remains_valid_for_independent_hover() {
             reversed: false,
             hover,
             bar_scale: 1.0,
+            highlighted_override: -1,
         };
         let deadline = Instant::now() + TIMEOUT;
         loop {
@@ -233,11 +234,19 @@ fn positioned_caret_remains_valid_for_independent_hover() {
         };
         assert_eq!(
             interaction.press(frame.revision(), point, false).action,
-            CandidateAction::None
+            CandidateAction::Highlight
         );
-        assert_eq!(interaction.hover_index(), 1);
+        assert_eq!(interaction.pressed_index(), 1);
+        assert_eq!(interaction.bar_scale(), 0.8);
         assert_eq!(
-            window.prepare_remote_frame(&frame, request(&state, 1)),
+            window.prepare_remote_frame(
+                &frame,
+                RemoteDrawRequest {
+                    bar_scale: interaction.bar_scale(),
+                    highlighted_override: interaction.pressed_index(),
+                    ..request(&state, interaction.hover_index())
+                }
+            ),
             RemoteFrameState::Pending
         );
         assert!(window.remote_retains_frame(mode));

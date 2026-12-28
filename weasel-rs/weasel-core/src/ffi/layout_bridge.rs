@@ -417,6 +417,14 @@ pub mod generated {
             bar_scale: f32,
         ) -> RenderScene;
 
+        fn build_render_scene_with_highlight(
+            frame: &CandidateFrame,
+            reversed: bool,
+            hover_index: i32,
+            bar_scale: f32,
+            highlighted_override: i32,
+        ) -> RenderScene;
+
         fn position_panel(frame: &CandidateFrame, input: &PanelPositionInput) -> PanelPosition;
 
         fn rounded_path(rect: Rect, radius: f32, corners: Corners) -> RoundedPath;
@@ -431,6 +439,9 @@ pub mod generated {
         fn reset(self: &mut InteractionState);
         fn reset_hover(self: &mut InteractionState);
         fn hover_index(self: &InteractionState) -> i32;
+        fn pressed_index(self: &InteractionState) -> i32;
+        fn bar_scale(self: &InteractionState) -> f32;
+        fn end_press_animation(self: &mut InteractionState);
         fn has_press(self: &InteractionState) -> bool;
         fn accepts(self: &InteractionState, event: CandidateEvent) -> bool;
         fn press(
@@ -534,7 +545,7 @@ use crate::candidate::frame::{
     new_interaction,
 };
 
-use crate::candidate::scene::build_render_scene;
+use crate::candidate::scene::{build_render_scene, build_render_scene_with_highlight};
 
 use crate::candidate::position::position_panel;
 

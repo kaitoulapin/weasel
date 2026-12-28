@@ -10,7 +10,6 @@ const CARET_GAP: i32 = 6;
 // QQ can refine either horizontal edge by two physical pixels after layout.
 const CARET_HORIZONTAL_JITTER: u32 = 2;
 const STICKY_RESET_DISTANCE: i32 = 50;
-const PRESSED_BAR_SCALE: f32 = 0.8;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MoveDecision {
     Ignore,
@@ -35,7 +34,6 @@ pub struct PanelState {
     first_presented: bool,
     sticky: bool,
     reversed: bool,
-    bar_scale: f32,
     generation: u64,
     last_size: Option<Extent>,
     last_cursor: PointerPoint,
@@ -50,7 +48,6 @@ impl Default for PanelState {
             first_presented: false,
             sticky: false,
             reversed: false,
-            bar_scale: 1.0,
             generation: 0,
             last_size: None,
             last_cursor: PointerPoint { x: -1, y: -1 },
@@ -102,9 +99,6 @@ impl PanelState {
     pub fn reversed(&self) -> bool {
         self.reversed
     }
-    pub fn bar_scale(&self) -> f32 {
-        self.bar_scale
-    }
     pub fn generation(&self) -> u64 {
         self.generation
     }
@@ -114,12 +108,6 @@ impl PanelState {
     }
     pub fn reset_sticky(&mut self) {
         self.sticky = false;
-    }
-    pub fn reset_bar(&mut self) {
-        self.bar_scale = 1.0;
-    }
-    pub fn press_bar(&mut self) {
-        self.bar_scale = PRESSED_BAR_SCALE;
     }
     pub fn set_cursor(&mut self, point: PointerPoint) {
         self.last_cursor = point;
@@ -138,7 +126,6 @@ impl PanelState {
         self.cancel_show();
         self.reversed = false;
         self.reset_sticky();
-        self.reset_bar();
         self.next_revision();
         self.last_size = None;
     }
@@ -395,11 +382,9 @@ mod tests {
         };
         let old = state.next_revision();
         state.record_size(size);
-        state.press_bar();
         assert!(!state.resize_needed(size, rect(0, 0), true));
         state.reset_window();
         assert_ne!(old, state.generation());
-        assert_eq!(state.bar_scale(), 1.0);
         assert!(state.resize_needed(size, rect(0, 0), true));
         state.set_cursor(PointerPoint { x: 1, y: 2 });
         assert!(!state.cursor_changed(PointerPoint { x: 1, y: 2 }));

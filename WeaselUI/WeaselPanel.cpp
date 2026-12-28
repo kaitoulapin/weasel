@@ -113,7 +113,6 @@ void WeaselPanel::ShowWindow(int nCmdShow) {
     else
       interaction_->cancel_press();
     native_host_->cancel_click();
-    state_->reset_bar();
     native_host_->show(SW_HIDE);
     if (m_pD2D)
       m_pD2D->HideRemoteFrame();
@@ -360,7 +359,6 @@ void WeaselPanel::Refresh() {
   m_frame = std::make_shared<const candidate_frame>(std::move(*next));
   if (interaction_->publish(m_frame->model())) {
     native_host_->cancel_click();
-    state_->reset_bar();
   }
   if (!m_preview_mode &&
       graphics::independent_remote_mode(m_style.independent_render_mode)) {
@@ -495,10 +493,11 @@ void WeaselPanel::DoPaint() {
                                                      state_->sticky(),
                                                      state_->reversed()});
     const auto hover = interaction_->hover_index();
-    const auto bar = state_->bar_scale();
+    const auto bar = interaction_->bar_scale();
+    const auto pressed = interaction_->pressed_index();
     const auto remote =
         device->PrepareRemoteFrame(frame->model(), anchor, monitor.work, mode,
-                                   position.reversed, hover, bar);
+                                   position.reversed, hover, bar, pressed);
     if (remote == graphics::RemoteFrameState::Pending) {
       // Do not cancel the press merely because a highlight/bar redraw is
       // waiting on IPC. The actual presented snapshot remains the hit oracle.
@@ -517,7 +516,7 @@ void WeaselPanel::DoPaint() {
            m_frame != frame || this->hwnd() != window || dpi_refresh_pending_))
         return;
       if (device->DrawRemoteFrame(frame->model(), anchor, monitor.work, mode,
-                                  position.reversed, hover, bar)) {
+                                  position.reversed, hover, bar, pressed)) {
         remote_adjust_position_ = false;
         state_->positioned(position.sticky, position.reversed,
                            position.origin.y);
@@ -547,7 +546,7 @@ void WeaselPanel::DoPaint() {
     return;
   const bool reversed = state_->reversed();
   if (m_renderer.draw(*device, *frame, reversed, interaction_->hover_index(),
-                      state_->bar_scale()))
+                      interaction_->bar_scale(), interaction_->pressed_index()))
     FinishPresentation(frame, window, reversed);
 }
 
@@ -657,7 +656,6 @@ LRESULT WeaselPanel::OnMouseMove(UINT uMsg, WPARAM wParam, LPARAM lParam) {
   if (interaction_->has_press() && !(wParam & MK_LBUTTON)) {
     interaction_->cancel_press();
     native_host_->cancel_click();
-    state_->reset_bar();
     RedrawWindow();
   }
   const auto frame = interactive_frame();
@@ -688,7 +686,6 @@ LRESULT WeaselPanel::OnLeftClickUp(UINT uMsg, WPARAM wParam, LPARAM lParam) {
   }
   const auto frame = interactive_frame();
   native_host_->cancel_click();
-  state_->reset_bar();
   if (!frame || !m_pD2D) {
     interaction_->cancel_press();
     RedrawWindow();
@@ -698,9 +695,13 @@ LRESULT WeaselPanel::OnLeftClickUp(UINT uMsg, WPARAM wParam, LPARAM lParam) {
       {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}, state_->reversed());
   if (event.action == candidate_action::Select) {
     const HWND window = this->hwnd();
-    if (dispatch_event(event) && this->hwnd() == window && window &&
-        !m_status.composing)
-      DestroyWindow();
+    const bool dispatched = dispatch_event(event);
+    if (this->hwnd() == window && window) {
+      if (dispatched && !m_status.composing)
+        DestroyWindow();
+      else
+        RedrawWindow();
+    }
   } else {
     RedrawWindow();
   }
@@ -714,6 +715,7 @@ LRESULT WeaselPanel::OnLeftClickDown(UINT uMsg, WPARAM wParam, LPARAM lParam) {
     return 0;
   }
   interaction_->cancel_press();
+  native_host_->cancel_click();
   const auto frame = interactive_frame();
   if (!frame || !m_pD2D || frame->native().hidden || frame->count() <= 0)
     return 0;
@@ -743,18 +745,14 @@ LRESULT WeaselPanel::OnLeftClickDown(UINT uMsg, WPARAM wParam, LPARAM lParam) {
     return 0;
   }
   if (interaction_->has_press()) {
-    // The pressed target is local feedback until mouse-up. Only animate the
-    // existing selection mark when the press actually targets that candidate.
-    if (interaction_->hover_index() < 0)
-      state_->press_bar();
-    else
-      state_->reset_bar();
     const HWND window = this->hwnd();
-    RedrawWindow();
+    native_host_->arm_click(1000);
+    // Highlight on press, but release commits the retained hit index even
+    // if the engine response is asynchronous. The callback may re-enter.
+    if (event.action == candidate_action::Highlight)
+      dispatch_event(event);
     if (this->hwnd() == window && window && interaction_->has_press())
-      native_host_->arm_click(1000);
-    else
-      state_->reset_bar();
+      RedrawWindow();
   }
   return 0;
 }
@@ -831,7 +829,7 @@ void WeaselPanel::HandleEvent(panel::Event event,
       Refresh();
       return;
     case Event::ClickTimer:
-      state_->reset_bar();
+      interaction_->end_press_animation();
       RedrawWindow();
       return;
     case Event::AutoHideTimer:

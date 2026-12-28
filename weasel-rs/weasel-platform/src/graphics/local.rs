@@ -7,9 +7,11 @@ use weasel_core::{
     Style,
     candidate::{
         chrome::FontSizes,
-        frame::{CandidateFrame, FrameContent, FrameStatus, make_candidate_frame},
+        frame::{
+            CandidateFeedback, CandidateFrame, FrameContent, FrameStatus, make_candidate_frame,
+        },
         layout::{Extent, Rect},
-        scene::build_render_scene,
+        scene::build_render_scene_with_highlight,
     },
 };
 
@@ -243,17 +245,26 @@ impl LocalCandidateRenderer {
         self.present_interaction(reversed, -1)
     }
     pub(super) fn present_interaction(&mut self, reversed: bool, hover: i32) -> Result<()> {
-        self.present_impl(reversed, hover, None, None, false)
+        self.present_impl(
+            reversed,
+            CandidateFeedback {
+                hover_index: hover,
+                ..Default::default()
+            },
+            None,
+            None,
+            false,
+        )
     }
     #[cfg(feature = "independent-renderer")]
     pub(super) fn present_standalone(
         &mut self,
         reversed: bool,
-        hover: i32,
+        feedback: CandidateFeedback,
         gpu: Option<weasel_core::render_backend::VelloGpuBackend>,
         native_hwnd: Option<isize>,
     ) -> Result<()> {
-        self.present_impl(reversed, hover, gpu, native_hwnd, true)
+        self.present_impl(reversed, feedback, gpu, native_hwnd, true)
     }
     #[cfg(feature = "independent-renderer")]
     pub(super) fn native_vulkan_presented(&self) -> bool {
@@ -279,7 +290,7 @@ impl LocalCandidateRenderer {
     fn present_impl(
         &mut self,
         reversed: bool,
-        hover: i32,
+        feedback: CandidateFeedback,
         gpu: Option<weasel_core::render_backend::VelloGpuBackend>,
         native_hwnd: Option<isize>,
         standalone: bool,
@@ -288,7 +299,13 @@ impl LocalCandidateRenderer {
             .frame
             .as_ref()
             .ok_or_else(|| Error::from_hresult(E_POINTER))?;
-        let scene = build_render_scene(frame, reversed, hover, 1.0);
+        let scene = build_render_scene_with_highlight(
+            frame,
+            reversed,
+            feedback.hover_index,
+            feedback.bar_scale,
+            feedback.highlighted_override,
+        );
         let formats = self.text.active_handles();
         let scale = self.dpi / 96.0;
         let v = &frame.style().values;

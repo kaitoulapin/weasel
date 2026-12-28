@@ -478,12 +478,13 @@ graphics::RemoteFrameState D2D::PrepareRemoteFrame(
     unsigned char mode,
     bool reversed,
     int hover_index,
-    float bar_scale) {
+    float bar_scale,
+    int highlighted_override) {
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
   return native_window_->prepare_remote_frame(
       frame, {reinterpret_cast<std::intptr_t>(m_hWnd), anchor, work,
               static_cast<std::uint32_t>(m_dpiY), mode, reversed, hover_index,
-              bar_scale});
+              bar_scale, highlighted_override});
 }
 
 bool D2D::DrawRemoteFrame(const layout_data::CandidateFrame& frame,
@@ -492,18 +493,20 @@ bool D2D::DrawRemoteFrame(const layout_data::CandidateFrame& frame,
                           unsigned char mode,
                           bool reversed,
                           int hover_index,
-                          float bar_scale) {
+                          float bar_scale,
+                          int highlighted_override) {
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
   return native_window_->remote_frame(
       frame, {reinterpret_cast<std::intptr_t>(m_hWnd), anchor, work,
               static_cast<std::uint32_t>(m_dpiY), mode, reversed, hover_index,
-              bar_scale});
+              bar_scale, highlighted_override});
 }
 
 graphics::RenderOutcome D2D::DrawFrame(const layout_data::CandidateFrame& frame,
                                        bool reversed,
                                        int hover_index,
-                                       float bar_scale) {
+                                       float bar_scale,
+                                       int highlighted_override) {
   // All four COM format projections remain alive throughout the single
   // synchronous draw call. Rust owns the frame execution and EndDraw scope.
   // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast)
@@ -516,8 +519,8 @@ graphics::RenderOutcome D2D::DrawFrame(const layout_data::CandidateFrame& frame,
       static_cast<int>(m_dpiScaleLayout * m_style.shadow_offset_y),
       m_dpiScaleLayout * m_style.shadow_radius};
   // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
-  const auto scene =
-      layout_data::build_render_scene(frame, reversed, hover_index, bar_scale);
+  const auto scene = layout_data::build_render_scene_with_highlight(
+      frame, reversed, hover_index, bar_scale, highlighted_override);
   return native_window_->draw_scene(*native_text_, scene, frame.style(),
                                     inputs);
 }

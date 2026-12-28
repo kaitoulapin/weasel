@@ -440,6 +440,7 @@ fn multi_host_child() {
                             reversed: pos.reversed,
                             hover: -1,
                             bar_scale: 1.0,
+                            highlighted_override: -1,
                         };
                         wait(
                             || local.prepare_remote(req) == RemoteFrameState::Ready,

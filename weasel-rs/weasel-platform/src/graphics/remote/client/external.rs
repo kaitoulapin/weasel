@@ -9,6 +9,52 @@ use weasel_core::{
 };
 use weasel_ipc::render::wire::{RendererKind, WindowAction, WindowState};
 
+/// A highlight-only acknowledgement advances the frame revision, but not
+/// the input revision. Compare every other snapshot field, including caret,
+/// foreground identity, style, page and exact candidate data.
+fn retain_input_revision(next: &mut RenderSnapshot, previous: &RenderSnapshot) {
+    let (Some(previous_id), Some(mut next_id)) = (previous.id, next.id) else {
+        return;
+    };
+    if previous_id.stream != next_id.stream {
+        return;
+    }
+    let (Some(previous_content), Some(next_content)) = (&previous.content, &mut next.content)
+    else {
+        return;
+    };
+    let highlight = std::mem::replace(&mut next_content.highlighted, previous_content.highlighted);
+    next.id = previous.id;
+    let same = next == previous;
+    if let Some(content) = next.content.as_mut() {
+        content.highlighted = highlight;
+    }
+    if same {
+        next_id.input_revision = previous_id.input_revision;
+    }
+    next.id = Some(next_id);
+}
+
+/// Only a selection may cross a highlight-only frame acknowledgement. All
+/// other actions require the exact latest frame; old input/connection
+/// generations or unknown future revisions never authorize a selection.
+fn accepts_action(latest: &RenderSnapshot, action: &WindowAction) -> bool {
+    let (Some(now), Some(id)) = (latest.id, action.id) else {
+        return false;
+    };
+    let same_generation = id.stream == now.stream && id.input_revision == now.input_revision;
+    let valid_revision =
+        id == now || (action.action == 1 && same_generation && id.revision < now.revision);
+    valid_revision
+        && match action.action {
+            1 | 2 => {
+                (action.index as usize) < latest.content.as_ref().map_or(0, |c| c.candidates.len())
+            }
+            3..=6 => true,
+            _ => false,
+        }
+}
+
 #[derive(Default)]
 pub(super) struct Mailbox {
     state: Option<WindowState>,
@@ -127,6 +173,7 @@ impl Presenter {
                 return true;
             }
             snapshot.id = current;
+            retain_input_revision(&mut snapshot, previous);
         }
         connection.requests.send_replace(Some(snapshot.clone()));
         self.latest = Some(snapshot);
@@ -175,11 +222,7 @@ impl Presenter {
             return empty;
         };
         while let Some(event) = mailbox.actions.pop_front() {
-            if event.id == latest.id
-                && (event.action > 2
-                    || (event.index as usize)
-                        < latest.content.as_ref().map_or(0, |c| c.candidates.len()))
-            {
+            if accepts_action(latest, &event) {
                 return ExternalAction {
                     action: match event.action {
                         1 => CandidateAction::Select,
@@ -272,7 +315,10 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     box_.state = Some(state);
                 }
                 Some(Payload::WindowAction(action))
-                    if action.id == latest.borrow().as_ref().and_then(|s| s.id) =>
+                    if latest
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|snapshot| accepts_action(snapshot, &action)) =>
                 {
                     if box_.actions.len() >= 32 {
                         return Err("renderer action queue overflow".into());
@@ -290,4 +336,91 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
         }
     };
     tokio::select! { result=send => result, result=receive => result }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn snapshot(revision: u64) -> RenderSnapshot {
+        RenderSnapshot {
+            id: Some(FrameId {
+                stream: Some(StreamId {
+                    session: 1,
+                    connection_epoch: 1,
+                    context_generation: 1,
+                    window_generation: 1,
+                    surface_generation: 1,
+                }),
+                revision,
+                input_revision: revision,
+            }),
+            foreground_window: 100,
+            content: Some(weasel_ipc::render::wire::Content {
+                candidates: vec![Default::default(), Default::default()],
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    }
+    #[test]
+    fn delayed_selection_survives_only_highlight_acknowledgement() {
+        let old = snapshot(7);
+        let mut updated = snapshot(8);
+        updated.content.as_mut().unwrap().highlighted = 1;
+        retain_input_revision(&mut updated, &old);
+        let select = WindowAction {
+            id: old.id,
+            action: 1,
+            index: 1,
+        };
+        assert_eq!(updated.id.unwrap().input_revision, 7);
+        assert!(accepts_action(&updated, &select));
+        assert!(!accepts_action(
+            &updated,
+            &WindowAction {
+                action: 2,
+                ..select
+            }
+        ));
+        assert!(!accepts_action(
+            &updated,
+            &WindowAction { index: 2, ..select }
+        ));
+        for change in [0, 1, 2, 3, 4, 5] {
+            let mut next = updated.clone();
+            next.id = snapshot(9).id;
+            match change {
+                0 => next.content.as_mut().unwrap().current_page += 1,
+                1 => next.content.as_mut().unwrap().candidates[0].units = vec![65, 0],
+                2 => next.foreground_window += 1,
+                3 => next.dpi += 1,
+                4 => {
+                    next.anchor = Some(weasel_ipc::render::wire::Rect {
+                        left: 1,
+                        ..Default::default()
+                    })
+                }
+                _ => {
+                    next.id
+                        .as_mut()
+                        .unwrap()
+                        .stream
+                        .as_mut()
+                        .unwrap()
+                        .connection_epoch += 1
+                }
+            }
+            retain_input_revision(&mut next, &updated);
+            assert_eq!(next.id.unwrap().input_revision, 9);
+            assert!(!accepts_action(&next, &select));
+        }
+        let future = WindowAction {
+            id: Some(FrameId {
+                revision: 100,
+                ..updated.id.unwrap()
+            }),
+            ..select
+        };
+        assert!(!accepts_action(&updated, &future));
+    }
 }

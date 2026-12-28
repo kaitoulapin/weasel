@@ -993,6 +993,7 @@ fn tip_copy_presenter(
             reversed: false,
             hover: -1,
             bar_scale: 1.0,
+            highlighted_override: -1,
         };
         // First paint schedules the real renderer, not an in-process Vello draw.
         let began = Instant::now();

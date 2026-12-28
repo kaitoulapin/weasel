@@ -124,6 +124,7 @@ impl State {
                 reversed: placement.reversed,
                 hover: -1,
                 bar_scale: 1.0,
+                highlighted_override: -1,
             };
             let remote = if graphics::independent_remote_mode(mode) {
                 renderer.prepare_remote(request)

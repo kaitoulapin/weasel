@@ -8,7 +8,8 @@ bool candidate_renderer::draw(D2D& device,
                               const candidate_frame& frame,
                               bool reversed,
                               int hover_index,
-                              float bar_scale) {
+                              float bar_scale,
+                              int highlighted_override) {
   if (IsLoaderLockHeld())
     return false;
   if (!device.IsReady()) {
@@ -23,8 +24,8 @@ bool candidate_renderer::draw(D2D& device,
     if (!device.IsReady())
       return false;
   }
-  const auto result =
-      device.DrawFrame(frame.model(), reversed, hover_index, bar_scale);
+  const auto result = device.DrawFrame(frame.model(), reversed, hover_index,
+                                       bar_scale, highlighted_override);
   if (FAILED(result.hr)) {
     if (result.stage != graphics::RenderStage::Begin) {
       weasel::debug_stream()

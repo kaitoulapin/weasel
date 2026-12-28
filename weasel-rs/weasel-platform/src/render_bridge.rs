@@ -76,12 +76,9 @@ mod bridge {
         fn reveal_after_present(self: &mut PanelState) -> bool;
         fn sticky(self: &PanelState) -> bool;
         fn reversed(self: &PanelState) -> bool;
-        fn bar_scale(self: &PanelState) -> f32;
         fn generation(self: &PanelState) -> u64;
         fn next_revision(self: &mut PanelState) -> u64;
         fn reset_sticky(self: &mut PanelState);
-        fn reset_bar(self: &mut PanelState);
-        fn press_bar(self: &mut PanelState);
         fn set_cursor(self: &mut PanelState, point: PointerPoint);
         fn cursor_changed(self: &mut PanelState, point: PointerPoint) -> bool;
         fn reset_window(self: &mut PanelState);
@@ -221,9 +218,6 @@ impl PanelState {
     fn reversed(&self) -> bool {
         self.0.reversed()
     }
-    fn bar_scale(&self) -> f32 {
-        self.0.bar_scale()
-    }
     fn generation(&self) -> u64 {
         self.0.generation()
     }
@@ -232,12 +226,6 @@ impl PanelState {
     }
     fn reset_sticky(&mut self) {
         self.0.reset_sticky();
-    }
-    fn reset_bar(&mut self) {
-        self.0.reset_bar();
-    }
-    fn press_bar(&mut self) {
-        self.0.press_bar();
     }
     fn set_cursor(&mut self, point: PointerPoint) {
         self.0.set_cursor(point);

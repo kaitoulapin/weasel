@@ -14,6 +14,7 @@ class candidate_renderer {
                           const candidate_frame& frame,
                           bool reversed,
                           int hover_index,
-                          float bar_scale);
+                          float bar_scale,
+                          int highlighted_override = -1);
 };
 }  // namespace weasel

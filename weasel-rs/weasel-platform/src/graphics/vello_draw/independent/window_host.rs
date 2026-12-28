@@ -317,7 +317,9 @@ impl Host {
                 reversed: false,
             })
             .ok_or("no candidate placement")?;
-        self.interaction.publish(frame);
+        if self.interaction.publish(frame) {
+            self.panel.cancel_click();
+        }
         if !self.panel.resize(size.width, size.height)
             || !self.panel.place(pos.origin.x, pos.origin.y, false)
         {
@@ -332,12 +334,7 @@ impl Host {
             .then(|| panel.hwnd())
         });
         self.renderer
-            .present_standalone(
-                pos.reversed,
-                self.interaction.hover_index(),
-                gpu,
-                native_hwnd,
-            )
+            .present_standalone(pos.reversed, self.interaction.feedback(), gpu, native_hwnd)
             .map_err(|e| e.to_string())?;
         // Recheck after GPU work: a closed connection or lost foreground must never reveal a stale window.
         if !job.session.current() || job.snapshot.foreground_window != foreground_window() {
@@ -365,7 +362,7 @@ impl Host {
     }
     fn event(&mut self, event: Event, hwnd: isize, wparam: usize, lparam: isize) {
         self.reap();
-        if self.visible_panel().hwnd() != hwnd {
+        if event != Event::ClickTimer && self.visible_panel().hwnd() != hwnd {
             return;
         }
         let Some(a) = self.active.as_ref() else {
@@ -379,18 +376,19 @@ impl Host {
         let mut redraw = false;
         let result = match event {
             Event::MouseDown => {
+                self.panel.cancel_click();
                 let Some(frame) = self.renderer.frame() else {
                     return;
                 };
                 let e = self.interaction.press(frame.revision(), p, reversed);
                 if self.interaction.has_press() {
-                    self.visible_panel().arm_click(1000);
+                    self.panel.arm_click(1000);
                     redraw = true;
                 }
                 Some(e)
             }
             Event::MouseUp => {
-                self.visible_panel().cancel_click();
+                self.panel.cancel_click();
                 redraw = true;
                 Some(self.interaction.release(p, reversed))
             }
@@ -399,12 +397,19 @@ impl Host {
                     .scroll(((wparam >> 16) as u16 as i16) as i32, reversed),
             ),
             Event::MouseMove => {
+                // No mouse capture: a release outside may not reach us.
+                const MK_LBUTTON: usize = 0x0001;
+                if self.interaction.has_press() && wparam & MK_LBUTTON == 0 {
+                    self.interaction.cancel_press();
+                    self.panel.cancel_click();
+                    redraw = true;
+                }
                 let h = self.interaction.hover(p, reversed);
-                redraw = h.redraw;
+                redraw |= h.redraw;
                 Some(h.event)
             }
             Event::ClickTimer => {
-                self.interaction.cancel_press();
+                self.interaction.end_press_animation();
                 redraw = true;
                 None
             }
@@ -437,7 +442,7 @@ impl Host {
             let native_hwnd = self.native_hwnd();
             if self
                 .renderer
-                .present_standalone(reversed, self.interaction.hover_index(), gpu, native_hwnd)
+                .present_standalone(reversed, self.interaction.feedback(), gpu, native_hwnd)
                 .is_err()
             {
                 self.hide();

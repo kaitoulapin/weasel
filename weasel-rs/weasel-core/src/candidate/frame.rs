@@ -345,6 +345,24 @@ struct Presented {
 struct Pressed {
     frame: Arc<Snapshot>,
     index: usize,
+    animate: bool,
+}
+
+/// Transient visual feedback must never change the authoritative input frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CandidateFeedback {
+    pub hover_index: i32,
+    pub highlighted_override: i32,
+    pub bar_scale: f32,
+}
+impl Default for CandidateFeedback {
+    fn default() -> Self {
+        Self {
+            hover_index: -1,
+            highlighted_override: -1,
+            bar_scale: 1.0,
+        }
+    }
 }
 
 /// State is local to one candidate window. No HWND or callback is held here.
@@ -423,18 +441,39 @@ impl InteractionState {
     pub fn reset_hover(&mut self) {
         self.hover_index = -1;
     }
-    pub fn hover_index(&self) -> i32 {
-        // While pressed, provide local visual feedback without changing the
-        // engine's highlighted candidate. Keep the ordinary hover state intact.
-        if let Some(pressed) = &self.pressed
-            && let Some(frame) = &self.current
-        {
-            if usize::try_from(frame.content.highlighted).ok() == Some(pressed.index) {
-                return -1;
-            }
-            return i32::try_from(pressed.index).unwrap_or(-1);
+    pub fn feedback(&self) -> CandidateFeedback {
+        CandidateFeedback {
+            hover_index: self.hover_index(),
+            highlighted_override: self.pressed_index(),
+            bar_scale: self.bar_scale(),
         }
-        self.hover_index
+    }
+    pub fn hover_index(&self) -> i32 {
+        if self.pressed.is_some() {
+            -1
+        } else {
+            self.hover_index
+        }
+    }
+    pub fn pressed_index(&self) -> i32 {
+        self.pressed
+            .as_ref()
+            .and_then(|p| i32::try_from(p.index).ok())
+            .unwrap_or(-1)
+    }
+    pub fn bar_scale(&self) -> f32 {
+        if self.pressed.as_ref().is_some_and(|p| p.animate) {
+            0.8
+        } else {
+            1.0
+        }
+    }
+    /// The original timer restores the marker size but does not release the
+    /// mouse or cancel the recorded click.
+    pub fn end_press_animation(&mut self) {
+        if let Some(pressed) = &mut self.pressed {
+            pressed.animate = false;
+        }
     }
     pub fn has_press(&self) -> bool {
         self.pressed.is_some()
@@ -473,10 +512,20 @@ impl InteractionState {
         let Some(index) = geometry.hits.iter().position(|rect| point.inside(*rect)) else {
             return CandidateEvent::none();
         };
-        // Press records the hit target only. Asking the engine to highlight
-        // first creates an asynchronous edit-session race with mouse-up.
-        self.pressed = Some(Pressed { frame, index });
-        CandidateEvent::none()
+        // Request real engine highlight immediately, but retain the clicked
+        // index separately: a delayed highlight reply must not consume mouse-up.
+        self.reset_hover();
+        let event = if usize::try_from(frame.content.highlighted).ok() == Some(index) {
+            CandidateEvent::none()
+        } else {
+            frame.event(CandidateAction::Highlight, index)
+        };
+        self.pressed = Some(Pressed {
+            frame,
+            index,
+            animate: true,
+        });
+        event
     }
 
     pub fn release(&mut self, point: PointerPoint, reversed: bool) -> CandidateEvent {
@@ -506,6 +555,9 @@ impl InteractionState {
             event: CandidateEvent::none(),
             redraw: false,
         };
+        if self.pressed.is_some() {
+            return no_change;
+        }
         let Some(frame) = self.interactive(reversed).cloned() else {
             return no_change;
         };
@@ -528,7 +580,7 @@ impl InteractionState {
                 continue;
             };
             if index_i32 != frame.content.highlighted {
-                if kind == HILITE && self.pressed.is_none() {
+                if kind == HILITE {
                     return HoverDecision {
                         event: frame.event(CandidateAction::Highlight, index),
                         redraw,
@@ -778,7 +830,9 @@ mod tests {
         state.presented(&frame, false);
         let down = state.press(7, second(), false);
         assert!(state.has_press());
-        assert_eq!(state.hover_index(), 1);
+        assert_eq!(state.hover_index(), -1);
+        assert_eq!(state.pressed_index(), 1);
+        assert_eq!(state.bar_scale(), 0.8);
         // No response from the engine between the mouse messages.
         assert_eq!(
             state.release(second(), false),
@@ -788,9 +842,41 @@ mod tests {
                 index: 1,
             }
         );
-        assert_eq!(down.action, CandidateAction::None);
+        assert_eq!(down.action, CandidateAction::Highlight);
+        assert_eq!(down.index, 1);
         assert_eq!(state.hover_index(), -1);
+        assert_eq!(state.bar_scale(), 1.0);
         assert_eq!(state.release(second(), false).action, CandidateAction::None);
+    }
+
+    #[test]
+    fn timer_restores_marker_but_not_click_and_drag_out_only_cancels_commit() {
+        let frame = Fixture::default().frame();
+        let mut state = InteractionState::default();
+        state.publish(&frame);
+        state.presented(&frame, false);
+        let down = state.press(7, second(), false);
+        assert_eq!(down.action, CandidateAction::Highlight);
+        assert_eq!(state.feedback().highlighted_override, 1);
+        assert_eq!(state.feedback().bar_scale, 0.8);
+        state.end_press_animation();
+        assert!(state.has_press());
+        assert_eq!(state.feedback().bar_scale, 1.0);
+        assert_eq!(state.feedback().highlighted_override, 1);
+        assert_eq!(
+            state.release(second(), false).action,
+            CandidateAction::Select
+        );
+        assert_eq!(state.feedback(), CandidateFeedback::default());
+        assert_eq!(
+            state.press(7, second(), false).action,
+            CandidateAction::Highlight
+        );
+        assert_eq!(
+            state.release(point(0, 0), false).action,
+            CandidateAction::None
+        );
+        assert_eq!(state.feedback(), CandidateFeedback::default());
     }
 
     #[test]
@@ -849,7 +935,7 @@ mod tests {
         state.presented(&old, false);
         assert_eq!(
             state.press(7, second(), false).action,
-            CandidateAction::None
+            CandidateAction::Highlight
         );
         assert!(state.has_press());
         fixture.revision = 8;

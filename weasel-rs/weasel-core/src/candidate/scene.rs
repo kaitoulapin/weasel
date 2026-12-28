@@ -229,15 +229,25 @@ impl SceneBuilder<'_> {
         );
     }
 
-    fn candidates(&mut self, hover: Option<usize>, bar_scale: f32) {
+    fn candidates(&mut self, hover: Option<usize>, bar_scale: f32, highlighted_override: i32) {
         let layout = self.frame.layout();
         let s = &self.frame.style().values;
         let content = self.frame.content();
         let presentation = self.frame.presentation(self.reversed);
         let count = layout.candidates.len();
-        let highlighted = usize::try_from(content.highlighted)
+        let highlighted = usize::try_from(highlighted_override)
             .ok()
-            .filter(|&i| i < count);
+            .filter(|&i| i < count)
+            .or_else(|| {
+                usize::try_from(content.highlighted)
+                    .ok()
+                    .filter(|&i| i < count)
+            });
+        let hover = if highlighted_override >= 0 {
+            None
+        } else {
+            hover
+        };
         for i in 0..count {
             if Some(i) != hover {
                 let shadow = if Some(i) == highlighted {
@@ -427,6 +437,18 @@ pub fn build_render_scene(
     hover_index: i32,
     bar_scale: f32,
 ) -> RenderScene {
+    build_render_scene_with_highlight(frame, reversed, hover_index, bar_scale, -1)
+}
+
+/// A press temporarily projects a full candidate highlight without altering
+/// the immutable logical frame or its measured hit geometry.
+pub fn build_render_scene_with_highlight(
+    frame: &CandidateFrame,
+    reversed: bool,
+    hover_index: i32,
+    bar_scale: f32,
+    highlighted_override: i32,
+) -> RenderScene {
     let style = frame.style();
     let s = &style.values;
     let direction = match s.layout_type {
@@ -475,7 +497,11 @@ pub fn build_render_scene(
         b.preedit(&c.auxiliary.text, layout.auxiliary, p.auxiliary);
     }
     if !layout.candidates.is_empty() {
-        b.candidates(usize::try_from(hover_index).ok(), bar_scale);
+        b.candidates(
+            usize::try_from(hover_index).ok(),
+            bar_scale,
+            highlighted_override,
+        );
     }
     if layout.show_status_icon {
         let status = frame.status();
@@ -657,6 +683,58 @@ mod tests {
         assert_eq!(width(mark.rect), 4);
         assert!(height(mark.rect) < height(hit));
     }
+    #[test]
+    fn press_projects_full_highlight_and_shrinks_marker_without_changing_model() {
+        let original = sample(style(), FrameStatus::default(), false);
+        let mut content = original.content().clone();
+        content.candidates.push(FrameText {
+            text: vec![0x4e8c],
+            ..Default::default()
+        });
+        content.labels.push(FrameText::default());
+        content.comments.push(FrameText::default());
+        let mut layout = original.layout().clone();
+        let mut geometry = layout.candidates[0];
+        geometry.bounds = rect(10, 56, 80, 24);
+        geometry.label = rect(12, 56, 9, 24);
+        geometry.text = rect(24, 56, 30, 24);
+        geometry.comment = rect(55, 56, 30, 24);
+        layout.candidates.push(geometry);
+        let frame = make_candidate_frame(
+            content,
+            original.status().clone(),
+            original.style().clone(),
+            layout,
+            2,
+            1.0,
+            false,
+        );
+        let actual = frame.content().highlighted;
+        let normal = build_render_scene(&frame, false, -1, 1.0);
+        let base = build_render_scene_with_highlight(&frame, false, -1, 1.0, 1);
+        let pressed = build_render_scene_with_highlight(&frame, false, -1, 0.8, 1);
+        let hit = frame.presentation(false).hits[1];
+        assert!(
+            pressed
+                .commands
+                .iter()
+                .any(|c| c.kind == DrawKind::Fill && c.rect == hit && c.color == 0xff00_0007)
+        );
+        let marker = |scene: &RenderScene| {
+            scene
+                .commands
+                .iter()
+                .find(|c| c.color == 0xff00_000b)
+                .unwrap()
+                .rect
+        };
+        assert!(height(marker(&pressed)) < height(marker(&base)));
+        assert_eq!(marker(&pressed).left, hit.left);
+        assert!(marker(&pressed).top >= hit.top && marker(&pressed).bottom <= hit.bottom);
+        assert!(marker(&normal).top < marker(&pressed).top);
+        assert_eq!(frame.content().highlighted, actual);
+    }
+
     #[test]
     fn icon_priority_and_vertical_direction() {
         for (status, role) in [

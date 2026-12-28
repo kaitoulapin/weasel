@@ -131,14 +131,16 @@ struct D2D {
       unsigned char mode,
       bool reversed,
       int hover_index,
-      float bar_scale);
+      float bar_scale,
+      int highlighted_override = -1);
   bool DrawRemoteFrame(const layout_data::CandidateFrame& frame,
                        layout_data::Rect anchor,
                        layout_data::Rect work,
                        unsigned char mode,
                        bool reversed,
                        int hover_index,
-                       float bar_scale);
+                       float bar_scale,
+                       int highlighted_override = -1);
   bool RetainsRemoteFrame(unsigned char mode) const {
     return native_window_->remote_retains_frame(mode);
   }
@@ -147,7 +149,8 @@ struct D2D {
   graphics::RenderOutcome DrawFrame(const layout_data::CandidateFrame& frame,
                                     bool reversed,
                                     int hover_index,
-                                    float bar_scale);
+                                    float bar_scale,
+                                    int highlighted_override = -1);
   ComPtr<ID3D11Device> direct3dDevice;
   ComPtr<IDXGIDevice> dxgiDevice;
   ComPtr<IDXGIFactory2> dxFactory;

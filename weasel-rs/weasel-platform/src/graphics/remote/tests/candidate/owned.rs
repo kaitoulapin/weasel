@@ -229,15 +229,22 @@ fn renderer_window_ab() {
         _ => panic!("cpu, gpu, dx12 or vulkan"),
     };
     let owned_mode = native_mode + 16;
-    let foreground = create_window(0, WS_VISIBLE, 800, 600);
-    // SAFETY: this visible window is an isolated test fixture, not a user application.
-    unsafe {
-        ShowWindow(foreground.0, SW_SHOW);
-        SetForegroundWindow(foreground.0);
+    let no_activate = std::env::var_os("WEASEL_WINDOW_BENCH_NO_ACTIVATE").is_some();
+    let foreground = if no_activate {
+        create_window(WS_EX_NOACTIVATE, 0, 800, 600)
+    } else {
+        create_window(0, WS_VISIBLE, 800, 600)
+    };
+    if !no_activate {
+        // SAFETY: this visible window is an isolated test fixture, not a user application.
+        unsafe {
+            ShowWindow(foreground.0, SW_SHOW);
+            SetForegroundWindow(foreground.0);
+        }
     }
     pump();
     // SAFETY: read-only foreground window query; no raw handle dereference.
-    let interactive = unsafe { GetForegroundWindow() == foreground.0 };
+    let interactive = !no_activate && unsafe { GetForegroundWindow() == foreground.0 };
     let screen_probe = std::env::var_os("WEASEL_WINDOW_BENCH_SCREEN_PROBE").is_some();
     // SAFETY: read-only foreground window query.
     let desktop_has_foreground = !unsafe { GetForegroundWindow() }.is_null();
@@ -439,6 +446,7 @@ fn renderer_window_ab() {
                     reversed: pos.reversed,
                     hover: -1,
                     bar_scale: 1.0,
+                    highlighted_override: -1,
                 };
                 wait(
                     || local.prepare_remote(req) == RemoteFrameState::Ready,
@@ -582,8 +590,42 @@ fn renderer_window_ab() {
         // SAFETY: value-only mouse messages to the isolated renderer fixture's own HWND.
         unsafe {
             assert_ne!(PostMessageW(visible, WM_LBUTTONDOWN, 1, lp), 0);
-            assert_ne!(PostMessageW(visible, WM_LBUTTONUP, 0, lp), 0);
         }
+        wait(
+            || {
+                let action = external.take_action();
+                if action.action == CandidateAction::None {
+                    return false;
+                }
+                assert_eq!(
+                    (action.action, action.index),
+                    (CandidateAction::Highlight, 1)
+                );
+                true
+            },
+            "mouse-down highlights an unhighlighted candidate",
+        );
+        let old_id = external.latest_id().unwrap();
+        let (mut highlighted, status, style) = crate::graphics::remote::model::model(&s).unwrap();
+        highlighted.highlighted = 1;
+        assert!(external.submit(
+            &highlighted,
+            &status,
+            &style,
+            ExternalDrawRequest {
+                hwnd: client.hwnd(),
+                anchor,
+                work,
+                dpi,
+                mode: owned_mode
+            }
+        ));
+        let new_id = external.latest_id().unwrap();
+        assert!(new_id.revision > old_id.revision);
+        assert_eq!(new_id.input_revision, old_id.input_revision);
+        // SAFETY: release to the same fixture candidate HWND, before waiting
+        // for the highlight reply's actual composition frame.
+        assert_ne!(unsafe { PostMessageW(visible, WM_LBUTTONUP, 0, lp) }, 0);
         wait(
             || {
                 let action = external.take_action();
