@@ -309,4 +309,5 @@ experimental-status-d2d-composition = Direct2D · 独立レンダリング（GPU
 experimental-status-dx12-composition = Vello · Direct3D 12（GPU 合成）
 experimental-status-dx12-readback = Vello · Direct3D 12（読み戻し）
 experimental-status-vulkan = Vello · Vulkan（読み戻し）
+experimental-status-vulkan-composition = Vello · Vulkan（ネイティブ GPU 表示）
 experimental-status-failed = 描画に失敗しました

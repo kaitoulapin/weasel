@@ -118,6 +118,7 @@ struct Active {
 struct Host {
     renderer: LocalCandidateRenderer,
     panel: Box<PanelHost>,
+    native_panel: Option<Box<PanelHost>>,
     interaction: InteractionState,
     backend: Option<RendererBackend>,
     active: Option<Active>,
@@ -158,9 +159,40 @@ impl Host {
             _ => None,
         }
     }
+    fn native_hwnd(&self) -> Option<isize> {
+        self.native_panel
+            .as_ref()
+            .filter(|panel| panel.vulkan_glass_ready())
+            .map(|panel| panel.hwnd())
+    }
+    fn visible_panel(&self) -> &PanelHost {
+        if self.renderer.native_vulkan_presented() {
+            if let Some(panel) = self.native_panel.as_ref() {
+                return panel;
+            }
+        }
+        &self.panel
+    }
+    fn show_current(&self) {
+        if self.renderer.native_vulkan_presented() {
+            self.panel.show(SW_HIDE);
+            if let Some(panel) = self.native_panel.as_ref() {
+                panel.show(SW_SHOWNA);
+            }
+        } else {
+            if let Some(panel) = self.native_panel.as_ref() {
+                panel.show(SW_HIDE);
+            }
+            self.panel.show(SW_SHOWNA);
+        }
+    }
     fn hide(&mut self) {
         self.panel.show(SW_HIDE);
         self.panel.cancel_click();
+        if let Some(panel) = self.native_panel.as_ref() {
+            panel.show(SW_HIDE);
+            panel.cancel_click();
+        }
         self.interaction.reset();
         if let Some(active) = self.active.take() {
             active.session.emit(Payload::WindowState(WindowState {
@@ -292,8 +324,19 @@ impl Host {
         }
         self.renderer.resize(size).map_err(|e| e.to_string())?;
         let gpu = self.gpu();
+        let native_hwnd = self.native_panel.as_ref().and_then(|panel| {
+            (panel.vulkan_glass_ready()
+                && panel.resize(size.width, size.height)
+                && panel.place(pos.origin.x, pos.origin.y, false))
+            .then(|| panel.hwnd())
+        });
         self.renderer
-            .present_standalone(pos.reversed, self.interaction.hover_index(), gpu)
+            .present_standalone(
+                pos.reversed,
+                self.interaction.hover_index(),
+                gpu,
+                native_hwnd,
+            )
             .map_err(|e| e.to_string())?;
         // Recheck after GPU work: a closed connection or lost foreground must never reveal a stale window.
         if !job.session.current() || job.snapshot.foreground_window != foreground_window() {
@@ -310,7 +353,7 @@ impl Host {
             anchor,
             foreground_window: job.snapshot.foreground_window,
         });
-        self.panel.show(SW_SHOWNA);
+        self.show_current();
         if matches!(self.backend, Some(RendererBackend::Direct2d(_))) {
             crate::render_diagnostics::vello(
                 crate::render_diagnostics::RenderStatusKind::Direct2dIndependentComposition,
@@ -325,8 +368,11 @@ impl Host {
         }));
         Ok(())
     }
-    fn event(&mut self, event: Event, wparam: usize, lparam: isize) {
+    fn event(&mut self, event: Event, hwnd: isize, wparam: usize, lparam: isize) {
         self.reap();
+        if self.visible_panel().hwnd() != hwnd {
+            return;
+        }
         let Some(a) = self.active.as_ref() else {
             return;
         };
@@ -343,13 +389,13 @@ impl Host {
                 };
                 let e = self.interaction.press(frame.revision(), p, reversed);
                 if self.interaction.has_press() {
-                    self.panel.arm_click(1000);
+                    self.visible_panel().arm_click(1000);
                     redraw = true;
                 }
                 Some(e)
             }
             Event::MouseUp => {
-                self.panel.cancel_click();
+                self.visible_panel().cancel_click();
                 redraw = true;
                 Some(self.interaction.release(p, reversed))
             }
@@ -367,7 +413,7 @@ impl Host {
                 redraw = true;
                 None
             }
-            Event::Paint => {
+            Event::Paint | Event::Refresh => {
                 redraw = true;
                 None
             }
@@ -392,13 +438,17 @@ impl Host {
             }
         }
         let gpu = self.gpu();
-        if redraw
-            && self
+        if redraw {
+            let native_hwnd = self.native_hwnd();
+            if self
                 .renderer
-                .present_standalone(reversed, self.interaction.hover_index(), gpu)
+                .present_standalone(reversed, self.interaction.hover_index(), gpu, native_hwnd)
                 .is_err()
-        {
-            self.hide();
+            {
+                self.hide();
+            } else {
+                self.show_current();
+            }
         }
     }
 }
@@ -446,24 +496,46 @@ fn start(initial: Option<RendererBackend>) -> Option<Link> {
             }
             let state = Rc::new(RefCell::new(Host {
                 panel: panel::new_panel_host(),
+                native_panel: None,
                 renderer: Default::default(),
                 interaction: Default::default(),
                 backend: None,
                 active: None,
             }));
             let weak = Rc::downgrade(&state);
-            if !state.borrow().panel.create_with_handler(
-                0,
-                false,
-                Rc::new(move |event, _, w, l| {
+            let dispatch: Rc<dyn Fn(Event, isize, usize, isize)> =
+                Rc::new(move |event, hwnd, w, l| {
                     if let Some(host) = weak.upgrade()
                         && let Ok(mut host) = host.try_borrow_mut()
                     {
-                        host.event(event, w, l);
+                        host.event(event, hwnd, w, l);
                     }
-                }),
-            ) {
+                });
+            if !state
+                .borrow()
+                .panel
+                .create_with_handler(0, false, dispatch.clone())
+            {
                 return;
+            }
+            // The compatibility panel remains hidden on the native path.
+            // Only backends that could select Vulkan need a second HWND.
+            if !(cfg!(test)
+                && std::env::var_os("WEASEL_RENDER_TEST_DISABLE_VULKAN_NATIVE").is_some())
+                && initial.is_none_or(|backend| {
+                    matches!(
+                        backend,
+                        RendererBackend::Vello(
+                            weasel_core::render_backend::VelloGpuBackend::Auto
+                                | weasel_core::render_backend::VelloGpuBackend::Vulkan
+                        )
+                    )
+                })
+            {
+                let native = panel::new_panel_host();
+                if native.create_vulkan_with_handler(dispatch) {
+                    state.borrow_mut().native_panel = Some(native);
+                }
             }
             // SAFETY: registered callback is static, out-of-context, and the installing thread pumps messages.
             let hook = ForegroundHook(unsafe {

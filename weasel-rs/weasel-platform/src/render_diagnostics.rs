@@ -21,6 +21,7 @@ pub enum RenderStatusKind {
     VelloDx12Composition,
     VelloDx12Readback,
     VelloVulkanReadback,
+    VelloVulkanComposition,
     Failed,
 }
 
@@ -35,6 +36,7 @@ impl RenderStatusKind {
             Self::VelloDx12Composition => "vello-dx12-composition",
             Self::VelloDx12Readback => "vello-dx12-readback",
             Self::VelloVulkanReadback => "vello-vulkan-readback",
+            Self::VelloVulkanComposition => "vello-vulkan-composition",
             Self::Failed => "failed",
         }
     }
@@ -49,6 +51,7 @@ impl RenderStatusKind {
             Self::VelloDx12Composition,
             Self::VelloDx12Readback,
             Self::VelloVulkanReadback,
+            Self::VelloVulkanComposition,
             Self::Failed,
         ]
         .into_iter()

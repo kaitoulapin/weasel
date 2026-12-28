@@ -318,4 +318,5 @@ experimental-status-d2d-composition = Direct2D · Independent (GPU composition)
 experimental-status-dx12-composition = Vello · Direct3D 12 (GPU composition)
 experimental-status-dx12-readback = Vello · Direct3D 12 (readback)
 experimental-status-vulkan = Vello · Vulkan (readback)
+experimental-status-vulkan-composition = Vello · Vulkan (native GPU presentation)
 experimental-status-failed = Rendering failed

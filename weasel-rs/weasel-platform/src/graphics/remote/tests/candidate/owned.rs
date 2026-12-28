@@ -231,10 +231,34 @@ fn renderer_window_ab() {
     }
     pump();
     let interactive = unsafe { GetForegroundWindow() == foreground.0 };
+    let screen_probe = std::env::var_os("WEASEL_WINDOW_BENCH_SCREEN_PROBE").is_some();
+    let can_capture = interactive || (screen_probe && !unsafe { GetForegroundWindow() }.is_null());
     if !interactive {
         println!(
-            "WINDOW_AB locked desktop: simulated foreground identity; screen pixels not sampled"
+            "WINDOW_AB no fixture foreground activation: simulated foreground identity; capture={can_capture}"
         );
+    }
+    if can_capture && !interactive {
+        // SAFETY: keep the isolated background visible without stealing focus
+        // from the user's application. Only the candidate rectangle is sampled.
+        assert_ne!(
+            unsafe {
+                SetWindowPos(
+                    foreground.0,
+                    HWND_TOPMOST,
+                    40,
+                    40,
+                    800,
+                    600,
+                    SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                )
+            },
+            0
+        );
+        pump();
+    }
+    if screen_probe {
+        assert!(can_capture, "screen probe requires an unlocked desktop");
     }
     let monitor = panel::monitor_area(Rect {
         left: 100,
@@ -427,7 +451,7 @@ fn renderer_window_ab() {
     };
     assert!(!visible.is_null());
     let r = rect(visible);
-    let hash = if interactive {
+    let hash = if can_capture {
         format!("{:016x}", pixels(visible, &mode, &backend))
     } else {
         "not-sampled".into()
@@ -445,6 +469,76 @@ fn renderer_window_ab() {
         r.bottom
     );
     if mode == "owned" {
+        if backend == "vulkan" {
+            // Verify the real selected HWND style rather than trusting a status
+            // label; fallback must retain NOREDIRECTIONBITMAP.
+            let style = unsafe { GetWindowLongPtrW(visible, GWL_EXSTYLE) } as u32;
+            if std::env::var_os("WEASEL_RENDER_TEST_VULKAN_NATIVE").is_some() {
+                assert_eq!(style & WS_EX_NOREDIRECTIONBITMAP, 0);
+            }
+            if std::env::var_os("WEASEL_RENDER_TEST_DISABLE_VULKAN_NATIVE").is_some() {
+                assert_ne!(style & WS_EX_NOREDIRECTIONBITMAP, 0);
+            }
+        }
+        // Change the actual extent and restore it, exercising swapchain
+        // reconfiguration without replacing the visible HWND.
+        for enlarged in [true, false] {
+            let mut s = snapshot(100, 1, dpi);
+            if enlarged {
+                s.content.as_mut().unwrap().candidates[0] = super::text("候选窗口重新调整大小测试");
+            }
+            let (content, status, style) = crate::graphics::remote::model::model(&s).unwrap();
+            assert!(external.submit(
+                &content,
+                &status,
+                &style,
+                ExternalDrawRequest {
+                    hwnd: client.hwnd(),
+                    anchor,
+                    work,
+                    dpi,
+                    mode: owned_mode
+                }
+            ));
+            let id = external.latest_id();
+            wait(
+                || external.shown().is_some_and(|s| s.visible && s.id == id),
+                "resize present",
+            );
+            assert_eq!(
+                owned_visible(worker.as_ref().unwrap().0.id()),
+                visible,
+                "resize recreated HWND"
+            );
+            let new = rect(visible);
+            if enlarged {
+                assert_ne!(
+                    (new.right - new.left, new.bottom - new.top),
+                    (r.right - r.left, r.bottom - r.top)
+                );
+            } else {
+                assert_eq!(
+                    (new.left, new.top, new.right, new.bottom),
+                    (r.left, r.top, r.right, r.bottom)
+                );
+            }
+        }
+        if backend == "vulkan" && std::env::var_os("WEASEL_RENDER_TEST_VULKAN_NATIVE").is_some() {
+            // SAFETY: this message targets only the fixture's live native HWND;
+            // it exercises DWM reapplication without changing system settings.
+            assert_ne!(
+                unsafe { PostMessageW(visible, WM_DWMCOMPOSITIONCHANGED, 0, 0) },
+                0
+            );
+        }
+        if can_capture {
+            thread::sleep(Duration::from_millis(150));
+            assert_eq!(
+                format!("{:016x}", pixels(visible, &mode, &backend)),
+                hash,
+                "resize roundtrip altered pixels"
+            );
+        }
         // The TSF-side benchmark never initializes local graphics until after memory sampling.
         let s = snapshot(1, 1, dpi);
         let (content, status, style) = crate::graphics::remote::model::model(&s).unwrap();

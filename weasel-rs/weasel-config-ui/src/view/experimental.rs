@@ -133,6 +133,9 @@ impl Settings {
             Some(RenderStatusKind::VelloDx12Composition) => "experimental-status-dx12-composition",
             Some(RenderStatusKind::VelloDx12Readback) => "experimental-status-dx12-readback",
             Some(RenderStatusKind::VelloVulkanReadback) => "experimental-status-vulkan",
+            Some(RenderStatusKind::VelloVulkanComposition) => {
+                "experimental-status-vulkan-composition"
+            }
             Some(RenderStatusKind::Failed) => "experimental-status-failed",
         });
         card(p)

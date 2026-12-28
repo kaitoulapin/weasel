@@ -309,4 +309,5 @@ experimental-status-d2d-composition = Direct2D · 独立渲染（GPU 合成）
 experimental-status-dx12-composition = Vello · Direct3D 12（GPU 合成）
 experimental-status-dx12-readback = Vello · Direct3D 12（回读）
 experimental-status-vulkan = Vello · Vulkan（回读）
+experimental-status-vulkan-composition = Vello · Vulkan（原生 GPU 呈现）
 experimental-status-failed = 渲染失败

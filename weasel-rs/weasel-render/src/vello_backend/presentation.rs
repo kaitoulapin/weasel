@@ -134,14 +134,41 @@ impl GpuPresenter {
         width: u32,
         height: u32,
     ) -> Result<Self, String> {
+        Self::with_alpha(
+            gpu,
+            surface,
+            width,
+            height,
+            wgpu::CompositeAlphaMode::PreMultiplied,
+        )
+    }
+    /// The platform must have configured its native compositor to inherit
+    /// premultiplied alpha (e.g. the Windows glass client area).
+    pub fn new_inherited_alpha(
+        gpu: &VelloGpu,
+        surface: wgpu::Surface<'static>,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, String> {
+        Self::with_alpha(
+            gpu,
+            surface,
+            width,
+            height,
+            wgpu::CompositeAlphaMode::Inherit,
+        )
+    }
+    fn with_alpha(
+        gpu: &VelloGpu,
+        surface: wgpu::Surface<'static>,
+        width: u32,
+        height: u32,
+        alpha_mode: wgpu::CompositeAlphaMode,
+    ) -> Result<Self, String> {
         validate_dimensions(gpu, width, height)?;
         let caps = surface.get_capabilities(&gpu.adapter);
         let format = wgpu::TextureFormat::Bgra8Unorm;
-        if !caps.formats.contains(&format)
-            || !caps
-                .alpha_modes
-                .contains(&wgpu::CompositeAlphaMode::PreMultiplied)
-        {
+        if !caps.formats.contains(&format) || !caps.alpha_modes.contains(&alpha_mode) {
             return Err("Transparent BGRA presentation unsupported".into());
         }
         let config = wgpu::SurfaceConfiguration {
@@ -152,7 +179,7 @@ impl GpuPresenter {
             height,
             present_mode: wgpu::PresentMode::Fifo,
             desired_maximum_frame_latency: 2,
-            alpha_mode: wgpu::CompositeAlphaMode::PreMultiplied,
+            alpha_mode,
             view_formats: vec![],
         };
         let conversion = checked(&gpu.device, || {

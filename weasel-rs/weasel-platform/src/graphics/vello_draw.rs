@@ -30,6 +30,7 @@ pub(super) struct VelloState {
     backend: VelloGpuBackend,
     actual_api: wgpu::Backend,
     presentation: Option<CompositionPresenter>,
+    native: Option<NativePresenter>,
     presentation_failure: Option<String>,
     gpu: VelloGpu,
     fonts: Fonts,
@@ -42,6 +43,7 @@ impl VelloState {
             backend,
             actual_api,
             presentation: None,
+            native: None,
             presentation_failure: None,
             gpu,
             fonts: Fonts::default(),
@@ -78,6 +80,44 @@ impl CompositionPresenter {
         })
     }
 }
+/// A renderer-owned ordinary HWND with full DWM glass. This is native Vulkan
+/// WSI, rather than external-memory interop or a CPU copy.
+struct NativePresenter {
+    hwnd: isize,
+    surface: GpuPresenter,
+}
+impl NativePresenter {
+    fn new(gpu: &VelloGpu, hwnd: isize, width: u32, height: u32) -> Result<Self, String> {
+        use std::num::NonZeroIsize;
+        use wgpu::rwh::{
+            RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle,
+        };
+        if !crate::window::is_current_thread_window(hwnd) {
+            return Err("Invalid Vulkan presentation HWND".into());
+        }
+        let mut raw = Win32WindowHandle::new(NonZeroIsize::new(hwnd).ok_or("Missing HWND")?);
+        // SAFETY: borrowed module identity, not an owned or leased module.
+        raw.hinstance = NonZeroIsize::new(unsafe {
+            windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null())
+        } as isize);
+        // SAFETY: the private renderer host keeps this HWND alive until its
+        // graphics owner has dropped the surface. No raw Vulkan objects escape.
+        let surface = unsafe {
+            gpu.instance()
+                .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
+                    raw_display_handle: Some(
+                        RawDisplayHandle::Windows(WindowsDisplayHandle::new()),
+                    ),
+                    raw_window_handle: RawWindowHandle::Win32(raw),
+                })
+        }
+        .map_err(|e| e.to_string())?;
+        Ok(Self {
+            hwnd,
+            surface: GpuPresenter::new_inherited_alpha(gpu, surface, width, height)?,
+        })
+    }
+}
 impl WindowResources {
     fn restore_native_root(&mut self) -> windows::core::Result<()> {
         if self.vello_root {
@@ -97,6 +137,12 @@ impl WindowResources {
     }
 }
 impl WindowGraphics {
+    #[cfg(feature = "independent-renderer")]
+    pub(super) fn native_vulkan_presented(&self) -> bool {
+        self.vello
+            .as_ref()
+            .is_some_and(|state| state.native.is_some())
+    }
     #[cfg(feature = "independent-renderer")]
     pub(super) fn prewarm_vello(&mut self, backend: VelloGpuBackend) -> Result<(), String> {
         let mut state = VelloState::new(backend)?;
@@ -120,7 +166,19 @@ impl WindowGraphics {
         backend: VelloGpuBackend,
     ) -> RenderOutcome {
         // SAFETY: identical synchronous text-format borrows to the native D2D path.
-        match unsafe { self.vello_frame(text, scene, style, inputs, backend) } {
+        unsafe { self.draw_scene_vello_window(text, scene, style, inputs, backend, None) }
+    }
+    pub(super) unsafe fn draw_scene_vello_window(
+        &mut self,
+        text: &TextGraphics,
+        scene: &RenderScene,
+        style: &Style,
+        inputs: &RenderInputs,
+        backend: VelloGpuBackend,
+        native_hwnd: Option<isize>,
+    ) -> RenderOutcome {
+        // SAFETY: the caller owns formats and the optional same-thread HWND.
+        match unsafe { self.vello_frame(text, scene, style, inputs, backend, native_hwnd) } {
             Ok(hr) => {
                 if hr >= 0 {
                     if let Some(state) = &self.vello {
@@ -139,6 +197,12 @@ impl WindowGraphics {
                                 render_diagnostics::vello(
                                     RenderStatusKind::VelloDx12Readback,
                                     state.presentation_failure.as_deref().unwrap_or(""),
+                                );
+                            }
+                            wgpu::Backend::Vulkan if state.native.is_some() => {
+                                render_diagnostics::vello(
+                                    RenderStatusKind::VelloVulkanComposition,
+                                    weasel_render::vello_backend::algorithm_name(),
                                 );
                             }
                             wgpu::Backend::Vulkan => {
@@ -175,6 +239,7 @@ impl WindowGraphics {
         style: &Style,
         inputs: &RenderInputs,
         backend: VelloGpuBackend,
+        native_hwnd: Option<isize>,
     ) -> std::result::Result<i32, String> {
         if !self
             .vello
@@ -256,8 +321,57 @@ impl WindowGraphics {
                 _ => {}
             }
         }
-        // Vulkan Win32 surfaces cannot be bound to a DirectComposition visual.
-        // Keep the tested CPU bridge for Vulkan and explicit offscreen captures.
+        // Renderer owns an ordinary glass HWND in addition to its hidden
+        // compatibility target. Vulkan can present directly via Inherit alpha.
+        if state.actual_api == wgpu::Backend::Vulkan {
+            if let Some(hwnd) =
+                native_hwnd.filter(|_| native_target && state.presentation_failure.is_none())
+            {
+                let first = state.native.is_none();
+                let direct = (|| -> Result<(), String> {
+                    if !state
+                        .native
+                        .as_ref()
+                        .is_some_and(|presenter| presenter.hwnd == hwnd)
+                    {
+                        state.native = Some(NativePresenter::new(
+                            &state.gpu,
+                            hwnd,
+                            size.width,
+                            size.height,
+                        )?);
+                    }
+                    let target = state
+                        .native
+                        .as_mut()
+                        .ok_or("Missing native Vulkan presenter")?;
+                    target
+                        .surface
+                        .draw(&mut state.gpu, &output, size.width, size.height)
+                })();
+                match direct {
+                    Ok(()) => {
+                        if first {
+                            eprintln!("Vello Vulkan: GPU-only native WSI presentation");
+                        }
+                        return Ok(0);
+                    }
+                    Err(error) => {
+                        state.native = None;
+                        state.presentation_failure = Some(error.clone());
+                        eprintln!("Vulkan native presentation unavailable: {error}");
+                        if cfg!(test)
+                            && std::env::var_os("WEASEL_RENDER_TEST_VULKAN_NATIVE").is_some()
+                        {
+                            return Err(error);
+                        }
+                    }
+                }
+            } else {
+                state.native = None;
+            }
+        }
+        // DX12 retains the existing DirectComposition visual path.
         if native_target
             && state.actual_api == wgpu::Backend::Dx12
             && state.presentation_failure.is_none()
@@ -311,6 +425,12 @@ impl WindowGraphics {
             && std::env::var_os("WEASEL_RENDER_TEST_DIRECT_PRESENT").is_some()
         {
             return Err("DX12 direct presentation was not exercised".into());
+        }
+        if state.actual_api == wgpu::Backend::Vulkan
+            && cfg!(test)
+            && std::env::var_os("WEASEL_RENDER_TEST_VULKAN_NATIVE").is_some()
+        {
+            return Err("Native Vulkan presentation was not exercised".into());
         }
         window.restore_native_root().map_err(|e| e.to_string())?;
         let pixels = state.gpu.render(&output, size.width, size.height)?;

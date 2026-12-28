@@ -552,3 +552,6 @@ fn d2d_child(root: &Path, handle: &OwnedHandle, driver: &str) {
     }
     drop(buffer);
 }
+
+#[cfg(feature = "independent-renderer")]
+mod vulkan_wsi;

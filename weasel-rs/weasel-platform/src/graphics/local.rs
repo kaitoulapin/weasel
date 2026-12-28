@@ -243,7 +243,7 @@ impl LocalCandidateRenderer {
         self.present_interaction(reversed, -1)
     }
     pub(super) fn present_interaction(&mut self, reversed: bool, hover: i32) -> Result<()> {
-        self.present_impl(reversed, hover, None)
+        self.present_impl(reversed, hover, None, None)
     }
     #[cfg(feature = "independent-renderer")]
     pub(super) fn present_standalone(
@@ -251,14 +251,20 @@ impl LocalCandidateRenderer {
         reversed: bool,
         hover: i32,
         gpu: Option<weasel_core::render_backend::VelloGpuBackend>,
+        native_hwnd: Option<isize>,
     ) -> Result<()> {
-        self.present_impl(reversed, hover, gpu)
+        self.present_impl(reversed, hover, gpu, native_hwnd)
+    }
+    #[cfg(feature = "independent-renderer")]
+    pub(super) fn native_vulkan_presented(&self) -> bool {
+        self.window.native_vulkan_presented()
     }
     fn present_impl(
         &mut self,
         reversed: bool,
         hover: i32,
         gpu: Option<weasel_core::render_backend::VelloGpuBackend>,
+        native_hwnd: Option<isize>,
     ) -> Result<()> {
         let frame = self
             .frame
@@ -281,15 +287,21 @@ impl LocalCandidateRenderer {
         let result = unsafe {
             #[cfg(feature = "vello-base")]
             if let Some(gpu) = gpu {
-                self.window
-                    .draw_scene_vello(&self.text, &scene, frame.style(), &inputs, gpu)
+                self.window.draw_scene_vello_window(
+                    &self.text,
+                    &scene,
+                    frame.style(),
+                    &inputs,
+                    gpu,
+                    native_hwnd,
+                )
             } else {
                 self.window
                     .draw_scene(&self.text, &scene, frame.style(), &inputs)
             }
             #[cfg(not(feature = "vello-base"))]
             {
-                let _ = gpu;
+                let _ = (gpu, native_hwnd);
                 self.window
                     .draw_scene(&self.text, &scene, frame.style(), &inputs)
             }

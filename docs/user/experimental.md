@@ -69,7 +69,7 @@ Vello Classic 的固定 GPU 工作缓冲区较大。Vello GPU 使用不同算法
 
 集成显卡使用共享系统内存。任务管理器显示的进程内存、私有提交和共享 GPU 内存属于不同统计口径，不应直接相加。
 
-Direct2D 硬件路径和 Vello DX12 在支持的设备及系统环境下使用 GPU 合成呈现，避免应用程序把已绘制像素复制回 CPU。Direct2D WARP、Vello Vulkan 和兼容路径使用共享 BGRA 像素传输。实际可用的呈现路径由设备、系统和协商结果决定。
+Direct2D 硬件路径和 Vello DX12 在支持的设备及系统环境下使用 GPU 合成呈现，避免应用程序把已绘制像素复制回 CPU。完全独立呈现中的 Vello Vulkan 优先尝试原生 Vulkan 窗口交换链及 DWM 透明合成，兼容性不足时回退到原有 BGRA 回读。原有分离模式的 WARP、Vulkan 和兼容路径仍使用共享 BGRA 像素传输。实际可用的呈现路径由设备、系统和协商结果决定。
 
 ## 渲染器进程优先级
 
@@ -104,6 +104,7 @@ weasel-config experimental status
 | `d2d-independent` | 独立 Direct2D，共享像素回读路径 |
 | `vello-dx12-composition` | Vello DX12，GPU 合成 |
 | `vello-dx12-readback` | Vello DX12，兼容回读 |
+| `vello-vulkan-composition` | Vello Vulkan，原生 GPU 呈现（完全独立模式） |
 | `vello-vulkan-readback` | Vello Vulkan，兼容回读 |
 | `failed` | 渲染失败 |
 

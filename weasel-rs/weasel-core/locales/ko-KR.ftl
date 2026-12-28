@@ -309,4 +309,5 @@ experimental-status-d2d-composition = Direct2D · 독립 렌더링 (GPU 합성)
 experimental-status-dx12-composition = Vello · Direct3D 12(GPU 합성)
 experimental-status-dx12-readback = Vello · Direct3D 12(읽어오기)
 experimental-status-vulkan = Vello · Vulkan(읽어오기)
+experimental-status-vulkan-composition = Vello · Vulkan (네이티브 GPU 표시)
 experimental-status-failed = 렌더링 실패

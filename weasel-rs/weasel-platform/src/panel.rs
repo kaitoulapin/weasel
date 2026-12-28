@@ -228,6 +228,8 @@ struct State {
     click: Cell<bool>,
     auto_hide: Cell<bool>,
     drag: Cell<Option<Drag>>,
+    #[cfg(feature = "independent-renderer")]
+    glass: Cell<Option<bool>>,
 }
 impl State {
     fn correct_thread(&self) -> bool {
@@ -282,6 +284,18 @@ impl State {
         self.destroying.set(false);
     }
 }
+#[cfg(feature = "independent-renderer")]
+fn apply_glass(hwnd: HWND) -> bool {
+    use windows_sys::Win32::{Graphics::Dwm::DwmExtendFrameIntoClientArea, UI::Controls::MARGINS};
+    let margins = MARGINS {
+        cxLeftWidth: -1,
+        cxRightWidth: -1,
+        cyTopHeight: -1,
+        cyBottomHeight: -1,
+    };
+    // SAFETY: caller owns this live same-thread HWND. DWM borrows margins synchronously.
+    unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) >= 0 }
+}
 pub struct PanelHost(Rc<State>);
 pub fn new_panel_host() -> Box<PanelHost> {
     Box::new(PanelHost(Rc::new(State {
@@ -296,6 +310,8 @@ pub fn new_panel_host() -> Box<PanelHost> {
         click: Cell::new(false),
         auto_hide: Cell::new(false),
         drag: Cell::new(None),
+        #[cfg(feature = "independent-renderer")]
+        glass: Cell::new(None),
     })))
 }
 impl PanelHost {
@@ -326,6 +342,33 @@ impl PanelHost {
         )
     }
     pub fn create_with_handler(&self, parent: isize, preview: bool, dispatch: Handler) -> bool {
+        self.create_with_redirection(parent, preview, dispatch, false)
+    }
+    /// Native WSI needs the ordinary redirected HWND. DWM's full glass client
+    /// area supplies premultiplied blending for an Inherit Vulkan swapchain.
+    #[cfg(feature = "independent-renderer")]
+    pub(crate) fn create_vulkan_with_handler(&self, dispatch: Handler) -> bool {
+        if !self.create_with_redirection(0, false, dispatch, true) {
+            return false;
+        }
+        let ready = apply_glass(self.hwnd() as HWND);
+        self.0.glass.set(Some(ready));
+        if !ready {
+            self.destroy();
+        }
+        ready
+    }
+    #[cfg(feature = "independent-renderer")]
+    pub(crate) fn vulkan_glass_ready(&self) -> bool {
+        self.0.glass.get() == Some(true)
+    }
+    fn create_with_redirection(
+        &self,
+        parent: isize,
+        preview: bool,
+        dispatch: Handler,
+        redirected: bool,
+    ) -> bool {
         let state = self.0.clone();
         if !state.correct_thread() || state.destroying.get() {
             return false;
@@ -350,7 +393,11 @@ impl PanelHost {
         let _dpi = DpiScope::new();
         let ex = WS_EX_TOOLWINDOW
             | WS_EX_NOACTIVATE
-            | WS_EX_NOREDIRECTIONBITMAP
+            | if redirected {
+                0
+            } else {
+                WS_EX_NOREDIRECTIONBITMAP
+            }
             | if preview { 0 } else { WS_EX_TOPMOST };
         // SAFETY: the local Rc is alive across synchronous CreateWindowExW.
         // WM_NCCREATE takes an additional reference and NCDESTROY releases it.
@@ -564,6 +611,12 @@ fn window_proc_inner(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -
         }
         REFRESH => {
             state.pending.set(false);
+            state.send(Event::Refresh, hwnd, wparam, lparam);
+            return 0;
+        }
+        #[cfg(feature = "independent-renderer")]
+        WM_DWMCOMPOSITIONCHANGED if state.glass.get().is_some() => {
+            state.glass.set(Some(apply_glass(hwnd)));
             state.send(Event::Refresh, hwnd, wparam, lparam);
             return 0;
         }
