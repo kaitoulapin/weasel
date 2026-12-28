@@ -264,6 +264,8 @@ behavior-global-ascii = 全局中英文状态
 behavior-global-ascii-description = 在不同会话间共享中文／英文输入状态。
 behavior-global-schema = 全局输入方案
 behavior-global-schema-description = 在不同窗口使用最近选择的输入方案。未上屏的组合文本将在结束后再切换。
+behavior-discard-external-preedit = 清除被打断的组合文本
+behavior-discard-external-preedit-description = 宿主主动终止行内组合时，清除尚未上屏的文本，而非保留原文。
 behavior-saved = 输入行为已保存。
 behavior-not-loaded = 未加载
 

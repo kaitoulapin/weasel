@@ -4,10 +4,11 @@
 class TsfCompositionLifetime {
  public:
   enum class Purpose { InlinePreedit, NonInlinePlaceholder, Commit };
-  enum class Termination { Ignore, RetainEngine, AbortEngine };
+  enum class Termination { Ignore, RetainEngine, AbortEngine, AbortAndDiscard };
 
-  explicit TsfCompositionLifetime(Purpose purpose) noexcept
-      : purpose_(purpose) {}
+  explicit TsfCompositionLifetime(Purpose purpose,
+                                  bool discard_external = false) noexcept
+      : purpose_(purpose), discard_external_(discard_external) {}
 
   bool active() const noexcept { return phase_ == Phase::Active; }
   bool ended() const noexcept { return phase_ == Phase::Ended; }
@@ -44,11 +45,17 @@ class TsfCompositionLifetime {
         phase_ == Phase::Ending || purpose_ == Purpose::Commit ||
         (purpose_ == Purpose::NonInlinePlaceholder && engine_composing);
     phase_ = Phase::Ended;
-    return retain ? Termination::RetainEngine : Termination::AbortEngine;
+    if (retain)
+      return Termination::RetainEngine;
+    return discard_external_ && purpose_ == Purpose::InlinePreedit &&
+                   engine_composing
+               ? Termination::AbortAndDiscard
+               : Termination::AbortEngine;
   }
 
  private:
   enum class Phase { Active, Ending, Ended };
   Purpose purpose_;
+  const bool discard_external_;
   Phase phase_{Phase::Active};
 };

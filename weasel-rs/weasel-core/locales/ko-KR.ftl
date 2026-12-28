@@ -264,6 +264,8 @@ behavior-global-ascii = 전역 입력 모드
 behavior-global-ascii-description = 세션 간에 중국어／영어 입력 모드를 공유합니다.
 behavior-global-schema = 전역 입력 방식
 behavior-global-schema-description = 각 창에서 마지막으로 선택한 입력 방식을 사용합니다. 미확정 입력은 조합 종료 후 전환됩니다.
+behavior-discard-external-preedit = 중단된 조합 텍스트 지우기
+behavior-discard-external-preedit-description = 앱이 인라인 조합을 종료할 때 미확정 텍스트를 유지하지 않고 지웁니다.
 behavior-saved = 입력 동작을 저장했습니다.
 behavior-not-loaded = 로드되지 않음
 

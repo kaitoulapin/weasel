@@ -100,6 +100,7 @@ fn overlaps_manual_key(other: &str, key: &str) -> bool {
 
 fn is_extension(key: &str, value: &str) -> bool {
     key == "global_schema"
+        || key == "discard_preedit_on_external_termination"
         || key == weasel_core::render_backend::DISABLE_RENDER_FALLBACK_KEY
         || key == weasel_core::render_backend::INDEPENDENT_RENDERING_KEY
         || key == weasel_core::render_backend::RENDERER_OWNED_PRESENTATION_KEY

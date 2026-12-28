@@ -264,6 +264,8 @@ behavior-global-ascii = 全域中英文狀態
 behavior-global-ascii-description = 在不同工作階段間共用中文／英文輸入狀態。
 behavior-global-schema = 全域輸入方案
 behavior-global-schema-description = 在不同視窗使用最近選擇的輸入方案。未上屏的組合文字會在結束後再切換。
+behavior-discard-external-preedit = 清除被中斷的組合文字
+behavior-discard-external-preedit-description = 宿主主動終止行內組合時，清除尚未確認的文字，而非保留原文。
 behavior-saved = 輸入行為已儲存。
 behavior-not-loaded = 未載入
 

@@ -213,3 +213,13 @@ weasel-config maintenance run -- <program> [arguments...]
 `run` 用于在维护期间运行外部程序。即使子程序失败，包装器也会尝试恢复输入服务，正常情况下返回子程序退出码。外部程序不要再次启动小狼毫部署器，否则会争用已有维护锁。
 
 强制结束维护包装器可能来不及执行恢复操作。发生这种情况时，运行 `maintenance leave`。维护请求的应答仅表示服务收到相应请求，不是独立的服务状态查询接口。
+
+### 输入行为
+
+查询或调整宿主主动终止行内组合时的策略（默认保留）：
+
+```powershell
+weasel-config behavior get
+weasel-config behavior discard-external-preedit on
+weasel-config behavior discard-external-preedit off
+```

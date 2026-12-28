@@ -15,6 +15,7 @@ pub fn build_response(
     ipc_id: u32,
     style: &Style,
     independent_render_mode: u8,
+    discard_preedit_on_external_termination: bool,
 ) -> Option<EncodedResponse> {
     use assembly::{Options, PreeditMode};
     let options = Options {
@@ -51,7 +52,19 @@ pub fn build_response(
             format!("config.independent_render_mode={independent_render_mode}\n").encode_utf16(),
         );
     }
+    append_discard_policy(&mut response.body, discard_preedit_on_external_termination);
     Some(response)
+}
+
+fn append_discard_policy(body: &mut Vec<u16>, discard: bool) {
+    let terminator = [u16::from(b'.'), u16::from(b'\n')];
+    if discard && body.ends_with(&terminator) {
+        let end = body.len() - terminator.len();
+        body.splice(
+            end..end,
+            "config.discard_preedit_on_external_termination=1\n".encode_utf16(),
+        );
+    }
 }
 pub(crate) struct Status<'a> {
     pub schema: &'a [u16],
@@ -219,6 +232,19 @@ impl Response<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn external_preedit_policy_is_optional_and_preserves_legacy_encoding() {
+        let original = wide("config.inline_preedit=1\n.\n");
+        let mut disabled = original.clone();
+        append_discard_policy(&mut disabled, false);
+        assert_eq!(disabled, original);
+        append_discard_policy(&mut disabled, true);
+        assert_eq!(
+            disabled,
+            wide("config.inline_preedit=1\nconfig.discard_preedit_on_external_termination=1\n.\n")
+        );
+    }
+
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().collect()
     }

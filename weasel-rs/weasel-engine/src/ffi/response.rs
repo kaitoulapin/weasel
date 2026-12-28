@@ -31,8 +31,14 @@ pub unsafe extern "C" fn weasel_engine_build_response(
     ) else {
         return 0;
     };
-    let Some(response) = build_response(engine, registry, ipc_id, style, independent_render_mode)
-    else {
+    let Some(response) = build_response(
+        engine,
+        registry,
+        ipc_id,
+        style,
+        independent_render_mode,
+        false,
+    ) else {
         return 0;
     };
     // SAFETY: the response owns all output buffers until the callback returns.

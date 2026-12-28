@@ -124,7 +124,8 @@ class WeaselTSF : public ITfTextInputProcessorEx,
                          BOOL fCUASWorkaroundEnabled,
                          TsfCompositionLifetime::Purpose purpose,
                          std::optional<TsfCandidatePresentation::Revision>
-                             pending_revision = std::nullopt);
+                             pending_revision = std::nullopt,
+                         bool discard_external = false);
   void _EndComposition(wil::com_ptr_nothrow<ITfContext> pContext,
                        BOOL clear,
                        BOOL endUI = TRUE TSF_TRACE_CALLER_DECL);

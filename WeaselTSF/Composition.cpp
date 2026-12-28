@@ -17,9 +17,11 @@ class CStartCompositionEditSession : public CEditSession {
       wil::com_ptr_nothrow<ITfContext> pContext,
       BOOL fCUASWorkaroundEnabled,
       TsfCompositionLifetime::Purpose purpose,
-      std::optional<TsfCandidatePresentation::Revision> pending_revision)
+      std::optional<TsfCandidatePresentation::Revision> pending_revision,
+      bool discard_external)
       : CEditSession(pTextService, pContext),
-        lifetime_(std::make_shared<TsfCompositionLifetime>(purpose)),
+        lifetime_(std::make_shared<TsfCompositionLifetime>(purpose,
+                                                           discard_external)),
         pending_revision_(pending_revision) {
     _fCUASWorkaroundEnabled = fCUASWorkaroundEnabled;
   }
@@ -95,7 +97,8 @@ bool WeaselTSF::_StartComposition(
     wil::com_ptr_nothrow<ITfContext> pContext,
     BOOL fCUASWorkaroundEnabled,
     TsfCompositionLifetime::Purpose purpose,
-    std::optional<TsfCandidatePresentation::Revision> pending_revision) {
+    std::optional<TsfCandidatePresentation::Revision> pending_revision,
+    bool discard_external) {
   if (!IsActive() || !pContext || !_cand)
     return false;
   auto candidate = _cand;
@@ -103,7 +106,8 @@ bool WeaselTSF::_StartComposition(
   const auto focus = FocusGeneration();
   wil::com_ptr_nothrow<CStartCompositionEditSession> session;
   session.attach(new CStartCompositionEditSession(
-      this, pContext, fCUASWorkaroundEnabled, purpose, pending_revision));
+      this, pContext, fCUASWorkaroundEnabled, purpose, pending_revision,
+      discard_external));
   candidate->StartUI();
   if (!session || !IsActiveGeneration(generation) ||
       !IsCurrentFocusGeneration(focus))
@@ -679,15 +683,37 @@ STDMETHODIMP WeaselTSF::OnCompositionTerminated(TfEditCookie ecWrite,
             TSF_VALUE(CompositionGeneration(), "generation"),
             TSF_VALUE(decision == Termination::RetainEngine, "retain_engine"));
 
-  // The host owns this termination. Retire our pointer before any cleanup,
-  // never call EndComposition or SetText on the already ended range.
+  // The host owns this termination. Only the opt-in policy may erase the
+  // exact range while the host-provided write cookie is valid; never call
+  // EndComposition again or use the current selection as a fallback.
   const wil::com_ptr_nothrow<ITfComposition> keepAlive(pComposition);
+  const auto activation = ActivationGeneration();
+  const auto focus = FocusGeneration();
+  wil::com_ptr_nothrow<ITfRange> discard_range;
+  if (decision == Termination::AbortAndDiscard) {
+    [[maybe_unused]] const auto hr = keepAlive->GetRange(discard_range.put());
+    if (FAILED(hr))
+      discard_range = nullptr;
+    TSF_TRACE("ExternalPreeditRange", TSF_OBJECT(this), TSF_VALUE(hr, "hr"));
+    if (!IsActiveGeneration(activation) || !_IsCurrentComposition(pComposition))
+      return S_OK;
+  }
   _FinalizeComposition();
-  if (decision == Termination::AbortEngine) {
+  if (decision == Termination::AbortEngine ||
+      decision == Termination::AbortAndDiscard) {
     _status.composing = false;
     _pendingUIStatus.composing = false;
     _async_edit = FALSE;
     _AbortComposition(false);
+    // Abort invalidates one focus ticket. Refuse the write if a reentrant
+    // host event advanced it again or installed another composition.
+    if (discard_range && IsActiveGeneration(activation) && !_pComposition &&
+        IsCurrentFocusGeneration(focus + 1)) {
+      [[maybe_unused]] const auto hr =
+          discard_range->SetText(ecWrite, 0, L"", 0);
+      TSF_TRACE("ExternalPreeditDiscard", TSF_OBJECT(this),
+                TSF_VALUE(hr, "hr"));
+    }
   }
   return S_OK;
 }

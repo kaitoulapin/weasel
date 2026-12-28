@@ -67,6 +67,11 @@ enum Action {
         #[command(subcommand)]
         command: Style,
     },
+    /// Inspect or change an input behavior.
+    Behavior {
+        #[command(subcommand)]
+        command: BehaviorCommand,
+    },
     /// Inspect or configure Rabbit-only experimental features.
     #[cfg(feature = "vello-settings")]
     Experimental {
@@ -119,6 +124,23 @@ enum Action {
     },
 }
 
+#[derive(Subcommand)]
+enum BehaviorCommand {
+    /// Display input behaviors and Rabbit availability.
+    Get,
+    /// Keep or discard text when the host externally terminates an inline composition.
+    DiscardExternalPreedit {
+        #[arg(value_enum)]
+        value: BehaviorSwitch,
+    },
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum BehaviorSwitch {
+    On,
+    Off,
+}
+
 fn main() {
     // Help and invalid arguments finish here before any profile or IPC access.
     let code = match execute(Cli::parse().command) {
@@ -163,6 +185,26 @@ fn execute(action: Action) -> Result<i32> {
         Action::Schema { command } => command.execute(config, &mut out, format)?,
         Action::Theme { command } => command.execute(config, &mut out, format)?,
         Action::Style { command } => command.execute(config, &mut out, format)?,
+        Action::Behavior { command } => match command {
+            BehaviorCommand::Get => {
+                use std::io::Write;
+                let value = config.input_behavior()?;
+                writeln!(out, "global_ascii={}", value.global_ascii)?;
+                writeln!(out, "global_schema={}", value.global_schema)?;
+                writeln!(
+                    out,
+                    "discard_preedit_on_external_termination={}",
+                    value.discard_preedit_on_external_termination
+                )?;
+                writeln!(out, "rabbit_available={}", value.rabbit_available)?;
+            }
+            BehaviorCommand::DiscardExternalPreedit { value } => {
+                config.set_input_behavior(
+                    weasel_config::BehaviorOption::DiscardExternalPreedit,
+                    matches!(value, BehaviorSwitch::On),
+                )?;
+            }
+        },
         #[cfg(feature = "vello-settings")]
         Action::Experimental { command } => command.execute(config, &mut out)?,
         Action::Folder { command } => command.execute(config, &mut out)?,

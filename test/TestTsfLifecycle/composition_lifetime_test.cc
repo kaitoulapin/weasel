@@ -75,3 +75,19 @@ TEST(TsfCompositionLifetime, DuplicateCallbackCannotAbortTwice) {
   EXPECT_EQ(composition.host_terminated(true), Termination::AbortEngine);
   EXPECT_EQ(composition.host_terminated(true), Termination::Ignore);
 }
+
+TEST(TsfCompositionLifetime, OptInDiscardOnlyGenuineExternalInlinePreedit) {
+  Lifetime inline_preedit(Purpose::InlinePreedit, true);
+  EXPECT_EQ(inline_preedit.host_terminated(true), Termination::AbortAndDiscard);
+  EXPECT_EQ(inline_preedit.host_terminated(true), Termination::Ignore);
+  Lifetime commit(Purpose::InlinePreedit, true);
+  ASSERT_TRUE(commit.begin_commit());
+  EXPECT_EQ(commit.host_terminated(true), Termination::RetainEngine);
+  Lifetime self_end(Purpose::InlinePreedit, true);
+  ASSERT_TRUE(self_end.begin_end());
+  EXPECT_EQ(self_end.host_terminated(true), Termination::RetainEngine);
+  Lifetime placeholder(Purpose::NonInlinePlaceholder, true);
+  EXPECT_EQ(placeholder.host_terminated(true), Termination::RetainEngine);
+  Lifetime stale_inline(Purpose::InlinePreedit, true);
+  EXPECT_EQ(stale_inline.host_terminated(false), Termination::AbortEngine);
+}

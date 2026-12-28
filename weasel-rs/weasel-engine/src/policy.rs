@@ -15,6 +15,7 @@ pub struct Policy {
     last_app: Vec<u8>,
     notifications: BTreeSet<Vec<u8>>,
     base_notifications: BTreeSet<Vec<u8>>,
+    pub(crate) discard_preedit_on_external_termination: bool,
 }
 
 #[repr(i32)]
@@ -32,6 +33,19 @@ pub(crate) enum Notice {
 
 impl Policy {
     pub fn load_app_options(&mut self, config: &Config<'_>) {
+        self.discard_preedit_on_external_termination =
+            weasel_config::frontend_deploy::rabbit_version_valid(
+                config
+                    .string("rabbit_config_version")
+                    .ok()
+                    .flatten()
+                    .as_deref(),
+                config.string("config_version").ok().flatten().as_deref(),
+            ) && config
+                .boolean_cstr(c"discard_preedit_on_external_termination")
+                .ok()
+                .flatten()
+                .unwrap_or(false);
         self.app_options.clear();
         for app in config
             .map_entries("app_options")

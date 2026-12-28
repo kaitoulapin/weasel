@@ -264,6 +264,8 @@ behavior-global-ascii = グローバル入力モード
 behavior-global-ascii-description = セッション間で中国語／英語の入力モードを共有します。
 behavior-global-schema = グローバル入力方式
 behavior-global-schema-description = 各ウィンドウで最後に選択した入力方式を使用します。未確定の入力は確定または取消後に切り替えます。
+behavior-discard-external-preedit = 中断された入力を破棄
+behavior-discard-external-preedit-description = アプリがインライン入力を強制終了したとき、未確定の文字列を保持せず破棄します。
 behavior-saved = 入力動作を保存しました。
 behavior-not-loaded = 未読み込み
 

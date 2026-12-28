@@ -3,6 +3,7 @@
 __include: build/.rabbit/weasel-base.custom:/
 rabbit_config_version: "1"
 global_schema: true  # 跨会话共享最近选择的输入方案
+discard_preedit_on_external_termination: false  # 外部终止组合时清除未确认文本
 experimental:
   independent_rendering: false
   renderer_priority: above_normal

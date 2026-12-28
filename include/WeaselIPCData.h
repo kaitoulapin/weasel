@@ -187,9 +187,10 @@ struct Status {
 
 // 用於向前端告知設置信息
 struct Config {
-  Config() : inline_preedit(false) {}
-  void reset() { inline_preedit = false; }
-  bool inline_preedit;
+  Config() = default;
+  void reset() { *this = Config{}; }
+  bool inline_preedit = false;
+  bool discard_preedit_on_external_termination = false;
 };
 
 enum ClientCapabilities {

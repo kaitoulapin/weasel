@@ -85,6 +85,7 @@ patch:
 patch:
   "style/layout/reserve_mark_space": true
   global_schema: true
+  discard_preedit_on_external_termination: false
 ```
 
 写入文件后，执行重新部署。不要将两段示例直接拼成包含两个同名 `patch` 的 YAML 文件。
@@ -108,6 +109,8 @@ patch:
 全局样式对多个方案生效，方案自身的 `style`、配色和图标等覆盖项可以改变实际候选窗。`app_options` 则负责为特定应用程序设置输入选项（例如默认英文模式）。不同窗口的实际状态可能因此不同，不应仅凭全局配置判断某个窗口的设置结果。
 
 `global_ascii` 是共享中英文输入状态的通用选项，`global_schema` 是共享最近选择输入方案的 Rabbit 扩展。原始通用配置默认关闭全局中英文状态，Rabbit 默认开启全局输入方案。后者会保护其他会话中尚未结束的组合输入，待组合结束后再同步方案。
+
+`discard_preedit_on_external_termination` 是 Rabbit 专属选项，默认关闭；开启后，宿主主动终止行内组合时尝试清除该组合的未确认文本。这不影响普通焦点切换、正常上屏及取消操作。如果宿主不允许修改原组合范围，则保留原文。
 
 ## 配色方案
 

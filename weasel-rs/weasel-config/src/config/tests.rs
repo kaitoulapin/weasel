@@ -901,23 +901,46 @@ fn input_behavior_routes_rabbit_and_upstream_settings_independently() {
         crate::InputBehavior {
             rabbit_available: true,
             global_ascii: false,
-            global_schema: true
+            global_schema: true,
+            discard_preedit_on_external_termination: false,
         }
     );
     crate::behavior::set(&profile, crate::BehaviorOption::GlobalAscii, true).unwrap();
     crate::behavior::set(&profile, crate::BehaviorOption::GlobalSchema, false).unwrap();
+    crate::behavior::set(
+        &profile,
+        crate::BehaviorOption::DiscardExternalPreedit,
+        true,
+    )
+    .unwrap();
     assert_eq!(
         crate::behavior::read(&profile).unwrap(),
         crate::InputBehavior {
             rabbit_available: true,
             global_ascii: true,
-            global_schema: false
+            global_schema: false,
+            discard_preedit_on_external_termination: true,
         }
     );
     let stock = fs::read_to_string(user.join("weasel.custom.yaml")).unwrap();
     let rabbit = fs::read_to_string(user.join("rabbit.custom.yaml")).unwrap();
     assert!(stock.contains("global_ascii") && !stock.contains("global_schema"));
     assert!(rabbit.contains("global_schema") && !rabbit.contains("global_ascii"));
+    assert!(
+        rabbit.contains("discard_preedit_on_external_termination")
+            && !stock.contains("discard_preedit_on_external_termination")
+    );
+    crate::behavior::set(
+        &profile,
+        crate::BehaviorOption::DiscardExternalPreedit,
+        false,
+    )
+    .unwrap();
+    assert!(
+        !crate::behavior::read(&profile)
+            .unwrap()
+            .discard_preedit_on_external_termination
+    );
 }
 
 #[test]

@@ -277,6 +277,7 @@ impl Frontend {
             id,
             self.styles.get(id),
             self.preferences.mode,
+            self.state.policy.discard_preedit_on_external_termination,
         )
     }
     fn refresh_style(&mut self, id: u32, created: bool) {

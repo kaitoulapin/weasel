@@ -488,6 +488,7 @@ style:
         config.integer("style/font_point").unwrap()
     };
     assert_eq!(read_font(&state), Some(13));
+    assert!(!state.policy.discard_preedit_on_external_termination);
     stop_service(&mut state.engine, &mut state.registry);
     fs::write(
         user.join("weasel.custom.yaml"),
@@ -496,7 +497,7 @@ style:
     .unwrap();
     fs::write(
         user.join("rabbit.custom.yaml"),
-        "patch:\n  style/font_point: 23\n  experimental/independent_rendering: true\n  experimental/disable_render_fallback: true\n  experimental/render_backend: vello\n  experimental/vello_gpu_backend: vulkan\n  experimental/renderer_priority: high\n",
+        "patch:\n  style/font_point: 23\n  discard_preedit_on_external_termination: true\n  experimental/independent_rendering: true\n  experimental/disable_render_fallback: true\n  experimental/render_backend: vello\n  experimental/vello_gpu_backend: vulkan\n  experimental/renderer_priority: high\n",
     )
     .unwrap();
     fs::remove_file(user.join("build/rabbit.yaml")).unwrap();
@@ -504,6 +505,7 @@ style:
     initialize(&mut state, false, false, true, &mut layers);
     assert!(user.join("build/rabbit.yaml").is_file());
     assert_eq!(read_font(&state), Some(23));
+    assert!(state.policy.discard_preedit_on_external_termination);
     {
         let runtime = state.engine.runtime().unwrap();
         let config = crate::presentation::theme::open_frontend(

@@ -91,7 +91,7 @@ HRESULT WeaselTSF::HandleResponse(TfEditCookie ec,
                 config.inline_preedit
                     ? TsfCompositionLifetime::Purpose::InlinePreedit
                     : TsfCompositionLifetime::Purpose::NonInlinePlaceholder,
-                revision))
+                revision, config.discard_preedit_on_external_termination))
           _PreparePendingUI(ec, document, revision, false);
       } else {
         // StartUI is idempotent after a document focus change. Reuse this

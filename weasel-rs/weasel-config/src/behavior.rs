@@ -12,6 +12,7 @@ use crate::{
 pub struct InputBehavior {
     pub global_ascii: bool,
     pub global_schema: bool,
+    pub discard_preedit_on_external_termination: bool,
     /// Whether the deployed Rabbit overlay is active.
     pub rabbit_available: bool,
 }
@@ -26,6 +27,7 @@ impl InputBehavior {
 pub enum BehaviorOption {
     GlobalAscii,
     GlobalSchema,
+    DiscardExternalPreedit,
 }
 
 impl BehaviorOption {
@@ -33,6 +35,7 @@ impl BehaviorOption {
         match self {
             Self::GlobalAscii => "global_ascii",
             Self::GlobalSchema => "global_schema",
+            Self::DiscardExternalPreedit => "discard_preedit_on_external_termination",
         }
     }
 }
@@ -52,6 +55,8 @@ pub(crate) fn read(profile: &Profile) -> Result<InputBehavior> {
         rabbit_available: id == "rabbit",
         global_ascii: enabled(&settings, "global_ascii")?,
         global_schema: enabled(&settings, "global_schema")?,
+        discard_preedit_on_external_termination: id == "rabbit"
+            && enabled(&settings, "discard_preedit_on_external_termination")?,
     })
 }
 
@@ -60,7 +65,7 @@ pub(crate) fn set(profile: &Profile, option: BehaviorOption, value: bool) -> Res
     let key = option.key();
     {
         let id = deployer::frontend::effective_id(&mut runtime, profile)?;
-        if option == BehaviorOption::GlobalSchema && id != "rabbit" {
+        if option != BehaviorOption::GlobalAscii && id != "rabbit" {
             return Err(Error::RabbitUnavailable);
         }
         let settings = runtime.user_settings(id, "Weasel::Config")?;

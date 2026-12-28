@@ -22,6 +22,9 @@ impl Settings {
         let enabled = match option {
             BehaviorOption::GlobalAscii => !current.global_ascii,
             BehaviorOption::GlobalSchema => !current.global_schema,
+            BehaviorOption::DiscardExternalPreedit => {
+                !current.discard_preedit_on_external_termination
+            }
         };
         self.run(cx, move |config| {
             config.set_input_behavior(option, enabled)?;
@@ -34,6 +37,10 @@ impl Settings {
     }
     fn toggle_global_schema(&mut self, cx: &mut Context<Self>) {
         self.change_behavior(BehaviorOption::GlobalSchema, cx);
+    }
+
+    fn toggle_discard_external_preedit(&mut self, cx: &mut Context<Self>) {
+        self.change_behavior(BehaviorOption::DiscardExternalPreedit, cx);
     }
 
     pub(super) fn behavior_page(&self, p: &Palette, cx: &Context<Self>) -> gpui::Div {
@@ -55,6 +62,14 @@ impl Settings {
                 values.map(|v| v.global_schema),
                 true,
                 Self::toggle_global_schema,
+            ),
+            (
+                "behavior-discard-external-preedit",
+                "behavior-discard-external-preedit",
+                "behavior-discard-external-preedit-description",
+                values.map(|v| v.discard_preedit_on_external_termination),
+                true,
+                Self::toggle_discard_external_preedit,
             ),
         ] {
             let label = tr(title);
