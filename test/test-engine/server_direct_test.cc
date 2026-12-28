@@ -13,6 +13,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 #include "fixture.h"
@@ -451,6 +452,73 @@ preset_color_schemes:
     client_response again;
     ASSERT_TRUE(read_response(channel, again));
     EXPECT_EQ(send(channel, WEASEL_IPC_CLEAR_COMPOSITION, 0, id), 0u);
+    // Exercise real Rime candidates and committed text through the Rust server
+    // and the native UTF-16 response parser. Compare every code unit, including
+    // variation selectors, supplementary ideographs and combining sequences.
+    for (const auto& [code, expected] :
+         std::array<std::pair<std::string_view, std::wstring_view>, 10>{
+             {{"shujia", L"\U0001f4d6"},
+              {"zzhan", L"\U00020000"},
+              {"zzvs", L"\u2600\ufe0f"},
+              {"zztext", L"\u2600\ufe0e"},
+              {"zzzwj", L"\U0001f469\u200d\U0001f4bb"},
+              {"zzskin", L"\U0001f44d\U0001f3fd"},
+              {"zzflag", L"\U0001f1e8\U0001f1f3"},
+              {"zzkey", L"1\ufe0f\u20e3"},
+              {"zzcomb", L"e\u0301"},
+              {"zzivs", L"\u845b\U000E0100"}}}) {
+      SCOPED_TRACE(code);
+      client_response parsed;
+      for (const auto key : code) {
+        EXPECT_EQ(send(channel, WEASEL_IPC_PROCESS_KEY_EVENT, key, id), 1u);
+        parsed = {};
+        ASSERT_TRUE(read_response(channel, parsed));
+      }
+      ASSERT_FALSE(parsed.context.cinfo.candies.empty());
+      EXPECT_EQ(parsed.context.cinfo.candies.front().str, expected);
+      EXPECT_EQ(send(channel, WEASEL_IPC_PROCESS_KEY_EVENT, ' ', id), 1u);
+      client_response result;
+      ASSERT_TRUE(read_response(channel, result));
+      EXPECT_EQ(result.commit, expected);
+      EXPECT_FALSE(result.status.composing);
+      EXPECT_EQ(send(channel, WEASEL_IPC_CLEAR_COMPOSITION, 0, id), 0u);
+
+      // A confirmed candidate followed by unconverted
+      // input must also survive the live preedit, not just the final commit.
+      const auto continued = std::string(code) + "a";
+      for (const auto key : continued) {
+        ASSERT_EQ(send(channel, WEASEL_IPC_PROCESS_KEY_EVENT, key, id), 1u);
+        parsed = {};
+        ASSERT_TRUE(read_response(channel, parsed));
+      }
+      size_t selection = 0;
+      while (selection < parsed.context.cinfo.candies.size() &&
+             parsed.context.cinfo.candies[selection].str != expected)
+        ++selection;
+      ASSERT_LT(selection, parsed.context.cinfo.candies.size());
+      ASSERT_EQ(send(channel, WEASEL_IPC_PROCESS_KEY_EVENT,
+                     static_cast<DWORD>('1' + selection), id),
+                1u);
+      client_response partial;
+      ASSERT_TRUE(read_response(channel, partial));
+      EXPECT_TRUE(partial.status.composing);
+      EXPECT_TRUE(partial.commit.empty());
+      const auto prefix = std::wstring(expected);
+      EXPECT_EQ(partial.context.preedit.str, prefix + L"a");
+      ASSERT_EQ(partial.context.preedit.attributes.size(), 1u);
+      const auto units = static_cast<int>(expected.size());
+      EXPECT_EQ(partial.context.preedit.attributes.front().range.start, units);
+      EXPECT_EQ(partial.context.preedit.attributes.front().range.end,
+                units + 1);
+      EXPECT_EQ(partial.context.preedit.attributes.front().range.cursor,
+                units + 1);
+      ASSERT_EQ(send(channel, WEASEL_IPC_PROCESS_KEY_EVENT, ' ', id), 1u);
+      client_response final_text;
+      ASSERT_TRUE(read_response(channel, final_text));
+      EXPECT_EQ(final_text.commit, prefix + L"\u554a");
+      EXPECT_FALSE(final_text.status.composing);
+      EXPECT_EQ(send(channel, WEASEL_IPC_CLEAR_COMPOSITION, 0, id), 0u);
+    }
     EXPECT_EQ(send(channel, WEASEL_IPC_TRAY_COMMAND, 40013u), 1u);
     EXPECT_EQ(send(channel, WEASEL_IPC_TRAY_COMMAND, 0xabcd0000u | 40014u), 1u);
     EXPECT_EQ(send(channel, WEASEL_IPC_UPDATE_INPUT_POS, 0x00002001, id), 0u);

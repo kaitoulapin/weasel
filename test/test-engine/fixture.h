@@ -78,6 +78,7 @@ speller:
 translator:
   dictionary: fixture
   enable_user_dict: false
+  enable_sentence: true
 style:
   inline_preedit: true
   color_scheme: schema_light
@@ -103,6 +104,17 @@ sort: by_weight
 意	yi	4
 你	ni	10
 好	hao	10
+📖	shujia	10
+啊	a	10
+𠀀	zzhan	10
+☀️	zzvs	10
+☀︎	zztext	10
+👩‍💻	zzzwj	10
+👍🏽	zzskin	10
+🇨🇳	zzflag	10
+1️⃣	zzkey	10
+é	zzcomb	10
+葛󠄀	zzivs	10
 )yaml";
   }
 
