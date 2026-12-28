@@ -481,6 +481,76 @@ fn renderer_window_ab() {
             client.show(SW_SHOWNA);
         }
         latencies.push(now.elapsed().as_secs_f64() * 1e3);
+        if mode == "owned" && i == 0 {
+            // The renderer has made this first frame visible, but the TIP
+            // may not yet have processed the asynchronous presentation ACK.
+            // Replay the two physical-pixel QQ refinement observed in ETW.
+            let hwnd = owned_visible(worker.as_ref().unwrap().0.id());
+            assert!(!hwnd.is_null());
+            let first = rect(hwnd);
+            let s = snapshot(1, 1, dpi);
+            let (content, status, style) = crate::graphics::remote::model::model(&s).unwrap();
+            let shifted = Rect {
+                left: anchor.left - 2,
+                right: anchor.right - 2,
+                ..anchor
+            };
+            let refined = Rect {
+                bottom: anchor.bottom - 2,
+                ..anchor
+            };
+            let moved = Rect {
+                left: anchor.left + 20,
+                right: anchor.right + 20,
+                ..anchor
+            };
+            let mut actual = Vec::new();
+            for next in [shifted, refined, moved, anchor] {
+                assert!(external.submit(
+                    &content,
+                    &status,
+                    &style,
+                    ExternalDrawRequest {
+                        hwnd: client.hwnd(),
+                        anchor: next,
+                        work,
+                        dpi,
+                        mode: owned_mode
+                    }
+                ));
+                let id = external.latest_id();
+                wait(
+                    || external.shown().is_some_and(|s| s.visible && s.id == id),
+                    "first-frame caret refinement",
+                );
+                let placed = rect(hwnd);
+                actual.push((placed.left, placed.top));
+            }
+            println!(
+                "WINDOW_AB first frame {:?} refinements {actual:?}",
+                (first.left, first.top)
+            );
+            assert_eq!(
+                actual[0],
+                (first.left, first.top),
+                "horizontal caret refinement moved the visible window"
+            );
+            assert_eq!(
+                actual[1],
+                (first.left, first.top),
+                "vertical caret refinement moved the visible window"
+            );
+            assert_eq!(
+                actual[2],
+                (first.left + 20, first.top),
+                "genuine caret move was skipped"
+            );
+            assert_eq!(
+                actual[3],
+                (first.left, first.top),
+                "return to original caret failed"
+            );
+        }
     }
     thread::sleep(Duration::from_millis(150));
     pump();

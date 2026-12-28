@@ -10,6 +10,17 @@ const CARET_GAP: i32 = 6;
 // QQ can refine either horizontal edge by two physical pixels after layout.
 const CARET_HORIZONTAL_JITTER: u32 = 2;
 const STICKY_RESET_DISTANCE: i32 = 50;
+
+/// Both anchors are in the same physical coordinate space (including any
+/// fixed caret gap). Compare against the last accepted, not last observed,
+/// anchor so repeated tiny refinements cannot accumulate into drift.
+pub fn small_caret_refinement(previous: Rect, candidate: Rect) -> bool {
+    candidate.left.abs_diff(previous.left) <= CARET_HORIZONTAL_JITTER
+        && candidate.right.abs_diff(previous.right) <= CARET_HORIZONTAL_JITTER
+        && candidate.top.abs_diff(previous.top) < CARET_GAP as u32
+        && candidate.bottom.abs_diff(previous.bottom) < CARET_GAP as u32
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MoveDecision {
     Ignore,
@@ -32,6 +43,7 @@ pub struct PanelState {
     input_valid: bool,
     show_requested: bool,
     first_presented: bool,
+    external_anchor_submitted: bool,
     sticky: bool,
     reversed: bool,
     generation: u64,
@@ -46,6 +58,7 @@ impl Default for PanelState {
             input_valid: false,
             show_requested: false,
             first_presented: false,
+            external_anchor_submitted: false,
             sticky: false,
             reversed: false,
             generation: 0,
@@ -77,6 +90,10 @@ impl PanelState {
     pub fn cancel_show(&mut self) {
         self.show_requested = false;
         self.first_presented = false;
+        self.external_anchor_submitted = false;
+    }
+    pub fn mark_external_anchor_submitted(&mut self, submitted: bool) {
+        self.external_anchor_submitted = submitted;
     }
     pub fn show_requested(&self) -> bool {
         self.show_requested
@@ -144,14 +161,27 @@ impl PanelState {
         self.positioned_y = Some(y);
     }
     pub fn move_to(&mut self, request: MoveInput) -> MoveDecision {
+        self.move_with_anchor_policy(request, self.first_presented)
+    }
+    /// The renderer-owned window can already be visible while its ACK is
+    /// queued. Once a valid anchor has been submitted, keep subsequent tiny
+    /// refinements from racing that first frame. The renderer independently
+    /// checks against its actual last presented anchor.
+    pub fn move_external(&mut self, request: MoveInput) -> MoveDecision {
+        self.move_with_anchor_policy(request, self.external_anchor_submitted)
+    }
+    fn move_with_anchor_policy(&mut self, request: MoveInput, filter: bool) -> MoveDecision {
         let caret = request.caret;
+        let anchor = Rect {
+            bottom: caret.bottom.saturating_add(CARET_GAP),
+            ..caret
+        };
         let reset = request.content_empty
             || caret.left.abs_diff(self.input.left) > STICKY_RESET_DISTANCE as u32
             || caret.top.abs_diff(self.input.top) > STICKY_RESET_DISTANCE as u32;
         let set_caret = |state: &mut Self| {
-            state.input = caret;
+            state.input = anchor;
             state.input_valid = true;
-            state.input.bottom = state.input.bottom.saturating_add(CARET_GAP);
             state.positioned_y = None;
         };
         if self.sticky && reset {
@@ -177,16 +207,9 @@ impl PanelState {
         // popup Y includes shadow/above-caret placement; it is not an anchor.
         // Before first presentation, always accept the host's latest extent.
         let small_caret_move = self.input_valid
-            && self.first_presented
+            && filter
             && !request.content_empty
-            && caret.left.abs_diff(self.input.left) <= CARET_HORIZONTAL_JITTER
-            && caret.right.abs_diff(self.input.right) <= CARET_HORIZONTAL_JITTER
-            && caret.top.abs_diff(self.input.top) < CARET_GAP as u32
-            && caret
-                .bottom
-                .saturating_add(CARET_GAP)
-                .abs_diff(self.input.bottom)
-                < CARET_GAP as u32;
+            && small_caret_refinement(self.input, anchor);
         if small_caret_move && !request.show_status_icon {
             return MoveDecision::Ignore;
         }
@@ -306,6 +329,57 @@ mod tests {
         );
         assert_eq!(state.anchor_rect().top, 109);
     }
+    #[test]
+    fn external_submission_filters_refinement_before_first_ack() {
+        let mut state = PanelState::default();
+        state.request_show();
+        let start = rect(1790, 1368);
+        let mut refined = start;
+        refined.left -= 2;
+        refined.right -= 2;
+        assert_eq!(
+            state.move_external(request(start)),
+            MoveDecision::Reposition
+        );
+        // Before an accepted submission, a newer location remains useful.
+        assert_eq!(
+            state.move_external(request(refined)),
+            MoveDecision::Reposition
+        );
+        assert_eq!(
+            state.move_external(request(start)),
+            MoveDecision::Reposition
+        );
+        state.mark_external_anchor_submitted(true);
+        assert!(!state.first_presented());
+        let accepted = state.anchor_rect();
+        assert_eq!(state.move_external(request(refined)), MoveDecision::Ignore);
+        let vertical = Rect {
+            bottom: start.bottom - 2,
+            ..start
+        };
+        assert_eq!(state.move_external(request(vertical)), MoveDecision::Ignore);
+        assert_eq!(state.anchor_rect(), accepted);
+        let moved = rect(1793, 1368);
+        assert_eq!(
+            state.move_external(request(moved)),
+            MoveDecision::Reposition
+        );
+        assert!(state.reveal_after_present());
+        state.cancel_show();
+        state.request_show();
+        assert_eq!(
+            state.move_external(request(refined)),
+            MoveDecision::Reposition
+        );
+        state.mark_external_anchor_submitted(true);
+        state.mark_external_anchor_submitted(false);
+        assert_eq!(
+            state.move_external(request(start)),
+            MoveDecision::Reposition
+        );
+    }
+
     #[test]
     fn qq_two_pixel_caret_refinement_does_not_move_visible_candidate() {
         // The real QQ ETW sequence had a 2px horizontal oscillation followed

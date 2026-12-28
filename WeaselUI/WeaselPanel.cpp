@@ -63,8 +63,9 @@ void WeaselPanel::SubmitExternal() {
       m_style.independent_render_mode};
   // The bridge receives only owned value projections; it queues the immutable
   // snapshot.
-  external_->submit(project_frame_content(m_ctx),
-                    project_frame_status(m_status), style, request);
+  state_->mark_external_anchor_submitted(
+      external_->submit(project_frame_content(m_ctx),
+                        project_frame_status(m_status), style, request));
 }
 
 void WeaselPanel::ReceiveExternal() {
@@ -195,7 +196,7 @@ void WeaselPanel::MoveTo(RECT rc) {
                                     {},
                                     false,
                                     0};
-    if (render::move_input(*state_, input) != render::MoveDecision::Ignore)
+    if (render::move_external(*state_, input) != render::MoveDecision::Ignore)
       SubmitExternal();
     return;
   }
@@ -323,6 +324,7 @@ void WeaselPanel::Refresh() {
     return;
   }
   external_->hide();
+  state_->mark_external_anchor_submitted(false);
   if (!m_pD2D)
     m_pD2D = std::make_shared<D2D>(m_style);
   if (m_pD2D->m_style != m_style)

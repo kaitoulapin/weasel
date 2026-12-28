@@ -4,7 +4,7 @@
 mod layout;
 pub use layout::{LayoutMetrics, MeasureRole, build_layout};
 mod panel;
-pub use panel::{MoveDecision, MoveInput, PanelState, capture_region};
+pub use panel::{MoveDecision, MoveInput, PanelState, capture_region, small_caret_refinement};
 
 #[cfg(feature = "vello")]
 pub mod vello_backend;

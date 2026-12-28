@@ -113,6 +113,8 @@ struct Active {
     reversed: bool,
     sticky: bool,
     anchor: Rect,
+    work_area: Rect,
+    dpi: u32,
     foreground_window: u64,
 }
 struct Host {
@@ -300,6 +302,24 @@ impl Host {
             }));
             return Ok(());
         }
+        // The renderer owns the visible HWND. TIP-side suppression alone
+        // cannot cover a caret update queued between presentation and its
+        // asynchronous acknowledgement. Retain the actual displayed anchor
+        // only for tiny refinements in the same stream, monitor and DPI.
+        let anchor = self.active.as_ref().map_or(anchor, |a| {
+            if a.session.stream == job.session.stream
+                && a.foreground_window == job.snapshot.foreground_window
+                && a.work_area == work
+                && a.dpi == job.snapshot.dpi
+                && !frame.content().candidates.is_empty()
+                && !frame.layout().show_status_icon
+                && weasel_render::small_caret_refinement(a.anchor, anchor)
+            {
+                a.anchor
+            } else {
+                anchor
+            }
+        });
         let sticky = self.active.as_ref().is_some_and(|a| {
             a.sticky
                 && a.anchor.left.abs_diff(anchor.left) < 50
@@ -349,6 +369,8 @@ impl Host {
             reversed: pos.reversed,
             sticky: pos.sticky,
             anchor,
+            work_area: work,
+            dpi: job.snapshot.dpi,
             foreground_window: job.snapshot.foreground_window,
         });
         self.show_current();

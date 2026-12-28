@@ -86,6 +86,8 @@ mod bridge {
         fn record_size(self: &mut PanelState, size: Extent);
         fn positioned(self: &mut PanelState, sticky: bool, reversed: bool, y: i32);
         fn move_input(state: &mut PanelState, input: MoveRequest) -> MoveDecision;
+        fn move_external(state: &mut PanelState, input: MoveRequest) -> MoveDecision;
+        fn mark_external_anchor_submitted(self: &mut PanelState, submitted: bool);
         fn capture_region(
             style: &Style,
             layout: &FrameLayout,
@@ -167,14 +169,30 @@ fn new_panel_state() -> Box<PanelState> {
     Box::default()
 }
 fn move_input(state: &mut PanelState, input: bridge::MoveRequest) -> bridge::MoveDecision {
-    match state.0.move_to(weasel_render::MoveInput {
+    move_with_mode(state, input, false)
+}
+fn move_external(state: &mut PanelState, input: bridge::MoveRequest) -> bridge::MoveDecision {
+    move_with_mode(state, input, true)
+}
+fn move_with_mode(
+    state: &mut PanelState,
+    input: bridge::MoveRequest,
+    external: bool,
+) -> bridge::MoveDecision {
+    let request = weasel_render::MoveInput {
         caret: input.caret,
         content_empty: input.content_empty,
         follow_cursor: input.follow_cursor,
         show_status_icon: input.show_status_icon,
         cursor: input.cursor_valid.then_some(input.cursor),
         icon_size: input.icon_size,
-    }) {
+    };
+    let decision = if external {
+        state.0.move_external(request)
+    } else {
+        state.0.move_to(request)
+    };
+    match decision {
         weasel_render::MoveDecision::Ignore => bridge::MoveDecision::Ignore,
         weasel_render::MoveDecision::RepositionAndRedraw => {
             bridge::MoveDecision::RepositionAndRedraw
@@ -208,6 +226,9 @@ impl PanelState {
     }
     fn first_presented(&self) -> bool {
         self.0.first_presented()
+    }
+    fn mark_external_anchor_submitted(&mut self, submitted: bool) {
+        self.0.mark_external_anchor_submitted(submitted);
     }
     fn reveal_after_present(&mut self) -> bool {
         self.0.reveal_after_present()
