@@ -45,6 +45,7 @@ task("installer")
           print("Staging installer files: " .. flavor)
           payload.stage(root, dest, sevenzip, arch, flavor, option.get("independent-rendering"),
             signer, path.join(staging, "signed-runtime"))
+          payload.write_update_identity(dest, arch, flavor, variant, "installer", option.get("vello"))
           local installer_source = path.join(root, "installer")
           payload.copy(installer_source, dest, "install.iss")
           payload.copy(installer_source, dest, "install-path.iss")

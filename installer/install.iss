@@ -273,6 +273,7 @@ Source: "..\resource\shortcut-icons\fluent\LICENSE"; DestDir: "{app}\docs"; Dest
 ; Managed data is uninstalled by the manifest-aware helper, not by blind path deletion.
 Source: "data\*"; DestDir: "{app}\data"; Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
 Source: "rabbit-bundle.manifest"; DestDir: "{app}"; Flags: ignoreversion
+Source: "rabbit-update.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
 Type: files; Name: "{app}\WeaselSetup.exe"

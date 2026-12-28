@@ -137,7 +137,7 @@ weasel-config update channel set <release|testing>
 
 `status` 返回 `enabled` 或 `disabled`。开启或关闭自动检查更新后，重新启动 WeaselServer 使 WinSparkle 读取偏好。更新命令不会立即下载或安装更新。
 
-更新频道控制下一次手动检查更新所使用的信息源，与自动检查开关独立。默认频道为 `release`。
+更新频道控制普通包下一次手动检查更新所使用的 Rabbit GitHub Release 信息源，与自动检查开关独立。默认频道为 `release`（正式版），`testing` 为 Nightly。普通包的自动检查仍使用正式版；实验包只检查 Nightly，避免被替换为普通包。更新保持架构和 Origin/Ice 发行类型，便携包只提供浏览器下载链接，不会运行安装程序。未发布的诊断/开发包不自动检查更新，手动检查则打开 GitHub Release 页面。
 
 ### Windows 键盘开关事件
 

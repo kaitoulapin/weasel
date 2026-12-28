@@ -26,6 +26,7 @@ fn main() {
         }
         let [major, minor, patch, build] = parts;
         let version = format!("{major}.{minor}.{patch}.{build}");
+        println!("cargo:rustc-env=WEASEL_NUMERIC_BUILD_VERSION={version}");
         let mut rc = format!(
             "#define VERSION_MAJOR {major}\n#define VERSION_MINOR {minor}\n#define VERSION_PATCH {patch}\n#define VERSION_BUILD {build}\n#define FILE_VERSION {version}\n#define PRODUCT_VERSION {product}\n"
         );

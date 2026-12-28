@@ -148,6 +148,10 @@ function Assert-InstalledCli([string]$Directory) {
     if (!$uninstallers.Count) { throw 'Missing signed uninstaller' }
     foreach ($uninstaller in $uninstallers) { Assert-WeaselSignature $uninstaller.FullName }
   }
+  $identity = @(Get-Content -LiteralPath (Join-Path $Directory 'rabbit-update.txt'))
+  if (($identity -join '|') -cne 'rabbit-update-v1|x64|ice|classic|installer') {
+    throw "Incorrect installed update identity: $($identity -join '|')"
+  }
   foreach ($manifest in 'rabbit-bundle.manifest', '.rabbit-bundle-installed.manifest') {
     if (!(Test-Path -LiteralPath (Join-Path $Directory $manifest) -PathType Leaf)) {
       throw "Missing installed bundle ownership inventory: $manifest"

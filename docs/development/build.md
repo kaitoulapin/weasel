@@ -196,6 +196,7 @@ Ice 另附智能直角引号处理器，按输入方案处理器顺序在 punctu
 | `xmake/install/` | 预装资源、安装包、便携包和产物清单 |
 | `installer/` | Inno Setup 的安装及卸载逻辑 |
 | `xmake/version/` | 版本同步与构建标识 |
+| `update/` | Appcast 生成、更新签名公钥及测试 |
 | `xmake/lint/` | 代码格式和 C++ 静态分析 |
 
 生产 Server 通过 `xmake/rust/server.lua` 调用 Cargo 的 `WeaselServer` 二进制目标，编译 Windows 资源和清单。它不再经由原有 C++ 宿主完成最终链接。
@@ -217,8 +218,16 @@ xmake sync-version
 - Windows x86 执行交叉构建及 WOW64 测试，仅上传原始测试构建产物。
 - 原生 Windows ARM64 执行相应打包、测试，并校验 PE 文件架构及 ARM64X 转发组件。
 
-发行任务只接受与 `VERSION` 基础版本匹配的 `<版本>-rabbit.<正整数>` 标签，并验证该提交属于 `rabbit-ime` 历史。通过构建和验证后发布 x64、ARM64 各 4 个用户发行包及各 1 份调试符号，共 10 个资产。
+发行任务只接受与 `VERSION` 基础版本匹配的 `<版本>-rabbit.<正整数>` 标签，并验证该提交属于 `rabbit-ime` 历史。通过构建和验证后发布 x64、ARM64 各 4 个用户发行包及各 1 份调试符号，共 10 个发行资产，另有 8 份包类型专用 Appcast XML。
 
-主线 `rabbit-ime` 的 push 在所有架构构建及验证成功后，自动更新固定 `latest` 标签的 Nightly 预发布。Nightly 保留上述 10 个非实验资产，另提供 5 个 x64 实验资产（Origin、Ice 各自的安装包及便携包，以及共用的调试符号）。实验包名包含 `-independent-vello-gpu`，构建时启用 `--independent-rendering=y --vello=y --vello-gpu=y`，ETW 诊断默认关闭，运行时仍可选择传统模式。正式发行不包含实验资产，其他构建产物仅保留在 GitHub Actions。Nightly 不取代最新正式发行，也不会由其他分支、PR 或正式发行标签触发。Nightly 的更新日志由 CI 自动生成：以当前构建可达的上一正式 Rabbit 标签为基准（首次发行前回退到上游版本标签），按提交类型分组列出变更并附上提交与完整差异链接。滚动标签更新不会丢失自上一正式版本以来的变更记录；超过 200 项时只展示最近 200 项，其余可从完整差异链接查看。正式发行的说明生成方式保持不变。
+主线 `rabbit-ime` 的 push 在所有架构构建及验证成功后，自动更新固定 `latest` 标签的 Nightly 预发布。Nightly 保留上述 10 个非实验发行资产和 12 份 Appcast XML，另提供 5 个 x64 实验资产（Origin、Ice 各自的安装包及便携包，以及共用的调试符号）。实验包名包含 `-independent-vello-gpu`，构建时启用 `--independent-rendering=y --vello=y --vello-gpu=y`，ETW 诊断默认关闭，运行时仍可选择传统模式。正式发行不包含实验资产，其他构建产物仅保留在 GitHub Actions。Nightly 不取代最新正式发行，也不会由其他分支、PR 或正式发行标签触发。Nightly 的更新日志由 CI 自动生成：以当前构建可达的上一正式 Rabbit 标签为基准（首次发行前回退到上游版本标签），按提交类型分组列出变更并附上提交与完整差异链接。滚动标签更新不会丢失自上一正式版本以来的变更记录；超过 200 项时只展示最近 200 项，其余可从完整差异链接查看。正式发行的说明生成方式保持不变。
+
+### 自动更新
+
+`rabbit-update.txt` 在打包阶段标记架构、Origin/Ice、普通/实验及安装/便携类型。WinSparkle 在运行时选择对应的 Appcast，版本比较使用 Windows 四段数字文件版本。无有效包标识的开发或诊断构建仅提供手动 GitHub 页面跳转。
+
+CI 使用 `update/generate-appcast.py` 根据实际发行文件生成 XML，正式版通过 `releases/latest/download/`，Nightly 通过 `releases/download/latest/` 提供固定入口，无需 GitHub Pages。正式版 8 份、Nightly 12 份，分别匹配安装包及便携包。便携信息源只提供浏览器下载链接。
+
+安装包既按现有 Authenticode 流程签名，又通过 WinSparkle Ed25519 对最终文件字节签名。CI Secret `RABBIT_UPDATE_ED25519_KEY` 保存私钥，仓库只存放 `update/eddsa-public-key.txt` 中的公钥；CI 校验两者匹配并验证每个签名后才发布；x64 CI 使用真实 WinSparkle DLL 在隔离桌面验证签名接受、篡改拒绝、版本排序和便携通知。密钥需妥善备份，不能无迁移地轮换公钥。
 
 本地测试和代码检查入口见[测试与诊断](testing.md)。

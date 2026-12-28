@@ -28,6 +28,7 @@ task("portable")
           print("Staging portable files: " .. flavor)
           payload.stage(root, dest, sevenzip, arch, flavor, option.get("independent-rendering"),
             signer, path.join(staging, "signed-runtime"))
+          payload.write_update_identity(dest, arch, flavor, variant, "portable", option.get("vello"))
           local docs = path.join(dest, "docs")
           os.mkdir(docs)
           for _, name in ipairs({"LICENSE.txt", "README.txt", "COPYING-plum-rs.txt",

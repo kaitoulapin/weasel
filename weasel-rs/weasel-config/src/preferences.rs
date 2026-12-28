@@ -142,7 +142,7 @@ pub fn set_automatic_update_checks(enabled: bool) -> io::Result<()> {
     )
 }
 
-/// Upstream manual update feed selection.
+/// Rabbit manual update feed selection using the upstream registry values.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum UpdateChannel {
     /// Stable releases (the upstream default).
@@ -185,7 +185,7 @@ pub fn update_channel() -> io::Result<UpdateChannel> {
     read_update_channel(&installed_key())
 }
 
-/// Store the existing upstream feed preference. Server reads the value on
+/// Store the existing feed preference. Server reads the value on
 /// the next manual check for updates.
 pub fn set_update_channel(channel: UpdateChannel) -> io::Result<()> {
     installed_key().write(UPDATE_CHANNEL, channel.name())

@@ -12,6 +12,15 @@ function variant_suffix(independent, sparse, diagnostics)
   return renderer .. ((diagnostics == "y" or diagnostics == true) and "-tsf-diagnostics" or "")
 end
 
+-- This metadata is deliberately separate from the common signed runtime:
+-- it identifies the actual bundle even after users change input schemas.
+function write_update_identity(dest, arch, flavor, variant, kind, vello)
+  local name = variant == "" and "classic" or variant:sub(2)
+  if name == "classic" and (vello == "y" or vello == true) then name = "vello" end
+  io.writefile(path.join(dest, "rabbit-update.txt"),
+    table.concat({"rabbit-update-v1", arch, flavor, name, kind}, "\n") .. "\n")
+end
+
 function build(root, arch, vello, independent, sparse, diagnostics)
   tsf_files(arch)
   -- Xmake normalizes y/n task option values to booleans.

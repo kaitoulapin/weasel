@@ -127,6 +127,11 @@ try {
       Assert-File (Join-Path $root $file)
     }
     Assert-BundleManifest $root $flavor
+    $identity = @(Get-Content -LiteralPath (Join-Path $root 'rabbit-update.txt'))
+    $variant = if ($ExperimentalVelloGpu) { 'independent-vello-gpu' } else { 'classic' }
+    if (($identity -join '|') -cne "rabbit-update-v1|$Arch|$flavor|$variant|portable") {
+      throw "Incorrect portable update identity: $($identity -join '|')"
+    }
     if (!(Select-String -LiteralPath (Join-Path $root 'data\default.yaml') -Pattern '^  page_size: 6(?:\s|$)' -Quiet)) {
       throw 'Rabbit six-candidate default is missing'
     }

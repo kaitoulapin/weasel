@@ -12,6 +12,8 @@ unsafe extern "C" {
     fn win_sparkle_set_registry_path(path: *const c_char);
     fn win_sparkle_set_langid(langid: u16);
     fn win_sparkle_set_appcast_url(url: *const c_char);
+    fn win_sparkle_set_app_build_version(build: *const u16);
+    fn win_sparkle_set_eddsa_public_key(pubkey: *const c_char) -> i32;
     fn win_sparkle_init();
     fn win_sparkle_cleanup();
     fn win_sparkle_check_update_with_ui();
@@ -27,15 +29,27 @@ pub struct Updates {
 static INITIALIZED: AtomicBool = AtomicBool::new(false);
 
 impl Updates {
-    pub fn new(language: u16, feed: &CStr) -> io::Result<Self> {
+    pub fn new(
+        language: u16,
+        feed: &CStr,
+        build_version: &str,
+        public_key: &CStr,
+    ) -> io::Result<Self> {
+        let version: Vec<u16> = build_version.encode_utf16().chain([0]).collect();
         if INITIALIZED.swap(true, Ordering::AcqRel) {
             return Err(io::Error::other("WinSparkle is already initialized"));
         }
-        // SAFETY: static NUL-terminated registry path. The application owns
-        // the only SDK instance, created and dropped on the desktop thread.
+        // SAFETY: the registry path, build version and public key are
+        // NUL-terminated and copied by the SDK. The application owns the
+        // only SDK instance, created and dropped on the desktop thread.
         unsafe {
             win_sparkle_set_registry_path(c"Software\\Rime\\Weasel\\Updates".as_ptr());
             win_sparkle_set_langid(language);
+            win_sparkle_set_app_build_version(version.as_ptr());
+            if win_sparkle_set_eddsa_public_key(public_key.as_ptr()) != 1 {
+                INITIALIZED.store(false, Ordering::Release);
+                return Err(io::Error::other("invalid WinSparkle Ed25519 public key"));
+            }
         }
         set_feed(feed);
         // SAFETY: WinSparkle configured above; one successful initialization.

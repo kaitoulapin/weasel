@@ -61,28 +61,6 @@ function update_changelog {
   $fileContent = $contentAdd + "`n" + $fileContent;
   $fileContent | Out-File -FilePath "CHANGELOG.md" -NoNewline -Encoding UTF8;
 }
-# replace string with regex pat
-function replace_str {
-  param( [string]$filePath, [string]$pat_orig, [string]$pat_replace)
-  $fileContent = Get-Content -Path $filePath -Raw;
-  $fileContent = [regex]::Replace($fileContent, $pat_orig, $pat_replace)
-  $fileContent | Out-File -FilePath $filePath -NoNewline;
-}
-# update xml file
-function update_xml {
-  param([string]$filePath, [string]$tag)
-  $CurrentCulture = [System.Globalization.CultureInfo]::InvariantCulture
-  $localTime = Get-Date
-  $currentDateTime = $localTime.ToString("ddd, dd MMM yyyy HH:mm:ss zz00")
-  replace_str -filePath "$filePath" -pat_orig "\d+\.\d+\.\d+" -pat_replace $tag
-  replace_str -filePath "$filePath" `
-    -pat_orig "(?<=<sparkle:releaseNotesLink>)[^>]*(?=</sparkle:releaseNotesLink>)" `
-    -pat_replace "https://rime.github.io/release/weasel/"
-  replace_str -filePath "$filePath" `
-    -pat_orig "(?<=<pubDate>).*?(?=</pubDate>)" -pat_replace "$currentDateTime"
-  Write-Host "$filePath updated"
-}
-
 # Prepare release metadata without committing or tagging the user's work.
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
@@ -103,8 +81,6 @@ try {
     Set-Content VERSION $oldVersion
     throw 'Could not sync the Cargo workspace version.'
   }
-  update_xml -filePath 'update/appcast.xml' -tag $tag
-  update_xml -filePath 'update/testing-appcast.xml' -tag $tag
   if ($updatelog) { update_changelog -new_tag $tag -old_tag $basetag }
 }
 finally {

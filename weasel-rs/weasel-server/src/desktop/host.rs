@@ -2,7 +2,7 @@ mod pure;
 use super::{
     menu::{self, Command},
     tray::{TrayMailbox, TrayUi},
-    update_channel::UpdateChannel,
+    update_channel::{UpdateChannel, UpdateTarget},
 };
 use crate::startup::{Next, windows};
 use std::{
@@ -40,6 +40,38 @@ fn selected_channel() -> UpdateChannel {
     UpdateChannel::from_preference(preference.as_deref())
 }
 
+/// Update failures must never prevent the input service from starting.
+fn initialize_updates(root: &Path, channel: UpdateChannel) -> Option<(UpdateTarget, Updates)> {
+    let target = match UpdateTarget::load(root) {
+        Ok(target) => target?,
+        Err(error) => {
+            log(&format!("update package identity: {error}"));
+            return None;
+        }
+    };
+    let key = match std::ffi::CString::new(
+        include_str!("../../../../update/eddsa-public-key.txt").trim(),
+    ) {
+        Ok(key) => key,
+        Err(error) => {
+            log(&format!("invalid update signing key: {error}"));
+            return None;
+        }
+    };
+    match Updates::new(
+        language_id(),
+        &target.feed(channel),
+        env!("WEASEL_NUMERIC_BUILD_VERSION"),
+        &key,
+    ) {
+        Ok(updates) => Some((target, updates)),
+        Err(error) => {
+            log(&format!("WinSparkle initialization: {error}"));
+            None
+        }
+    }
+}
+
 pub(super) struct Commands {
     target: TrayTarget,
     queue: Mutex<VecDeque<Command>>,
@@ -73,7 +105,7 @@ pub(super) struct Desktop {
     mailbox: Arc<TrayMailbox>,
     commands: Arc<Commands>,
     tray: Option<TrayUi>,
-    updates: Updates,
+    updates: Option<(UpdateTarget, Updates)>,
     root: PathBuf,
     #[cfg(feature = "independent-rendering")]
     independent_renderer: Option<weasel_platform::process::RendererProcess>,
@@ -148,13 +180,21 @@ impl Desktop {
             Command::Help => open_url("https://rime.im/docs/")?,
             Command::Homepage => open_url("https://rime.im/")?,
             Command::Forum => open_url("https://rime.im/discuss/")?,
-            Command::CheckUpdate => {
-                if language_id() != self.updates.language() {
-                    self.launch("WeaselServer.exe", &["/update"])?;
-                } else {
-                    self.updates.check(Some(selected_channel().feed()));
-                }
+            Command::CheckUpdate => self.check_updates()?,
+        }
+        Ok(())
+    }
+
+    fn check_updates(&self) -> io::Result<()> {
+        let channel = selected_channel();
+        if let Some((target, updates)) = &self.updates {
+            if language_id() != updates.language() {
+                self.launch("WeaselServer.exe", &["/update"])?;
+            } else {
+                updates.check(Some(&target.feed(channel)));
             }
+        } else {
+            open_url(&channel.releases_page())?;
         }
         Ok(())
     }
