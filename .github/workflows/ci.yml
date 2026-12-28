@@ -420,6 +420,74 @@ jobs:
             tag=latest
             title="Rabbit IME Nightly Build"
             notes=$(printf 'Rolling build of rabbit-ime at `%s`.\n\n%s\n\nThe x64 independent-vello-gpu assets are optional experimental builds with independent rendering and the Vello GPU (sparse strips) backend. Ordinary assets remain non-experimental.' "$GITHUB_SHA" "$notes")
+            # Like upstream's automatic release notes, group conventional
+            # commits by type. Always compare against the last reachable stable
+            # tag, never the moving latest tag (which loses earlier changes).
+            base=
+            if previous=$(git describe --tags --abbrev=0 --match '*-rabbit.*' "$GITHUB_SHA"); then
+              base="$previous"
+            elif previous=$(git describe --tags --abbrev=0 --match '[0-9]*.[0-9]*.[0-9]*' --exclude '*[^0-9.]*' "$GITHUB_SHA"); then
+              base="$previous"
+            fi
+            range="$GITHUB_SHA"
+            if [[ -n "$base" ]]; then
+              range="$base..$GITHUB_SHA"
+            fi
+            # Keep the release body bounded even on a new/far-ahead branch.
+            count=$(git rev-list --count --no-merges "$range")
+            git log --no-merges --max-count=200 --format='%H%x09%s' "$range" > nightly-commits.txt
+            declare -A changes=()
+            groups=("Features" "Bug Fixes" "Performance" "Refactoring" "Documentation" "Tests" "Build & CI" "Other Changes")
+            conventional='^([[:alpha:]]+)(\([^)]*\))?(!)?:[[:space:]]*(.*)$'
+            while IFS=$'\t' read -r sha subject; do
+              group="Other Changes"
+              entry="$subject"
+              if [[ "$subject" =~ $conventional ]]; then
+                type="${BASH_REMATCH[1]}"
+                scope="${BASH_REMATCH[2]}"
+                breaking="${BASH_REMATCH[3]}"
+                entry="${BASH_REMATCH[4]}"
+                case "$type" in
+                  feat) group="Features" ;;
+                  fix) group="Bug Fixes" ;;
+                  perf) group="Performance" ;;
+                  refactor) group="Refactoring" ;;
+                  docs) group="Documentation" ;;
+                  test) group="Tests" ;;
+                  build|ci) group="Build & CI" ;;
+                  *) entry="$subject" ;;
+                esac
+                if [[ "$group" != "Other Changes" && -n "$scope" ]]; then
+                  entry="**${scope:1:-1}**: $entry"
+                fi
+                if [[ -n "$breaking" ]]; then
+                  entry="**BREAKING:** $entry"
+                fi
+              fi
+              printf -v line -- '- %s ([%s](https://github.com/%s/commit/%s))\n' "$entry" "${sha:0:8}" "$GITHUB_REPOSITORY" "$sha"
+              changes["$group"]="${changes[$group]-}$line"
+            done < nightly-commits.txt
+            {
+              printf '%s\n\n## Changelog\n\n' "$notes"
+              if [[ "$count" -eq 0 ]]; then
+                printf 'No commits since the last stable release.\n\n'
+              else
+                if (( count > 200 )); then
+                  printf 'Showing the most recent 200 of %s non-merge commits.\n\n' "$count"
+                fi
+                for group in "${groups[@]}"; do
+                  if [[ -n "${changes[$group]-}" ]]; then
+                    printf '### %s\n%s\n' "$group" "${changes[$group]}"
+                  fi
+                done
+              fi
+              if [[ -n "$base" ]]; then
+                printf '**Full Changelog**: https://github.com/%s/compare/%s...%s\n' "$GITHUB_REPOSITORY" "$base" "$GITHUB_SHA"
+              else
+                printf '**Full History**: https://github.com/%s/commits/%s\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA"
+              fi
+            } > nightly-notes.md
+
             old_assets=()
             release_exists=false
             if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets > nightly-release.json 2> nightly-release.error; then
@@ -457,10 +525,10 @@ jobs:
                 fi
               done
               gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "$title" \
-                --notes "$notes" --prerelease --latest=false
+                --notes-file nightly-notes.md --prerelease --latest=false
             else
               gh release create "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
-                --verify-tag --title "$title" --notes "$notes" --prerelease --latest=false
+                --verify-tag --title "$title" --notes-file nightly-notes.md --prerelease --latest=false
             fi
             exit 0
           fi
