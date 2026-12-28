@@ -40,6 +40,7 @@ pub(super) async fn serve<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
         backend => backend,
     };
     let mut state = PersistentStream::new(offer).map_err(|e| format!("{e:?}"))?;
+    let mut submitted_device = None;
     loop {
         let payload = reader
             .receive(Duration::from_secs(30))
@@ -55,7 +56,7 @@ pub(super) async fn serve<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     crate::render_diagnostics::remote_requested();
                 }
                 let request = request.clone();
-                let metadata = tokio::task::spawn_blocking(move || {
+                let (metadata, device) = tokio::task::spawn_blocking(move || {
                     executor::render_surface(
                         backend,
                         Lease {
@@ -71,6 +72,7 @@ pub(super) async fn serve<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                 .inspect_err(|e| crate::render_diagnostics::vello_failed(e))?
                 .ok_or("hidden surface snapshot")?;
                 state.complete(&metadata).map_err(|e| format!("{e:?}"))?;
+                submitted_device = device;
                 crate::render_diagnostics::produced();
                 writer
                     .send(&Envelope::new(Payload::Ready(metadata)), TIMEOUT)
@@ -81,13 +83,14 @@ pub(super) async fn serve<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                 if state.presented(id).map_err(|e| format!("{e:?}"))? =>
             {
                 use crate::render_diagnostics::{self, RenderStatusKind};
-                render_diagnostics::vello(
+                render_diagnostics::presented(
                     match backend {
                         RendererBackend::Direct2d(_) => {
                             RenderStatusKind::Direct2dIndependentComposition
                         }
                         RendererBackend::Vello(_) => RenderStatusKind::VelloDx12Composition,
                     },
+                    submitted_device,
                     if matches!(backend, RendererBackend::Vello(_)) {
                         weasel_render::vello_backend::algorithm_name()
                     } else {

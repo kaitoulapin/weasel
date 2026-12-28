@@ -166,10 +166,10 @@ impl Host {
             .map(|panel| panel.hwnd())
     }
     fn visible_panel(&self) -> &PanelHost {
-        if self.renderer.native_vulkan_presented() {
-            if let Some(panel) = self.native_panel.as_ref() {
-                return panel;
-            }
+        if self.renderer.native_vulkan_presented()
+            && let Some(panel) = self.native_panel.as_ref()
+        {
+            return panel;
         }
         &self.panel
     }
@@ -185,6 +185,7 @@ impl Host {
             }
             self.panel.show(SW_SHOWNA);
         }
+        self.renderer.report_standalone(self.gpu().is_some());
     }
     fn hide(&mut self) {
         self.panel.show(SW_HIDE);
@@ -354,12 +355,6 @@ impl Host {
             foreground_window: job.snapshot.foreground_window,
         });
         self.show_current();
-        if matches!(self.backend, Some(RendererBackend::Direct2d(_))) {
-            crate::render_diagnostics::vello(
-                crate::render_diagnostics::RenderStatusKind::Direct2dIndependentComposition,
-                "Renderer-owned HWND",
-            );
-        }
         let a = self.active.as_ref().ok_or("no active frame")?;
         a.session.emit(Payload::WindowState(WindowState {
             id: Some(id),

@@ -69,7 +69,7 @@ Vello Classic 的固定 GPU 工作缓冲区较大。Vello GPU 使用不同算法
 
 集成显卡使用共享系统内存。任务管理器显示的进程内存、私有提交和共享 GPU 内存属于不同统计口径，不应直接相加。
 
-Direct2D 硬件路径和 Vello DX12 在支持的设备及系统环境下使用 GPU 合成呈现，避免应用程序把已绘制像素复制回 CPU。完全独立呈现中的 Vello Vulkan 优先尝试原生 Vulkan 窗口交换链及 DWM 透明合成，兼容性不足时回退到原有 BGRA 回读。原有分离模式的 WARP、Vulkan 和兼容路径仍使用共享 BGRA 像素传输。实际可用的呈现路径由设备、系统和协商结果决定。
+Direct2D 硬件路径和 Vello DX12 在支持的设备及系统环境下使用 DirectComposition 呈现，避免应用程序把绘制像素回读到 CPU。完全独立 Direct2D 的 WARP 和硬件路径都直接绘制到本进程的交换链，无需应用层回读或跨进程传输像素。完全独立呈现中的 Vello Vulkan 优先尝试原生 Vulkan 窗口交换链及 DWM 透明合成，兼容性不足时回退到原有 BGRA 回读。原有分离模式的 WARP、Vulkan 和兼容路径仍使用共享 BGRA 像素传输。实际可用的呈现路径由设备、系统和协商结果决定。
 
 ## 渲染器进程优先级
 
@@ -87,7 +87,7 @@ Direct2D 硬件路径和 Vello DX12 在支持的设备及系统环境下使用 G
 
 ## 确认实际使用的后端
 
-选择一个后端后，调出候选窗，再查看实验功能页中的“实际候选窗渲染器”。状态显示最近一次实际呈现的结果，与配置选中的后端是不同概念。
+选择一个后端后，调出候选窗，再查看实验功能页中的“实际候选窗渲染器”。状态显示最近一次实际呈现的结果，与配置选中的后端是不同概念。实际绘制设备单独显示：WARP 使用 CPU 绘制，但完全独立呈现仍使用 DirectComposition；硬件 GPU 也可能使用回读路径。CLI 状态同样提供 `drawing_device` 字段。
 
 也可以运行以下命令。
 
@@ -100,11 +100,11 @@ weasel-config experimental status
 | `unavailable` 或 `pending` | 诊断数据不可用，或正在等待候选窗帧 |
 | `d2d` | 传统 Direct2D |
 | `d2d-fallback` | 独立路径不可用，回退至 Direct2D |
-| `d2d-independent-composition` | 独立 Direct2D，GPU 合成 |
+| `d2d-independent-composition` | 独立 Direct2D，DirectComposition 呈现 |
 | `d2d-independent` | 独立 Direct2D，共享像素回读路径 |
-| `vello-dx12-composition` | Vello DX12，GPU 合成 |
+| `vello-dx12-composition` | Vello DX12，DirectComposition 呈现 |
 | `vello-dx12-readback` | Vello DX12，兼容回读 |
-| `vello-vulkan-composition` | Vello Vulkan，原生 GPU 呈现（完全独立模式） |
+| `vello-vulkan-composition` | Vello Vulkan，原生呈现（完全独立模式） |
 | `vello-vulkan-readback` | Vello Vulkan，兼容回读 |
 | `failed` | 渲染失败 |
 

@@ -61,4 +61,4 @@ pub mod maintenance_cli {
 }
 
 #[cfg(all(windows, feature = "config-api"))]
-pub use weasel_platform::render_diagnostics::{RenderStatus, RenderStatusKind};
+pub use weasel_platform::render_diagnostics::{DrawingDevice, RenderStatus, RenderStatusKind};

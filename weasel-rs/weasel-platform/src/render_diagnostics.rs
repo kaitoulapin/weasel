@@ -59,9 +59,44 @@ impl RenderStatusKind {
     }
 }
 
+/// Actual drawing device, independent of the presentation transport.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DrawingDevice {
+    Warp,
+    Hardware,
+    Software,
+}
+impl DrawingDevice {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Warp => "warp",
+            Self::Hardware => "hardware",
+            Self::Software => "software",
+        }
+    }
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "warp" => Some(Self::Warp),
+            "hardware" => Some(Self::Hardware),
+            "software" => Some(Self::Software),
+            _ => None,
+        }
+    }
+    #[cfg(feature = "vello-base")]
+    pub(crate) fn from_vello(kind: weasel_render::vello_backend::wgpu::DeviceType) -> Option<Self> {
+        use weasel_render::vello_backend::wgpu::DeviceType;
+        match kind {
+            DeviceType::Cpu => Some(Self::Software),
+            DeviceType::IntegratedGpu | DeviceType::DiscreteGpu => Some(Self::Hardware),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RenderStatus {
     pub kind: RenderStatusKind,
+    pub drawing_device: Option<DrawingDevice>,
     pub detail: String,
     /// Queried from the live independent renderer, not a configured preference.
     pub process_priority: Option<String>,
@@ -93,13 +128,23 @@ fn decode(line: &str) -> Option<(&str, bool, RenderStatus)> {
     }
     fields.next()?.parse::<u64>().ok()?;
     let kind = RenderStatusKind::parse(fields.next()?)?;
-    let detail = fields.next()?.to_owned();
+    let raw_detail = fields.next()?;
+    // An optional prefix in the original detail field keeps v1/v2 records
+    // readable by both old and new clients; no IPC or journal version changes.
+    let (drawing_device, detail) = raw_detail
+        .strip_prefix("drawing_device=")
+        .and_then(|rest| rest.split_once("; "))
+        .and_then(|(device, detail)| {
+            DrawingDevice::parse(device).map(|device| (Some(device), detail))
+        })
+        .unwrap_or((None, raw_detail));
     Some((
         token,
         independent,
         RenderStatus {
             kind,
-            detail,
+            drawing_device,
+            detail: detail.to_owned(),
             process_priority: None,
         },
     ))
@@ -188,11 +233,24 @@ mod producer {
 
     impl Reporter {
         fn publish(&mut self, kind: RenderStatusKind, detail: &str) {
-            if self.last.kind == kind && self.last.detail == detail {
+            self.publish_device(kind, None, detail);
+        }
+
+        fn publish_device(
+            &mut self,
+            kind: RenderStatusKind,
+            drawing_device: Option<DrawingDevice>,
+            detail: &str,
+        ) {
+            if self.last.kind == kind
+                && self.last.drawing_device == drawing_device
+                && self.last.detail == detail
+            {
                 return;
             }
             let status = RenderStatus {
                 kind,
+                drawing_device,
                 detail: detail.to_owned(),
                 process_priority: None,
             };
@@ -218,6 +276,10 @@ mod producer {
             .take(1000)
             .map(|c| if c.is_control() { ' ' } else { c })
             .collect();
+        let detail = match status.drawing_device {
+            Some(device) => format!("drawing_device={}; {detail}", device.as_str()),
+            None => detail,
+        };
         let version = if independent { "v2-renderer" } else { "v1" };
         let line = format!(
             "{version}\t{token}\t{time}\t{}\t{detail}\n",
@@ -287,6 +349,7 @@ mod producer {
             .open(journal(directory, session))?;
         let initial = RenderStatus {
             kind: RenderStatusKind::Pending,
+            drawing_device: None,
             detail: String::new(),
             process_priority: None,
         };
@@ -356,23 +419,20 @@ mod producer {
         });
     }
 
-    pub(crate) fn direct2d() {
+    pub(crate) fn direct2d(device: Option<DrawingDevice>) {
         with_reporter(|reporter| {
-            if reporter.last.kind == RenderStatusKind::Direct2dFallback {
-                return;
-            }
             if let Some(detail) = reporter.fallback.clone() {
-                reporter.publish(RenderStatusKind::Direct2dFallback, &detail);
+                reporter.publish_device(RenderStatusKind::Direct2dFallback, device, &detail);
             } else {
-                reporter.publish(RenderStatusKind::Direct2d, "");
+                reporter.publish_device(RenderStatusKind::Direct2d, device, "");
             }
         });
     }
 
-    pub(crate) fn vello(kind: RenderStatusKind, detail: &str) {
+    pub(crate) fn presented(kind: RenderStatusKind, device: Option<DrawingDevice>, detail: &str) {
         with_reporter(|reporter| {
             reporter.fallback = None;
-            reporter.publish(kind, detail);
+            reporter.publish_device(kind, device, detail);
         });
     }
 
@@ -386,14 +446,14 @@ pub use producer::start;
 #[cfg(feature = "independent-renderer")]
 pub use producer::start_renderer;
 #[cfg(feature = "vello-base")]
-pub(crate) use producer::{direct2d, failed, request, vello, vello_failed};
+pub(crate) use producer::{direct2d, failed, presented, request, vello_failed};
 #[cfg(feature = "independent-renderer")]
 pub(crate) use producer::{produced, remote_requested};
 
 #[cfg(test)]
 mod tests {
-    use super::producer::{direct2d, failed, request, start, vello, vello_failed};
-    use super::{RenderStatus, RenderStatusKind, journal, read};
+    use super::producer::{direct2d, failed, presented, request, start, vello_failed};
+    use super::{DrawingDevice, RenderStatus, RenderStatusKind, decode, journal, read};
     use std::{
         thread,
         time::{Duration, Instant},
@@ -417,6 +477,27 @@ mod tests {
     }
 
     #[test]
+    fn reads_old_records_and_new_device_prefix() {
+        let (_, _, old) =
+            decode("v2-renderer\t42-1\t10\td2d-independent-composition\tRenderer-owned HWND")
+                .unwrap();
+        assert_eq!(old.drawing_device, None);
+        for device in [
+            DrawingDevice::Warp,
+            DrawingDevice::Hardware,
+            DrawingDevice::Software,
+        ] {
+            let record = format!(
+                "v2-renderer\t42-1\t10\td2d-independent-composition\tdrawing_device={}; Renderer-owned HWND",
+                device.as_str()
+            );
+            let (_, _, status) = decode(&record).unwrap();
+            assert_eq!(status.drawing_device, Some(device));
+            assert_eq!(status.detail, old.detail);
+        }
+    }
+
+    #[test]
     fn tracks_presented_frames_fallback_recovery_and_server_lifetime() {
         let root = tempfile::tempdir().unwrap();
         let session = 42;
@@ -427,29 +508,45 @@ mod tests {
             None
         );
         request(false, "auto");
-        direct2d();
-        await_kind(root.path(), session, RenderStatusKind::Direct2d);
+        direct2d(Some(DrawingDevice::Warp));
+        assert_eq!(
+            await_kind(root.path(), session, RenderStatusKind::Direct2d).drawing_device,
+            Some(DrawingDevice::Warp)
+        );
         request(true, "vulkan");
         await_kind(root.path(), session, RenderStatusKind::Pending);
-        vello(RenderStatusKind::VelloVulkanReadback, "");
+        presented(
+            RenderStatusKind::VelloVulkanReadback,
+            Some(DrawingDevice::Hardware),
+            "",
+        );
         await_kind(root.path(), session, RenderStatusKind::VelloVulkanReadback);
         request(true, "dx12");
         vello_failed("adapter unavailable");
-        direct2d();
+        direct2d(Some(DrawingDevice::Warp));
         let status = await_kind(root.path(), session, RenderStatusKind::Direct2dFallback);
         assert_eq!(status.detail, "adapter unavailable");
+        assert_eq!(status.drawing_device, Some(DrawingDevice::Warp));
         let log = journal(root.path(), session);
         let len = std::fs::metadata(&log).unwrap().len();
         for _ in 0..100 {
-            direct2d();
+            direct2d(Some(DrawingDevice::Warp));
         }
         thread::sleep(Duration::from_millis(30));
         assert_eq!(std::fs::metadata(&log).unwrap().len(), len);
         request(true, "dx12");
         await_kind(root.path(), session, RenderStatusKind::Pending);
-        vello(RenderStatusKind::VelloDx12Composition, "");
+        presented(
+            RenderStatusKind::VelloDx12Composition,
+            Some(DrawingDevice::Hardware),
+            "",
+        );
         await_kind(root.path(), session, RenderStatusKind::VelloDx12Composition);
-        vello(RenderStatusKind::VelloDx12Readback, "composition failed");
+        presented(
+            RenderStatusKind::VelloDx12Readback,
+            Some(DrawingDevice::Software),
+            "composition failed",
+        );
         await_kind(root.path(), session, RenderStatusKind::VelloDx12Readback);
         failed("present failed");
         await_kind(root.path(), session, RenderStatusKind::Failed);

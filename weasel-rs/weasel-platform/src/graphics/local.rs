@@ -243,7 +243,7 @@ impl LocalCandidateRenderer {
         self.present_interaction(reversed, -1)
     }
     pub(super) fn present_interaction(&mut self, reversed: bool, hover: i32) -> Result<()> {
-        self.present_impl(reversed, hover, None, None)
+        self.present_impl(reversed, hover, None, None, false)
     }
     #[cfg(feature = "independent-renderer")]
     pub(super) fn present_standalone(
@@ -253,18 +253,36 @@ impl LocalCandidateRenderer {
         gpu: Option<weasel_core::render_backend::VelloGpuBackend>,
         native_hwnd: Option<isize>,
     ) -> Result<()> {
-        self.present_impl(reversed, hover, gpu, native_hwnd)
+        self.present_impl(reversed, hover, gpu, native_hwnd, true)
     }
     #[cfg(feature = "independent-renderer")]
     pub(super) fn native_vulkan_presented(&self) -> bool {
         self.window.native_vulkan_presented()
     }
+    #[cfg(feature = "independent-renderer")]
+    pub(super) fn report_standalone(&self, vello: bool) {
+        if vello {
+            self.window.report_vello_presentation(true);
+        } else {
+            use crate::render_diagnostics::{self, RenderStatusKind};
+            render_diagnostics::presented(
+                RenderStatusKind::Direct2dIndependentComposition,
+                self.shared
+                    .resources
+                    .as_ref()
+                    .and_then(|r| r.drawing_device),
+                "Renderer-owned HWND",
+            );
+        }
+    }
+
     fn present_impl(
         &mut self,
         reversed: bool,
         hover: i32,
         gpu: Option<weasel_core::render_backend::VelloGpuBackend>,
         native_hwnd: Option<isize>,
+        standalone: bool,
     ) -> Result<()> {
         let frame = self
             .frame
@@ -293,15 +311,22 @@ impl LocalCandidateRenderer {
                     frame.style(),
                     &inputs,
                     gpu,
-                    native_hwnd,
+                    if standalone {
+                        super::vello_draw::VelloTarget::Owned(native_hwnd)
+                    } else {
+                        super::vello_draw::VelloTarget::Local
+                    },
                 )
+            } else if standalone {
+                self.window
+                    .draw_scene_d2d(&self.text, &scene, frame.style(), &inputs, false)
             } else {
                 self.window
                     .draw_scene(&self.text, &scene, frame.style(), &inputs)
             }
             #[cfg(not(feature = "vello-base"))]
             {
-                let _ = (gpu, native_hwnd);
+                let _ = (gpu, native_hwnd, standalone);
                 self.window
                     .draw_scene(&self.text, &scene, frame.style(), &inputs)
             }

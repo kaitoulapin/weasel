@@ -351,6 +351,8 @@ fn raw<T: Interface>(value: &T) -> usize {
 
 struct SharedResources {
     direct3d: ID3D11Device,
+    #[cfg(feature = "vello-base")]
+    drawing_device: Option<crate::render_diagnostics::DrawingDevice>,
     dxgi_device: IDXGIDevice,
     dxgi_factory: IDXGIFactory2,
     d2d_factory: ID2D1Factory2,
@@ -394,7 +396,25 @@ fn create_direct3d_device_flags(
     device.ok_or_else(|| Error::from_hresult(E_POINTER))
 }
 
-// Preserve WARP preference only in legacy/in-process rendering.
+#[cfg(feature = "vello-base")]
+fn actual_d2d_device(device: &ID3D11Device) -> Option<crate::render_diagnostics::DrawingDevice> {
+    use crate::render_diagnostics::DrawingDevice;
+    let dxgi = device.cast::<IDXGIDevice>().ok()?;
+    // SAFETY: the live device returns an owned adapter reference.
+    let adapter = unsafe { dxgi.GetAdapter().ok()? }
+        .cast::<IDXGIAdapter1>()
+        .ok()?;
+    // SAFETY: the adapter belongs to the live device; the description is a value.
+    let desc = unsafe { adapter.GetDesc1().ok()? };
+    Some(if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
+        // The D3D11 factory above only creates hardware or WARP devices.
+        DrawingDevice::Warp
+    } else {
+        DrawingDevice::Hardware
+    })
+}
+
+// Preserve WARP preference in legacy/in-process rendering.
 fn create_direct3d_device() -> Result<ID3D11Device> {
     create_direct3d_device_for(D3D_DRIVER_TYPE_WARP)
         .or_else(|_| create_direct3d_device_for(D3D_DRIVER_TYPE_HARDWARE))
@@ -452,6 +472,8 @@ impl SharedResources {
             )
         };
         Ok(Self {
+            #[cfg(feature = "vello-base")]
+            drawing_device: actual_d2d_device(&direct3d),
             direct3d,
             dxgi_device,
             dxgi_factory,
@@ -560,6 +582,8 @@ struct RemoteContent {
 }
 struct WindowResources {
     drawing: D2dDrawing,
+    #[cfg(feature = "vello-base")]
+    drawing_device: Option<crate::render_diagnostics::DrawingDevice>,
     #[cfg(feature = "independent-presenter")]
     dxgi_factory: IDXGIFactory2,
     #[cfg(feature = "independent-presenter")]
@@ -691,6 +715,8 @@ impl WindowResources {
                     context,
                     brush,
                 },
+                #[cfg(feature = "vello-base")]
+                drawing_device: shared.drawing_device,
                 #[cfg(feature = "independent-presenter")]
                 dxgi_factory: shared.dxgi_factory.clone(),
                 #[cfg(feature = "independent-presenter")]
@@ -1186,7 +1212,7 @@ mod tests {
     #[ignore = "requires an interactive Windows GPU with DX12 and Vulkan; run separately"]
     fn actual_presentations_report_the_selected_api_and_fallback() {
         use super::bridge::{Rect, RenderInputs};
-        use crate::render_diagnostics::{self, RenderStatusKind};
+        use crate::render_diagnostics::{self, DrawingDevice, RenderStatusKind};
         use std::{
             thread,
             time::{Duration, Instant},
@@ -1282,18 +1308,29 @@ mod tests {
 
         set_vello_requested(false, "auto");
         draw(&mut window, &text);
-        wait(&[RenderStatusKind::Direct2d]);
+        assert_eq!(
+            wait(&[RenderStatusKind::Direct2d]).drawing_device,
+            Some(DrawingDevice::Warp)
+        );
 
         set_vello_requested(true, "dx12");
         draw(&mut window, &text);
-        wait(&[
+        let dx12 = wait(&[
             RenderStatusKind::VelloDx12Composition,
             RenderStatusKind::VelloDx12Readback,
         ]);
+        assert_eq!(
+            dx12.drawing_device,
+            window.vello.as_ref().unwrap().drawing_device()
+        );
 
         set_vello_requested(true, "vulkan");
         draw(&mut window, &text);
-        wait(&[RenderStatusKind::VelloVulkanReadback]);
+        let vulkan = wait(&[RenderStatusKind::VelloVulkanReadback]);
+        assert_eq!(
+            vulkan.drawing_device,
+            window.vello.as_ref().unwrap().drawing_device()
+        );
 
         // An absent DirectWrite factory cannot render via Vello. The same
         // geometry-only frame succeeds with D2D and reports the actual fallback.
@@ -1301,6 +1338,7 @@ mod tests {
         draw(&mut window, &new_text_graphics());
         let fallback = wait(&[RenderStatusKind::Direct2dFallback]);
         assert!(fallback.detail.contains("Missing DirectWrite factory"));
+        assert_eq!(fallback.drawing_device, Some(DrawingDevice::Warp));
         set_vello_requested(false, "auto");
         draw(&mut window, &text);
         wait(&[RenderStatusKind::Direct2d]);

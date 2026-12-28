@@ -2,6 +2,7 @@
 //! Bootstrap/peer authentication is intentionally separate; callers must not
 //! treat untrusted protobuf integers as live handles.
 use super::{IndependentRenderer, RendererBackend};
+use crate::render_diagnostics::DrawingDevice;
 use std::os::windows::io::{AsRawHandle, OwnedHandle};
 use std::time::Duration;
 use weasel_core::render_backend::VelloGpuBackend;
@@ -138,7 +139,7 @@ impl RemoteWorker {
         &mut self,
         lease: Lease,
         snapshot: &RenderSnapshot,
-    ) -> Result<Option<FrameReady>, String> {
+    ) -> Result<Option<(FrameReady, Option<DrawingDevice>)>, String> {
         let slot = self
             .slots
             .get_mut(lease.slot as usize)
@@ -165,7 +166,7 @@ impl RemoteWorker {
                 }
                 renderer.present(presenter.as_mut().ok_or("missing presenter")?, &frame)?;
                 renderer.wait_for_gpu(Duration::from_secs(10))?;
-                Ok(Some(frame.metadata))
+                Ok(Some((frame.metadata, renderer.drawing_device())))
             }
             Destination::Direct2d { presenter, handle } => {
                 let renderer = self.renderer.as_mut().ok_or("missing Direct2D renderer")?;
@@ -190,10 +191,10 @@ impl RemoteWorker {
                     presenter.as_mut().ok_or("missing Direct2D presenter")?,
                     &frame,
                 )?;
-                Ok(Some(frame.metadata))
+                Ok(Some((frame.metadata, renderer.drawing_device())))
             }
             Destination::Bgra(mapping) => {
-                let Some((metadata, pixels)) =
+                let Some((metadata, pixels, device)) =
                     super::executor::render(self.backend, lease, snapshot)?
                 else {
                     return Ok(None);
@@ -202,7 +203,7 @@ impl RemoteWorker {
                     return Err("frame exceeds mapped slot".into());
                 }
                 mapping.copy(&pixels)?;
-                Ok(Some(metadata))
+                Ok(Some((metadata, device)))
             }
         }
     }

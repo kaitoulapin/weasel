@@ -10,7 +10,8 @@ use std::{
 use weasel_core::render_backend::VelloGpuBackend;
 use weasel_ipc::render::wire::{FrameReady, Lease, RenderSnapshot};
 
-type Pixels = Result<Option<(FrameReady, Vec<u8>)>, String>;
+use crate::render_diagnostics::DrawingDevice;
+type Pixels = Result<Option<(FrameReady, Vec<u8>, Option<DrawingDevice>)>, String>;
 struct Job {
     backend: RendererBackend,
     lease: Lease,
@@ -157,10 +158,10 @@ fn start(initial: Option<RendererBackend>) -> Option<mpsc::SyncSender<Command>> 
                             renderer = None;
                             return Err(error);
                         }
-                        return Ok(Some((frame.metadata, Vec::new())));
+                        return Ok(Some((frame.metadata, Vec::new(), active.drawing_device())));
                     }
                     match active.render_bgra(&mut frame) {
-                        Ok(pixels) => Ok(Some((frame.metadata, pixels))),
+                        Ok(pixels) => Ok(Some((frame.metadata, pixels, active.drawing_device()))),
                         Err(error) => {
                             // A rendering failure invalidates the device; a bad
                             // snapshot alone does not require GPU reinitialization.
@@ -189,9 +190,9 @@ pub(super) fn render_surface(
     lease: Lease,
     snapshot: &RenderSnapshot,
     surface: SurfaceRequest,
-) -> Result<Option<FrameReady>, String> {
+) -> Result<Option<(FrameReady, Option<DrawingDevice>)>, String> {
     render_job(backend, lease, snapshot, Some(surface))
-        .map(|value| value.map(|(metadata, _)| metadata))
+        .map(|value| value.map(|(metadata, _, device)| (metadata, device)))
 }
 pub(super) fn reap_surfaces() {
     if let Some(Some(tx)) = EXECUTOR.get() {
@@ -251,7 +252,7 @@ mod tests {
         use RendererBackend::{Direct2d, Vello};
         use VelloGpuBackend::{Auto, Dx12, Vulkan};
         assert!(!compatible(
-            Direct2d(Default::default()),
+            Direct2d(weasel_core::render_backend::D2dDevicePreference::GpuFirst),
             Direct2d(weasel_core::render_backend::D2dDevicePreference::CpuFirst)
         ));
         assert!(compatible(Vello(Dx12), Vello(Auto)));

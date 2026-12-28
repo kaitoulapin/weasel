@@ -438,6 +438,9 @@ impl VelloGpu {
     pub fn backend(&self) -> wgpu::Backend {
         self.adapter.get_info().backend
     }
+    pub fn device_type(&self) -> wgpu::DeviceType {
+        self.device.adapter_info().device_type
+    }
     fn render_texture(
         &mut self,
         scene: &VelloScene,

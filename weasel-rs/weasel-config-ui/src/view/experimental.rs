@@ -8,7 +8,7 @@ use crate::{
 };
 use gpui::{AnyElement, Context, Task, div, prelude::*, px};
 use weasel_config::{
-    Config, D2dDevicePreference, RenderBackend, RenderPreferences, RenderStatusKind,
+    Config, D2dDevicePreference, DrawingDevice, RenderBackend, RenderPreferences, RenderStatusKind,
     RendererPriority, VelloGpuBackend,
 };
 
@@ -149,6 +149,20 @@ impl Settings {
                     .text_color(p.muted)
                     .whitespace_normal()
                     .child(tr("experimental-status-description")),
+            )
+            .when_some(
+                self.render_status.as_ref().and_then(|s| s.drawing_device),
+                |el, device| {
+                    let value = tr(match device {
+                        DrawingDevice::Warp => "experimental-drawing-device-warp",
+                        DrawingDevice::Hardware => "experimental-drawing-device-hardware",
+                        DrawingDevice::Software => "experimental-drawing-device-software",
+                    });
+                    el.child(div().text_sm().text_color(p.muted).child(format!(
+                        "{}: {value}",
+                        tr("experimental-drawing-device-actual")
+                    )))
+                },
             )
             .when_some(
                 self.render_status

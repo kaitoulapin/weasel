@@ -37,6 +37,7 @@ pub(super) struct CompositionTarget {
 }
 pub(super) struct OffscreenD2d {
     pub(super) preference: weasel_core::render_backend::D2dDevicePreference,
+    pub(super) drawing_device: Option<crate::render_diagnostics::DrawingDevice>,
     drawing: D2dDrawing,
     device: ID3D11Device,
     surfaces: Option<Surfaces>,
@@ -79,6 +80,7 @@ impl OffscreenD2d {
         };
         Ok(Self {
             preference,
+            drawing_device: crate::graphics::actual_d2d_device(&device),
             drawing: D2dDrawing {
                 context,
                 brush,
@@ -426,12 +428,21 @@ mod tests {
             String::from_utf16_lossy(&desc.Description)
         };
         let warp = crate::graphics::create_direct3d_device_for(D3D_DRIVER_TYPE_WARP).unwrap();
+        use crate::render_diagnostics::DrawingDevice;
+        assert_eq!(
+            crate::graphics::actual_d2d_device(&warp),
+            Some(DrawingDevice::Warp)
+        );
         assert_eq!(
             adapter(create_independent_direct3d_device(CpuFirst).unwrap()),
             adapter(warp)
         );
         if let Ok(hardware) = crate::graphics::create_direct3d_device_for(D3D_DRIVER_TYPE_HARDWARE)
         {
+            assert_eq!(
+                crate::graphics::actual_d2d_device(&hardware),
+                Some(DrawingDevice::Hardware)
+            );
             assert_eq!(
                 adapter(create_independent_direct3d_device(GpuFirst).unwrap()),
                 adapter(hardware)

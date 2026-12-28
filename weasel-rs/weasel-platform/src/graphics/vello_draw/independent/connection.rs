@@ -1,6 +1,7 @@
 //! Tokio connection owner and dedicated rendering thread. The caller performs
 //! authentication and handle bootstrap before invoking this entry point.
 use super::{RemoteWorker, RendererBackend};
+use crate::render_diagnostics::DrawingDevice;
 use std::{os::windows::io::OwnedHandle, thread, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
@@ -17,7 +18,10 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 const STOP_TIMEOUT: Duration = Duration::from_secs(2);
 
 type Job = (Lease, RenderSnapshot);
-type Completion = (Lease, Result<Option<FrameReady>, String>);
+type Completion = (
+    Lease,
+    Result<Option<(FrameReady, Option<DrawingDevice>)>, String>,
+);
 
 /// # Safety
 /// The caller authenticated the peer and transferred ownership of exactly the
@@ -100,26 +104,26 @@ where
                         Payload::Release(value) => {
                             pool.release(value).map_err(|e| format!("{e:?}"))?;
                             if copied_transport && value.kind == weasel_ipc::render::wire::ReleaseKind::Discarded as i32
-                                && published.is_some_and(|(lease, _, _)| Some(lease) == value.lease) {
+                                && published.is_some_and(|(lease, _, _, _)| Some(lease) == value.lease) {
                                 copied = published;
                             }
                         }
                         Payload::CopyPresented(id) if copied_transport && id.stream == Some(stream) => {
-                            if let Some((lease, gpu, renderer)) = copied
+                            if let Some((lease, gpu, renderer, device)) = copied
                                 && lease.id == Some(id) {
                                 use crate::render_diagnostics::{self, RenderStatusKind};
                                 use weasel_ipc::render::wire::GpuApi;
                                 if renderer == weasel_ipc::render::wire::RendererKind::Direct2d as i32 {
-                                    render_diagnostics::vello(RenderStatusKind::Direct2dIndependent, "");
+                                    render_diagnostics::presented(RenderStatusKind::Direct2dIndependent, device, "");
                                 } else { match GpuApi::try_from(gpu) {
-                                    Ok(GpuApi::Dx12) => render_diagnostics::vello(RenderStatusKind::VelloDx12Readback, weasel_render::vello_backend::algorithm_name()),
-                                    Ok(GpuApi::Vulkan) => render_diagnostics::vello(RenderStatusKind::VelloVulkanReadback, weasel_render::vello_backend::algorithm_name()),
+                                    Ok(GpuApi::Dx12) => render_diagnostics::presented(RenderStatusKind::VelloDx12Readback, device, weasel_render::vello_backend::algorithm_name()),
+                                    Ok(GpuApi::Vulkan) => render_diagnostics::presented(RenderStatusKind::VelloVulkanReadback, device, weasel_render::vello_backend::algorithm_name()),
                                     _ => {}
                                 }}
                             }
                         }
                         Payload::CopyRejected(value) if copied_transport && value.id.and_then(|id| id.stream) == Some(stream) => {
-                            if let Some((lease, _, _)) = copied && lease.id == value.id {
+                            if let Some((lease, _, _, _)) = copied && lease.id == value.id {
                                 use weasel_ipc::render::wire::CopyRejectReason;
                                 let reason = match CopyRejectReason::try_from(value.reason) {
                                     Ok(CopyRejectReason::Geometry) => "Candidate frame geometry mismatch",
@@ -138,8 +142,8 @@ where
                     busy = false;
                     let result = result.inspect_err(|error| crate::render_diagnostics::vello_failed(error))?;
                     match result {
-                        Some(frame) if pool.complete(&frame).map_err(|e| format!("{e:?}"))? => {
-                            published = frame.lease.map(|lease| (lease, frame.actual_gpu, frame.actual_renderer));
+                        Some((frame, device)) if pool.complete(&frame).map_err(|e| format!("{e:?}"))? => {
+                            published = frame.lease.map(|lease| (lease, frame.actual_gpu, frame.actual_renderer, device));
                             if copied_transport { crate::render_diagnostics::produced(); }
                             writer.send(&Envelope::new(Payload::Ready(frame)), IO_TIMEOUT).await.map_err(|e| format!("{e:?}"))?;
                         }

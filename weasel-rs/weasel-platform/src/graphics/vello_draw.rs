@@ -2,7 +2,7 @@ use super::{
     TextGraphics, VelloGpuBackend, WindowGraphics, WindowResources,
     bridge::{RenderInputs, RenderOutcome, RenderStage},
 };
-use crate::render_diagnostics::{self, RenderStatusKind};
+use crate::render_diagnostics::{self, DrawingDevice, RenderStatusKind};
 use std::ffi::c_void;
 use weasel_core::{
     Style,
@@ -26,12 +26,24 @@ pub mod independent;
 mod text_capture;
 use text_capture::{CaptureServices, Fonts, capture_layout};
 
+pub(super) enum VelloTarget {
+    Local,
+    Owned(Option<isize>),
+}
+struct PresentationFailure {
+    local: String,
+    owned: String,
+}
+
 pub(super) struct VelloState {
     backend: VelloGpuBackend,
     actual_api: wgpu::Backend,
+    drawing_device: Option<DrawingDevice>,
     presentation: Option<CompositionPresenter>,
     native: Option<NativePresenter>,
-    presentation_failure: Option<String>,
+    algorithm: &'static str,
+    owned_detail: String,
+    presentation_failure: Option<PresentationFailure>,
     gpu: VelloGpu,
     fonts: Fonts,
 }
@@ -39,15 +51,42 @@ impl VelloState {
     fn new(backend: VelloGpuBackend) -> std::result::Result<Self, String> {
         let gpu = VelloGpu::new(backend)?;
         let actual_api = gpu.backend();
+        let algorithm = weasel_render::vello_backend::algorithm_name();
         Ok(Self {
             backend,
             actual_api,
+            drawing_device: DrawingDevice::from_vello(gpu.device_type()),
             presentation: None,
             native: None,
+            algorithm,
+            owned_detail: format!("{algorithm}; Renderer-owned HWND"),
             presentation_failure: None,
             gpu,
             fonts: Fonts::default(),
         })
+    }
+    #[cfg(test)]
+    pub(super) fn drawing_device(&self) -> Option<DrawingDevice> {
+        self.drawing_device
+    }
+    fn save_presentation_failure(&mut self, error: &str) {
+        self.presentation_failure = Some(PresentationFailure {
+            local: format!("{}; {error}", self.algorithm),
+            owned: format!("{}; {error}", self.owned_detail),
+        });
+    }
+    fn detail(&self, owned: bool, readback: bool) -> &str {
+        if readback && let Some(failure) = &self.presentation_failure {
+            if owned {
+                &failure.owned
+            } else {
+                &failure.local
+            }
+        } else if owned {
+            &self.owned_detail
+        } else {
+            self.algorithm
+        }
     }
 }
 /// The surface owns its swapchain and keeps the visual alive. The original
@@ -166,7 +205,9 @@ impl WindowGraphics {
         backend: VelloGpuBackend,
     ) -> RenderOutcome {
         // SAFETY: identical synchronous text-format borrows to the native D2D path.
-        unsafe { self.draw_scene_vello_window(text, scene, style, inputs, backend, None) }
+        unsafe {
+            self.draw_scene_vello_window(text, scene, style, inputs, backend, VelloTarget::Local)
+        }
     }
     pub(super) unsafe fn draw_scene_vello_window(
         &mut self,
@@ -175,44 +216,18 @@ impl WindowGraphics {
         style: &Style,
         inputs: &RenderInputs,
         backend: VelloGpuBackend,
-        native_hwnd: Option<isize>,
+        target: VelloTarget,
     ) -> RenderOutcome {
+        let (native_hwnd, report) = match target {
+            VelloTarget::Local => (None, true),
+            VelloTarget::Owned(hwnd) => (hwnd, false),
+        };
         // SAFETY: the caller owns formats and the optional same-thread HWND.
         match unsafe { self.vello_frame(text, scene, style, inputs, backend, native_hwnd) } {
             Ok(hr) => {
                 if hr >= 0 {
-                    if let Some(state) = &self.vello {
-                        let direct = self
-                            .resources
-                            .as_ref()
-                            .is_some_and(|window| window.vello_root);
-                        match state.actual_api {
-                            wgpu::Backend::Dx12 if direct => {
-                                render_diagnostics::vello(
-                                    RenderStatusKind::VelloDx12Composition,
-                                    weasel_render::vello_backend::algorithm_name(),
-                                );
-                            }
-                            wgpu::Backend::Dx12 => {
-                                render_diagnostics::vello(
-                                    RenderStatusKind::VelloDx12Readback,
-                                    state.presentation_failure.as_deref().unwrap_or(""),
-                                );
-                            }
-                            wgpu::Backend::Vulkan if state.native.is_some() => {
-                                render_diagnostics::vello(
-                                    RenderStatusKind::VelloVulkanComposition,
-                                    weasel_render::vello_backend::algorithm_name(),
-                                );
-                            }
-                            wgpu::Backend::Vulkan => {
-                                render_diagnostics::vello(
-                                    RenderStatusKind::VelloVulkanReadback,
-                                    weasel_render::vello_backend::algorithm_name(),
-                                );
-                            }
-                            _ => render_diagnostics::failed("unexpected Vello GPU API"),
-                        }
+                    if report {
+                        self.report_vello_presentation(false);
                     }
                 } else {
                     render_diagnostics::vello_failed(&format!("Vello Present HRESULT {hr:#x}"));
@@ -232,6 +247,30 @@ impl WindowGraphics {
             }
         }
     }
+    pub(super) fn report_vello_presentation(&self, owned: bool) {
+        let Some(state) = &self.vello else {
+            return;
+        };
+        let direct = self
+            .resources
+            .as_ref()
+            .is_some_and(|window| window.vello_root);
+        let (kind, readback) = match state.actual_api {
+            wgpu::Backend::Dx12 if direct => (RenderStatusKind::VelloDx12Composition, false),
+            wgpu::Backend::Dx12 => (RenderStatusKind::VelloDx12Readback, true),
+            wgpu::Backend::Vulkan if state.native.is_some() => {
+                (RenderStatusKind::VelloVulkanComposition, false)
+            }
+            wgpu::Backend::Vulkan => (RenderStatusKind::VelloVulkanReadback, true),
+            _ => {
+                render_diagnostics::failed("unexpected Vello GPU API");
+                return;
+            }
+        };
+        // Details are allocated only on device construction or a fallback transition.
+        render_diagnostics::presented(kind, state.drawing_device, state.detail(owned, readback));
+    }
+
     unsafe fn vello_frame(
         &mut self,
         text: &TextGraphics,
@@ -358,7 +397,7 @@ impl WindowGraphics {
                     }
                     Err(error) => {
                         state.native = None;
-                        state.presentation_failure = Some(error.clone());
+                        state.save_presentation_failure(&error);
                         eprintln!("Vulkan native presentation unavailable: {error}");
                         if cfg!(test)
                             && std::env::var_os("WEASEL_RENDER_TEST_VULKAN_NATIVE").is_some()
@@ -413,7 +452,7 @@ impl WindowGraphics {
                 Err(error) => {
                     window.restore_native_root().map_err(|e| e.to_string())?;
                     state.presentation = None;
-                    state.presentation_failure = Some(error.clone());
+                    state.save_presentation_failure(&error);
                     eprintln!("Vello direct presentation unavailable: {error}");
                     if std::env::var_os("WEASEL_RENDER_TEST_DIRECT_PRESENT").is_some() {
                         return Err(error);

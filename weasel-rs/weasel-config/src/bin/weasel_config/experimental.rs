@@ -195,6 +195,9 @@ impl Experimental {
             Self::Status => match config.render_status()? {
                 Some(status) => {
                     writeln!(out, "{}", status.kind.as_str())?;
+                    if let Some(device) = status.drawing_device {
+                        writeln!(out, "drawing_device={}", device.as_str())?;
+                    }
                     if let Some(priority) = status.process_priority {
                         writeln!(out, "renderer_priority={priority}")?;
                     }
@@ -258,6 +261,26 @@ mod tests {
             ])
             .is_err()
         );
+    }
+
+    #[test]
+    fn renderer_owned_presentation_command_matches_feature() {
+        let prefix = [
+            "weasel-config",
+            "experimental",
+            "renderer-owned-presentation",
+        ];
+        assert_eq!(
+            Cli::try_parse_from(prefix.into_iter().chain(["get"])).is_ok(),
+            cfg!(feature = "independent-rendering-settings")
+        );
+        for value in ["true", "false"] {
+            assert_eq!(
+                Cli::try_parse_from(prefix.into_iter().chain(["set", value])).is_ok(),
+                cfg!(feature = "independent-rendering-settings")
+            );
+        }
+        assert!(Cli::try_parse_from(prefix.into_iter().chain(["set", "other"])).is_err());
     }
 
     #[test]

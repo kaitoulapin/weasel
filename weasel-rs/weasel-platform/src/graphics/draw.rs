@@ -401,12 +401,30 @@ impl WindowGraphics {
                 super::disable_failed_vello(backend);
             }
         }
+        // SAFETY: unchanged synchronous lifetime of the borrowed text formats.
+        unsafe { self.draw_scene_d2d(text, scene, style, inputs, true) }
+    }
+
+    /// # Safety
+    /// Same borrowed text formats and apartment ownership as draw_scene.
+    pub(super) unsafe fn draw_scene_d2d(
+        &mut self,
+        text: &TextGraphics,
+        scene: &RenderScene,
+        style: &Style,
+        inputs: &RenderInputs,
+        report: bool,
+    ) -> RenderOutcome {
         let Some(window) = &self.resources else {
             return RenderOutcome {
                 hr: E_POINTER.0,
                 stage: RenderStage::Begin,
             };
         };
+        #[cfg(feature = "vello-base")]
+        let drawing_device = window.drawing_device;
+        #[cfg(not(feature = "vello-base"))]
+        let _ = report;
         let context = window.context.clone();
         #[cfg(feature = "independent-presenter")]
         self.remote.mark_local();
@@ -490,10 +508,10 @@ impl WindowGraphics {
             self.remote.mark_local_presented();
         }
         #[cfg(feature = "vello-base")]
-        if hr >= 0 {
-            crate::render_diagnostics::direct2d();
-        } else {
+        if hr < 0 {
             crate::render_diagnostics::failed(&format!("Direct2D Present HRESULT {hr:#x}"));
+        } else if report {
+            crate::render_diagnostics::direct2d(drawing_device);
         }
         RenderOutcome {
             hr,

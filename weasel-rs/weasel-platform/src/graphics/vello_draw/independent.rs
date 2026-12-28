@@ -6,6 +6,7 @@ use crate::graphics::{
     icon::{StatusIcons, icon_pixels_from_factory},
     new_text_graphics,
 };
+use crate::render_diagnostics::DrawingDevice;
 use weasel_core::{
     candidate::{
         chrome::FontSizes,
@@ -95,6 +96,7 @@ pub struct IndependentRenderer {
     icons: StatusIcons,
     fonts: Fonts,
     device: RenderDevice,
+    drawing_device: Option<DrawingDevice>,
     last_dpi: Option<u32>,
     _sta: crate::process::Sta,
 }
@@ -129,6 +131,10 @@ impl IndependentRenderer {
                 RenderDevice::Vello(Box::new(VelloGpu::new(backend)?))
             }
         };
+        let drawing_device = match &device {
+            RenderDevice::Direct2d(d2d) => d2d.drawing_device,
+            RenderDevice::Vello(gpu) => DrawingDevice::from_vello(gpu.device_type()),
+        };
         Ok(Self {
             text,
             geometry_factory,
@@ -136,6 +142,7 @@ impl IndependentRenderer {
             icons: Default::default(),
             fonts: Default::default(),
             device,
+            drawing_device,
             last_dpi: None,
             _sta: sta,
         })
@@ -150,6 +157,9 @@ impl IndependentRenderer {
         if let RenderDevice::Direct2d(d2d) = &mut self.device {
             d2d.trim_surfaces();
         }
+    }
+    pub(super) fn drawing_device(&self) -> Option<DrawingDevice> {
+        self.drawing_device
     }
     pub fn actual_backend(&self) -> RendererBackend {
         match &self.device {

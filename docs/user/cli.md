@@ -157,6 +157,7 @@ weasel-config input-toggle set <ascii|ime>
 | 命令 | 设置参数 |
 | --- | --- |
 | `experimental independent-rendering get/set` | `true` 或 `false` |
+| `experimental renderer-owned-presentation get/set` | `true` 或 `false` |
 | `experimental disable-render-fallback get/set` | `true` 或 `false` |
 | `experimental render-backend get/set` | `d2d` 或 `vello` |
 | `experimental d2d-device-preference get/set` | `cpu-first`（默认）或 `gpu-first` |
