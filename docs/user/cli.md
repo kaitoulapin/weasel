@@ -159,7 +159,7 @@ weasel-config input-toggle set <ascii|ime>
 | `experimental independent-rendering get/set` | `true` 或 `false` |
 | `experimental disable-render-fallback get/set` | `true` 或 `false` |
 | `experimental render-backend get/set` | `d2d` 或 `vello` |
-| `experimental d2d-device-preference get/set` | `gpu-first` 或 `cpu-first` |
+| `experimental d2d-device-preference get/set` | `cpu-first`（默认）或 `gpu-first` |
 | `experimental vello-gpu-backend get/set` | `auto`、`dx12` 或 `vulkan` |
 | `experimental renderer-priority get/set` | `normal`、`above-normal` 或 `high` |
 | `experimental status` | 无参数，查询实际呈现状态 |

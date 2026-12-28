@@ -72,7 +72,7 @@ WeaselServer 根据有效的 Rabbit 渲染偏好管理 Renderer 进程。监督�
 | Vello 自动、DX12 | wgpu、Direct3D 12 | 优先持久 GPU 合成，能力不足时共享 BGRA |
 | Vello Vulkan | wgpu、Vulkan | 共享 BGRA 兼容路径 |
 
-GPU 优先或 CPU 优先是设备初始化顺序，实际设备可能回退。持久合成失败时可以重新协商共享 BGRA，而不是因为无法直接呈现就彻底放弃独立 Renderer。
+GPU 优先或 CPU 优先是设备初始化顺序，默认使用 CPU 优先（WARP），实际设备可能回退。持久合成失败时可以重新协商共享 BGRA，而不是因为无法直接呈现就彻底放弃独立 Renderer。
 
 禁用传统渲染回退的选项，与持久合成到共享 BGRA 的兼容切换是不同层次的策略。严格模式关闭的是回退到原有进程内 Direct2D 的能力，不禁止独立 Renderer 内部协商可用的像素传输。
 

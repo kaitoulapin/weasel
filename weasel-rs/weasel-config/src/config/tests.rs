@@ -1182,6 +1182,12 @@ fn experimental_backend_is_a_rabbit_only_patch() {
     );
     assert_eq!(
         crate::experimental::read(&profile).unwrap().d2d_device,
+        D2dDevicePreference::CpuFirst
+    );
+    crate::experimental::set_d2d_device_preference(&profile, D2dDevicePreference::GpuFirst)
+        .unwrap();
+    assert_eq!(
+        crate::experimental::read(&profile).unwrap().d2d_device,
         D2dDevicePreference::GpuFirst
     );
     crate::experimental::set_d2d_device_preference(&profile, D2dDevicePreference::CpuFirst)

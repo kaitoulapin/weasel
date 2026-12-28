@@ -37,7 +37,7 @@ xmake installer --arch=x64 --flavor=origin --independent-rendering=y --vello=y -
 | Direct2D（默认） | 利用 Windows 自带的 Direct2D 和 DirectWrite，支持硬件 GPU 与 WARP 软件图形设备 |
 | Vello | 使用 Vello 和 wgpu 绘制候选帧，可选择 Direct3D 12 或 Vulkan |
 
-Direct2D 在独立模式中可以选择 GPU 优先（默认）或 CPU 优先（WARP）。这是设备初始化顺序，不代表另一个设备永远不可用。传统 Direct2D 仍保持自己的 WARP 优先策略。
+Direct2D 在独立模式中可以选择 CPU 优先（WARP，默认）或 GPU 优先。已有的显式设备偏好保持不变。这是设备初始化顺序，不代表另一个设备永远不可用。传统 Direct2D 仍保持自己的 WARP 优先策略。
 
 选择 Vello 时，可以在自动、Direct3D 12（DX12）和 Vulkan 之间选择图形接口。自动模式允许后端择取支持的接口。显式选择限制 Vello 设备所使用的接口。
 

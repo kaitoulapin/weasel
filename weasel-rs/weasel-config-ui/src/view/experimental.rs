@@ -694,8 +694,9 @@ mod tests {
         assert_eq!(selected(&RENDERERS, Some(preferences.renderer)), Some(1));
         assert_eq!(selected(&GPU_APIS, Some(preferences.gpu)), Some(2));
         preferences.renderer = RenderBackend::D2d;
-        preferences.d2d_device = D2dDevicePreference::CpuFirst;
         assert_eq!(device_selected(Some(preferences)), Some(1));
+        preferences.d2d_device = D2dDevicePreference::GpuFirst;
+        assert_eq!(device_selected(Some(preferences)), Some(0));
         assert_eq!(
             enabled(Some(preferences), false),
             (true, cfg!(feature = "independent-rendering-settings"))

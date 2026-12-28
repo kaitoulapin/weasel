@@ -113,17 +113,17 @@ impl RendererPriority {
 /// Device initialization order for the independent Direct2D renderer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum D2dDevicePreference {
-    #[default]
     GpuFirst,
+    #[default]
     CpuFirst,
 }
 impl D2dDevicePreference {
     pub const KEY: &str = "experimental/d2d_device_preference";
     pub fn from_config(value: Option<&str>) -> Self {
-        if value == Some("cpu_first") {
-            Self::CpuFirst
-        } else {
+        if value == Some("gpu_first") {
             Self::GpuFirst
+        } else {
+            Self::CpuFirst
         }
     }
     pub const fn as_config(self) -> &'static str {
@@ -198,6 +198,32 @@ mod tests {
             assert_eq!(VelloGpuBackend::from_config(value), VelloGpuBackend::Auto);
         }
         assert_eq!(RenderBackend::default(), RenderBackend::D2d);
+    }
+    #[test]
+    fn d2d_device_defaults_to_warp_and_preserves_explicit_choices() {
+        assert_eq!(
+            D2dDevicePreference::default(),
+            D2dDevicePreference::CpuFirst
+        );
+        for value in [None, Some(""), Some("unknown")] {
+            assert_eq!(
+                D2dDevicePreference::from_config(value),
+                D2dDevicePreference::CpuFirst
+            );
+        }
+        for (device, mode) in [
+            (D2dDevicePreference::CpuFirst, 9),
+            (D2dDevicePreference::GpuFirst, 1),
+        ] {
+            assert_eq!(
+                D2dDevicePreference::from_config(Some(device.as_config())),
+                device
+            );
+            assert_eq!(
+                independent_render_mode(RenderBackend::D2d, VelloGpuBackend::Auto, device, false),
+                mode
+            );
+        }
     }
     #[test]
     fn renderer_owned_modes_are_disjoint_and_preserve_old_wire_values() {

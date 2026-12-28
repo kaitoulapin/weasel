@@ -7,6 +7,7 @@ experimental:
   independent_rendering: false
   renderer_priority: above_normal
   render_backend: d2d
+  d2d_device_preference: cpu_first
   vello_gpu_backend: auto
 __patch:
   - weasel.custom:/patch?
