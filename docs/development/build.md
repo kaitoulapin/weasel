@@ -175,7 +175,9 @@ Ice 另附智能直角引号处理器，按输入方案处理器顺序在 punctu
 
 方案安装程序 plum-rs 的版本及各架构资源摘要在 `xmake/packages/plum_release.lua` 中固定（当前为 `v0.1.8`）。解包与重用缓存时均应验证资源身份及摘要。
 
-所有包以 `rabbit-bundle.manifest` 记录预装资源的相对路径和 SHA-256 摘要。成功安装后将资源归属另存为 `.rabbit-bundle-installed.manifest`，覆盖新包不会覆盖上一包的归属记录。
+安装版与便携版保留原有二进制路径；文档集中在 `docs/`，其中 `README.txt` 是本项目说明，`README-UPSTREAM.txt` 是上游 README 的原样快照（上游提交 `3c7b5a5`），许可证只有一份。覆盖安装时仅清理校验匹配的旧根目录文档。
+
+所有包以 `metadata/rabbit-bundle.manifest` 记录预装资源的相对路径和 SHA-256 摘要。成功安装后将资源归属另存为 `metadata/.rabbit-bundle-installed.manifest`，覆盖新包不会覆盖上一包的归属记录。
 
 清理只移除满足条件的旧资源：其已不再属于新包，且实际字节匹配上一包清单或受校验的历史版本允许清单，包括历史 T9 文件。未知或用户修改过的文件保留。
 
@@ -224,7 +226,7 @@ xmake sync-version
 
 ### 自动更新
 
-`rabbit-update.txt` 在打包阶段标记架构、Origin/Ice、普通/实验及安装/便携类型。WinSparkle 在运行时选择对应的 Appcast，版本比较使用 Windows 四段数字文件版本。无有效包标识的开发或诊断构建仅提供手动 GitHub 页面跳转。
+`metadata/rabbit-update.txt` 在打包阶段标记架构、Origin/Ice、普通/实验及安装/便携类型。WinSparkle 在运行时选择对应的 Appcast，版本比较使用 Windows 四段数字文件版本。无有效包标识的开发或诊断构建仅提供手动 GitHub 页面跳转。
 
 CI 使用 `update/generate-appcast.py` 根据实际发行文件生成 XML，正式版通过 `releases/latest/download/`，Nightly 通过 `releases/download/latest/` 提供固定入口，无需 GitHub Pages。正式版 8 份、Nightly 12 份，分别匹配安装包及便携包。便携信息源只提供浏览器下载链接。
 

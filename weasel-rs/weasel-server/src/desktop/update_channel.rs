@@ -6,7 +6,7 @@ use std::{
 };
 
 const REPOSITORY: &str = "https://github.com/kaitoulapin/weasel";
-const IDENTITY_FILE: &str = "rabbit-update.txt";
+const IDENTITY_FILE: &str = "metadata/rabbit-update.txt";
 
 /// Keep the upstream preference values and the automatic stable-channel policy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

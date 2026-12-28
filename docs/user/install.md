@@ -76,7 +76,7 @@ x64 包包含 32 位和 64 位 TSF DLL，以便在不同架构的应用程序中
 
 程序使用资源清单及 SHA-256 摘要识别由发行包管理的文件。它只清理能够确认属于旧包、且新包不再提供的原始文件，包括历史版本的 T9 资源。手动新增或修改的文件及用户数据应保留。
 
-不要手动删除 `.rabbit-bundle-installed.manifest` 或编辑 `rabbit-bundle.manifest`。如果用户目录与受管理资源目录重叠，清理程序会拒绝危险操作，而不是删除用户文件。完整的清理规则见[构建与发布](../development/build.md#预装资源管理)。
+不要手动删除 `metadata/.rabbit-bundle-installed.manifest` 或编辑 `metadata/rabbit-bundle.manifest`。如果用户目录与受管理资源目录重叠，清理程序会拒绝危险操作，而不是删除用户文件。完整的清理规则见[构建与发布](../development/build.md#预装资源管理)。
 
 升级后如果应用仍加载旧 TSF DLL，关闭相关应用或注销 Windows 后重新登录。设置应用的版本号不能证明其他进程已经重新加载 DLL。
 

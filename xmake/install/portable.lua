@@ -30,12 +30,6 @@ task("portable")
             signer, path.join(staging, "signed-runtime"))
           payload.write_update_identity(dest, arch, flavor, variant, "portable", option.get("vello"))
           local docs = path.join(dest, "docs")
-          os.mkdir(docs)
-          for _, name in ipairs({"LICENSE.txt", "README.txt", "COPYING-plum-rs.txt",
-            "COPYING-WinSparkle.txt", "COPYING-WinSparkle-expat.txt", "COPYING-WIL.txt"}) do
-            os.mv(path.join(dest, name), docs)
-          end
-          if flavor == "ice" then os.mv(path.join(dest, "COPYING-rime-ice.txt"), docs) end
           os.cp(path.join(root, "docs", "user", "README-PORTABLE.md"), docs)
           for _, name in ipairs({"install.bat", "uninstall.bat"}) do
             payload.copy(path.join(root, "xmake", "install", "portable"), dest, name)

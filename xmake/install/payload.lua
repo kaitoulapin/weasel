@@ -17,7 +17,8 @@ end
 function write_update_identity(dest, arch, flavor, variant, kind, vello)
   local name = variant == "" and "classic" or variant:sub(2)
   if name == "classic" and (vello == "y" or vello == true) then name = "vello" end
-  io.writefile(path.join(dest, "rabbit-update.txt"),
+  os.mkdir(path.join(dest, "metadata"))
+  io.writefile(path.join(dest, "metadata", "rabbit-update.txt"),
     table.concat({"rabbit-update-v1", arch, flavor, name, kind}, "\n") .. "\n")
 end
 
@@ -107,9 +108,19 @@ function stage(root, dest, sevenzip, arch, flavor, independent, signer, signed_c
   copy(output, dest, "data/rabbit.yaml")
   import("signing", {rootdir = path.join(root, "xmake", "install")})
   signing.stage(signer, dest, arch, independent, signed_cache)
-  bundle_manifest.write(dest)
   print("Staging plum-rs")
   plum_release.stage_one(path.join(root, "build", "installer-sources"), dest, arch)
-  os.cp(path.join(root, "LICENSE.txt"), dest)
-  os.cp(path.join(root, "README.md"), path.join(dest, "README.txt"))
+  local docs = path.join(dest, "docs")
+  os.mkdir(docs)
+  for _, name in ipairs({"COPYING-plum-rs.txt", "COPYING-WinSparkle.txt",
+    "COPYING-WinSparkle-expat.txt", "COPYING-WIL.txt"}) do
+    os.mv(path.join(dest, name), docs)
+  end
+  if flavor == "ice" then os.mv(path.join(dest, "COPYING-rime-ice.txt"), docs) end
+  copy(root, docs, "LICENSE.txt")
+  os.cp(path.join(root, "README.md"), path.join(docs, "README.txt"))
+  os.cp(path.join(root, "docs", "README-UPSTREAM.md"), path.join(docs, "README-UPSTREAM.txt"))
+  os.cp(path.join(root, "resource", "shortcut-icons", "fluent", "LICENSE"),
+    path.join(docs, "COPYING-FluentSystemIcons.txt"))
+  bundle_manifest.write(dest)
 end

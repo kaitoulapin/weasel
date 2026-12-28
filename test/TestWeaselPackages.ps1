@@ -32,7 +32,7 @@ function Assert-File([string]$Path) {
 }
 
 function Assert-BundleManifest([string]$Root, [string]$Flavor) {
-  $manifest = Join-Path $Root 'rabbit-bundle.manifest'
+  $manifest = Join-Path $Root 'metadata\rabbit-bundle.manifest'
   Assert-File $manifest
   $lines = @(Get-Content -LiteralPath $manifest)
   if ($lines[0] -cne 'rabbit-bundle-v1') { throw 'Unknown bundle manifest version' }
@@ -126,8 +126,15 @@ try {
     foreach ($file in 'data\default.yaml', 'data\weasel.yaml', 'data\rabbit.yaml', 'data\opencc\s2t.json', 'install.bat', 'uninstall.bat') {
       Assert-File (Join-Path $root $file)
     }
+    foreach ($file in 'LICENSE.txt', 'README.txt', 'README-UPSTREAM.txt', 'COPYING-FluentSystemIcons.txt') {
+      Assert-File (Join-Path $root "docs\$file")
+      if (Test-Path -LiteralPath (Join-Path $root $file)) { throw "Unexpected root document: $file" }
+    }
+    foreach ($file in 'rabbit-bundle.manifest', 'rabbit-update.txt', '.rabbit-bundle-installed.manifest') {
+      if (Test-Path -LiteralPath (Join-Path $root $file)) { throw "Unexpected root metadata: $file" }
+    }
     Assert-BundleManifest $root $flavor
-    $identity = @(Get-Content -LiteralPath (Join-Path $root 'rabbit-update.txt'))
+    $identity = @(Get-Content -LiteralPath (Join-Path $root 'metadata\rabbit-update.txt'))
     $variant = if ($ExperimentalVelloGpu) { 'independent-vello-gpu' } else { 'classic' }
     if (($identity -join '|') -cne "rabbit-update-v1|$Arch|$flavor|$variant|portable") {
       throw "Incorrect portable update identity: $($identity -join '|')"

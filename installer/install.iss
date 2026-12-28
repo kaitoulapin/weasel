@@ -51,7 +51,7 @@ MinVersion=10.0.18362
 #endif
 WizardStyle=modern dynamic
 DisableWelcomePage=yes
-LicenseFile=LICENSE.txt
+LicenseFile=docs\LICENSE.txt
 SetupIconFile=..\resource\weasel.ico
 UninstallDisplayName={cm:GroupName}
 UninstallDisplayIcon={app}\WeaselServer.exe
@@ -259,21 +259,22 @@ Source: "weaselARM64X.dll"; DestDir: "{app}"; Flags: ignoreversion
 #endif
 Source: "rime.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "WinSparkle.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "LICENSE.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
-Source: "README.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
-Source: "COPYING-plum-rs.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "docs\LICENSE.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "docs\README.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "docs\README-UPSTREAM.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "docs\COPYING-plum-rs.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 #if WEASEL_FLAVOR == "ice"
-Source: "COPYING-rime-ice.txt"; DestDir: "{app}\docs"; Flags: ignoreversion uninsneveruninstall
+Source: "docs\COPYING-rime-ice.txt"; DestDir: "{app}\docs"; Flags: ignoreversion uninsneveruninstall
 #endif
-Source: "COPYING-WinSparkle.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
-Source: "COPYING-WinSparkle-expat.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
-Source: "COPYING-WIL.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "docs\COPYING-WinSparkle.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "docs\COPYING-WinSparkle-expat.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "docs\COPYING-WIL.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\resource\shortcut-icons\*.ico"; DestDir: "{app}\icons"; Flags: ignoreversion
-Source: "..\resource\shortcut-icons\fluent\LICENSE"; DestDir: "{app}\docs"; DestName: "COPYING-FluentSystemIcons.txt"; Flags: ignoreversion
+Source: "docs\COPYING-FluentSystemIcons.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 ; Managed data is uninstalled by the manifest-aware helper, not by blind path deletion.
 Source: "data\*"; DestDir: "{app}\data"; Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
-Source: "rabbit-bundle.manifest"; DestDir: "{app}"; Flags: ignoreversion
-Source: "rabbit-update.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "metadata\rabbit-bundle.manifest"; DestDir: "{app}\metadata"; Flags: ignoreversion
+Source: "metadata\rabbit-update.txt"; DestDir: "{app}\metadata"; Flags: ignoreversion
 
 [InstallDelete]
 Type: files; Name: "{app}\WeaselSetup.exe"

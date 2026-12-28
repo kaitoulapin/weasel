@@ -26,7 +26,7 @@ install.bat --language singapore
 ## 升级和切换方案包
 
 1. 执行 `WeaselServer.exe /quit` 停止服务。
-2. 在同一目录完整覆盖解压新版文件，保留 `userdata\` 和 `.rabbit-bundle-installed.manifest`。
+2. 在同一目录完整覆盖解压新版文件，保留 `userdata\` 和 `metadata\.rabbit-bundle-installed.manifest`（旧版本位于根目录，升级时自动迁移）。
 3. 重新运行 `install.bat`，执行资源清理、注册和部署。
 
 切换 Origin 和 Ice 时，安装辅助程序按资源清单移除不再附带的旧包文件，保留手动添加或修改的文件。不要删除旧资源清单，否则程序无法完整识别上一包的文件归属。

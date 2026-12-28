@@ -109,7 +109,7 @@ function Test-SameInstalledPath([string]$Actual, [string]$Expected) {
 
 function Assert-InstalledDocs([string]$Directory) {
   $docs = Join-Path $Directory 'docs'
-  foreach ($name in @('LICENSE.txt', 'README.txt', 'COPYING-plum-rs.txt', 'COPYING-rime-ice.txt',
+  foreach ($name in @('LICENSE.txt', 'README.txt', 'README-UPSTREAM.txt', 'COPYING-plum-rs.txt', 'COPYING-rime-ice.txt',
                       'COPYING-WinSparkle.txt', 'COPYING-WinSparkle-expat.txt',
                       'COPYING-FluentSystemIcons.txt')) {
     if (!(Test-Path -LiteralPath (Join-Path $docs $name) -PathType Leaf) -or
@@ -148,14 +148,16 @@ function Assert-InstalledCli([string]$Directory) {
     if (!$uninstallers.Count) { throw 'Missing signed uninstaller' }
     foreach ($uninstaller in $uninstallers) { Assert-WeaselSignature $uninstaller.FullName }
   }
-  $identity = @(Get-Content -LiteralPath (Join-Path $Directory 'rabbit-update.txt'))
+  $identity = @(Get-Content -LiteralPath (Join-Path $Directory 'metadata\rabbit-update.txt'))
+  if (Test-Path -LiteralPath (Join-Path $Directory 'rabbit-update.txt')) { throw 'Unexpected old root update identity' }
   if (($identity -join '|') -cne 'rabbit-update-v1|x64|ice|classic|installer') {
     throw "Incorrect installed update identity: $($identity -join '|')"
   }
   foreach ($manifest in 'rabbit-bundle.manifest', '.rabbit-bundle-installed.manifest') {
-    if (!(Test-Path -LiteralPath (Join-Path $Directory $manifest) -PathType Leaf)) {
+    if (!(Test-Path -LiteralPath (Join-Path $Directory ('metadata\' + $manifest)) -PathType Leaf)) {
       throw "Missing installed bundle ownership inventory: $manifest"
     }
+    if (Test-Path -LiteralPath (Join-Path $Directory $manifest)) { throw "Unexpected old root inventory: $manifest" }
   }
   foreach ($file in @('data\rime_ice.schema.yaml', 'data\rime_ice.dict.yaml', 'data\lua\lunar.db', 'data\lua\rabbit\smart_corner_quotes.lua', 'data\weasel.yaml', 'data\rabbit.yaml')) {
     if (!(Test-Path -LiteralPath (Join-Path $Directory $file) -PathType Leaf)) {
@@ -540,7 +542,7 @@ try {
         if (!(Test-Path -LiteralPath (Join-Path $customUserDir 'build\default.yaml'))) {
           throw 'Uninstall removed the custom user data directory.'
         }
-        foreach ($owned in 'data\default.yaml', 'data\rime_ice.schema.yaml', '.rabbit-bundle-installed.manifest') {
+        foreach ($owned in 'data\default.yaml', 'data\rime_ice.schema.yaml', 'metadata\.rabbit-bundle-installed.manifest') {
           if (Test-Path -LiteralPath (Join-Path $installDirectory $owned)) {
             throw "Uninstall left managed resource: $owned"
           }

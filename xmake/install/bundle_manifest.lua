@@ -14,12 +14,13 @@ function write(dest)
   end
   local renderer = path.join(dest, "weasel-renderer.exe")
   if os.isfile(renderer) then record(renderer, "weasel-renderer.exe") end
-  local ice_license = path.join(dest, "COPYING-rime-ice.txt")
+  local ice_license = path.join(dest, "docs", "COPYING-rime-ice.txt")
   if os.isfile(ice_license) then
     record(ice_license, "docs/COPYING-rime-ice.txt")
   end
   assert(#entries > 0, "empty managed resource inventory")
   table.sort(entries)
-  io.writefile(path.join(dest, "rabbit-bundle.manifest"),
+  os.mkdir(path.join(dest, "metadata"))
+  io.writefile(path.join(dest, "metadata", "rabbit-bundle.manifest"),
     "rabbit-bundle-v1\n" .. table.concat(entries, "\n") .. "\n")
 end

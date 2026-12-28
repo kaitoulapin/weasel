@@ -12,8 +12,12 @@ use std::{
 use weasel_platform::setup::{OwnedFileOutcome, remove_empty_owned_directory, remove_owned_file};
 
 const HEADER: &str = "rabbit-bundle-v1";
-const CURRENT: &str = "rabbit-bundle.manifest";
-const INSTALLED: &str = ".rabbit-bundle-installed.manifest";
+const METADATA: &str = "metadata";
+const CURRENT: &str = "metadata/rabbit-bundle.manifest";
+const INSTALLED: &str = "metadata/.rabbit-bundle-installed.manifest";
+const OLD_CURRENT: &str = "rabbit-bundle.manifest";
+const OLD_INSTALLED: &str = ".rabbit-bundle-installed.manifest";
+const OLD_UPDATE: &str = "rabbit-update.txt";
 const LEGACY: &str = include_str!("../../../../../resource/rime/legacy-bundle.manifest");
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 const REPARSE_POINT: u32 = 0x400;
@@ -40,9 +44,11 @@ fn invalid(message: impl Into<String>) -> io::Error {
 
 fn valid_name(name: &str) -> bool {
     // No absolute paths, path traversal, alternate data streams, UNC, or
-    // user-directory paths. Only the Ice license and optional renderer are managed outside data/.
+    // user-directory paths. Only specific release-owned files are managed outside data/.
     (name.starts_with("data/")
         || name == "docs/COPYING-rime-ice.txt"
+        || name == "README.txt"
+        || name == "LICENSE.txt"
         || name == "weasel-renderer.exe")
         && name.split('/').all(|part| {
             !part.is_empty()
@@ -132,7 +138,8 @@ impl Manifest {
     }
 
     fn save(&self, root: &Path) -> io::Result<()> {
-        let mut temporary = tempfile::NamedTempFile::new_in(root)?;
+        let dir = metadata_dir(root, true)?;
+        let mut temporary = tempfile::NamedTempFile::new_in(dir)?;
         writeln!(temporary, "{HEADER}")?;
         for entry in self.0.values() {
             for hash in &entry.hashes {
@@ -145,6 +152,24 @@ impl Manifest {
             .map_err(|error| error.error)?;
         Ok(())
     }
+}
+
+fn metadata_dir(root: &Path, create: bool) -> io::Result<PathBuf> {
+    let dir = root.join(METADATA);
+    if create {
+        match fs::create_dir(&dir) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+    match fs::symlink_metadata(&dir) {
+        Ok(metadata) if metadata.is_dir() && metadata.file_attributes() & REPARSE_POINT == 0 => {}
+        Ok(_) => return Err(invalid("unsafe bundle metadata directory")),
+        Err(error) if !create && error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    Ok(dir)
 }
 
 fn digest_hex(bytes: &[u8]) -> String {
@@ -190,7 +215,7 @@ fn protect_user_dir(root: &Path, user: &Path) -> io::Result<()> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(error),
     };
-    for child in ["data", "docs"] {
+    for child in ["data", "docs", METADATA] {
         let managed = root.join(child);
         if within(&user, &managed) || within(&managed, &user) {
             return Err(invalid(
@@ -210,8 +235,18 @@ struct Report {
 fn reconcile(root: &Path, user: &Path, mode: Mode, legacy: Manifest) -> io::Result<Report> {
     let root = root.canonicalize()?;
     protect_user_dir(&root, user)?;
+    let _ = metadata_dir(&root, false)?;
     let current = Manifest::read(&root, CURRENT)?;
-    let previous = Manifest::read(&root, INSTALLED)?;
+    let new_layout = current.is_some();
+    let current = if new_layout {
+        current
+    } else {
+        Manifest::read(&root, OLD_CURRENT)?
+    };
+    let previous = match Manifest::read(&root, INSTALLED)? {
+        Some(previous) => Some(previous),
+        None => Manifest::read(&root, OLD_INSTALLED)?,
+    };
     if current.is_none() && previous.is_none() && mode != Mode::Prune {
         // Old or incomplete portable copy: unregistering can proceed, but
         // without an ownership anchor no files are touched.
@@ -291,9 +326,18 @@ fn reconcile(root: &Path, user: &Path, mode: Mode, legacy: Manifest) -> io::Resu
     }
     if mode == Mode::Uninstall {
         // This marker is owned by the setup helper, never by the user profile.
-        remove_owned_file(&root, Path::new(INSTALLED), |_| Ok(true))?;
+        for name in [INSTALLED, OLD_INSTALLED] {
+            remove_owned_file(&root, Path::new(name), |_| Ok(true))?;
+        }
     } else if mode == Mode::Prune {
         retained.save(&root)?;
+        // The old inventory remains available until its replacement is durable.
+        // Only retire root-level metadata when the new package supplies it.
+        if new_layout {
+            for name in [OLD_CURRENT, OLD_INSTALLED, OLD_UPDATE] {
+                remove_owned_file(&root, Path::new(name), |_| Ok(true))?;
+            }
+        }
     }
     Ok(report)
 }
@@ -414,6 +458,49 @@ mod tests {
             b"unknown"
         );
         assert_eq!(fs::read(user.join("weasel.custom.yaml")).unwrap(), b"keep");
+    }
+
+    #[test]
+    fn migrates_legacy_root_inventory_and_only_removes_known_docs() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let user = root.join("userdata");
+        fs::create_dir(&user).unwrap();
+        let base = [
+            ("data/default.yaml", b"default" as &[u8]),
+            ("data/weasel.yaml", b"weasel"),
+            ("data/rabbit.yaml", b"rabbit"),
+        ];
+        let mut old = base.to_vec();
+        old.push(("data/obsolete.yaml", b"obsolete"));
+        stage(root, &old);
+        fs::rename(root.join(CURRENT), root.join(OLD_INSTALLED)).unwrap();
+        fs::copy(root.join(OLD_INSTALLED), root.join(OLD_CURRENT)).unwrap();
+        fs::write(root.join("data/obsolete.yaml"), b"obsolete").unwrap();
+        fs::write(root.join(OLD_UPDATE), b"old update").unwrap();
+        fs::write(root.join("LICENSE.txt"), b"known license").unwrap();
+        fs::write(root.join("README.txt"), b"modified readme").unwrap();
+        stage(root, &base);
+        let legacy = inventory(&[
+            ("LICENSE.txt", b"known license"),
+            ("README.txt", b"original readme"),
+        ]);
+        reconcile(root, &user, Mode::Prune, legacy).unwrap();
+        for name in [
+            OLD_INSTALLED,
+            OLD_CURRENT,
+            OLD_UPDATE,
+            "LICENSE.txt",
+            "data/obsolete.yaml",
+        ] {
+            assert!(!root.join(name).exists(), "{name}");
+        }
+        assert!(root.join(INSTALLED).is_file());
+        assert!(root.join(CURRENT).is_file());
+        assert_eq!(
+            fs::read(root.join("README.txt")).unwrap(),
+            b"modified readme"
+        );
     }
 
     #[test]
