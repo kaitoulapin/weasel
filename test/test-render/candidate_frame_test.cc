@@ -144,6 +144,10 @@ TEST(CandidateFrame, UnhighlightedCandidateCommitsOnSingleClick) {
   model->style.font_point = 14;
   model->style.margin_x = model->style.margin_y = 8;
   model->style.hover_type = UIStyle::NONE;
+  model->style.inline_preedit = true;
+  model->style.client_caps = INLINE_PREEDIT_CAPABLE;
+  model->style.reserve_mark_space = true;
+  model->context.preedit.str = L"abc";
   model->context.cinfo.candies = {Text(L"first"), Text(L"second")};
   model->context.cinfo.labels = {Text(L"1"), Text(L"2")};
   model->context.cinfo.comments = {Text(), Text()};
@@ -192,9 +196,16 @@ TEST(CandidateFrame, UnhighlightedCandidateCommitsOnSingleClick) {
   SendMessageW(panel->hwnd(), WM_LBUTTONDOWN, MK_LBUTTON, point);
   EXPECT_EQ(highlights, 3);
   model->context.cinfo.highlighted = 1;
+  model->context.preedit.str = L"a bc";
   panel->Refresh();
+  // Highlight acknowledgement changes the preedit, but candidate geometry
+  // remains unchanged. A release before the next paint still commits once.
+  SendMessageW(panel->hwnd(), WM_LBUTTONUP, 0, point);
+  EXPECT_EQ(selections, 2);
+  SendMessageW(panel->hwnd(), WM_PAINT, 0, 0);
+  SendMessageW(panel->hwnd(), WM_LBUTTONDOWN, MK_LBUTTON, point);
   SendMessageW(panel->hwnd(), WM_LBUTTONUP, 0, MAKELPARAM(0, 0));
-  EXPECT_EQ(selections, 1);
+  EXPECT_EQ(selections, 2);
   EXPECT_EQ(model->context.cinfo.highlighted, 1);
   panel->DestroyWindow();
 }

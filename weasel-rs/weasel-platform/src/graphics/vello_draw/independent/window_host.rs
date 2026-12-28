@@ -362,7 +362,9 @@ impl Host {
     }
     fn event(&mut self, event: Event, hwnd: isize, wparam: usize, lparam: isize) {
         self.reap();
-        if event != Event::ClickTimer && self.visible_panel().hwnd() != hwnd {
+        if !matches!(event, Event::ClickTimer | Event::ClickReleased)
+            && self.visible_panel().hwnd() != hwnd
+        {
             return;
         }
         let Some(a) = self.active.as_ref() else {
@@ -410,6 +412,11 @@ impl Host {
             }
             Event::ClickTimer => {
                 self.interaction.end_press_animation();
+                redraw = true;
+                None
+            }
+            Event::ClickReleased => {
+                self.interaction.cancel_press();
                 redraw = true;
                 None
             }

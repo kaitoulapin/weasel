@@ -12,7 +12,11 @@ use weasel_ipc::render::wire::{RendererKind, WindowAction, WindowState};
 /// A highlight-only acknowledgement advances the frame revision, but not
 /// the input revision. Compare every other snapshot field, including caret,
 /// foreground identity, style, page and exact candidate data.
-fn retain_input_revision(next: &mut RenderSnapshot, previous: &RenderSnapshot) {
+fn retain_input_revision(
+    next: &mut RenderSnapshot,
+    previous: &RenderSnapshot,
+    pending_highlight: Option<(FrameId, u32)>,
+) {
     let (Some(previous_id), Some(mut next_id)) = (previous.id, next.id) else {
         return;
     };
@@ -24,10 +28,23 @@ fn retain_input_revision(next: &mut RenderSnapshot, previous: &RenderSnapshot) {
         return;
     };
     let highlight = std::mem::replace(&mut next_content.highlighted, previous_content.highlighted);
+    // Only a dispatched highlight for this exact prior frame can explain a
+    // new candidate-dependent preedit. A keyboard edit or unrelated update
+    // must still invalidate older actions.
+    let ack = pending_highlight.is_some_and(|(id, index)| {
+        id == previous_id
+            && u32::try_from(highlight).ok() == Some(index)
+            && highlight != previous_content.highlighted
+    });
+    let preedit =
+        ack.then(|| std::mem::replace(&mut next_content.preedit, previous_content.preedit.clone()));
     next.id = previous.id;
     let same = next == previous;
     if let Some(content) = next.content.as_mut() {
         content.highlighted = highlight;
+        if let Some(preedit) = preedit {
+            content.preedit = preedit;
+        }
     }
     if same {
         next_id.input_revision = previous_id.input_revision;
@@ -68,6 +85,7 @@ pub(in crate::graphics) struct Presenter {
     next_revision: u64,
     mode: u8,
     last_retry: Option<Instant>,
+    pending_highlight: Option<(FrameId, u32)>,
     #[cfg(test)]
     pub(in crate::graphics) expected: Option<std::path::PathBuf>,
     #[cfg(test)]
@@ -95,6 +113,7 @@ impl Presenter {
         self.connection = None;
         self.latest = None;
         self.last_retry = None;
+        self.pending_highlight = None;
     }
     pub fn submit(
         &mut self,
@@ -118,6 +137,7 @@ impl Presenter {
         {
             self.connection = None;
             self.latest = None;
+            self.pending_highlight = None;
         }
         if self.connection.is_none() {
             if self
@@ -173,7 +193,7 @@ impl Presenter {
                 return true;
             }
             snapshot.id = current;
-            retain_input_revision(&mut snapshot, previous);
+            retain_input_revision(&mut snapshot, previous, self.pending_highlight.take());
         }
         connection.requests.send_replace(Some(snapshot.clone()));
         self.latest = Some(snapshot);
@@ -223,6 +243,11 @@ impl Presenter {
         };
         while let Some(event) = mailbox.actions.pop_front() {
             if accepts_action(latest, &event) {
+                if event.action == 2 {
+                    self.pending_highlight = event.id.map(|id| (id, event.index));
+                } else {
+                    self.pending_highlight = None;
+                }
                 return ExternalAction {
                     action: match event.action {
                         1 => CandidateAction::Select,
@@ -367,7 +392,7 @@ mod tests {
         let old = snapshot(7);
         let mut updated = snapshot(8);
         updated.content.as_mut().unwrap().highlighted = 1;
-        retain_input_revision(&mut updated, &old);
+        retain_input_revision(&mut updated, &old, None);
         let select = WindowAction {
             id: old.id,
             action: 1,
@@ -410,10 +435,21 @@ mod tests {
                         .connection_epoch += 1
                 }
             }
-            retain_input_revision(&mut next, &updated);
+            retain_input_revision(&mut next, &updated, None);
             assert_eq!(next.id.unwrap().input_revision, 9);
             assert!(!accepts_action(&next, &select));
         }
+        let mut preedit_ack = snapshot(10);
+        preedit_ack.content.as_mut().unwrap().highlighted = 1;
+        preedit_ack.content.as_mut().unwrap().preedit = Some(weasel_ipc::render::wire::Text {
+            units: vec![65, 0],
+            attributes: vec![],
+        });
+        let mut unsolicited = preedit_ack.clone();
+        retain_input_revision(&mut unsolicited, &old, None);
+        assert!(!accepts_action(&unsolicited, &select));
+        retain_input_revision(&mut preedit_ack, &old, Some((old.id.unwrap(), 1)));
+        assert!(accepts_action(&preedit_ack, &select));
         let future = WindowAction {
             id: Some(FrameId {
                 revision: 100,

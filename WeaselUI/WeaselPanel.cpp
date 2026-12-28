@@ -684,9 +684,11 @@ LRESULT WeaselPanel::OnLeftClickUp(UINT uMsg, WPARAM wParam, LPARAM lParam) {
     }
     return 0;
   }
-  const auto frame = interactive_frame();
   native_host_->cancel_click();
-  if (!frame || !m_pD2D) {
+  if (destroying_ || !m_pD2D ||
+      (!m_preview_mode &&
+       graphics::independent_remote_mode(m_style.independent_render_mode) &&
+       !m_pD2D->RetainsRemoteFrame(m_style.independent_render_mode))) {
     interaction_->cancel_press();
     RedrawWindow();
     return 0;
@@ -830,6 +832,10 @@ void WeaselPanel::HandleEvent(panel::Event event,
       return;
     case Event::ClickTimer:
       interaction_->end_press_animation();
+      RedrawWindow();
+      return;
+    case Event::ClickReleased:
+      interaction_->cancel_press();
       RedrawWindow();
       return;
     case Event::AutoHideTimer:

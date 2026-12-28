@@ -87,8 +87,7 @@ fn wait(mut f: impl FnMut() -> bool, what: &str) {
         thread::sleep(Duration::from_micros(250));
     }
 }
-fn pixels(hwnd: HWND, mode: &str, backend: &str) -> u64 {
-    use std::hash::{DefaultHasher, Hash, Hasher};
+fn capture_pixels(hwnd: HWND) -> (i32, i32, Vec<u8>) {
     use windows_sys::Win32::Graphics::Gdi::*;
     struct Screen(HDC);
     impl Drop for Screen {
@@ -178,6 +177,23 @@ fn pixels(hwnd: HWND, mode: &str, backend: &str) -> u64 {
             .flat_map(|p| [p[0], p[1], p[2]])
             .collect::<Vec<_>>()
     };
+    (w, h, pixels)
+}
+fn marker(hwnd: HWND) -> (usize, i32) {
+    let (w, _, pixels) = capture_pixels(hwnd);
+    let mut count = 0;
+    let mut left = i32::MAX;
+    for (i, p) in pixels.as_chunks::<3>().0.iter().enumerate() {
+        if p[0] > 180 && p[1] < 80 && p[2] < 80 {
+            count += 1;
+            left = left.min(i as i32 % w);
+        }
+    }
+    (count, left)
+}
+fn pixels(hwnd: HWND, mode: &str, backend: &str) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let (w, h, pixels) = capture_pixels(hwnd);
     let mut hash = DefaultHasher::new();
     pixels.hash(&mut hash);
     let green = pixels
@@ -204,6 +220,14 @@ fn pixels(hwnd: HWND, mode: &str, backend: &str) -> u64 {
     hash.finish()
 }
 
+fn snapshot(n: u64, layout: i32, dpi: u32) -> RenderSnapshot {
+    let mut s = super::snapshot(n, layout, dpi);
+    let style = s.style.as_mut().unwrap();
+    style.hilited_mark_color = 0xffff0000;
+    style.inline_preedit = true;
+    style.reserve_mark_space = true;
+    s
+}
 #[test]
 #[ignore = "interactive isolated HWND benchmark; run once per WEASEL_WINDOW_BENCH_MODE"]
 fn renderer_window_ab() {
@@ -608,6 +632,9 @@ fn renderer_window_ab() {
         let old_id = external.latest_id().unwrap();
         let (mut highlighted, status, style) = crate::graphics::remote::model::model(&s).unwrap();
         highlighted.highlighted = 1;
+        // librime GetPreedit derives the segmented preedit from the highlighted
+        // candidate, so a real reply need not be byte-identical here.
+        highlighted.preedit.text = "shu ru'fa".encode_utf16().collect();
         assert!(external.submit(
             &highlighted,
             &status,
@@ -623,8 +650,76 @@ fn renderer_window_ab() {
         let new_id = external.latest_id().unwrap();
         assert!(new_id.revision > old_id.revision);
         assert_eq!(new_id.input_revision, old_id.input_revision);
-        // SAFETY: release to the same fixture candidate HWND, before waiting
-        // for the highlight reply's actual composition frame.
+        if can_capture {
+            wait(
+                || {
+                    external
+                        .shown()
+                        .is_some_and(|s| s.id == Some(new_id) && s.visible)
+                },
+                "highlight/preedit acknowledgement presented",
+            );
+            // The actual composited blue marker must be at the second candidate
+            // and smaller while the button remains held, not just the model.
+            thread::sleep(Duration::from_millis(50));
+            let pressed = marker(visible);
+            assert!(pressed.0 > 0, "pressed marker missing");
+            assert!(
+                pressed.1 >= hit.left - 2 && pressed.1 <= hit.right,
+                "marker did not move to second candidate: {pressed:?} hit {hit:?}"
+            );
+            // Release outside: no commit, full marker back on candidate two.
+            // SAFETY: value-only message to the live fixture HWND.
+            assert_ne!(unsafe { PostMessageW(visible, WM_LBUTTONUP, 0, 0) }, 0);
+            let start = Instant::now();
+            let mut released = pressed;
+            while released.0 <= pressed.0 && start.elapsed() < Duration::from_millis(300) {
+                pump();
+                thread::sleep(Duration::from_millis(16));
+                released = marker(visible);
+            }
+            assert!(
+                released.0 > pressed.0,
+                "marker did not restore on release: {pressed:?} -> {released:?}"
+            );
+            assert_eq!(released.1, pressed.1);
+            assert_eq!(external.take_action().action, CandidateAction::None);
+            println!(
+                "marker feedback: pressed={pressed:?}, released={released:?}, restore_ms={:.1}",
+                start.elapsed().as_secs_f64() * 1000.0
+            );
+            // Re-run single-click without waiting for a new highlight paint.
+            let (base_content, status, style) = crate::graphics::remote::model::model(&s).unwrap();
+            let req = || ExternalDrawRequest {
+                hwnd: client.hwnd(),
+                anchor,
+                work,
+                dpi,
+                mode: owned_mode,
+            };
+            assert!(external.submit(&base_content, &status, &style, req()));
+            let base_id = external.latest_id();
+            wait(
+                || {
+                    external
+                        .shown()
+                        .is_some_and(|s| s.id == base_id && s.visible)
+                },
+                "restore initial highlight",
+            );
+            // SAFETY: value-only message to the live fixture HWND.
+            assert_ne!(unsafe { PostMessageW(visible, WM_LBUTTONDOWN, 1, lp) }, 0);
+            wait(
+                || {
+                    let action = external.take_action();
+                    action.action == CandidateAction::Highlight && action.index == 1
+                },
+                "second click highlight",
+            );
+            assert!(external.submit(&highlighted, &status, &style, req()));
+        }
+        // SAFETY: release to the fixture candidate HWND, independent of
+        // highlight acknowledgement's paint.
         assert_ne!(unsafe { PostMessageW(visible, WM_LBUTTONUP, 0, lp) }, 0);
         wait(
             || {

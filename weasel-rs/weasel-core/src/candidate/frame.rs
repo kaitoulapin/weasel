@@ -34,8 +34,13 @@ impl FrameContent {
 
     /// Highlight is presentation state, not an identity of the candidate page.
     fn same_page(&self, other: &Self) -> bool {
-        self.preedit == other.preedit
-            && self.auxiliary == other.auxiliary
+        self.preedit == other.preedit && self.same_menu(other)
+    }
+
+    /// The highlighted candidate may supply a different preedit (including
+    /// segmentation and cursor attributes). The menu itself must be identical.
+    fn same_menu(&self, other: &Self) -> bool {
+        self.auxiliary == other.auxiliary
             && self.current_page == other.current_page
             && self.total_pages == other.total_pages
             && self.last_page == other.last_page
@@ -160,18 +165,33 @@ struct Snapshot {
 
 impl Snapshot {
     fn same_candidate_page(&self, other: &Self) -> bool {
+        self.same_context(other) && self.content.same_page(&other.content)
+    }
+
+    fn same_context(&self, other: &Self) -> bool {
         self.status.schema_id == other.status.schema_id
             && self.status.composing == other.status.composing
             && self.status.ascii_mode == other.status.ascii_mode
             && self.status.disabled == other.status.disabled
-            && self.content.same_page(&other.content)
+    }
+
+    fn acknowledges_highlight(&self, next: &Self, index: usize) -> bool {
+        !self.hidden
+            && !next.hidden
+            && self.same_context(next)
+            && self.content.same_menu(&next.content)
+            && usize::try_from(self.content.highlighted).ok() != Some(index)
+            && usize::try_from(next.content.highlighted).ok() == Some(index)
     }
 
     fn same_hit_geometry(&self, other: &Self) -> bool {
+        self.same_candidate_page(other) && self.same_layout_geometry(other)
+    }
+
+    fn same_layout_geometry(&self, other: &Self) -> bool {
         let (a, b) = (&self.layout, &other.layout);
         !self.hidden
             && !other.hidden
-            && self.same_candidate_page(other)
             && self.dpi_scale == other.dpi_scale
             && (Arc::ptr_eq(&self.style, &other.style) || self.style == other.style)
             && a.inline_preedit == b.inline_preedit
@@ -344,6 +364,10 @@ struct Presented {
 
 struct Pressed {
     frame: Arc<Snapshot>,
+    // The original hit snapshot is admissible until a matching highlight
+    // acknowledgement has actually been painted.
+    before_highlight: Option<Arc<Snapshot>>,
+    awaiting_highlight: bool,
     index: usize,
     animate: bool,
 }
@@ -392,10 +416,17 @@ pub fn new_interaction() -> Box<InteractionState> {
 impl InteractionState {
     /// Publish a frame. True means a pending click was invalidated.
     pub fn publish(&mut self, frame: &CandidateFrame) -> bool {
-        let cancel = self
-            .pressed
-            .as_ref()
-            .is_some_and(|press| !press.frame.same_candidate_page(&frame.0));
+        let cancel = self.pressed.as_mut().is_some_and(|press| {
+            if press.awaiting_highlight && press.frame.acknowledges_highlight(&frame.0, press.index)
+            {
+                press.before_highlight = Some(Arc::clone(&press.frame));
+                press.frame = Arc::clone(&frame.0);
+                press.awaiting_highlight = false;
+                false
+            } else {
+                !press.frame.same_candidate_page(&frame.0)
+            }
+        });
         if cancel {
             self.cancel_press();
         }
@@ -522,6 +553,8 @@ impl InteractionState {
         };
         self.pressed = Some(Pressed {
             frame,
+            before_highlight: None,
+            awaiting_highlight: event.action == CandidateAction::Highlight,
             index,
             animate: true,
         });
@@ -532,12 +565,22 @@ impl InteractionState {
         let Some(pressed) = self.pressed.take() else {
             return CandidateEvent::none();
         };
-        let Some(frame) = self.interactive(reversed) else {
+        let Some(frame) = self.current.as_ref() else {
             return CandidateEvent::none();
         };
-        // A click selects the recorded index, not the engine's current
-        // highlight. A highlight-only update cannot consume the click.
-        if pressed.frame.same_candidate_page(frame)
+        // Preserve release across the expected highlight acknowledgement,
+        // even if the displayed preedit changed. Never hit-test an unpainted
+        // layout: an old visible frame is admissible only with equal geometry.
+        let interactive = self.interactive(reversed).is_some()
+            || pressed.before_highlight.as_ref().is_some_and(|before| {
+                self.shown.as_ref().is_some_and(|shown| {
+                    shown.reversed == reversed
+                        && before.same_hit_geometry(&shown.frame)
+                        && frame.same_layout_geometry(&shown.frame)
+                })
+            });
+        if interactive
+            && pressed.frame.same_candidate_page(frame)
             && frame
                 .presentation(reversed)
                 .hits
@@ -877,6 +920,47 @@ mod tests {
             CandidateAction::None
         );
         assert_eq!(state.feedback(), CandidateFeedback::default());
+    }
+
+    #[test]
+    fn matching_highlight_ack_can_change_preedit_without_losing_press() {
+        let mut fixture = Fixture::default();
+        let old = fixture.frame();
+        let mut state = InteractionState::default();
+        state.publish(&old);
+        state.presented(&old, false);
+        assert_eq!(
+            state.press(7, second(), false).action,
+            CandidateAction::Highlight
+        );
+        fixture.revision = 8;
+        fixture.content.highlighted = 1;
+        fixture.content.preedit.text = "a bc".encode_utf16().collect();
+        let ack = fixture.frame();
+        assert!(!state.publish(&ack));
+        assert_eq!(state.feedback().highlighted_override, 1);
+        assert_eq!(state.feedback().bar_scale, 0.8);
+        // The inline preedit changes, but the same visible hit still authorizes release.
+        assert_eq!(
+            state.release(second(), false),
+            CandidateEvent {
+                action: CandidateAction::Select,
+                index: 1,
+                revision: 8
+            }
+        );
+        assert_eq!(state.feedback(), CandidateFeedback::default());
+
+        state.publish(&old);
+        state.presented(&old, false);
+        state.press(7, second(), false);
+        state.publish(&ack);
+        state.presented(&ack, false);
+        assert_eq!(state.feedback().bar_scale, 0.8);
+        fixture.revision = 9;
+        fixture.content.preedit.text = "different input".encode_utf16().collect();
+        assert!(state.publish(&fixture.frame()));
+        assert_eq!(state.release(second(), false).action, CandidateAction::None);
     }
 
     #[test]

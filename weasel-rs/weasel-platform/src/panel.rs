@@ -7,6 +7,7 @@ use std::{
     ptr::{null, null_mut},
     rc::Rc,
     sync::Mutex,
+    time::{Duration, Instant},
 };
 use windows_sys::Win32::{
     Foundation::{
@@ -26,7 +27,9 @@ use windows_sys::Win32::{
             DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
             SetThreadDpiAwarenessContext,
         },
-        Input::KeyboardAndMouse::{GetCapture, ReleaseCapture},
+        Input::KeyboardAndMouse::{
+            GetAsyncKeyState, GetCapture, ReleaseCapture, VK_LBUTTON, VK_RBUTTON,
+        },
         WindowsAndMessaging::*,
     },
 };
@@ -46,6 +49,7 @@ pub mod bridge {
         DpiChanged,
         ClickTimer,
         AutoHideTimer,
+        ClickReleased,
     }
     pub struct CursorLocation {
         pub point: PointerPoint,
@@ -217,6 +221,46 @@ impl Drop for DpiScope {
 
 type Handler = Rc<dyn Fn(Event, isize, usize, isize)>;
 
+// A non-activating candidate window cannot rely on capture for releases
+// outside its bounds. Observe the physical button only during a real press,
+// without a global hook or changing focus. WM_LBUTTONUP takes precedence.
+#[derive(Clone, Copy)]
+struct ClickWatch {
+    deadline: Instant,
+    physical: bool,
+    restored: bool,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ClickTick {
+    Wait,
+    Restore,
+    Released,
+}
+impl ClickWatch {
+    fn tick(&mut self, now: Instant, down: bool) -> ClickTick {
+        if self.physical && !down {
+            ClickTick::Released
+        } else if !self.restored && now >= self.deadline {
+            self.restored = true;
+            ClickTick::Restore
+        } else {
+            ClickTick::Wait
+        }
+    }
+}
+fn primary_button_down() -> bool {
+    // SAFETY: read-only physical state of the primary mouse button, respecting
+    // swapped button configuration; no hook or system setting is modified.
+    unsafe {
+        let key = if GetSystemMetrics(SM_SWAPBUTTON) != 0 {
+            VK_RBUTTON
+        } else {
+            VK_LBUTTON
+        };
+        GetAsyncKeyState(i32::from(key)) < 0
+    }
+}
+
 struct State {
     thread: u32,
     hwnd: Cell<HWND>,
@@ -226,6 +270,7 @@ struct State {
     destroying: Cell<bool>,
     pending: Cell<bool>,
     click: Cell<bool>,
+    click_watch: Cell<Option<ClickWatch>>,
     auto_hide: Cell<bool>,
     drag: Cell<Option<Drag>>,
     #[cfg(feature = "independent-renderer")]
@@ -255,6 +300,7 @@ impl State {
     }
     fn clear(&self) {
         self.cancel(CLICK_TIMER, &self.click);
+        self.click_watch.set(None);
         self.cancel(HIDE_TIMER, &self.auto_hide);
         self.pending.set(false);
     }
@@ -308,6 +354,7 @@ pub fn new_panel_host() -> Box<PanelHost> {
         destroying: Cell::new(false),
         pending: Cell::new(false),
         click: Cell::new(false),
+        click_watch: Cell::new(None),
         auto_hide: Cell::new(false),
         drag: Cell::new(None),
         #[cfg(feature = "independent-renderer")]
@@ -459,10 +506,24 @@ impl PanelHost {
         }
     }
     pub fn arm_click(&self, milliseconds: u32) {
-        self.0.arm(CLICK_TIMER, &self.0.click, milliseconds);
+        self.cancel_click();
+        let physical = primary_button_down();
+        self.0.arm(
+            CLICK_TIMER,
+            &self.0.click,
+            if physical { 16 } else { milliseconds },
+        );
+        if self.0.click.get() {
+            self.0.click_watch.set(Some(ClickWatch {
+                deadline: Instant::now() + Duration::from_millis(u64::from(milliseconds)),
+                physical,
+                restored: false,
+            }));
+        }
     }
     pub fn cancel_click(&self) {
         self.0.cancel(CLICK_TIMER, &self.0.click);
+        self.0.click_watch.set(None);
     }
     pub fn arm_auto_hide(&self, milliseconds: u32) {
         self.0.arm(HIDE_TIMER, &self.0.auto_hide, milliseconds);
@@ -644,9 +705,26 @@ fn window_proc_inner(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -
             return 0;
         }
         WM_TIMER if wparam == CLICK_TIMER => {
-            if state.click.get() {
-                state.cancel(CLICK_TIMER, &state.click);
-                state.send(Event::ClickTimer, hwnd, wparam, lparam);
+            if state.click.get()
+                && let Some(mut watch) = state.click_watch.get()
+            {
+                match watch.tick(Instant::now(), primary_button_down()) {
+                    ClickTick::Wait => {}
+                    ClickTick::Restore => {
+                        if watch.physical {
+                            state.click_watch.set(Some(watch));
+                        } else {
+                            state.cancel(CLICK_TIMER, &state.click);
+                            state.click_watch.set(None);
+                        }
+                        state.send(Event::ClickTimer, hwnd, wparam, lparam);
+                    }
+                    ClickTick::Released => {
+                        state.cancel(CLICK_TIMER, &state.click);
+                        state.click_watch.set(None);
+                        state.send(Event::ClickReleased, hwnd, wparam, lparam);
+                    }
+                }
             }
             return 0;
         }
@@ -688,5 +766,36 @@ pub fn physical_to_logical_position(
         top: lt.y,
         right: rb.x,
         bottom: rb.y,
+    }
+}
+
+#[cfg(test)]
+mod click_watch_tests {
+    use super::*;
+    #[test]
+    fn physical_release_is_independent_of_animation_deadline() {
+        let now = Instant::now();
+        let mut watch = ClickWatch {
+            deadline: now + Duration::from_secs(1),
+            physical: true,
+            restored: false,
+        };
+        assert_eq!(watch.tick(now, true), ClickTick::Wait);
+        assert_eq!(
+            watch.tick(now + Duration::from_millis(16), false),
+            ClickTick::Released
+        );
+        assert_eq!(
+            watch.tick(now + Duration::from_secs(1), true),
+            ClickTick::Restore
+        );
+        assert_eq!(
+            watch.tick(now + Duration::from_secs(2), true),
+            ClickTick::Wait
+        );
+        assert_eq!(
+            watch.tick(now + Duration::from_secs(2), false),
+            ClickTick::Released
+        );
     }
 }

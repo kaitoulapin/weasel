@@ -262,6 +262,7 @@ fn positioned_caret_remains_valid_for_independent_hover() {
         interaction.press(frame.revision(), point, false);
         let mut content = frame.content().clone();
         content.highlighted = 1;
+        content.preedit.text = "shu ru'fa".encode_utf16().collect();
         let highlighted = make_candidate_frame(
             content,
             frame.status().clone(),
@@ -273,7 +274,15 @@ fn positioned_caret_remains_valid_for_independent_hover() {
         );
         assert!(!interaction.publish(&highlighted));
         assert!(window.remote_retains_frame(mode));
-        let result = window.prepare_remote_frame(&highlighted, request(&state, 1));
+        assert_eq!(interaction.bar_scale(), 0.8);
+        let result = window.prepare_remote_frame(
+            &highlighted,
+            RemoteDrawRequest {
+                bar_scale: interaction.bar_scale(),
+                highlighted_override: interaction.pressed_index(),
+                ..request(&state, interaction.hover_index())
+            },
+        );
         assert_eq!(result, RemoteFrameState::Pending);
         if !window.remote_retains_frame(mode) {
             interaction.unpresented();
