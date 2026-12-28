@@ -70,6 +70,12 @@ STDMETHODIMP CStartCompositionEditSession::DoEditSession(TfEditCookie ec) {
     return S_OK;
   };
   const auto result = create();
+  TSF_TRACE("CompositionStartResult", TSF_OBJECT(_pTextService.get()),
+            TraceLoggingPointer(_pContext.get(), "context"),
+            TSF_VALUE(_pTextService->CompositionGeneration(), "generation"),
+            TSF_VALUE(pending_revision_.value_or(0), "revision"),
+            TSF_VALUE(pending_revision_.has_value(), "for_preedit"),
+            TSF_VALUE(result, "hr"));
 
   // Temporary compositions used only to commit text must not publish the
   // next composition's candidate frame. A real start has the response ticket.
@@ -99,6 +105,12 @@ bool WeaselTSF::_StartComposition(
   HRESULT hr = E_FAIL;
   const auto requested = pContext->RequestEditSession(
       _tfClientId, session.get(), TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &hr);
+  TSF_TRACE("CompositionStartRequested", TSF_OBJECT(this),
+            TraceLoggingPointer(pContext.get(), "context"),
+            TSF_VALUE(focus, "focus"),
+            TSF_VALUE(pending_revision.value_or(0), "revision"),
+            TSF_VALUE(pending_revision.has_value(), "for_preedit"),
+            TSF_VALUE(requested, "request_hr"), TSF_VALUE(hr, "session_hr"));
   return SUCCEEDED(requested) && SUCCEEDED(hr);
 }
 
@@ -387,6 +399,11 @@ void WeaselTSF::_SetCompositionPosition(
 }
 
 void WeaselTSF::_ResetPendingUI(bool invalidate_focus) {
+  TSF_TRACE("PendingUIReset", TSF_OBJECT(this),
+            TSF_VALUE(_CandidatePositionRevision(), "revision"),
+            TSF_VALUE(_candidatePresentation.pending(), "was_pending"),
+            TSF_VALUE(invalidate_focus, "invalidate_focus"),
+            TSF_VALUE(FocusGeneration(), "focus"));
   if (invalidate_focus)
     ++_focusGeneration;
   _pendingUIContext.reset();
@@ -444,11 +461,18 @@ void WeaselTSF::_PreparePendingUI(TfEditCookie ec,
       if (composition->GetRange(range.put()) != S_OK || !range || !current())
         return;
       const auto& preedit = context->preedit.str;
+      TSF_TRACE("InlinePreeditWriteBegin", TSF_OBJECT(this),
+                TraceLoggingPointer(composition.get(), "composition"),
+                TraceLoggingPointer(document.get(), "context"),
+                TSF_VALUE(CompositionGeneration(), "generation"),
+                TSF_VALUE(revision, "revision"),
+                TSF_VALUE(preedit.size(), "utf16_units"));
       const auto write_hr = range->SetText(ec, 0, preedit.c_str(),
                                            static_cast<LONG>(preedit.length()));
       TSF_TRACE("InlinePreeditWrite", TSF_OBJECT(this),
                 TraceLoggingPointer(composition.get(), "composition"),
-                TSF_VALUE(revision, "revision"), TSF_VALUE(write_hr, "hr"));
+                TSF_VALUE(revision, "revision"), TSF_VALUE(write_hr, "hr"),
+                TSF_VALUE(preedit.size(), "utf16_units"));
       if (write_hr != S_OK || !current())
         return;
       int sel_cursor = -1;
@@ -519,8 +543,17 @@ STDMETHODIMP CInsertTextEditSession::DoEditSession(TfEditCookie ec) {
   if (FAILED(_pComposition->GetRange(pRange.put())))
     return E_FAIL;
 
-  if (FAILED(pRange->SetText(ec, 0, _text.c_str(),
-                             static_cast<LONG>(_text.length()))))
+  TSF_TRACE("CommitWriteBegin", TSF_OBJECT(_pTextService.get()),
+            TraceLoggingPointer(_pComposition.get(), "composition"),
+            TraceLoggingPointer(_pContext.get(), "context"),
+            TSF_VALUE(_text.size(), "utf16_units"));
+  const auto write_hr =
+      pRange->SetText(ec, 0, _text.c_str(), static_cast<LONG>(_text.length()));
+  TSF_TRACE("CommitWriteResult", TSF_OBJECT(_pTextService.get()),
+            TraceLoggingPointer(_pComposition.get(), "composition"),
+            TraceLoggingPointer(_pContext.get(), "context"),
+            TSF_VALUE(write_hr, "hr"), TSF_VALUE(_text.size(), "utf16_units"));
+  if (FAILED(write_hr))
     return E_FAIL;
 
   /* update the selection to an insertion point just past the inserted text. */
@@ -590,7 +623,10 @@ STDMETHODIMP WeaselTSF::OnCompositionTerminated(TfEditCookie ecWrite,
             TraceLoggingPointer(_pComposition.get(), "current"),
             TSF_VALUE(CompositionGeneration(), "generation"),
             TSF_VALUE(_status.composing, "engine_composing"),
-            TSF_VALUE(IsActive(), "active"));
+            TSF_VALUE(IsActive(), "active"),
+            TSF_VALUE(FocusGeneration(), "focus"),
+            TSF_VALUE(_CandidatePositionRevision(), "revision"),
+            TSF_VALUE(_candidatePresentation.pending(), "pending_ui"));
   // NOTE:
   // This will be called when an edit session ended up with an empty composition
   // string, Even if it is closed normally. Silly M$.
@@ -604,10 +640,18 @@ STDMETHODIMP WeaselTSF::OnCompositionTerminated(TfEditCookie ecWrite,
   // preedit. Keep Rime's composing state; the next key will create a fresh
   // TSF composition. Only an inactive Rime session should be aborted here.
   if (_status.composing) {
+    TSF_TRACE("CompositionTerminationDecision", TSF_OBJECT(this),
+              TraceLoggingPointer(pComposition, "composition"),
+              TSF_VALUE(CompositionGeneration(), "generation"),
+              TSF_VALUE(true, "retain_engine"));
     _FinalizeComposition();
     return S_OK;
   }
 
+  TSF_TRACE("CompositionTerminationDecision", TSF_OBJECT(this),
+            TraceLoggingPointer(pComposition, "composition"),
+            TSF_VALUE(CompositionGeneration(), "generation"),
+            TSF_VALUE(false, "retain_engine"));
   _AbortComposition();
   return S_OK;
 }
@@ -624,8 +668,12 @@ void WeaselTSF::_AbortComposition(bool clear,
     return;
   auto candidate = _cand;
   _ResetPendingUI(true);
-  if (notify_engine)
-    m_client.ClearComposition();
+  if (notify_engine) {
+    [[maybe_unused]] const auto cleared = m_client.ClearComposition();
+    TSF_TRACE("EngineClearComposition", TSF_OBJECT(this),
+              TSF_VALUE(CompositionGeneration(), "generation"),
+              TSF_VALUE(cleared, "ok"));
+  }
   if (_IsComposing()) {
     _EndComposition(_pEditSessionContext, clear);
   } else {

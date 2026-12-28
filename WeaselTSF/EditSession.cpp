@@ -29,8 +29,13 @@ HRESULT WeaselTSF::HandleResponse(TfEditCookie ec,
   bool ok = m_client.GetResponseData(std::ref(parser));
   TSF_TRACE("EngineResponse", TSF_OBJECT(this),
             TSF_VALUE(CompositionGeneration(), "generation"),
-            TSF_VALUE(ok, "ok"), TSF_VALUE(_status.composing, "composing"),
+            TraceLoggingPointer(document.get(), "context"),
+            TraceLoggingPointer(_pComposition.get(), "composition"),
+            TSF_VALUE(focus, "focus"), TSF_VALUE(ok, "ok"),
+            TSF_VALUE(_status.composing, "composing"),
             TSF_VALUE(!commit.empty(), "has_commit"),
+            TSF_VALUE(commit.size(), "commit_utf16_units"),
+            TSF_VALUE(context->preedit.str.size(), "preedit_utf16_units"),
             TSF_VALUE(config.inline_preedit, "inline_preedit"));
 
   _UpdateLanguageBar(_status);
