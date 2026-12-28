@@ -161,6 +161,10 @@ cargo test --release -p weasel-platform --features independent-renderer,independ
 | `actual_tip_pulls_bgra_handles` | 共享 BGRA 资源的 Pull 句柄方式 |
 | `actual_tip_pulls_persistent_handles` | 持久合成资源的 Pull 句柄方式 |
 | `composition_swapchain_cross_process_retirement_and_reuse` | Windows 11 上合成缓冲区退休与跨进程资源复用 |
+| `renderer_window_ab` | 传统、分离、完全独立路径的真实 HWND、像素、交互及响应对照 |
+| `multi_host_window_ab` | 八个宿主切换、资源总量和 Renderer 重连 |
+| `vulkan_native_popup_capabilities`、`vulkan_inherit_alpha_probe` | 原生 Vulkan 窗口能力与 DWM 透明合成 |
+| `actual_presentations_report_the_selected_api_and_fallback` | 隐藏窗口的实机绘制设备、DX12/Vulkan 及回退诊断 |
 
 这些忽略测试需要真实设备和交互式桌面。部分测试需要特定系统能力或额外夹具，不应将其跳过视为已经通过。
 
@@ -213,7 +217,7 @@ weasel-config folder path log
 weasel-config experimental status
 ```
 
-后者要求编译实验功能。它读取最近的实际呈现结果及 Renderer 优先级，而不是仅打印配置偏好。输入事件或候选帧的细节不应无目的记录在长期日志中。
+后者要求编译实验功能。它读取最近的实际呈现类型、绘制设备、Renderer 优先级及后端详情，而不是仅打印配置偏好。WARP 仍能经 DirectComposition 呈现，Vello 也可能因图形接口或设备能力回退到 BGRA 回读；判断实际设备应读取 `drawing_device` 字段。输入事件或候选帧的细节不应无目的记录在长期日志中。
 
 独立渲染相关诊断在日志目录中以 `renderer-<session>.log` 和 `renderer-client-<session>.log` 等文件记录。呈现端日志可用于区分连接失败、等待帧、几何校验失败、回退和合成失败。后台进程存在不意味着已经产生并成功呈现第一帧。
 

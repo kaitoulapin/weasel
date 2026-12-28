@@ -4,7 +4,7 @@
 
 x64 需要 Windows 10 1903（内部版本 18362）或更高版本，ARM64 需要 Windows 11 24H2 或更高版本。Windows 10 的实际运行兼容性仍需实机验证。
 
-Origin 包内置原始 Rime 输入方案，Ice 包内置雾凇拼音及小狼毫智能直角引号。两个包均保留 Rabbit 外观和扩展。
+Origin 包内置原始 Rime 输入方案，Ice 包内置雾凇拼音及小狼毫智能直角引号。两个包均保留 Rabbit 外观和扩展。[Nightly](https://github.com/kaitoulapin/weasel/releases/tag/latest) 另提供 x64 实验便携包，正式发行不包含实验功能。
 
 ## 安装
 

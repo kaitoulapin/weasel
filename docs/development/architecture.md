@@ -10,14 +10,24 @@
 
 | 组件 | 所在进程 | 职责 |
 | --- | --- | --- |
-| `weasel*.dll` | 前台应用进程 | TSF、按键事件、文本组合与上屏、候选窗宿主、呈现和交互 |
+| `weasel*.dll` | 前台应用进程 | TSF、按键事件、文本组合与上屏、光标与焦点信息；传统和分离路径的候选窗宿主、呈现和交互 |
 | `WeaselServer.exe` | 独立服务进程 | Rime 生命周期与会话、输入 IPC、托盘、服务提示窗、更新检查 |
 | `weasel-config.exe` | 按需启动的命令行进程 | 配置、部署、同步、词典操作、系统注册和安装辅助 |
 | `weasel-config-ui.exe` | 独立设置进程 | 图形设置、配置草稿、词典操作、配色和布局预览 |
-| `weasel-renderer.exe` | 可选独立渲染进程 | 候选帧绘制、图形设备及跨进程图形资源管理 |
+| `weasel-renderer.exe` | 可选独立渲染进程 | 图形设备、候选帧绘制；分离路径的跨进程图形资源管理，完全独立路径的 HWND、布局、呈现和命中处理 |
 | `rime.dll` | 由需要 Rime 的进程加载 | Rime 算法、输入方案、词典和配置编译 |
 
 独立渲染进程只在支持该功能的构建中存在。它由 WeaselServer 管理，不承担输入法会话或算法引擎工作。TSF 不启动独立渲染进程。
+
+候选窗有三种运行时路径。正式发行包只提供第一种，实验包允许选择后两种。
+
+| 路径 | 布局和命中 | 绘制 | 可见 HWND 和呈现 | 传统回退 |
+| --- | --- | --- | --- | --- |
+| 传统 Direct2D（默认） | TSF | TSF | TSF | 不适用 |
+| 独立绘制、宿主呈现 | TSF；Renderer 复用其几何 | Renderer | TSF | 可选 |
+| 完全独立呈现 | Renderer | Renderer | Renderer | 无 |
+
+完全独立呈现只移动候选窗职责，不移动 TSF 文本编辑、Rime 会话或按键处理。独立 Direct2D 默认优先 WARP，用户仍可显式选择硬件设备优先。
 
 配置命令行和设置界面都链接同一个 Rust 配置库。因此，设置界面不是命令行工具的外壳，也不需要解析其控制台输出。
 
@@ -31,11 +41,13 @@ flowchart TD
     subgraph TIP["应用进程"]
         T["WeaselTSF（C++23）"]
         C["WeaselIPC 客户端"]
-        P["候选窗 HWND / 交互和呈现"]
+        P["传统、分离：候选窗 HWND / 交互和呈现"]
         L["传统 Direct2D 绘制"]
+        O["完全独立：光标、焦点、隐藏消息窗口"]
         T --> C
         T --> P
         P --> L
+        T --> O
     end
     subgraph SERVER["WeaselServer（Rust）"]
         S["weasel-ipc / Dispatcher"]
@@ -53,10 +65,14 @@ flowchart TD
     E <--> API <--> R
     subgraph RENDERER["weasel-renderer（可选）"]
         Q["Protobuf 接收和 IPC"]
-        G["图形执行线程：Direct2D / Vello"]
+        G["分离：图形执行线程 Direct2D / Vello"]
+        H["完全独立：STA、HWND、布局、Direct2D / Vello、命中"]
         Q --> G
+        Q --> H
     end
-    P <-->|"渲染快照、句柄和完成通知"| Q
+    P <-->|"分离：快照、句柄和帧确认"| Q
+    O <-->|"完全独立：模型、位置、生命周期、候选操作"| Q
+    U <-->|"分离模式的服务提示窗"| Q
     V -->|"启动、监控和停止"| Q
     subgraph CONFIG["配置进程"]
         CLI["weasel-config 命令行"]
@@ -73,7 +89,7 @@ flowchart TD
 
 按键处理需要同步返回是否吞掉事件、组合文本和上屏结果。候选窗绘制则可以独立执行，不阻塞按键结果的传递。
 
-独立路径下，传统输入 IPC 仍然由 Server 和 TSF 交换会话数据。渲染端的 Protobuf 通信发生在候选窗所在的呈现端与 Renderer 之间，Server 本身的通知窗口也可以作为呈现端。渲染 IPC 不替代输入 IPC，也不由 `weasel-engine` 解析。
+独立路径下，传统输入 IPC 仍然由 Server 和 TSF 交换会话数据。分离模式中，Protobuf 通信发生在宿主呈现端与 Renderer 之间，Server 通知窗也可以使用该路径。完全独立模式中，TSF 向 Renderer 发送候选模型、光标、焦点及生命周期值，接收版本匹配的候选操作，不跨进程传输像素或图形句柄；Server 的短时通知窗仍留在服务进程内呈现。渲染 IPC 不替代输入 IPC，也不由 `weasel-engine` 解析。
 
 设置应用在进程内构造示例候选快照并调用相同的排版、绘制库，不连接独立 Renderer 来生成预览。
 
@@ -115,7 +131,7 @@ Rust 源码统一位于 `weasel-rs\` 下，使用 Rust 2024 Edition。各 crate 
 - Server 的引擎 Actor 在同一线程上创建、使用和释放 `EngineRuntime`。
 - Server 桌面线程独立拥有服务窗口、托盘、通知窗口及其 Windows 图形资源。
 - IPC 工作线程传递有所有权的命令与快照，不持有可变 Rime 引用。
-- 独立 Renderer 的异步管道连接与实际图形执行线程分离。图形设备和上下文在专用线程中管理。
+- 独立 Renderer 的异步管道连接与实际图形执行线程分离。分离模式由专用图形执行线程管理设备；完全独立模式在专用 STA 管理 HWND、设备、布局、绘制和交互。
 - 设置应用在后台执行配置事务，界面线程保留窗口所有权，并负责展示结果。
 
 线程之间传递值、句柄所有权或明确的同步消息，而不是共享可以任意跨线程访问的 COM、Rime 或 HWND 对象。

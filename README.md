@@ -17,7 +17,7 @@
 - ARM64：需要 Windows 11 24H2 或更高版本。
 - x86：仅构建和持续集成测试，不独立发布。
 
-Origin 内置原始 Rime 方案，Ice 内置雾凇拼音。两个包共享 Rabbit 外观和扩展，默认每页 6 个候选字。正式发行包不包含实验渲染功能。Nightly 另提供 x64 实验版（文件名包含 `-independent-vello-gpu`），供测试独立渲染及 Vello GPU 后端。
+Origin 内置原始 Rime 方案，Ice 内置雾凇拼音。两个包共享 Rabbit 外观和扩展，默认每页 6 个候选字。正式发行包不包含实验渲染功能。Nightly 另提供 x64 实验版（文件名包含 `-independent-vello-gpu`），供测试分离绘制、完全独立呈现及 Vello GPU 后端。
 
 安装程序提供注册地区、用户数据目录和应用显示语言等选项。使用便携版仍需要注册 Windows 文本服务。
 
@@ -36,6 +36,7 @@ Origin 内置原始 Rime 方案，Ice 内置雾凇拼音。两个包共享 Rabbi
 - [设置界面](docs/user/settings.md)
 - [配置文件与外观](docs/user/configuration.md)
 - [配置命令行](docs/user/cli.md)
+- [实验渲染功能](docs/user/experimental.md)
 - [项目架构](docs/development/architecture.md)
 - [构建与发布](docs/development/build.md)
 

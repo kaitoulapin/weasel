@@ -25,7 +25,7 @@ x64 包包含 32 位和 64 位 TSF DLL，以便在不同架构的应用程序中
 
 两个包均保留 Rabbit 外观和扩展配置，默认每页 6 个候选字。用户的自定义配置和输入方案设置仍可覆盖默认值。
 
-普通发行包不包含独立渲染进程或 Vello 实验功能。关于实验版，请参见[实验渲染功能](experimental.md)。
+正式发行包不包含独立渲染进程或 Vello 实验功能。[Nightly](https://github.com/kaitoulapin/weasel/releases/tag/latest) 还提供带 `-independent-vello-gpu` 后缀的 x64 Origin 与 Ice 实验包，支持完全独立呈现。关于实验版，请参见[实验渲染功能](experimental.md)。
 
 ## 安装
 

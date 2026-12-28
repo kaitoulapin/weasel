@@ -1,10 +1,12 @@
 # 独立渲染
 
-独立渲染将候选窗绘制从窗口所属的进程移入 `weasel-renderer.exe`。当前实现保留 TSF 拥有候选 HWND 和最终呈现职责的边界，并兼容由 Server 自身拥有的服务通知窗口。架构设计参考了 [rime.toy](https://github.com/fxliang/rime.toy) 和 [weasel-rs](https://github.com/determ1ne/weasel-rs) 的 IPC 分层，但本项目的渲染协议及呈现链路独立维护。
+独立渲染将候选窗图形工作移入 `weasel-renderer.exe`。当前包含两条实验路径：分离绘制保留宿主 HWND、布局和呈现职责；完全独立呈现将候选窗 HWND、布局、绘制、呈现及交互全部移入 Renderer。TSF 的组合文本和实际提交职责不变。架构设计参考了 [rime.toy](https://github.com/fxliang/rime.toy) 和 [weasel-rs](https://github.com/determ1ne/weasel-rs) 的 IPC 分层，但本项目的渲染协议及呈现链路独立维护。
 
 独立渲染是编译时可选的实验功能。正常发行包仍使用传统 Direct2D。用户操作和构建选项见[实验渲染功能](../user/experimental.md)。
 
 ## 职责与数据流
+
+### 分离绘制、宿主呈现
 
 ```mermaid
 flowchart LR
@@ -28,7 +30,27 @@ flowchart LR
 
 呈现端掌握候选内容的测量结果、逻辑命中几何和分辨率。Renderer 仍可测量文字，并使用传入的 `host_layout` 作为兼容几何，避免远端绘制与本地命中区域不一致。
 
-独立渲染不是让 Server 发送已绘制位图给 TSF。TSF 收到传统输入协议的候选和样式回复后，作为呈现端通过单独的渲染协议请求帧。渲染完成后，依据匹配的版本和几何进行呈现。
+分离绘制不是让 Server 发送已绘制位图给 TSF。TSF 收到传统输入协议的候选和样式回复后，作为呈现端通过单独的渲染协议请求帧。渲染完成后，依据匹配的版本和几何进行呈现。Server 通知窗在分离模式中也可作为呈现端。
+
+### 完全独立呈现
+
+```mermaid
+flowchart LR
+    subgraph TIP["TSF：输入与隐藏消息窗口"]
+        A["候选模型、光标、DPI、焦点及前台 HWND"]
+        E["验证并执行候选操作"]
+    end
+    subgraph RENDERER["Renderer"]
+        I["认证的 Tokio 管道"]
+        H["独立 STA：HWND、布局、设备、呈现及命中"]
+        I --> H
+        H --> I
+    end
+    A -->|"RenderSnapshot（值）"| I
+    I -->|"WindowState / WindowAction（版本化的值）"| E
+```
+
+完全独立模式不经过共享像素或跨进程交换链的协商。候选窗呈现失败时隐藏，输入服务不停止；Server 通知窗仍由其本地 Direct2D 宿主呈现。
 
 ## 协议定义
 
@@ -45,7 +67,10 @@ flowchart LR
 | `RenderSnapshot` | 候选内容、状态、样式、锚点、工作区、DPI、几何和绘制状态 |
 | `SurfaceOffer` | 协商得到的跨进程资源、容量及传输方式 |
 | `FrameReady` | 真实绘制范围、完成版本及命中几何 |
-| `SurfacePresented` | 呈现端对持久合成路径的附着确认 |
+| `SurfacePresented` | 分离模式呈现端对持久合成路径的附着确认 |
+| `WindowReady` | 完全独立模式窗口流就绪 |
+| `WindowState` | 实际可见性、帧版本及反向布局状态 |
+| `WindowAction` | 绑定实际呈现帧版本的选词、翻页、高亮或滚动操作 |
 
 Tokio 管理渲染连接的读写、握手和超时。每个消息使用长度前缀；单包上限为 1 MiB，共享资源的像素容量上限为 64 MiB。协议验证器限制候选数量、字段长度、坐标及图形尺寸，拒绝不合法或过期的版本。
 
@@ -65,20 +90,23 @@ WeaselServer 根据有效的 Rabbit 渲染偏好管理 Renderer 进程。监督�
 
 ## 图形后端
 
-| 路径 | 渲染设备 | 传输 |
-| --- | --- | --- |
-| Direct2D GPU 优先 | 硬件 D3D11、Direct2D | Windows 11 及能力支持时优先持久 GPU 合成 |
-| Direct2D CPU 优先 | WARP | 共享 BGRA 兼容路径 |
-| Vello 自动、DX12 | wgpu、Direct3D 12 | 优先持久 GPU 合成，能力不足时共享 BGRA |
-| Vello Vulkan | wgpu、Vulkan | 共享 BGRA 兼容路径 |
+| 绘制后端 | 设备偏好 | 分离绘制、宿主呈现 | 完全独立呈现 |
+| --- | --- | --- | --- |
+| Direct2D | WARP 优先（默认） | 共享 BGRA 兼容路径 | 本地 DXGI 交换链、DirectComposition |
+| Direct2D | 硬件 GPU 优先 | Windows 11 能力支持时优先持久合成 | 本地 DXGI 交换链、DirectComposition |
+| Vello DX12 | wgpu 适配器 | 优先持久合成，能力不足时共享 BGRA | wgpu DirectComposition Visual，失败时本地回读 |
+| Vello Vulkan | wgpu 适配器 | 共享 BGRA 兼容路径 | Win32 WSI、DWM 透明合成，失败时本地回读 |
+| Vello 自动 | 由 wgpu 选择 DX12 或 Vulkan | 依据实际接口的相应路径 | 依据实际接口的相应路径 |
+
+完全独立 Direct2D 的 WARP 和硬件设备都直接绘制到 Renderer 的本地交换链，不需要应用层的 CPU 回读。WARP 是软件绘制设备，DirectComposition 是呈现技术，二者并不冲突。
 
 GPU 优先或 CPU 优先是设备初始化顺序，默认使用 CPU 优先（WARP），实际设备可能回退。持久合成失败时可以重新协商共享 BGRA，而不是因为无法直接呈现就彻底放弃独立 Renderer。
 
-禁用传统渲染回退的选项，与持久合成到共享 BGRA 的兼容切换是不同层次的策略。严格模式关闭的是回退到原有进程内 Direct2D 的能力，不禁止独立 Renderer 内部协商可用的像素传输。
+禁用传统渲染回退仅作用于分离模式。完全独立模式始终不回退到 TSF 内绘制；Vello 原生呈现失败时仍可在 Renderer 本地采用 BGRA 回读与 DirectComposition。这是独立于 Legacy 回退的图形兼容策略。
 
 ## 持久 GPU 合成
 
-当前直接呈现模式使用 `PersistentSurface` 协商。其目标是让独立进程写入跨进程可用的 DirectComposition 合成面，呈现端将该合成面绑定到自己的候选窗视觉对象。
+分离模式的直接呈现使用 `PersistentSurface` 协商。其目标是让独立进程写入跨进程可用的 DirectComposition 合成面，呈现端将该合成面绑定到自己的候选窗视觉对象。
 
 ### Direct2D
 
@@ -92,7 +120,7 @@ Vello 绘制到由 wgpu 管理的 GPU 纹理，通过公开的 DirectComposition
 
 该路径不进行应用层 CPU 像素回读，也不要求 TSF 将共享位图重新上传到 GPU。桌面窗口管理器（DWM）和显卡驱动内部的复制或调度仍可能存在。
 
-Vulkan 目前没有满足本项目跨进程呈现边界的稳定公开合成接口。因此，当前实现保留共享 BGRA 路径，而不是自行加入额外的 unsafe HAL 互操作。不能将普通 Vulkan HWND Surface 或单进程透明窗口示例的能力直接视为本项目的跨进程呈现能力。
+Vulkan 目前没有满足本项目分离模式跨进程呈现边界的稳定公开合成接口。因此分离模式保留共享 BGRA 路径，而不是自行加入额外的 unsafe HAL 互操作。完全独立模式使用公开的 Win32 WSI 原生表面，参见下文。不能将普通 Vulkan HWND Surface 或单进程透明窗口示例的能力直接视为本项目的跨进程呈现能力。
 
 ### 容量和版本
 
@@ -159,6 +187,8 @@ Vello 与 Direct2D 的 GPU 接口、管线缓存及默认内存策略不同，�
 | 协议与帧校验 | `weasel-ipc/proto/render.proto`、`weasel-ipc/src/render/` |
 | 进程身份及呈现适配 | `weasel-platform/src/graphics/remote/` |
 | 独立图形执行及传输实现 | `weasel-platform/src/graphics/vello_draw/independent/` |
+| 完全独立候选窗宿主 | `weasel-platform/src/graphics/vello_draw/independent/window_host.rs` |
+| 本地渲染与原生 Vulkan 呈现 | `weasel-platform/src/graphics/local.rs`、`weasel-platform/src/graphics/vello_draw.rs` |
 | Vello 后端与资源策略 | `weasel-render/src/vello_backend/` |
 | 进程监督 | `weasel-platform/src/process/renderer.rs` |
 | 独立进程入口 | `weasel-renderer/src/main.rs` |
@@ -169,7 +199,7 @@ Vello 与 Direct2D 的 GPU 接口、管线缓存及默认内存策略不同，�
 
 ## Renderer 自有窗口路径
 
-该路径仅在实验构建中通过独立窗口呈现选项启用。原有独立呈现协议的编号、数据字段及默认行为保持不变；新的模式编号为 17～26，握手使用 `RendererWindow`，不传输共享像素、图形资源或跨进程指针。
+该路径仅在实验构建中开启独立渲染且启用完全独立呈现选项时使用，默认关闭。原有 1～10 模式编号及协议字段保持不变；完全独立模式在原编号基础上加 16（17～26），握手使用 `RendererWindow`，不传输共享像素、图形资源或跨进程指针。
 
 - TSF 使用现有面板宿主的隐藏窗口接收值消息。它将候选内容、样式、DPI、光标及当前前台窗口标识发送给 Renderer，不把候选窗口的原生所有权交给跨语言调用。
 - Renderer 的独立 STA 拥有窗口及图形设备，复用配置预览的本地候选布局与绘制逻辑；IPC 线程仅转移拥有所有权的快照和候选操作值。
@@ -177,12 +207,18 @@ Vello 与 Direct2D 的 GPU 接口、管线缓存及默认内存策略不同，�
 - 鼠标操作回传给 TSF 的原线程，实际候选提交仍由原有 TSF 输入流程完成。窗口不主动取得焦点。
 - 窗口宿主在启动后预热自己的设备及 Vello 工作管线，普通独立路径的设备预热仍然保留；Vello Vulkan 优先尝试 Renderer 自有的原生窗口交换链，不能使用时保留本地 CPU 回读兼容路径。
 
-此路径不绕过宿主的 UI-less 约定，也不使用图形 API 注入。实验版没有自动回退到原候选窗路径。
+此路径不绕过宿主的 UI-less 约定，也不使用图形 API 注入。完全独立模式没有自动回退到原候选窗路径。
+
+### 实际绘制与呈现诊断
+
+`render_diagnostics.rs` 记录最近成功呈现的类型、实际绘制设备及后端详情，而不是复制设置值。Direct2D 查询实际 D3D11 适配器，Vello 使用实际 wgpu 适配器类型；无法可靠识别设备时不猜测。分离路径将实际设备与对应帧确认关联，完全独立路径在窗口呈现后统一发布结果。状态只在实际变化时写入日志，并保留既有诊断记录和状态标识兼容性。
+
+设置界面与 CLI `experimental status` 均可查询绘制设备（`drawing_device=warp`、`hardware` 或 `software`）、图形接口和呈现方式。Vello 原生呈现失败时兼容回读的诊断保留失败原因；完全独立路径的详情同时标注 Renderer 自有 HWND。
 
 
 ### 实验 A/B（2026-12-28）
 
-以下第一轮为优化前、未给窗口设备预热的基线。
+以下第一轮为优化前、未给窗口设备预热的基线。原生 Vulkan WSI 实现前的各组 Vulkan 数据均为回读路径，最新零回读单列于本节末尾。
 
 测试环境：Windows 11 build 26300，Intel Core Ultra 5 125H，Rust 1.100.1，x64 Release，200% DPI。隔离测试进程使用同一个候选模型、字体、颜色、工作区及光标；每条路径执行三次独立进程测试，每轮 81 帧，取各轮统计量的中位数。内存为进程私有提交之和（含测试程序本身，不含引擎），不是任务管理器的工作集或共享显存。
 

@@ -15,7 +15,7 @@
 | [设置界面](user/settings.md) | 输入方案、外观、输入行为、词典和维护 |
 | [配置文件与外观](user/configuration.md) | 配置覆盖顺序、样式、配色、系统颜色和兼容性 |
 | [配置命令行](user/cli.md) | `weasel-config` 的命令、参数和使用限制 |
-| [实验渲染功能](user/experimental.md) | 独立渲染、Vello、图形设备和实际渲染状态 |
+| [实验渲染功能](user/experimental.md) | 分离绘制、完全独立呈现、Vello、图形设备和实际状态 |
 
 ## 开发者文档
 
@@ -26,7 +26,7 @@
 | [输入引擎与通信](development/engine-and-ipc.md) | 会话、Server、传统 IPC 和线程所有权 |
 | [配置与维护](development/configuration.md) | 配置库、部署事务、热重载和设置界面实现 |
 | [候选窗与布局](development/rendering.md) | 布局、绘制、呈现、命中测试和预览 |
-| [独立渲染](development/independent-rendering.md) | 渲染协议、GPU 呈现、资源管理和兼容路径 |
+| [独立渲染](development/independent-rendering.md) | 两类独立模式、渲染协议、零回读呈现、资源管理和兼容路径 |
 | [安全与资源所有权](development/safety.md) | Rust 安全边界、RAII、FFI 和进程认证 |
 | [测试与诊断](development/testing.md) | 测试目标、A/B 对照、性能测量和故障排查 |
 

@@ -50,6 +50,22 @@ Rabbit 前端按以下顺序应用配置。后面的层可以覆盖前面的同�
 
 对于手写的复杂、嵌套或相互覆盖的补丁表达式，程序不会猜测删除范围。如果设置工具提示其与手写 Rabbit 补丁重叠，请直接编辑相应补丁。
 
+## 实验渲染配置
+
+实验渲染偏好属于 Rabbit 专有配置，正式发行包不会激活独立渲染路径。建议通过设置界面或 `weasel-config experimental` 命令设置；手工修改时写入 `rabbit.custom.yaml` 的 `patch`，重新部署后生效。
+
+| 配置键（位于 `experimental/`） | 默认值 | 说明 |
+| --- | --- | --- |
+| `independent_rendering` | `false` | 启用独立 Renderer |
+| `renderer_owned_presentation` | `false` | 完全独立候选窗呈现 |
+| `disable_render_fallback` | `false` | 仅分离模式的 Legacy 回退开关 |
+| `render_backend` | `d2d` | `d2d`、`vello` |
+| `d2d_device_preference` | `cpu_first` | WARP 优先，亦可选择 `gpu_first` |
+| `vello_gpu_backend` | `auto` | `auto`、`dx12`、`vulkan` |
+| `renderer_priority` | `above_normal` | `normal`、`above_normal`、`high` |
+
+详细操作、设备选择、诊断与回退约束见[实验渲染功能](experimental.md)。
+
 ## 全局样式
 
 下面是通用配置的例子，保存为 `weasel.custom.yaml`。

@@ -80,7 +80,7 @@ WIL、WinSparkle、GoogleTest 及其他原生依赖由 Xmake 管理。Boost.Seri
 | `--vello` | `n` | 编译可选 Vello 后端 |
 | `--vello-gpu` | `n` | 在支持的实验目标中使用 Vello GPU（Sparse Strips） |
 
-正常发布配置不包含实验渲染功能或 TSF ETW 诊断。独立渲染包需要同时开启 `--independent-rendering=y` 和 `--vello=y`。Sparse Strips 打包选项要求开启独立渲染。
+正常发布配置不包含实验渲染功能或 TSF ETW 诊断。独立渲染包需要同时开启 `--independent-rendering=y` 和 `--vello=y`，同一构建包含分离绘制与完全独立呈现两种运行时模式，无需额外编译选项。Sparse Strips 打包选项要求开启独立渲染。
 
 例如，构建完整实验版的运行时：
 
