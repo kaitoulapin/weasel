@@ -78,6 +78,7 @@ fn multi_host_window_ab() {
         SetForegroundWindow(origin.0);
     }
     pump();
+    // SAFETY: read-only foreground query; origin is the fixture's window.
     let simulated = unsafe { GetForegroundWindow() != origin.0 };
     if simulated {
         assert_eq!(
@@ -196,6 +197,7 @@ fn multi_host_window_ab() {
                     &(fronts[i].hwnd as usize).to_string(),
                 );
             } else {
+                // SAFETY: activate only the live window of a test-owned child process.
                 unsafe {
                     SetForegroundWindow(fronts[i].hwnd);
                 }
@@ -204,6 +206,7 @@ fn multi_host_window_ab() {
         let target = fronts[i].hwnd;
         if !simulated {
             wait(
+                // SAFETY: compare the returned foreground identity to the live fixture HWND.
                 || unsafe { GetForegroundWindow() == target },
                 "activate real host",
             );
@@ -219,6 +222,7 @@ fn multi_host_window_ab() {
             visible = hwnd;
             if !simulated {
                 assert_eq!(
+                    // SAFETY: read-only foreground window query.
                     unsafe { GetForegroundWindow() },
                     target,
                     "candidate stole foreground focus"
@@ -292,6 +296,7 @@ fn multi_host_window_ab() {
 #[ignore = "isolated multi-host child process"]
 fn multi_host_child() {
     let _sta = crate::process::Sta::new().unwrap();
+    // SAFETY: apply DPI context to this fixture thread and restore with DesktopScope.
     let previous =
         unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     assert!(!previous.is_null());

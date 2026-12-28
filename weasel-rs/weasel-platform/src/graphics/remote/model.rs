@@ -555,6 +555,21 @@ pub(crate) fn decode_layout(
         show_status_icon: layout.show_status_icon,
     })
 }
+/// Test-only cross-process foreground selection when the interactive desktop
+/// is locked. The production image has no environment/file override.
+#[cfg(test)]
+pub(crate) fn fixture_foreground_file() -> Option<u64> {
+    static PATH: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| std::env::var_os("WEASEL_TEST_FOREGROUND_FILE").map(Into::into))
+        .as_ref()
+        .map(|path| {
+            std::fs::read_to_string(path)
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0)
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -647,19 +662,4 @@ mod tests {
         assert_eq!(actual_status, status);
         assert_eq!(actual_style, style);
     }
-}
-
-/// Test-only cross-process foreground selection when the interactive desktop
-/// is locked. The production image has no environment/file override.
-#[cfg(test)]
-pub(crate) fn fixture_foreground_file() -> Option<u64> {
-    static PATH: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
-    PATH.get_or_init(|| std::env::var_os("WEASEL_TEST_FOREGROUND_FILE").map(Into::into))
-        .as_ref()
-        .map(|path| {
-            std::fs::read_to_string(path)
-                .ok()
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(0)
-        })
 }

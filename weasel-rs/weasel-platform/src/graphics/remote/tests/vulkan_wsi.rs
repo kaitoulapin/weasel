@@ -30,6 +30,7 @@ fn vulkan_native_popup_capabilities() {
     ] {
         let window = create_window(style, 0, 128, 64);
         let mut raw = Win32WindowHandle::new(NonZeroIsize::new(window.0 as isize).unwrap());
+        // SAFETY: borrow process module identity; no reference is transferred.
         raw.hinstance = NonZeroIsize::new(unsafe {
             windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null())
         } as isize);
@@ -69,6 +70,7 @@ fn vulkan_inherit_alpha_probe() {
         Graphics::Dwm::{DwmExtendFrameIntoClientArea, DwmFlush},
         UI::Controls::MARGINS,
     };
+    // SAFETY: set only this test thread's DPI context, restored by the guard.
     let previous =
         unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     assert!(!previous.is_null());
@@ -82,8 +84,8 @@ fn vulkan_inherit_alpha_probe() {
         }
     }
     let _dpi = RestoreDpi(previous);
-    // SAFETY: read-only foreground query; never attempt to unlock the desktop.
     assert!(
+        // SAFETY: read-only foreground query; never attempt to unlock the desktop.
         !unsafe { GetForegroundWindow() }.is_null(),
         "interactive desktop unavailable"
     );
@@ -142,6 +144,7 @@ fn vulkan_inherit_alpha_probe() {
         raw.hinstance = NonZeroIsize::new(unsafe {
             windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null())
         } as isize);
+        // SAFETY: the hidden fixture HWND and borrowed module outlive this public wgpu surface.
         let surface = unsafe {
             instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
                 raw_display_handle: Some(RawDisplayHandle::Windows(WindowsDisplayHandle::new())),
@@ -229,7 +232,7 @@ fn vulkan_inherit_alpha_probe() {
         }
         // Compare fully-transparent, half-alpha red and opaque green against
         // actual background. COLORREF uses R,G,B byte order.
-        let channel = |c: u32, shift: u32| ((c >> shift) & 255) as u32;
+        let channel = |c: u32, shift: u32| (c >> shift) & 255;
         let blend = ((128 + channel(background, 0) / 2).min(255))
             | (channel(background, 8) / 2) << 8
             | (channel(background, 16) / 2) << 16;
@@ -241,6 +244,7 @@ fn vulkan_inherit_alpha_probe() {
             colors[0], colors[1], colors[2]
         );
         drop(surface);
+        // SAFETY: hide only the live test-owned HWND after the surface is dropped.
         unsafe {
             ShowWindow(window.0, SW_HIDE);
         }

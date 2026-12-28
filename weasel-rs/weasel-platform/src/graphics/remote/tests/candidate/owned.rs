@@ -27,8 +27,8 @@ fn memory(handle: windows_sys::Win32::Foundation::HANDLE) -> (usize, usize) {
         cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
         ..Default::default()
     };
-    // SAFETY: live process handle and correctly sized out-structure.
     assert_ne!(
+        // SAFETY: live process handle and correctly sized out-structure.
         unsafe {
             K32GetProcessMemoryInfo(
                 handle,
@@ -172,18 +172,24 @@ fn pixels(hwnd: HWND, mode: &str, backend: &str) -> u64 {
         );
         assert_ne!(GdiFlush(), 0);
         std::slice::from_raw_parts(bits.cast::<u8>(), (w * h * 4) as usize)
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .flat_map(|p| [p[0], p[1], p[2]])
             .collect::<Vec<_>>()
     };
     let mut hash = DefaultHasher::new();
     pixels.hash(&mut hash);
     let green = pixels
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .filter(|p| p[1] > 180 && p[0] < 140 && p[2] < 140)
         .count();
     let dark = pixels
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .filter(|p| p.iter().all(|v| *v < 80))
         .count();
     println!("WINDOW_AB captured {w}x{h}, green={green}, dark={dark}");
@@ -230,18 +236,21 @@ fn renderer_window_ab() {
         SetForegroundWindow(foreground.0);
     }
     pump();
+    // SAFETY: read-only foreground window query; no raw handle dereference.
     let interactive = unsafe { GetForegroundWindow() == foreground.0 };
     let screen_probe = std::env::var_os("WEASEL_WINDOW_BENCH_SCREEN_PROBE").is_some();
-    let can_capture = interactive || (screen_probe && !unsafe { GetForegroundWindow() }.is_null());
+    // SAFETY: read-only foreground window query.
+    let desktop_has_foreground = !unsafe { GetForegroundWindow() }.is_null();
+    let can_capture = interactive || (screen_probe && desktop_has_foreground);
     if !interactive {
         println!(
             "WINDOW_AB no fixture foreground activation: simulated foreground identity; capture={can_capture}"
         );
     }
     if can_capture && !interactive {
-        // SAFETY: keep the isolated background visible without stealing focus
-        // from the user's application. Only the candidate rectangle is sampled.
         assert_ne!(
+            // SAFETY: keep the isolated background visible without stealing focus
+            // from the user's application. Only the candidate rectangle is sampled.
             unsafe {
                 SetWindowPos(
                     foreground.0,
@@ -472,6 +481,7 @@ fn renderer_window_ab() {
         if backend == "vulkan" {
             // Verify the real selected HWND style rather than trusting a status
             // label; fallback must retain NOREDIRECTIONBITMAP.
+            // SAFETY: this is the fixture's live candidate HWND; read its style only.
             let style = unsafe { GetWindowLongPtrW(visible, GWL_EXSTYLE) } as u32;
             if std::env::var_os("WEASEL_RENDER_TEST_VULKAN_NATIVE").is_some() {
                 assert_eq!(style & WS_EX_NOREDIRECTIONBITMAP, 0);
@@ -524,9 +534,9 @@ fn renderer_window_ab() {
             }
         }
         if backend == "vulkan" && std::env::var_os("WEASEL_RENDER_TEST_VULKAN_NATIVE").is_some() {
-            // SAFETY: this message targets only the fixture's live native HWND;
-            // it exercises DWM reapplication without changing system settings.
             assert_ne!(
+                // SAFETY: this message targets only the fixture's live native HWND;
+                // it exercises DWM reapplication without changing system settings.
                 unsafe { PostMessageW(visible, WM_DWMCOMPOSITIONCHANGED, 0, 0) },
                 0
             );
@@ -587,6 +597,7 @@ fn renderer_window_ab() {
         );
         if interactive {
             assert_eq!(
+                // SAFETY: read-only foreground window query.
                 unsafe { GetForegroundWindow() },
                 foreground.0,
                 "candidate did not steal focus"
@@ -598,6 +609,7 @@ fn renderer_window_ab() {
                 SetForegroundWindow(other.0);
             }
             wait(
+                // SAFETY: query foreground identity; fixture window remains live.
                 || unsafe { GetForegroundWindow() == other.0 },
                 "second fixture receives actual focus",
             );
@@ -605,10 +617,12 @@ fn renderer_window_ab() {
                 || owned_visible(worker.as_ref().unwrap().0.id()).is_null(),
                 "real foreground switch hides renderer window",
             );
+            // SAFETY: restore focus to the test-owned live window.
             unsafe {
                 SetForegroundWindow(foreground.0);
             }
             wait(
+                // SAFETY: read-only foreground query; compare the fixture identity.
                 || unsafe { GetForegroundWindow() == foreground.0 },
                 "fixture regained actual focus",
             );
