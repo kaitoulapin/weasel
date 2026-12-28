@@ -1,10 +1,11 @@
 use crate::appearance::{ColorWatch, Palette, SystemColors};
 use crate::localization::{tr, tr_args};
+use crate::motion;
 use crate::scrollbar::Scrollbar;
 use crate::worker::{self, WorkerError};
 use gpui::{
-    AnyElement, Context, ElementId, Image, ImageFormat, Render, SharedString, Task, Window, div,
-    img, prelude::*, px,
+    AnimationExt, AnyElement, Context, ElementId, Image, ImageFormat, Render, SharedString, Task,
+    Window, div, img, prelude::*, px,
 };
 use std::{
     ffi::OsString,
@@ -367,6 +368,7 @@ pub struct Settings {
     colors: SystemColors,
     _color_updates: Option<Task<()>>,
     page: Page,
+    page_generation: u64,
     pending_page: Option<Page>,
     scrollbars: PageScrollbars,
     schemes: Option<SwitcherDetails>,
@@ -429,6 +431,7 @@ impl Settings {
             colors,
             _color_updates: color_updates,
             page,
+            page_generation: 0,
             pending_page: None,
             scrollbars: Default::default(),
             schemes: None,
@@ -621,7 +624,10 @@ impl Settings {
 
     fn select_page(&mut self, page: Page, cx: &mut Context<Self>) {
         self.close_settings_popups(cx);
-        self.page = page;
+        if self.page != page {
+            self.page_generation = self.page_generation.wrapping_add(1).max(1);
+            self.page = page;
+        }
         #[cfg(feature = "vello")]
         self.watch_experimental_status(cx);
         self.report = None;
@@ -1597,7 +1603,7 @@ impl Render for Settings {
             p.outline.a = 0.45;
         }
         let compact = window.viewport_size().width < px(860.);
-        let mut nav = div()
+        let nav = div()
             .flex()
             .flex_col()
             .w(if compact { px(164.) } else { px(252.) })
@@ -1606,6 +1612,12 @@ impl Render for Settings {
             .px_2()
             .pt_3()
             .child(branding(&p, compact, cx));
+        let mut rows = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .gap(px(motion::NAV_ROW_GAP));
+        let mut selected_index = 0;
         for (i, page) in [
             Page::Maintenance,
             Page::Schemes,
@@ -1619,7 +1631,10 @@ impl Render for Settings {
         .enumerate()
         {
             let selected = page == self.page;
-            nav = nav.child(
+            if selected {
+                selected_index = i;
+            }
+            rows = rows.child(
                 div()
                     .id(("nav", i))
                     .accessibility_id(format!("nav-{i}"))
@@ -1629,7 +1644,7 @@ impl Render for Settings {
                     .flex()
                     .items_center()
                     .gap_3()
-                    .h(px(36.))
+                    .h(px(motion::NAV_ROW_HEIGHT))
                     .pl_3()
                     .pr_2()
                     .rounded_md()
@@ -1637,12 +1652,10 @@ impl Render for Settings {
                     .border_color(gpui::transparent_black())
                     .when(selected, |el| {
                         el.bg(if contrast { p.accent } else { p.nav_subtle })
-                            .when(contrast, |el| el.text_color(p.on_accent))
-                            .child(selection_indicator(if contrast {
-                                p.on_accent
-                            } else {
-                                p.selection
-                            }))
+                            .when(contrast, |el| {
+                                el.text_color(p.on_accent)
+                                    .child(selection_indicator(p.on_accent))
+                            })
                     })
                     .when(!self.busy, |el| {
                         el.focusable()
@@ -1681,6 +1694,25 @@ impl Render for Settings {
                     .child(page.title()),
             );
         }
+        // One retained indicator moves between rows. The row backgrounds and
+        // semantic selection are updated immediately, including high contrast.
+        if !contrast {
+            rows = rows.child(
+                div()
+                    .absolute()
+                    .left(px(1.0))
+                    .w(px(3.0))
+                    .h(px(motion::NAV_MARK_HEIGHT))
+                    .rounded_full()
+                    .bg(p.selection)
+                    .with_spring(
+                        "navigation-marker",
+                        motion::navigation_spring(motion::navigation_offset(selected_index)),
+                        |marker, top| marker.top(top),
+                    ),
+            );
+        }
+        let nav = nav.child(rows);
         let mut header = div().flex().items_center().gap_3().child(
             div()
                 .flex_1()
@@ -1879,11 +1911,20 @@ impl Render for Settings {
             .on_scroll(cx.listener(|state, _, _, cx| state.close_settings_popups(cx)))
             .child(nav)
             .child(
-                frame.child(
-                    self.scrollbars
-                        .get(self.page)
-                        .view(page_name, content, &p, page_inset),
-                ),
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .flex()
+                    .overflow_hidden()
+                    .child(motion::page_entrance(
+                        frame.child(
+                            self.scrollbars
+                                .get(self.page)
+                                .view(page_name, content, &p, page_inset),
+                        ),
+                        self.page_generation,
+                    )),
             )
             .when_some(self.settings_popup(&p, cx), |el, popup| el.child(popup))
     }

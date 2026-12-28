@@ -1,7 +1,7 @@
 //! Shared Fluent-style switch with an optional inherited (mixed) state.
 
-use crate::appearance::Palette;
-use gpui::{Context, KeyDownEvent, div, prelude::*, px};
+use crate::{appearance::Palette, motion};
+use gpui::{AnimationExt, Context, KeyDownEvent, div, prelude::*, px};
 
 pub(crate) struct ToggleVisual {
     pub label: String,
@@ -61,8 +61,6 @@ pub(crate) fn fluent_toggle<V: 'static>(
                 .border_1()
                 .border_color(border)
                 .bg(track)
-                .when(on, |el| el.justify_end())
-                .when(visual.checked.is_none(), |el| el.justify_center())
                 .when(visual.enabled, |el| {
                     el.focusable()
                         .tab_stop(true)
@@ -79,6 +77,17 @@ pub(crate) fn fluent_toggle<V: 'static>(
                             }
                         }))
                 })
-                .child(div().size(px(12.)).rounded_full().bg(thumb)),
+                .child(
+                    div()
+                        .relative()
+                        .size(px(12.))
+                        .rounded_full()
+                        .bg(thumb)
+                        .with_spring(
+                            ("switch-thumb", 0_u64),
+                            motion::switch_spring(motion::thumb_offset(visual.checked)),
+                            |thumb, offset| thumb.left(offset),
+                        ),
+                ),
         )
 }

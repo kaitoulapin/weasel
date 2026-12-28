@@ -12,6 +12,8 @@ mod instance;
 #[cfg(windows)]
 mod localization;
 #[cfg(windows)]
+mod motion;
+#[cfg(windows)]
 mod scrollbar;
 #[cfg(windows)]
 mod toggle;
@@ -54,6 +56,7 @@ fn main() {
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
+            motion::follow_system(cx);
             let bounds = Bounds::centered(None, size(px(960.), px(680.)), cx);
             let window = cx.open_window(
                 WindowOptions {

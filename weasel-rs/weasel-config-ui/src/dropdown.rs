@@ -1,6 +1,7 @@
 //! Shared Fluent-style single-choice flyout for the settings windows.
 use crate::{
     appearance::Palette,
+    motion,
     view::{fluent_icon, selection_indicator},
 };
 use gpui::{
@@ -12,6 +13,7 @@ use std::{cell::Cell, rc::Rc};
 #[derive(Default)]
 pub(crate) struct Dropdown {
     expanded: bool,
+    generation: u64,
     highlight: usize,
     trigger_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
@@ -53,6 +55,7 @@ impl Dropdown {
             self.expanded = false;
         } else {
             self.highlight = selected.unwrap_or(0);
+            self.generation = self.generation.wrapping_add(1);
             self.expanded = true;
         }
     }
@@ -279,7 +282,7 @@ impl Dropdown {
                     .position(target.origin)
                     .offset(point(px(0.), -offset))
                     .snap_to_window_with_margin(px(8.))
-                    .child(menu),
+                    .child(motion::flyout_entrance(menu, id, self.generation)),
             )
             .priority(2)
             .into_any_element(),
@@ -295,11 +298,14 @@ mod tests {
         let mut menu = Dropdown::default();
         assert_eq!(menu.key("enter", 4), KeyAction::Ignored);
         menu.toggle(Some(2));
+        assert_eq!(menu.generation, 1);
         assert_eq!(menu.key("down", 4), KeyAction::Changed);
+        assert_eq!(menu.generation, 1);
         assert_eq!(menu.key("down", 4), KeyAction::Changed);
         assert_eq!(menu.key("enter", 4), KeyAction::Selected(3));
         assert!(!menu.is_open());
         menu.toggle(None);
+        assert_eq!(menu.generation, 2);
         assert_eq!(menu.key("up", 4), KeyAction::Changed);
         assert_eq!(menu.key("space", 4), KeyAction::Selected(0));
         menu.toggle(Some(1));
