@@ -28,17 +28,27 @@ rule("weasel.config-ui")
       table.join2(args, {"--features", "weasel-config-ui/vello-gpu"})
     end
     if testing then
-      -- Shared catalog and update-worker tests belong to core/platform, not
-      -- the GPUI adapter. The worker fixture uses no native SDK or network.
+      -- Shared catalog and preview tests belong to core/platform, not
+      -- the GPUI adapter. Keep the native updater feature out of GPUI.
       table.join2(args, {"-p", "weasel-config-ui", "-p", "weasel-core", "-p", "weasel-platform",
-                         "--features", "weasel-core/localization,weasel-platform/updates"})
+                         "--features", "weasel-core/localization"})
     end
-    os.execv(cargo.program, args, {envs = table.join(buildtarget:toolchain("msvc"):runenvs(), {
+    local envs = table.join(buildtarget:toolchain("msvc"):runenvs(), {
       CARGO_ENCODED_RUSTFLAGS = "-Ctarget-feature=+crt-static",
       LIBRIME_SYS_SDK_DIR = sdk:installdir(),
       WEASEL_BUILD_VERSION = assert(product, "missing Weasel product version")
-    })})
-    if not testing then
+    })
+    os.execv(cargo.program, args, {envs = envs})
+    if testing then
+      -- Cargo unifies features for the selected packages. Testing updates in
+      -- the GPUI invocation pulls native WinSparkle references into its link.
+      -- The standalone worker fixture exercises an injected callback with no SDK.
+      os.execv(cargo.program, {"test", "--locked", "--manifest-path",
+        path.join(os.projectdir(), "weasel-rs", "weasel-platform", "Cargo.toml"),
+        "--target", triple, "--target-dir", cargo_dir, "--profile", profile,
+        "-p", "weasel-platform", "--features", "updates", "--lib", "updates::tests"},
+        {envs = envs})
+    else
       local built = path.join(cargo_dir, triple, profile == "dev" and "debug" or profile)
       local output = windows_arch.output_dir(os.projectdir(), target:arch())
       os.mkdir(output)
