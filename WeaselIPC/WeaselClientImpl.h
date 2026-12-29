@@ -1,12 +1,14 @@
 #pragma once
 #include <WeaselIPC.h>
 #include <PipeChannel.h>
+#include <optional>
 
 namespace weasel {
 
 class ClientImpl {
  public:
   ClientImpl();
+  explicit ClientImpl(std::wstring pipe_name);
   ~ClientImpl();
 
   bool Connect();
@@ -18,6 +20,8 @@ class ClientImpl {
   void EndMaintenance();
   bool Echo();
   bool has_session() const noexcept { return _Active(); }
+  void AbandonInput() noexcept;
+  DWORD last_transport_error() const noexcept { return last_error_; }
   bool ProcessKeyEvent(KeyEvent const& keyEvent);
   bool CommitComposition();
   bool ClearComposition();
@@ -34,12 +38,20 @@ class ClientImpl {
   void _InitializeClientInfo();
   bool _WriteClientInfo();
 
+  std::optional<LRESULT> _TrySendMessage(WEASEL_IPC_COMMAND Msg, DWORD wParam, DWORD lParam);
   LRESULT _SendMessage(WEASEL_IPC_COMMAND Msg, DWORD wParam, DWORD lParam);
+  void _Backoff() noexcept;
+  void _Recovered() noexcept;
+  void _RetireSession() noexcept;
 
   bool _Active() const { return channel.Connected() && session_id != 0; }
 
  private:
   UINT session_id;
+  UINT retired_session_id_ = 0;
+  bool needs_reset_ = false;
+  DWORD last_error_ = ERROR_SUCCESS;
+  DWORD retry_delay_ms_ = 250;
   ULONGLONG retry_after_ = 0;
   std::wstring app_name;
 

@@ -4,8 +4,8 @@
 mod security;
 
 use std::io;
-use std::os::windows::io::{AsHandle, BorrowedHandle, FromRawHandle, OwnedHandle};
-use std::thread;
+use std::os::windows::io::{AsHandle, AsRawHandle, FromRawHandle, OwnedHandle};
+use std::{sync::Arc, thread};
 
 use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
 use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX};
@@ -26,14 +26,40 @@ const RETRY_MILLIS: u32 = 50;
 
 /// A reply may only be sent while handling this connection's current request.
 pub struct ReplyWriter<'a> {
-    pipe: BorrowedHandle<'a>,
+    pipe: &'a Arc<OwnedHandle>,
     stop: &'a Cancellation,
     io: &'a mut OverlappedIo,
     buffer: &'a mut Vec<u8>,
     overflowed: bool,
 }
 
+/// Owned, read-only liveness probe for a queued invocation. It shares the
+/// connection's existing handle (not another handle or thread).
+pub struct PeerProbe(Arc<OwnedHandle>);
+
+impl PeerProbe {
+    pub fn connected(&self) -> bool {
+        use windows_sys::Win32::System::Pipes::PeekNamedPipe;
+        // SAFETY: this owns a live overlapped pipe handle. The probe consumes
+        // no bytes; all optional output pointers are null.
+        unsafe {
+            PeekNamedPipe(
+                self.0.as_raw_handle() as _,
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            ) != 0
+        }
+    }
+}
+
 impl ReplyWriter<'_> {
+    pub fn peer_probe(&self) -> PeerProbe {
+        PeerProbe(Arc::clone(self.pipe))
+    }
+
     pub fn append(&mut self, body: &[u16]) {
         if self.overflowed {
             return;
@@ -51,7 +77,9 @@ impl ReplyWriter<'_> {
     pub fn send(&mut self, header: ReplyHeader) -> io::Result<()> {
         self.buffer[..REPLY_HEADER_BYTES].copy_from_slice(&header.encode());
         let bytes = self.buffer.as_slice();
-        let written = self.io.write(self.pipe, self.stop, bytes, INFINITE)?;
+        let written = self
+            .io
+            .write(self.pipe.as_handle(), self.stop, bytes, INFINITE)?;
         if written != bytes.len() {
             return Err(io::ErrorKind::WriteZero.into());
         }
@@ -97,6 +125,7 @@ fn serve(
     stop: &Cancellation,
     handler: &(impl Fn(RequestFrame<'_>, &mut ReplyWriter<'_>) -> io::Result<()> + Sync),
 ) -> io::Result<()> {
+    let pipe = Arc::new(pipe);
     let mut io = OverlappedIo::new()?;
     // One read of an entire message, including its header. Keep buffers
     // per connection and reuse them for successive requests.
@@ -112,7 +141,7 @@ fn serve(
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         output.truncate(REPLY_HEADER_BYTES);
         let mut reply = ReplyWriter {
-            pipe: pipe.as_handle(),
+            pipe: &pipe,
             stop,
             io: &mut io,
             buffer: &mut output,

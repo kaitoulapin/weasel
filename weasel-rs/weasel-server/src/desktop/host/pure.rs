@@ -19,10 +19,11 @@ use std::{
 };
 use weasel_core::{NativeMessage, candidate::layout::Rect, native_text};
 use weasel_engine::{
-    EngineProfile, Frontend, KeyEvent, PageDirection, ServiceState, SessionCommand, UiEffect,
+    EngineProfile, Frontend, KeyEvent, PageDirection, ServiceState, SessionCommand,
+    SessionPresence, UiEffect,
 };
 use weasel_ipc::{
-    ReplyHeader,
+    Command as WireCommand, ReplyHeader,
     server::{self, ReplyWriter},
 };
 use weasel_platform::{
@@ -212,6 +213,9 @@ impl Effects for Control {
 
 #[derive(Clone)]
 struct PipeHost {
+    presence: SessionPresence,
+    #[cfg(feature = "tsf-diagnostics")]
+    trace: Arc<weasel_platform::ipc_diagnostics::IpcTrace>,
     actor: ActorHandle<Frontend>,
     bus: Arc<Bus>,
     commands: Arc<Commands>,
@@ -259,8 +263,31 @@ impl PipeHost {
         request: Invocation,
         body: &[u8],
         writer: &mut ReplyWriter<'_>,
+        received: std::time::Instant,
     ) -> io::Result<Outcome<Rollback>> {
         use Operation as Op;
+        let budget = if request.operation == Op::StartSession {
+            Some(std::time::Duration::from_secs(3))
+        } else if matches!(
+            request.operation,
+            Op::ProcessKey
+                | Op::CommitComposition
+                | Op::ClearComposition
+                | Op::SelectCandidate
+                | Op::HighlightCandidate
+                | Op::ChangePage
+                | Op::FocusIn
+                | Op::FocusOut
+                | Op::InputPosition
+        ) {
+            Some(std::time::Duration::from_millis(500))
+        } else {
+            None
+        };
+        let peer = budget.map(|_| writer.peer_probe());
+        if peer.as_ref().is_some_and(|peer| !peer.connected()) {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
         if request.operation == Op::StartMaintenance {
             dispatcher.set_suspended(true);
         }
@@ -272,11 +299,37 @@ impl PipeHost {
         let bus = self.bus.clone();
         let commands = self.commands.clone();
         let app = (request.operation == Op::StartSession).then(|| app_name(body));
+        #[cfg(feature = "tsf-diagnostics")]
+        let (queued, trace) = (std::time::Instant::now(), self.trace.clone());
         let result = self.actor.call(move |frontend| {
+            #[cfg(feature = "tsf-diagnostics")]
+            let started = std::time::Instant::now();
+            // The actor may have queued behind theme work even after passing
+            // the gate. An abandoned request must not mutate Rime.
+            if budget.is_some_and(|limit| received.elapsed() >= limit)
+                || peer.as_ref().is_some_and(|peer| !peer.connected())
+            {
+                #[cfg(feature = "tsf-diagnostics")]
+                trace.event(format_args!(
+                    "IpcExpired command={} session={} elapsed_us={}",
+                    request.command_id,
+                    request.session_id,
+                    received.elapsed().as_micros()
+                ));
+                return Err(io::Error::from(io::ErrorKind::TimedOut));
+            }
             let reply = Self::dispatch(frontend, &bus, &commands, request, app);
             bus.effects(frontend.drain_effects());
-            reply
-        })?;
+            #[cfg(feature = "tsf-diagnostics")]
+            trace.event(format_args!(
+                "IpcActor command={} session={} actor_queue_us={} execute_us={}",
+                request.command_id,
+                request.session_id,
+                started.duration_since(queued).as_micros(),
+                started.elapsed().as_micros()
+            ));
+            Ok(reply)
+        })??;
         if let Some(suspended) = result.suspended {
             dispatcher.set_suspended(suspended);
         }
@@ -410,15 +463,81 @@ impl PipeHost {
         stop: &server::Cancellation,
     ) -> io::Result<()> {
         server::listen(name, true, stop, |frame, reply| {
+            let received = std::time::Instant::now();
+            // Wake and send the reply promptly after the prioritized engine
+            // finishes. Do not boost maintenance, shutdown or idle workers,
+            // and never change the client application's thread priority.
+            let _input_priority = matches!(
+                frame.header.command(),
+                Some(
+                    WireCommand::Echo
+                        | WireCommand::StartSession
+                        | WireCommand::EndSession
+                        | WireCommand::ProcessKeyEvent
+                        | WireCommand::FocusIn
+                        | WireCommand::FocusOut
+                        | WireCommand::UpdateInputPosition
+                        | WireCommand::CommitComposition
+                        | WireCommand::ClearComposition
+                        | WireCommand::SelectCandidate
+                        | WireCommand::HighlightCandidate
+                        | WireCommand::ChangePage
+                )
+            )
+            .then(|| weasel_platform::process::InputPriorityGuard::acquire().ok())
+            .flatten();
+            // Echo is a liveness check, not an engine operation. Keep it out
+            // of the gate and actor, especially while a cold session loads.
+            if frame.header.command() == Some(WireCommand::Echo) {
+                let id = frame.header.session_id;
+                let result = reply.send(ReplyHeader(
+                    dispatcher.probe_session(id, self.presence.contains(id)),
+                ));
+                #[cfg(feature = "tsf-diagnostics")]
+                self.trace.event(format_args!(
+                    "IpcProbe session={id} total_us={} sent={}",
+                    received.elapsed().as_micros(),
+                    result.is_ok()
+                ));
+                return result;
+            }
             dispatcher.handle(
                 frame.header,
                 reply,
                 || stop.requested(),
                 |invocation, writer| {
-                    self.invoke(dispatcher, invocation, frame.body.as_bytes(), writer)
+                    #[cfg(feature = "tsf-diagnostics")]
+                    self.trace.event(format_args!(
+                        "IpcGate command={} session={} gate_us={}",
+                        invocation.command_id,
+                        invocation.session_id,
+                        received.elapsed().as_micros()
+                    ));
+                    self.invoke(
+                        dispatcher,
+                        invocation,
+                        frame.body.as_bytes(),
+                        writer,
+                        received,
+                    )
                 },
                 |ack, rollback, writer| {
+                    #[cfg(feature = "tsf-diagnostics")]
+                    self.trace.event(format_args!(
+                        "IpcReplyReady command={} session={} total_us={}",
+                        frame.header.command_id,
+                        frame.header.session_id,
+                        received.elapsed().as_micros()
+                    ));
                     let result = writer.send(ReplyHeader(ack));
+                    #[cfg(feature = "tsf-diagnostics")]
+                    self.trace.event(format_args!(
+                        "IpcReply command={} session={} total_us={} sent={}",
+                        frame.header.command_id,
+                        frame.header.session_id,
+                        received.elapsed().as_micros(),
+                        result.is_ok()
+                    ));
                     if result.is_err()
                         && let Some(rollback) = rollback
                     {
@@ -501,6 +620,9 @@ pub(super) fn run_desktop(check_updates: bool) -> Result<i32, Box<dyn std::error
     let palette = control.0.palette.get();
     let frontend_bus = bus.clone();
     let actor = Actor::spawn("weasel-engine", move || {
+        if let Err(error) = weasel_platform::process::prioritize_current_input_thread() {
+            log(&format!("input worker priority: {error}"));
+        }
         let mut frontend = Frontend::prepare(profile, std::process::id(), palette, notices)
             .map_err(io::Error::other)?;
         frontend.initialize(blocked(), dark(), false);
@@ -508,6 +630,7 @@ pub(super) fn run_desktop(check_updates: bool) -> Result<i32, Box<dyn std::error
         Ok(frontend)
     })?;
     let handle = actor.handle();
+    let presence = handle.call(|frontend| frontend.state.registry.presence())?;
     *control.0.actor.borrow_mut() = Some(handle.clone());
     #[cfg(feature = "independent-rendering")]
     let prefs = handle.call(|frontend| frontend.preferences().clone())?;
@@ -547,6 +670,9 @@ pub(super) fn run_desktop(check_updates: bool) -> Result<i32, Box<dyn std::error
     }
     let name = weasel_ipc::client::current_user_pipe_name()?;
     let pipe = PipeHost {
+        presence,
+        #[cfg(feature = "tsf-diagnostics")]
+        trace: Arc::new(weasel_platform::ipc_diagnostics::IpcTrace::new()),
         actor: handle,
         bus: bus.clone(),
         commands: desktop.commands.clone(),

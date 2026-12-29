@@ -110,6 +110,9 @@ class Client {
   // 测试连接
   bool Echo();
   bool has_session() const noexcept;
+  // The host was allowed to handle input during a transient outage.
+  void AbandonInput() noexcept;
+  DWORD last_transport_error() const noexcept;
   // 请求服务处理按键消息
   bool ProcessKeyEvent(KeyEvent const& keyEvent);
   // 上屏正在編輯的文字

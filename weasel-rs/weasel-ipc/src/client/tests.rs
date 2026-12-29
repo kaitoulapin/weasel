@@ -228,3 +228,37 @@ fn busy_pipe_connect_has_a_deadline() {
     drop(first);
     drop(fixture);
 }
+
+#[cfg(feature = "native-server")]
+#[test]
+fn server_peer_probe_detects_timed_out_client_before_dispatch() {
+    let name = name();
+    let stop = Cancellation::new().unwrap();
+    let (observed, result) = std::sync::mpsc::channel();
+    thread::scope(|scope| {
+        let worker = scope.spawn(|| {
+            crate::server::listen(&name, false, &stop, |_, reply| {
+                let peer = reply.peer_probe();
+                let before = peer.connected();
+                thread::sleep(Duration::from_millis(250));
+                let _ = observed.send((before, peer.connected()));
+                Ok(())
+            })
+        });
+        let started = Instant::now();
+        let client = loop {
+            match HeaderClient::connect_with_timeout(&name, Duration::from_millis(100)) {
+                Ok(client) => break Ok(client),
+                Err(error) if started.elapsed() >= Duration::from_secs(2) => break Err(error),
+                Err(_) => thread::sleep(Duration::from_millis(10)),
+            }
+        };
+        let reply =
+            client.and_then(|mut client| client.send(RequestHeader::new(Command::Echo, 0, 1)));
+        let probe = result.recv_timeout(Duration::from_secs(2));
+        stop.signal();
+        worker.join().unwrap().unwrap();
+        assert_eq!(reply.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        assert_eq!(probe.unwrap(), (true, false));
+    });
+}

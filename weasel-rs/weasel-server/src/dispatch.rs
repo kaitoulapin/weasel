@@ -171,6 +171,16 @@ pub struct Dispatcher {
 }
 
 impl Dispatcher {
+    /// Fast identity probe. Do not call the engine or wait behind an input
+    /// request. A pending maintenance transition still invalidates the probe.
+    pub fn probe_session(&self, id: u32, present: bool) -> u32 {
+        if present && self.gate.sessions_available() {
+            id
+        } else {
+            0
+        }
+    }
+
     /// Apply a native window effect only when no worker is inside the
     /// engine. The message thread must not block while a worker may be
     /// waiting for a synchronous sent window message.
@@ -240,7 +250,14 @@ impl Dispatcher {
             } else {
                 Access::Input
             };
-            let guard = self.gate.acquire(access);
+            // A cold session can legitimately be expensive once admitted,
+            // but don't enqueue another cold load behind a stalled engine.
+            let guard = if operation == Some(Operation::StartSession) {
+                self.gate
+                    .acquire_for(access, std::time::Duration::from_millis(100))
+            } else {
+                self.gate.acquire(access)
+            };
             if stopped() {
                 return Ok(());
             }

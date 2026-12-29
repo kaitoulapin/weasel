@@ -2,6 +2,7 @@
 #include <wil/resource.h>
 #include <gtest/gtest.h>
 #include "pipe_fixture.h"
+#include "../../WeaselIPC/WeaselClientImpl.h"
 #include <PipeChannel.h>
 #include <array>
 #include <atomic>
@@ -403,4 +404,159 @@ TEST(PipeLifecycle, BusyConnectionHasATotalDeadline) {
   EXPECT_FALSE(client.Connect());
   EXPECT_LT(std::chrono::steady_clock::now() - start,
             std::chrono::milliseconds(1000));
+}
+
+
+TEST(PipeLifecycle, ReadOnlyTimeoutResumesLoadedSessionAndClearsAbandonedInput) {
+  const auto name = L"\\\\.\\pipe\\WeaselIpcProbeRecovery-" +
+                    std::to_wstring(::GetCurrentProcessId());
+  std::atomic_uint starts{0}, clears{0}, keys{0};
+  std::atomic_bool delay_echo{false};
+  TestListener listener(name, [&](weasel::PipeMessage msg,
+                                  weasel::test::pipe_test_connection& connection) {
+    switch (msg.Msg) {
+      case WEASEL_IPC_START_SESSION:
+        connection << L"action=status\n.\n";
+        ++starts;
+        connection.send(61);
+        break;
+      case WEASEL_IPC_ECHO:
+        if (delay_echo.exchange(false))
+          std::this_thread::sleep_for(std::chrono::milliseconds(700));
+        connection.send(msg.lParam == 61 ? 61 : 0);
+        break;
+      case WEASEL_IPC_CLEAR_COMPOSITION:
+        EXPECT_EQ(61u, msg.lParam);
+        ++clears;
+        connection.send(0);
+        break;
+      case WEASEL_IPC_PROCESS_KEY_EVENT:
+        EXPECT_EQ(61u, msg.lParam);
+        ++keys;
+        connection << L"action=status\n.\n";
+        connection.send(1);
+        break;
+      default:
+        connection.send(0);
+        break;
+    }
+  });
+  ASSERT_TRUE(listener.Ready());
+  weasel::ClientImpl client(name);
+  ASSERT_TRUE(client.Connect());
+  client.StartSession();
+  ASSERT_TRUE(client.Echo());
+  delay_echo = true;
+  EXPECT_FALSE(client.Echo());
+  EXPECT_EQ(static_cast<DWORD>(ERROR_TIMEOUT), client.last_transport_error());
+  client.AbandonInput();
+  EXPECT_FALSE(client.Connect());  // backoff, no cold session storm
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  ASSERT_TRUE(client.Connect());
+  client.StartSession();
+  ASSERT_TRUE(client.Echo());
+  EXPECT_TRUE(client.ProcessKeyEvent(weasel::KeyEvent(L'a', 0)));
+  EXPECT_EQ(1u, starts.load());
+  EXPECT_EQ(1u, clears.load());
+  EXPECT_EQ(1u, keys.load());
+}
+
+TEST(PipeLifecycle, AmbiguousInputIsNeverReplayedAndOldSessionIsRetired) {
+  const auto name = L"\\\\.\\pipe\\WeaselIpcKeyRecovery-" +
+                    std::to_wstring(::GetCurrentProcessId());
+  std::atomic_uint starts{0}, keys{0}, ends{0};
+  TestListener listener(name, [&](weasel::PipeMessage msg,
+                                  weasel::test::pipe_test_connection& connection) {
+    switch (msg.Msg) {
+      case WEASEL_IPC_START_SESSION:
+        connection << L"action=status\n.\n";
+        connection.send(70 + ++starts);
+        break;
+      case WEASEL_IPC_ECHO:
+        connection.send(msg.lParam);
+        break;
+      case WEASEL_IPC_PROCESS_KEY_EVENT:
+        ++keys;
+        std::this_thread::sleep_for(std::chrono::milliseconds(700));
+        connection.send(1);
+        break;
+      case WEASEL_IPC_END_SESSION:
+        if (msg.lParam == 71)
+          ++ends;
+        connection.send(0);
+        break;
+      default:
+        connection.send(0);
+    }
+  });
+  ASSERT_TRUE(listener.Ready());
+  weasel::ClientImpl client(name);
+  ASSERT_TRUE(client.Connect());
+  client.StartSession();
+  ASSERT_TRUE(client.Echo());
+  EXPECT_FALSE(client.ProcessKeyEvent(weasel::KeyEvent(L'a', 0)));
+  EXPECT_FALSE(client.has_session());
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  ASSERT_TRUE(client.Connect());
+  client.StartSession();
+  ASSERT_TRUE(client.Echo());
+  EXPECT_EQ(2u, starts.load());
+  EXPECT_EQ(1u, ends.load());
+  EXPECT_EQ(1u, keys.load());
+}
+
+TEST(PipeLifecycle, ExpiredDeadlineAcceptsAlreadyBufferedReplyBody) {
+  const auto name = L"\\\\.\\pipe\\WeaselIpcBufferedReply-" +
+                    std::to_wstring(::GetCurrentProcessId());
+  wil::unique_handle sent(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  ASSERT_TRUE(sent);
+  TestListener listener(name, [&](weasel::PipeMessage msg,
+                                  weasel::test::pipe_test_connection& connection) {
+    connection << L"action=status\n.\n";
+    connection.send(msg.wParam);
+    ::SetEvent(sent.get());
+  });
+  ASSERT_TRUE(listener.Ready());
+  weasel::PipeChannel<weasel::PipeMessage> client(name, 64 * 1024, 100);
+  ASSERT_TRUE(client.Connect());
+  weasel::PipeMessage request{WEASEL_IPC_PROCESS_KEY_EVENT, 42, 1};
+  client.Send(request);
+  ASSERT_EQ(WAIT_OBJECT_0, ::WaitForSingleObject(sent.get(), 1000));
+  std::this_thread::sleep_for(std::chrono::milliseconds(150));
+  // Emulate a host thread that could not run until after the deadline. The
+  // complete acknowledged reply (including UTF-16 data) is already queued.
+  EXPECT_EQ(42u, client.Receive());
+  EXPECT_TRUE(client.has_response_data());
+  EXPECT_STREQ(L"action=status\n.\n",
+               reinterpret_cast<const wchar_t*>(client.ReceiveBuffer()));
+  EXPECT_TRUE(client.Connected());
+}
+
+TEST(PipeLifecycle, ExpiredDeadlineDoesNotWaitForMissingReply) {
+  const auto name = L"\\\\.\\pipe\\WeaselIpcMissingReply-" +
+                    std::to_wstring(::GetCurrentProcessId());
+  wil::unique_handle release(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  ASSERT_TRUE(release);
+  TestListener listener(name, [&](weasel::PipeMessage msg,
+                                  weasel::test::pipe_test_connection& connection) {
+    ::WaitForSingleObject(release.get(), 1000);
+    connection.send(msg.wParam);
+  });
+  auto unblock = wil::scope_exit([&] { ::SetEvent(release.get()); });
+  ASSERT_TRUE(listener.Ready());
+  weasel::PipeChannel<weasel::PipeMessage> client(name, 64 * 1024, 100);
+  ASSERT_TRUE(client.Connect());
+  weasel::PipeMessage request{WEASEL_IPC_PROCESS_KEY_EVENT, 42, 1};
+  client.Send(request);
+  std::this_thread::sleep_for(std::chrono::milliseconds(150));
+  const auto start = std::chrono::steady_clock::now();
+  try {
+    client.Receive();
+    ADD_FAILURE() << "unavailable reply must still time out";
+  } catch (DWORD error) {
+    EXPECT_EQ(static_cast<DWORD>(ERROR_TIMEOUT), error);
+  }
+  EXPECT_LT(std::chrono::steady_clock::now() - start,
+            std::chrono::milliseconds(100));
+  EXPECT_FALSE(client.Connected());
 }

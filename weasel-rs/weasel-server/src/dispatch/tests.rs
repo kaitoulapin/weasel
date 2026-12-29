@@ -246,3 +246,40 @@ fn pending_maintenance_wakes_existing_waiters_and_preserves_normal_serialization
     gate.set_suspended(false);
     assert!(gate.acquire(Access::Input).is_some());
 }
+
+#[test]
+fn live_probe_is_independent_of_busy_engine_and_respects_maintenance() {
+    let dispatcher = Dispatcher::default();
+    let held = dispatcher.gate.acquire(Access::Input).unwrap();
+    assert_eq!(dispatcher.probe_session(41, true), 41);
+    assert_eq!(dispatcher.probe_session(41, false), 0);
+    let maintenance = dispatcher.gate.maintenance();
+    assert_eq!(dispatcher.probe_session(41, true), 0);
+    drop(maintenance);
+    drop(held);
+    dispatcher.gate.set_suspended(true);
+    assert_eq!(dispatcher.probe_session(41, true), 0);
+}
+
+#[test]
+fn cold_session_admission_is_bounded_when_engine_is_busy() {
+    use std::time::{Duration, Instant};
+    let dispatcher = Dispatcher::default();
+    let held = dispatcher.gate.acquire(Access::Input).unwrap();
+    let start = Instant::now();
+    dispatcher
+        .handle(
+            RequestHeader::new(Command::StartSession, 0, 0),
+            &mut (),
+            || false,
+            |_, _| panic!("must not create a queued cold session"),
+            |ack, _: Option<()>, _| {
+                assert_eq!(ack, 0);
+                Ok(())
+            },
+            || {},
+        )
+        .unwrap();
+    assert!(start.elapsed() < Duration::from_secs(1));
+    drop(held);
+}

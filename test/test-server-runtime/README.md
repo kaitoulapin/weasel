@@ -31,3 +31,27 @@ matching all 7,744 RGB pixels per window, matching geometry and auto-hide.
 The old Server's notification was not visible when invoked from its pipe
 worker; exercising its owner-window tray command produced the reference
 frames. The migrated Server dispatches window effects to the owner thread.
+
+## CPU contention and input IPC deadlines
+
+The opt-in `runtime::actor_priority_bench::input_actor_priority_under_contention`
+Rust test uses the real engine frontend on its thread-affine actor, isolated
+named pipes and a two-logical-CPU affinity mask. It never starts or contacts
+the installed IME. Set `WEASEL_BENCH_SHARED`, `WEASEL_BENCH_USER`, and
+`WEASEL_BENCH_LOG` to a shared data directory and a **disposable** copy of a
+user profile and log directory. Use the same librime/WinSparkle SDK and Rust
+build settings as the server. Run only this ignored test, not the full suite:
+
+```powershell
+cargo test --manifest-path weasel-rs/weasel-server/Cargo.toml --release --features desktop-host,independent-rendering,tsf-diagnostics --lib input_actor_priority_under_contention -- --ignored --nocapture --test-threads=1
+```
+
+Set `WEASEL_BENCH_EXTENDED=1` for 2,000 requests per stress configuration.
+For a native 500 ms transport check, configure Xmake with tests enabled,
+build `xmake build benchmark-ipc-priority-client`, and set
+`WEASEL_BENCH_NATIVE_CLIENT` to the resulting executable. This uses the actual
+C++ PipeChannel and distinguishes accepted late replies from timeout errors;
+it deliberately does not inject keys through TSF into an application. The
+Rust client mode records receipt, actor queue/execute, reply-worker wake,
+client-after-write, and coarse thread CPU time. Results measure scheduling
+and transport, not renderer or host application latency.

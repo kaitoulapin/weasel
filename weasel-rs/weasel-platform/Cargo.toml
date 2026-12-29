@@ -24,7 +24,7 @@ desktop = []
 updates = ["desktop"]
 independent-renderer = ["graphics", "vello-base", "remote-transport", "windows-sys/Win32_UI_Accessibility", "windows-sys/Win32_Graphics_Dwm"]
 independent-presenter = ["graphics", "remote-transport"]
-tsf-diagnostics = []
+tsf-diagnostics = ["windows-sys/Win32_System_Diagnostics_Etw"]
 renderer-supervisor = ["windows-sys/Win32_System_JobObjects", "dep:weasel-core"]
 remote-transport = ["graphics-base", "dep:weasel-ipc", "weasel-ipc/render-transport", "dep:tokio", "windows-sys/Win32_System_Memory", "windows-sys/Win32_System_Pipes", "windows-sys/Win32_Security_Authorization"]
 

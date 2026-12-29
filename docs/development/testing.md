@@ -238,6 +238,8 @@ xmake installer --arch=x64 --flavor=origin --tsf-diagnostics=y
 
 诊断构建使用 Windows TraceLogging，Provider 名称为 `RabbitIME.TsfComposition`，GUID 为 `{9f4e4338-3d96-4ad7-ae64-4bde3e78d797}`。它只在外部 ETW 会话启用后发出事件，无须改动 Rime 词库、输入方案或配置文件。事件包括组合输入和焦点的生命周期、HRESULT、布局通知、原始与修正后的光标矩形、实际候选窗矩形和呈现状态。独立呈现端现有严格模式日志会额外记录成功呈现时的 HWND 矩形。**不记录按键码、输入文字、预编辑或候选文本。** 组合生命周期诊断还记录预编辑与提交的 UTF-16 长度、写入 HRESULT、外部终止后的引擎保留决策、组合创建请求和候选更新清理；可按对象地址、组合代数与响应修订号关联事件。 原始 ETL 仍可能包含进程、线程、对象地址和屏幕坐标，应作为本地诊断资料保存。
 
+IPC 诊断也使用同一 Provider：TSF 记录会话探测、重连和按键请求的耗时、错误码及是否接管，不包含键码。Rust 服务端记录 gate 等待、actor 排队/执行、过期请求拒绝、回包开始和完成耗时（微秒），可按进程、请求类型、会话编号及时间关联。
+
 安装诊断构建后，完全重启需要测试的应用，或注销 Windows 会话再重新登录，以确保宿主加载新的 TSF DLL。在管理员 PowerShell 中启动有界循环采集：
 
 ```powershell

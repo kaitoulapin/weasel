@@ -220,10 +220,21 @@ STDMETHODIMP WeaselTSF::OnActivated(REFCLSID clsid,
 }
 
 void WeaselTSF::_Reconnect() {
-  m_client.Disconnect();
-  if (!m_client.Connect())
+  // Connect may resume the logical identity after a read-only timeout.
+  // Disconnect is explicit teardown and must not be used on recovery.
+  TSF_DIAGNOSTIC(const auto reconnect_start = ::GetTickCount64();)
+  if (!m_client.Connect()) {
+    TSF_TRACE("IpcReconnect", TSF_OBJECT(this),
+              TSF_VALUE(::GetTickCount64() - reconnect_start, "elapsed_ms"),
+              TSF_VALUE(m_client.last_transport_error(), "error"),
+              TSF_VALUE(false, "connected"));
     return;
+  }
   m_client.StartSession();
+  TSF_TRACE("IpcReconnect", TSF_OBJECT(this),
+            TSF_VALUE(::GetTickCount64() - reconnect_start, "elapsed_ms"),
+            TSF_VALUE(m_client.last_transport_error(), "error"),
+            TSF_VALUE(m_client.has_session(), "connected"));
   weasel::ResponseParser parser(NULL, NULL, &_status, NULL, &_cand->style());
   bool ok = m_client.GetResponseData(std::ref(parser));
   if (ok) {

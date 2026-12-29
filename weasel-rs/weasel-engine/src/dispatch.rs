@@ -138,6 +138,7 @@ pub fn dispatch(
             registry.set_active(0);
             if ready {
                 engine.cleanup_stale_sessions();
+                registry.prune_untracked(engine);
             }
         }
         Command::Position => {

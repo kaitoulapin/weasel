@@ -10,7 +10,7 @@ $path = (Resolve-Path -LiteralPath $Dll).Path
 # linked bytes so a missing registration or an unintended inclusion fails.
 $bytes = [System.IO.File]::ReadAllBytes($path)
 $metadata = [System.Text.Encoding]::ASCII.GetString($bytes)
-foreach ($marker in @('RabbitIME.TsfComposition', 'EnhancedPositionCorrection', 'CandidateBounds', 'CandidatePublish', 'CompositionStartRequested', 'CompositionStartResult', 'PendingUIReset', 'InlinePreeditWriteBegin', 'CommitWriteBegin', 'CommitWriteResult', 'CompositionTerminationDecision', 'EngineClearComposition')) {
+foreach ($marker in @('RabbitIME.TsfComposition', 'EnhancedPositionCorrection', 'CandidateBounds', 'CandidatePublish', 'CompositionStartRequested', 'CompositionStartResult', 'PendingUIReset', 'InlinePreeditWriteBegin', 'CommitWriteBegin', 'CommitWriteResult', 'CompositionTerminationDecision', 'EngineClearComposition', 'IpcSessionProbe', 'IpcReconnect', 'IpcInputAbandoned', 'IpcKeyResult')) {
   $present = $metadata.IndexOf($marker, [System.StringComparison]::Ordinal) -ge 0
   if ($present -ne $Enabled.IsPresent) {
     throw "Unexpected TSF diagnostic marker '$marker' in '$path': present=$present; expected=$($Enabled.IsPresent)"

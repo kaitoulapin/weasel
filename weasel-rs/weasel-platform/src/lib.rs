@@ -15,6 +15,12 @@ pub mod desktop_picker;
     reason = "DirectX COM resource ownership and generated CXX boundary"
 )]
 pub mod graphics;
+#[cfg(feature = "tsf-diagnostics")]
+#[allow(
+    unsafe_code,
+    reason = "ETW provider registration and string event boundary"
+)]
+pub mod ipc_diagnostics;
 #[cfg(all(feature = "graphics", any(not(test), feature = "preview")))]
 pub mod notice;
 #[cfg(feature = "preview")]

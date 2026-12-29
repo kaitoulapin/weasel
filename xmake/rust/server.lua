@@ -75,7 +75,7 @@ target("WeaselServer")
     end
     local features = has_config("independent-rendering") and "desktop-host,independent-rendering" or
       (has_config("vello") and "desktop-host,vello" or "desktop-host")
-    if has_config("tsf-diagnostics") then features = features .. ",weasel-platform/tsf-diagnostics" end
+    if has_config("tsf-diagnostics") then features = features .. ",tsf-diagnostics" end
     os.execv(cargo.program, {"build", "--locked", "--manifest-path",
       path.join(os.projectdir(), "weasel-rs", "weasel-server", "Cargo.toml"),
       "--target", triple, "--target-dir", cargo_dir, "--profile", profile,

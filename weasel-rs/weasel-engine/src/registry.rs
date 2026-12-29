@@ -1,7 +1,8 @@
 //! Server session identity and state, independent of the Windows presentation.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::CStr;
 use std::num::NonZeroU32;
+use std::sync::{Arc, RwLock};
 
 use rime_api::SessionId;
 
@@ -16,9 +17,31 @@ struct Entry {
     style_synced: bool,
 }
 
+/// Read-only IPC identity snapshot, independent of the engine owner.
+/// Readers never wait for a native Rime operation, only for publication.
+#[derive(Clone, Default)]
+pub struct SessionPresence(Arc<RwLock<BTreeSet<NonZeroU32>>>);
+
+impl SessionPresence {
+    pub fn contains(&self, id: u32) -> bool {
+        NonZeroU32::new(id).is_some_and(|id| {
+            self.0
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .contains(&id)
+        })
+    }
+
+    fn publish(&self, ids: impl Iterator<Item = NonZeroU32>) {
+        let snapshot = ids.collect();
+        *self.0.write().unwrap_or_else(|e| e.into_inner()) = snapshot;
+    }
+}
+
 /// The protocol uses nonzero 32-bit IDs, rather than native pointers.
 pub struct SessionRegistry {
     entries: BTreeMap<NonZeroU32, Entry>,
+    presence: SessionPresence,
     first: NonZeroU32,
     next: Option<NonZeroU32>,
     active: Option<NonZeroU32>,
@@ -37,11 +60,20 @@ impl SessionRegistry {
         let first = NonZeroU32::new(prefix.wrapping_add(1)).unwrap_or(NonZeroU32::MIN);
         Self {
             entries: BTreeMap::new(),
+            presence: SessionPresence::default(),
             first,
             next: Some(first),
             active: None,
             global_ascii: false,
         }
+    }
+
+    pub fn presence(&self) -> SessionPresence {
+        self.presence.clone()
+    }
+
+    fn publish_presence(&self) {
+        self.presence.publish(self.entries.keys().copied());
     }
 
     fn allocate(&mut self, session_id: SessionId) -> Option<NonZeroU32> {
@@ -52,6 +84,7 @@ impl SessionRegistry {
         self.entries
             .retain(|_, entry| entry.session_id != session_id);
         self.active = self.active.filter(|id| self.entries.contains_key(id));
+        self.publish_presence();
 
         // The next ID is structurally nonzero, or None after exhaustion.
         let id = self.next?;
@@ -64,6 +97,7 @@ impl SessionRegistry {
                 ..Entry::default()
             },
         );
+        self.publish_presence();
         Some(id)
     }
 
@@ -72,8 +106,7 @@ impl SessionRegistry {
         // The API retires a logical ID when its native allocation is reused
         // or found expired. Remove the corresponding IPC state without
         // activating surviving sessions.
-        self.entries
-            .retain(|_, entry| engine.tracks(entry.session_id));
+        self.prune_untracked(engine);
         let Some(id) = self.allocate(session_id) else {
             if session_id != 0 {
                 engine.destroy(session_id);
@@ -90,6 +123,16 @@ impl SessionRegistry {
         Some(id)
     }
 
+    /// Publish session retirement after the native runtime performs cleanup.
+    pub(crate) fn prune_untracked(&mut self, engine: &SessionEngine) {
+        let before = self.entries.len();
+        self.entries
+            .retain(|_, entry| engine.tracks(entry.session_id));
+        if self.entries.len() != before {
+            self.active = self.active.filter(|id| self.entries.contains_key(id));
+            self.publish_presence();
+        }
+    }
     /// The ABI uses zero for a nonexistent session; internal registry keys
     /// and active state never use a sentinel.
     pub fn lookup(&self, id: IpcId) -> SessionId {
@@ -102,6 +145,7 @@ impl SessionRegistry {
         if let Some(id) = NonZeroU32::new(id)
             && let Some(entry) = self.entries.remove(&id)
         {
+            self.publish_presence();
             engine.destroy(entry.session_id);
         }
         self.active = None;
@@ -116,6 +160,7 @@ impl SessionRegistry {
         previous_active: IpcId,
     ) {
         if let Some(entry) = self.entries.remove(&id) {
+            self.publish_presence();
             engine.destroy(entry.session_id);
         }
         if self.active == Some(id) {
@@ -124,6 +169,8 @@ impl SessionRegistry {
     }
 
     pub fn close_all(&mut self, engine: &SessionEngine) {
+        // Publish retirement before any potentially blocking destruction.
+        self.presence.publish(std::iter::empty());
         for entry in self.entries.values() {
             engine.destroy(entry.session_id);
         }
@@ -132,6 +179,7 @@ impl SessionRegistry {
 
     fn clear(&mut self) {
         self.entries.clear();
+        self.publish_presence();
         self.active = None;
         // IDs remain monotonic across runtime shutdown and restart.
     }
@@ -226,6 +274,20 @@ mod tests {
         registry.set_active(first);
         assert_eq!(registry.active(), 0);
         assert_eq!(registry.allocate(0), None);
+    }
+
+    #[test]
+    fn presence_handle_tracks_allocation_reuse_and_retirement() {
+        let mut registry = SessionRegistry::new(42);
+        let presence = registry.presence();
+        let old = registry.allocate(9).unwrap().get();
+        assert!(presence.contains(old));
+        let new = registry.allocate(9).unwrap().get();
+        assert!(!presence.contains(old));
+        assert!(presence.contains(new));
+        registry.clear();
+        assert!(!presence.contains(new));
+        assert!(!presence.contains(0));
     }
 
     #[test]

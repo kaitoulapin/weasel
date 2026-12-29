@@ -2,6 +2,7 @@
 //! the engine is busy. The mutex protects only the gate state, never a
 //! native call; waiters can be woken when maintenance begins.
 use std::sync::{Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 #[derive(Default)]
 struct State {
@@ -34,6 +35,14 @@ impl Gate {
     }
 
     pub(super) fn acquire(&self, access: Access) -> Option<Exclusive<'_>> {
+        self.acquire_until(access, None)
+    }
+
+    pub(super) fn acquire_for(&self, access: Access, limit: Duration) -> Option<Exclusive<'_>> {
+        self.acquire_until(access, Some(Instant::now() + limit))
+    }
+
+    fn acquire_until(&self, access: Access, deadline: Option<Instant>) -> Option<Exclusive<'_>> {
         let mut state = self.state();
         loop {
             if !matches!(access, Access::Control)
@@ -45,11 +54,30 @@ impl Gate {
                 state.active = true;
                 return Some(Exclusive(self));
             }
-            state = self
-                .changed
-                .wait(state)
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(deadline) = deadline {
+                let remaining = deadline.checked_duration_since(Instant::now())?;
+                let (next, wait) = self
+                    .changed
+                    .wait_timeout(state, remaining)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if wait.timed_out() {
+                    return None;
+                }
+                state = next;
+            } else {
+                state = self
+                    .changed
+                    .wait(state)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+            }
         }
+    }
+
+    // A live session may be busy executing an ordinary command. The
+    // probe must not queue behind that command or touch the engine.
+    pub(super) fn sessions_available(&self) -> bool {
+        let state = self.state();
+        !state.suspended && state.transitions == 0
     }
 
     pub(super) fn try_acquire(&self) -> Option<Exclusive<'_>> {

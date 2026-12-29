@@ -1,0 +1,6 @@
+target("benchmark-ipc-priority-client")
+  set_kind("binary")
+  set_default(false)
+  add_files("priority_client.cc")
+  add_deps("WeaselIPC")
+  add_rules("subcmd")

@@ -35,7 +35,7 @@ pub use dispatch::{
 pub use key::KeyEvent;
 pub use policy::Policy as EnginePolicy;
 pub use presentation::{Presentation, styles::SessionStyles, theme::Layer as StyleLayer};
-pub use registry::SessionRegistry;
+pub use registry::{SessionPresence, SessionRegistry};
 pub use response::{EncodedResponse, build_response};
 pub use rime_api::PageDirection;
 pub use service::{

@@ -10,6 +10,58 @@ use windows_sys::Win32::System::Threading::{
     CreateMutexW, OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE,
 };
 
+/// Raise only the engine's dedicated input worker above ordinary background
+/// CPU work. The process stays in its existing priority class.
+pub fn prioritize_current_input_thread() -> io::Result<()> {
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
+    };
+    // SAFETY: the current-thread pseudo-handle is valid and is not owned.
+    if unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL) } == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+/// Temporarily boost a service-side IPC worker while it handles an input
+/// request. Not Send: the previous priority must be restored on this thread.
+pub struct InputPriorityGuard {
+    previous: Option<i32>,
+    _thread: PhantomData<Rc<()>>,
+}
+impl InputPriorityGuard {
+    pub fn acquire() -> io::Result<Self> {
+        use windows_sys::Win32::System::Threading::{
+            GetCurrentThread, GetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
+        };
+        // SAFETY: the current-thread pseudo-handle is valid.
+        let previous = unsafe { GetThreadPriority(GetCurrentThread()) };
+        // WinBase.h defines THREAD_PRIORITY_ERROR_RETURN as MAXLONG.
+        if previous == i32::MAX {
+            return Err(io::Error::last_os_error());
+        }
+        let previous = if previous < THREAD_PRIORITY_ABOVE_NORMAL {
+            prioritize_current_input_thread()?;
+            Some(previous)
+        } else {
+            None
+        };
+        Ok(Self {
+            previous,
+            _thread: PhantomData,
+        })
+    }
+}
+impl Drop for InputPriorityGuard {
+    fn drop(&mut self) {
+        if let Some(previous) = self.previous {
+            use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority};
+            // SAFETY: the guard cannot move threads and restores a valid priority.
+            unsafe { SetThreadPriority(GetCurrentThread(), previous) };
+        }
+    }
+}
 /// One successful COM initialization on this thread, including S_FALSE.
 pub struct Sta(PhantomData<Rc<()>>);
 
@@ -158,6 +210,31 @@ mod tests {
     use super::*;
     use windows_sys::Win32::System::Com::COINIT_MULTITHREADED;
 
+    #[test]
+    fn input_priority_guard_restores_original_thread_priority() {
+        use windows_sys::Win32::System::Threading::{
+            GetCurrentThread, GetThreadPriority, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
+            THREAD_PRIORITY_NORMAL,
+        };
+        std::thread::spawn(|| {
+            // SAFETY: this test owns the current thread.
+            assert_ne!(
+                // SAFETY: this test owns the current thread.
+                unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL) },
+                0
+            );
+            let priority = || unsafe { GetThreadPriority(GetCurrentThread()) };
+            let outer = InputPriorityGuard::acquire().unwrap();
+            assert_eq!(priority(), THREAD_PRIORITY_ABOVE_NORMAL);
+            let nested = InputPriorityGuard::acquire().unwrap();
+            drop(nested);
+            assert_eq!(priority(), THREAD_PRIORITY_ABOVE_NORMAL);
+            drop(outer);
+            assert_eq!(priority(), THREAD_PRIORITY_NORMAL);
+        })
+        .join()
+        .unwrap();
+    }
     #[test]
     fn successful_sta_calls_balance_including_s_false() {
         std::thread::spawn(|| {

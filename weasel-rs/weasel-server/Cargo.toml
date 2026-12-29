@@ -36,6 +36,7 @@ native-host = [ "dep:weasel-platform", "weasel-platform/owned-window", "weasel-p
 native-engine = ["native-host", "dep:weasel-engine", "weasel-engine/native-fixture", "dep:cxx"]
 desktop-host = ["native-host", "dep:weasel-engine", "dep:winresource", "dep:weasel-resource-build", "dep:tray-icon", "dep:uuid", "dep:weasel-core", "weasel-platform/desktop", "weasel-platform/updates", "weasel-platform/graphics"]
 vello = ["desktop-host", "weasel-platform/vello"]
+tsf-diagnostics = ["weasel-platform?/tsf-diagnostics"]
 independent-rendering = ["desktop-host", "weasel-engine?/independent-rendering", "weasel-platform/renderer-supervisor", "weasel-platform/independent-presenter"]
 test-archive = ["native-engine", "weasel-engine/test-archive"]
 test-transport = ["native-host", "dep:cxx", "weasel-ipc/test-transport"]

@@ -6,7 +6,10 @@ import weasel.text;
 
 using namespace weasel;
 
-ClientImpl::ClientImpl() : session_id(0), channel(GetPipeName()) {
+ClientImpl::ClientImpl() : ClientImpl(GetPipeName()) {}
+
+ClientImpl::ClientImpl(std::wstring pipe_name)
+    : session_id(0), channel(std::move(pipe_name)) {
   _InitializeClientInfo();
 }
 
@@ -32,7 +35,8 @@ bool ClientImpl::Connect() {
   if (::GetTickCount64() < retry_after_)
     return false;
   if (!channel.Connect()) {
-    retry_after_ = ::GetTickCount64() + 250;
+    last_error_ = ERROR_PIPE_NOT_CONNECTED;
+    _Backoff();
     return false;
   }
   return true;
@@ -41,7 +45,11 @@ bool ClientImpl::Connect() {
 void ClientImpl::Disconnect() {
   if (_Active())
     EndSession();
+  session_id = 0;
+  retired_session_id_ = 0;
+  needs_reset_ = false;
   channel.Disconnect();
+  _Recovered();
 }
 
 void ClientImpl::ShutdownServer() {
@@ -57,9 +65,9 @@ bool ClientImpl::ProcessKeyEvent(KeyEvent const& keyEvent) {
   // A real key dispatch includes its state snapshot even when not eaten.
   // Header-only zero indicates the session became unavailable after Echo.
   if (ret == 0 && session_id != 0 && !channel.has_response_data()) {
-    session_id = 0;
+    _RetireSession();
     channel.Disconnect();
-    retry_after_ = ::GetTickCount64() + 250;
+    _Backoff();
   }
   return ret != 0;
 }
@@ -147,21 +155,36 @@ void ClientImpl::TrayCommand(UINT menuId) {
 }
 
 void ClientImpl::StartSession() {
-  if (::GetTickCount64() < retry_after_ || (_Active() && Echo()))
+  if (::GetTickCount64() < retry_after_ || !channel.Connected())
     return;
-  if (::GetTickCount64() < retry_after_)
-    return;
-
+  // A read-only timeout says nothing about session liveness. Probe the
+  // previous identity before allocating another expensive engine.
+  if (session_id) {
+    if (Echo() || session_id || ::GetTickCount64() < retry_after_)
+      return;
+  }
+  // Never replay an input whose acknowledgement was lost. Retire the old
+  // engine before creating its successor; failed retirement is retryable.
+  if (retired_session_id_) {
+    if (!_TrySendMessage(WEASEL_IPC_END_SESSION, 0, retired_session_id_))
+      return;
+    retired_session_id_ = 0;
+  }
   _WriteClientInfo();
-  UINT ret = _SendMessage(WEASEL_IPC_START_SESSION, 0, 0);
-  session_id = ret;
-  if (!session_id)
-    retry_after_ = ::GetTickCount64() + 250;
+  const auto ret = _TrySendMessage(WEASEL_IPC_START_SESSION, 0, 0);
+  session_id = ret ? static_cast<UINT>(*ret) : 0;
+  if (session_id) {
+    needs_reset_ = false;
+    _Recovered();
+  } else if (ret) {
+    _Backoff();
+  }
 }
 
 void ClientImpl::EndSession() {
   _SendMessage(WEASEL_IPC_END_SESSION, 0, session_id);
   session_id = 0;
+  needs_reset_ = false;
 }
 
 void ClientImpl::StartMaintenance() {
@@ -179,14 +202,23 @@ bool ClientImpl::Echo() {
     return false;
 
   const auto expected = session_id;
-  UINT serverEcho = _SendMessage(WEASEL_IPC_ECHO, 0, expected);
-  if (serverEcho == expected)
-    return true;
-  // The server no longer recognizes this logical session. No EndSession RPC
-  // is needed when reconnecting; a timed-out call already dropped the pipe.
-  session_id = 0;
-  channel.Disconnect();
-  return false;
+  const auto serverEcho = _TrySendMessage(WEASEL_IPC_ECHO, 0, expected);
+  if (!serverEcho)
+    return false;  // transport failure is not a negative session reply
+  if (static_cast<UINT>(*serverEcho) != expected) {
+    session_id = 0;
+    needs_reset_ = false;
+    return false;
+  }
+  // TSF may already have passed a key to the host while disconnected. Do
+  // not resurrect a stale composition when resuming the same loaded engine.
+  if (needs_reset_) {
+    if (!_TrySendMessage(WEASEL_IPC_CLEAR_COMPOSITION, 0, expected))
+      return false;
+    needs_reset_ = false;
+  }
+  _Recovered();
+  return true;
 }
 
 bool ClientImpl::GetResponseData(ResponseHandler const& handler) {
@@ -205,26 +237,68 @@ bool ClientImpl::_WriteClientInfo() {
   return true;
 }
 
-LRESULT ClientImpl::_SendMessage(WEASEL_IPC_COMMAND Msg,
-                                 DWORD wParam,
-                                 DWORD lParam) {
+void ClientImpl::_Backoff() noexcept {
+  retry_after_ = ::GetTickCount64() + retry_delay_ms_;
+  retry_delay_ms_ = min(retry_delay_ms_ * 2, 1000u);
+}
+
+void ClientImpl::_Recovered() noexcept {
+  retry_after_ = 0;
+  retry_delay_ms_ = 250;
+}
+
+void ClientImpl::_RetireSession() noexcept {
+  if (session_id)
+    retired_session_id_ = session_id;
+  session_id = 0;
+  needs_reset_ = false;
+}
+
+void ClientImpl::AbandonInput() noexcept {
+  if (session_id)
+    needs_reset_ = true;
+}
+
+std::optional<LRESULT> ClientImpl::_TrySendMessage(WEASEL_IPC_COMMAND Msg,
+                                                    DWORD wParam,
+                                                    DWORD lParam) {
   if (::GetTickCount64() < retry_after_)
-    return 0;
+    return std::nullopt;
   try {
     PipeMessage req{Msg, wParam, lParam};
     // Session creation may load dictionaries and Lua components. Keep the
     // ordinary 500 ms input deadline, but allow a bounded cold startup.
     constexpr DWORD session_start_timeout_ms = 3000;
-    return channel.Transact(
+    const auto result = channel.Transact(
         req, Msg == WEASEL_IPC_START_SESSION ? session_start_timeout_ms : 0);
-  } catch (DWORD /* ex */) {
-    // A missing acknowledgement is ambiguous: forget this session and
-    // never replay its input. Recover with a fresh session after backoff.
-    session_id = 0;
+    last_error_ = ERROR_SUCCESS;
+    return result;
+  } catch (DWORD error) {
+    last_error_ = error;
+    // Read-only / idempotent control operations can be recovered on the
+    // same engine. A key, commit or other mutating operation with an
+    // ambiguous acknowledgement must not be replayed or resumed blindly.
+    switch (Msg) {
+      case WEASEL_IPC_ECHO:
+      case WEASEL_IPC_UPDATE_INPUT_POS:
+      case WEASEL_IPC_FOCUS_IN:
+      case WEASEL_IPC_FOCUS_OUT:
+      case WEASEL_IPC_CLEAR_COMPOSITION:
+      case WEASEL_IPC_END_SESSION:
+        break;
+      default:
+        _RetireSession();
+        break;
+    }
     channel.Disconnect();
-    retry_after_ = ::GetTickCount64() + 250;
-    return 0;
+    _Backoff();
+    return std::nullopt;
   }
+}
+
+LRESULT ClientImpl::_SendMessage(WEASEL_IPC_COMMAND Msg, DWORD wParam,
+                                DWORD lParam) {
+  return _TrySendMessage(Msg, wParam, lParam).value_or(0);
 }
 
 Client::Client() : m_pImpl(new ClientImpl()) {}
@@ -308,6 +382,12 @@ bool Client::Echo() {
 
 bool Client::has_session() const noexcept {
   return m_pImpl->has_session();
+}
+
+void Client::AbandonInput() noexcept { m_pImpl->AbandonInput(); }
+
+DWORD Client::last_transport_error() const noexcept {
+  return m_pImpl->last_transport_error();
 }
 
 bool Client::GetResponseData(ResponseHandler handler) {

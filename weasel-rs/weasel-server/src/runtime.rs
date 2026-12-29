@@ -75,3 +75,10 @@ impl Drop for Runtime {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, feature = "desktop-host"))]
+#[allow(
+    unsafe_code,
+    reason = "test-only Windows thread priority and process affinity"
+)]
+mod actor_priority_bench;
