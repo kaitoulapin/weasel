@@ -157,3 +157,26 @@ TEST(RustStyle, MatchesLegacyFieldByField) {
   EXPECT_FALSE(new_missing);
   Compare("missing theme", legacy_style, rust_style);
 }
+
+TEST(RustStyle, CompleteFontAndThemeScalars) {
+  auto* api = rime_get_api();
+  ASSERT_NE(api, nullptr);
+  std::string fonts;
+  for (int i = 0; i < 180; ++i)
+    fonts += "Segoe UI Emoji:2600:2600,";
+  fonts += "Microsoft YaHei";
+  const std::string theme_name(320, 'x');
+  const auto yaml = "style:\n  font_face: '" + fonts + "'\n  color_scheme: '" +
+                    theme_name + "'\npreset_color_schemes:\n  " + theme_name +
+                    ":\n    back_color: '0x123456'\n";
+  ScopeConfig config(api, yaml.c_str());
+  ASSERT_TRUE(config.ok);
+  weasel::UIStyle style;
+  ASSERT_TRUE(load_ui_style(&config.config, style, true, ""));
+  EXPECT_EQ(style.font_face, std::wstring(fonts.begin(), fonts.end()));
+  EXPECT_EQ(style.comment_font_face, style.font_face);
+  EXPECT_EQ(style.back_color, 0xff123456U);
+  ASSERT_TRUE(load_ui_style(&config.config, style, false, "",
+                            style_load_scope::colors_only));
+  EXPECT_EQ(style.back_color, 0xff123456U);
+}

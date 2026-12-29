@@ -1,5 +1,5 @@
 use super::{Config, Style, apply_colors, apply_style};
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap};
 
 #[derive(Default)]
 struct Fixture {
@@ -8,11 +8,8 @@ struct Fixture {
     flags: BTreeMap<&'static str, bool>,
 }
 impl Config for Fixture {
-    fn text<'a>(&self, key: &str, buffer: &'a mut [u8]) -> Option<&'a [u8]> {
-        let text = self.text.get(key)?.as_bytes();
-        let length = text.len().min(buffer.len());
-        buffer[..length].copy_from_slice(&text[..length]);
-        Some(&buffer[..length])
+    fn text(&self, key: &str) -> Option<Cow<'_, str>> {
+        self.text.get(key).copied().map(Cow::Borrowed)
     }
     fn integer(&self, key: &str) -> Option<i32> {
         self.ints.get(key).copied()

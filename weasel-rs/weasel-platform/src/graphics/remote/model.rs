@@ -605,7 +605,9 @@ mod tests {
         style.values.hilited_candidate_back_color = 0x80123456;
         style.values.margin_x = -5;
         style.font_face = vec![0x4e2d, 0xd800];
-        style.comment_font_face = "Segoe UI Emoji".encode_utf16().collect();
+        let fonts = format!("{}Microsoft YaHei", "Segoe UI Emoji:2600:2600,".repeat(180));
+        style.comment_font_face = fonts.encode_utf16().collect();
+        style.label_font_face = fonts.encode_utf16().collect();
         let content = FrameContent {
             preedit: FrameText {
                 text: vec![0xd800, 0x4e2d],

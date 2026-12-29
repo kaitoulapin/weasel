@@ -62,14 +62,17 @@ impl<'a> WeaselConfig<'a> {
         }))
     }
 
-    pub(super) fn string(&self, key: &[u8], buffer: &mut [u8]) -> bool {
-        if buffer.is_empty() {
-            return false;
+    pub(super) fn string(&self, key: &[u8]) -> generated::ConfigText {
+        let value = self.get().and_then(|config| {
+            config
+                .string(CStr::from_bytes_with_nul(key).ok()?.to_str().ok()?)
+                .ok()
+                .flatten()
+        });
+        generated::ConfigText {
+            found: value.is_some(),
+            value: value.unwrap_or_default(),
         }
-        self.get().is_some_and(|config| {
-            CStr::from_bytes_with_nul(key)
-                .is_ok_and(|key| config.string_into(key, buffer).unwrap_or(false))
-        })
     }
 }
 

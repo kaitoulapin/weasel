@@ -1,7 +1,7 @@
 //! Immutable preview configuration captured through the public safe Rime API.
 use crate::config::{Error, Result};
 use rime_api::UserSettings;
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap};
 use weasel_core::{
     ColorFormat, Style, StyleConfig, apply_style, parse_color,
     theme::{SYSTEM_COLORS, StyleKind, color_keys, style_fields},
@@ -117,11 +117,8 @@ impl Document {
 }
 
 impl StyleConfig for Document {
-    fn text<'a>(&self, key: &str, buffer: &'a mut [u8]) -> Option<&'a [u8]> {
-        let raw = self.snapshot.raw_text(key)?;
-        let len = raw.len().min(buffer.len());
-        buffer[..len].copy_from_slice(&raw.as_bytes()[..len]);
-        Some(&buffer[..len])
+    fn text(&self, key: &str) -> Option<Cow<'_, str>> {
+        self.snapshot.raw_text(key).map(Cow::Borrowed)
     }
     fn integer(&self, key: &str) -> Option<i32> {
         self.snapshot.values.get(key)?.integer
@@ -251,4 +248,22 @@ fn resolve(
         vello,
         gpu,
     })
+}
+
+#[cfg(test)]
+mod long_strings_tests {
+    use super::*;
+
+    #[test]
+    fn preview_preserves_complete_font_fallback() {
+        let font = format!("{}Microsoft YaHei", "Segoe UI Emoji:2600:2600,".repeat(180));
+        let changed = BTreeMap::from([("style/font_face".to_owned(), font.clone())]);
+        let preview = PreviewSnapshot::default()
+            .resolve("test", &changed, PreviewScope::GlobalStyle, [0; 9])
+            .unwrap();
+        assert_eq!(
+            preview.style.font_face,
+            font.encode_utf16().collect::<Vec<_>>()
+        );
+    }
 }

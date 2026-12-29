@@ -171,18 +171,8 @@ impl Policy {
                 .flatten()
                 .unwrap_or_default()
             {
-                let Ok(path) = CString::new(entry.path) else {
-                    continue;
-                };
-                // Match the old bounded native read; keep a terminator even
-                // if an unusually long scalar fills the entire buffer.
-                let mut buffer = [0u8; 257];
-                if config
-                    .string_into(&path, &mut buffer[..256])
-                    .unwrap_or(false)
-                    && let Ok(value) = CStr::from_bytes_until_nul(&buffer)
-                {
-                    items.insert(value.to_bytes().to_vec());
+                if let Ok(Some(value)) = config.string(&entry.path) {
+                    items.insert(value.into_bytes());
                 }
             }
         }

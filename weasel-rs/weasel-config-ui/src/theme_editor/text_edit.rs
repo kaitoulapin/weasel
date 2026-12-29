@@ -28,10 +28,10 @@ impl InputKind {
         }
     }
 
-    fn max_len(self) -> usize {
+    fn max_len(self) -> Option<usize> {
         match self {
-            Self::Color => 128,
-            Self::Text => 2000,
+            Self::Color => Some(128),
+            Self::Text => None,
         }
     }
 }
@@ -144,7 +144,11 @@ impl TextEdit {
 
     fn insert(&mut self, value: &str, kind: InputKind) -> bool {
         let range = self.selection();
-        if !kind.accepts(value) || self.value().len() - range.len() + value.len() > kind.max_len() {
+        if !kind.accepts(value)
+            || kind
+                .max_len()
+                .is_some_and(|limit| self.value().len() - range.len() + value.len() > limit)
+        {
             return false;
         }
         self.replace(range, value)
@@ -335,7 +339,11 @@ impl TextEdit {
             .map(|range| self.range_from_utf16(range))
             .or_else(|| self.marked_range())
             .unwrap_or_else(|| self.selection());
-        if !kind.accepts(value) || self.value().len() - range.len() + value.len() > kind.max_len() {
+        if !kind.accepts(value)
+            || kind
+                .max_len()
+                .is_some_and(|limit| self.value().len() - range.len() + value.len() > limit)
+        {
             return;
         }
         let original = self
@@ -369,7 +377,11 @@ impl TextEdit {
             .map(|range| self.range_from_utf16(range))
             .or_else(|| self.marked_range())
             .unwrap_or_else(|| self.selection());
-        if !kind.accepts(value) || self.value().len() - range.len() + value.len() > kind.max_len() {
+        if !kind.accepts(value)
+            || kind
+                .max_len()
+                .is_some_and(|limit| self.value().len() - range.len() + value.len() > limit)
+        {
             self.cancel_composition();
             return false;
         }
@@ -553,6 +565,20 @@ mod tests {
         assert!(!edit.redo());
         edit.move_horizontal(false, true, true);
         assert_eq!(&edit.value()[edit.selection()], "rime");
+    }
+
+    #[test]
+    fn long_font_descriptors_remain_editable() {
+        let mut edit = TextEdit::default();
+        let font = format!("{}Microsoft YaHei", "Segoe UI Emoji:2600:2600,".repeat(180));
+        assert!(edit.insert(&font, InputKind::Text));
+        assert_eq!(edit.value(), font);
+        assert!(edit.commit_text(None, ",\u{5b57}\u{4f53}", InputKind::Text));
+        assert_eq!(edit.value(), format!("{font},\u{5b57}\u{4f53}"));
+        assert!(edit.undo());
+        assert_eq!(edit.value(), font);
+        let mut color = TextEdit::default();
+        assert!(!color.insert(&"F".repeat(129), InputKind::Color));
     }
 
     #[test]

@@ -284,13 +284,11 @@ style:
     EXPECT_EQ(ascii.value, 1);
     EXPECT_FALSE(config->integer(engine::config_key("absent")).found);
     EXPECT_FALSE(config->integer({}).found);
-    std::array<std::uint8_t, 16> text{};
-    EXPECT_TRUE(config->string(engine::config_key("config_version"),
-                               {text.data(), text.size()}));
-    EXPECT_STREQ(reinterpret_cast<const char*>(text.data()), "1.0");
-    EXPECT_FALSE(config->string(engine::config_key("absent"),
-                                {text.data(), text.size()}));
-    EXPECT_FALSE(config->string(engine::config_key("config_version"), {}));
+    const auto text = config->string(engine::config_key("config_version"));
+    EXPECT_TRUE(text.found);
+    EXPECT_EQ(std::string(text.value.data(), text.value.size()), "1.0");
+    EXPECT_FALSE(config->string(engine::config_key("absent")).found);
+    EXPECT_FALSE(config->string({}).found);
     // A native callback exception must return through the Rust boundary
     // before rethrowing, and the live config remains usable afterwards.
     EXPECT_THROW(

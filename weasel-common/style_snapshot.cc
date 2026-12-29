@@ -38,7 +38,7 @@ static_assert(weasel::UIStyle::DEFAULT == 0 &&
 namespace {
 struct raw_config {
   void* context;
-  std::intptr_t (*text)(void*, const char*, std::uint8_t*, std::size_t);
+  std::intptr_t (*text)(void*, const char*, const std::uint8_t**);
   std::uint8_t (*integer)(void*, const char*, std::int32_t*);
   std::uint8_t (*boolean)(void*, const char*, std::int32_t*);
 };
@@ -46,6 +46,7 @@ struct raw_config {
 struct config_context {
   weasel::StyleConfigReader reader{};
   std::optional<weasel::system_theme::palette> palette;
+  std::string text;
 };
 
 extern "C" uint8_t weasel_style_resolve(const raw_config*,
@@ -57,77 +58,43 @@ extern "C" uint8_t weasel_style_resolve(const raw_config*,
 
 std::intptr_t read_text(void* context,
                         const char* key,
-                        std::uint8_t* buffer,
-                        std::size_t capacity) noexcept {
+                        const std::uint8_t** output) noexcept {
   auto& cfg = *static_cast<config_context*>(context);
-  // Native RimeConfig reads bytes into a caller-owned character buffer.
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-  auto* text = reinterpret_cast<char*>(buffer);
-  if (!cfg.reader.string(cfg.reader.context, key, text, capacity))
+  try {
+    auto value = cfg.reader.string(cfg.reader.context, key);
+    if (!value)
+      return -1;
+    const std::string_view path(key);
+    constexpr std::string_view prefix = "preset_color_schemes/";
+    constexpr std::string_view suffix = "_color";
+    using namespace weasel::system_theme;
+    if (path.size() > prefix.size() + suffix.size() &&
+        path.starts_with(prefix) && path.ends_with(suffix) &&
+        is_reference(*value)) {
+      if (!cfg.palette)
+        cfg.palette = snapshot();
+      unsigned int color = 0;
+      if (!resolve(*cfg.palette, *value, &color))
+        return -1;
+      const auto format_path =
+          std::string(path.substr(0, path.rfind('/'))) + "/color_format";
+      const auto format =
+          cfg.reader.string(cfg.reader.context, format_path.c_str());
+      if (format == "rgba")
+        color = std::byteswap(color);
+      else if (format == "argb")
+        color = std::rotr(std::byteswap(color),
+                          std::numeric_limits<uint8_t>::digits);
+      *value = std::format("0x{:08x}", color);
+    }
+    cfg.text = std::move(*value);
+    // Rust copies the whole string before invoking the next callback.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    *output = reinterpret_cast<const std::uint8_t*>(cfg.text.data());
+    return static_cast<std::intptr_t>(cfg.text.size());
+  } catch (...) {
     return -1;
-  const auto* end = static_cast<const char*>(std::memchr(text, 0, capacity));
-  if (!end)
-    return static_cast<std::intptr_t>(capacity);
-
-  // Keep WinRT and the runtime palette in C++. Only adapt dynamic color
-  // references for the existing Rust literal parser; all other keys are
-  // unchanged.
-  const std::string_view path(key);
-  const std::string_view value(text, end - text);
-  constexpr std::string_view prefix = "preset_color_schemes/";
-  constexpr std::string_view suffix = "_color";
-  using namespace weasel::system_theme;
-  if (path.size() <= prefix.size() + suffix.size() ||
-      !path.starts_with(prefix) || !path.ends_with(suffix) ||
-      !is_reference(value)) {
-    return end - text;
   }
-
-  if (!cfg.palette)
-    cfg.palette = snapshot();
-  unsigned int color = 0;
-  if (!resolve(*cfg.palette, value, &color))
-    return -1;
-  constexpr std::string_view format_key = "/color_format";
-  constexpr size_t max_config_path = 512;
-  constexpr size_t format_capacity = 8;
-  constexpr size_t hex_digits = 2 * sizeof(color);
-  constexpr size_t literal_capacity = 2 + hex_digits + 1;
-  std::array<char, max_config_path> format_path{};
-  const auto slash = path.rfind('/');
-  if (slash + format_key.size() + 1 > format_path.size() ||
-      capacity < literal_capacity)
-    return -1;
-  const auto copied =
-      std::ranges::copy(path.substr(0, slash), format_path.begin());
-  std::ranges::copy(format_key, copied.out);
-  std::array<char, format_capacity> format{};
-  if (cfg.reader.string(cfg.reader.context, format_path.data(), format.data(),
-                        format.size() - 1)) {
-    const std::string_view name(format.data());
-    // ABGR -> RGBA by byte reversal, then rotate for ARGB.
-    if (name == "rgba")
-      color = std::byteswap(color);
-    else if (name == "argb")
-      color =
-          std::rotr(std::byteswap(color), std::numeric_limits<uint8_t>::digits);
-  }
-
-  std::array<char, hex_digits> digits{};
-  constexpr int hex_base = 16;
-  const auto converted = std::to_chars(
-      digits.data(), std::to_address(digits.end()), color, hex_base);
-  if (converted.ec != std::errc{})
-    return -1;
-  const auto length = static_cast<size_t>(converted.ptr - digits.data());
-  const std::span<char> output(text, capacity);
-  std::ranges::copy(std::string_view("0x"), output.begin());
-  const auto padding = hex_digits - length;
-  std::ranges::fill(output.subspan(2, padding), '0');
-  std::ranges::copy(std::span(digits).first(length),
-                    output.subspan(2 + padding).begin());
-  output.subspan(literal_capacity - 1).front() = '\0';
-  return static_cast<std::intptr_t>(literal_capacity - 1);
 }
 
 std::uint8_t read_int(void* context,
@@ -233,15 +200,7 @@ bool resolve_snapshot(const StyleConfigReader& config,
                       bool colors_only) {
   if (!config.context || !config.string || !config.integer || !config.boolean)
     return false;
-  constexpr size_t theme_capacity = 256;
-  std::array<char, theme_capacity> configured_theme{};
-  if (colors_only && theme.empty()) {
-    if (!config.string(config.context, "style/color_scheme",
-                       configured_theme.data(), configured_theme.size() - 1))
-      return false;
-    theme = configured_theme.data();
-  }
-  config_context context{config, std::nullopt};
+  config_context context{config, std::nullopt, {}};
   const raw_config reader{&context, read_text, read_int, read_bool};
   // The Rust callback consumes the exact UTF-8 bytes, not native characters.
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)

@@ -1,11 +1,12 @@
+use std::borrow::Cow;
+
 use super::Style;
 use super::color::{ColorFormat, blend_colors, parse_color};
 
-/// Config lookups are typed. The byte limits include the legacy terminator
-/// room and are part of the adapter contract, not a YAML parser of our own.
+/// Typed configuration lookups. Text values are complete UTF-8 scalars;
+/// adapters may borrow stable storage or return an owned copy.
 pub trait Config {
-    /// Reads into caller storage so walking a theme does not allocate per key.
-    fn text<'a>(&self, key: &str, buffer: &'a mut [u8]) -> Option<&'a [u8]>;
+    fn text(&self, key: &str) -> Option<Cow<'_, str>>;
     fn integer(&self, key: &str) -> Option<i32>;
     fn boolean(&self, key: &str) -> Option<bool>;
 }
@@ -34,14 +35,13 @@ fn flag(cfg: &impl Config, key: &str, initialize: bool, previous: bool) -> bool 
 }
 
 fn choice(cfg: &impl Config, key: &str, values: &[(&[u8], i32)], previous: i32) -> i32 {
-    cfg.text(key, &mut [0; 255])
-        .and_then(|v| values.iter().find(|(name, _)| *name == v))
+    cfg.text(key)
+        .and_then(|v| values.iter().find(|(name, _)| *name == v.as_bytes()))
         .map_or(previous, |(_, value)| *value)
 }
 
 fn wide_text(cfg: &impl Config, key: &str) -> Option<Vec<u16>> {
-    cfg.text(key, &mut [0; 2047])
-        .map(|v| String::from_utf8_lossy(v).encode_utf16().collect())
+    cfg.text(key).map(|v| v.encode_utf16().collect())
 }
 
 // The old Windows regex trims ASCII whitespace at the ends and around ','/':',
@@ -195,8 +195,7 @@ pub fn apply_style(cfg: &impl Config, style: &mut Style, initialize: bool, theme
         false,
         s.vertical_text_with_wrap,
     );
-    let vertical_orientation =
-        cfg.text("style/text_orientation", &mut [0; 255]) == Some(b"vertical");
+    let vertical_orientation = cfg.text("style/text_orientation").as_deref() == Some("vertical");
     if vertical_orientation {
         s.layout_type = if fullscreen {
             VERTICAL_TEXT_FULLSCREEN
@@ -331,32 +330,29 @@ pub fn apply_style(cfg: &impl Config, style: &mut Style, initialize: bool, theme
 /// Applies only colors. With no explicit or configured theme, leaves the
 /// existing colors untouched and returns false.
 pub fn apply_colors(cfg: &impl Config, style: &mut Style, theme: &[u8]) -> bool {
-    let mut configured = [0; 255];
-    let theme = if theme.is_empty() {
-        let Some(name) = cfg.text("style/color_scheme", &mut configured) else {
+    let name = if theme.is_empty() {
+        let Some(name) = cfg.text("style/color_scheme") else {
             return false;
         };
         name
     } else {
-        theme
+        String::from_utf8_lossy(theme)
     };
-    let name = String::from_utf8_lossy(theme);
     let mut key = String::with_capacity("preset_color_schemes/".len() + name.len() + 40);
     key.push_str("preset_color_schemes/");
     key.push_str(&name);
     key.push('/');
     let prefix_len = key.len();
     key.push_str("color_format");
-    let fmt = ColorFormat::from_config(cfg.text(&key, &mut [0; 255]));
-    let mut buffer = [0; 256];
+    let fmt = ColorFormat::from_config(cfg.text(&key).as_deref().map(str::as_bytes));
     let s = &mut style.values;
     macro_rules! color {
         ($key:literal, $field:ident, $fallback:expr) => {
             key.truncate(prefix_len);
             key.push_str($key);
             s.$field = cfg
-                .text(&key, &mut buffer)
-                .and_then(|v| parse_color(v, fmt))
+                .text(&key)
+                .and_then(|v| parse_color(v.as_bytes(), fmt))
                 .unwrap_or_else(|| $fallback);
         };
     }

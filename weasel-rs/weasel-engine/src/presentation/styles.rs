@@ -4,22 +4,13 @@
 use super::theme::{self, Icon, Layer};
 use crate::{EnginePolicy, Presentation, SessionEngine, SessionRegistry};
 use rime_api::Config;
-use std::{
-    cell::RefCell,
-    collections::BTreeMap,
-    ffi::{CStr, CString},
-    path::Path,
-};
+use std::{borrow::Cow, cell::RefCell, collections::BTreeMap, ffi::CStr, path::Path};
 use weasel_core::{PaletteConfig, Style, StyleConfig, apply_colors, apply_style};
 
 struct RimeConfig<'a, 'b>(&'a Config<'b>);
 impl StyleConfig for RimeConfig<'_, '_> {
-    fn text<'a>(&self, key: &str, buffer: &'a mut [u8]) -> Option<&'a [u8]> {
-        if !self.0.string_into(&CString::new(key).ok()?, buffer).ok()? {
-            return None;
-        }
-        let len = buffer.iter().position(|&b| b == 0).unwrap_or(buffer.len());
-        Some(&buffer[..len])
+    fn text(&self, key: &str) -> Option<Cow<'_, str>> {
+        self.0.string(key).ok().flatten().map(Cow::Owned)
     }
     fn integer(&self, key: &str) -> Option<i32> {
         self.0.integer(key).ok().flatten()
@@ -77,16 +68,7 @@ impl SessionStyles {
             apply_style(&cfg, &mut self.base, true, name.to_bytes());
             true
         } else {
-            let mut buffer = [0; 255];
-            let name = if name.is_empty() {
-                let Some(name) = cfg.text("style/color_scheme", &mut buffer) else {
-                    return false;
-                };
-                name
-            } else {
-                name.to_bytes()
-            };
-            apply_colors(&cfg, &mut self.base, name)
+            apply_colors(&cfg, &mut self.base, name.to_bytes())
         }
     }
 

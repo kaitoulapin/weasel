@@ -23,13 +23,8 @@ pub(crate) enum Icon {
     Half,
 }
 
-fn read<'a>(config: &Config<'_>, key: &CStr, buffer: &'a mut [u8; 256]) -> Option<&'a CStr> {
-    // Keep the historical 255-byte read limit and a spare terminator.
-    buffer.fill(0);
-    if !config.string_into(key, &mut buffer[..255]).unwrap_or(false) {
-        return None;
-    }
-    CStr::from_bytes_until_nul(buffer).ok()
+fn read(config: &Config<'_>, key: &CStr) -> Option<CString> {
+    CString::new(config.string(key.to_str().ok()?).ok().flatten()?).ok()
 }
 
 pub(crate) fn open_frontend(
@@ -66,9 +61,8 @@ pub(crate) fn base(
     if !apply(config, Layer::Base, c"") {
         return false;
     }
-    let mut buffer = [0; 256];
-    if dark && let Some(name) = read(config, color_key(true), &mut buffer) {
-        return apply(config, Layer::Colors, name);
+    if dark && let Some(name) = read(config, color_key(true)) {
+        return apply(config, Layer::Colors, &name);
     }
     true
 }
@@ -89,17 +83,16 @@ pub(crate) fn schema(
     if !apply(&config, Layer::Schema, c"") {
         return;
     }
-    let mut buffer = [0; 256];
-    if let Some(name) = read(&config, color_key(dark), &mut buffer) {
+    if let Some(name) = read(&config, color_key(dark)) {
         let mut key = b"preset_color_schemes/".to_vec();
         key.extend_from_slice(name.to_bytes());
         let map = CString::new(key).expect("CStr has no interior NUL");
         if config.is_map_cstr(&map).unwrap_or(false) {
-            if !apply(&config, Layer::Colors, name) {
+            if !apply(&config, Layer::Colors, &name) {
                 return;
             }
         } else if let Ok(Some(global)) = open_frontend(runtime, engine.rabbit_config_available())
-            && !apply(&global, Layer::Colors, name)
+            && !apply(&global, Layer::Colors, &name)
         {
             return;
         }
@@ -110,24 +103,9 @@ pub(crate) fn schema(
         (Icon::Full, c"schema/full_icon", None),
         (Icon::Half, c"schema/half_icon", None),
     ] {
-        let mut buffer = [0; 256];
         // A present but empty or nonexistent icon does not select the alias.
-        let text = if config.string_into(key, &mut buffer[..255]).unwrap_or(false) {
-            CStr::from_bytes_until_nul(&buffer).ok()
-        } else if let Some(fallback) = fallback {
-            // Match the native reader's same-buffer retry.
-            if config
-                .string_into(fallback, &mut buffer[..255])
-                .unwrap_or(false)
-            {
-                CStr::from_bytes_until_nul(&buffer).ok()
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-        if !icon(kind, text) {
+        let text = read(&config, key).or_else(|| fallback.and_then(|key| read(&config, key)));
+        if !icon(kind, text.as_deref()) {
             return;
         }
     }

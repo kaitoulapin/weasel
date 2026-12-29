@@ -1,4 +1,6 @@
 //! Resolve dynamic system colors with a supplied immutable ABGR palette.
+use std::borrow::Cow;
+
 use super::{ColorFormat, Config};
 use crate::theme::SYSTEM_COLORS;
 
@@ -13,19 +15,19 @@ impl<'a, C: Config> PaletteConfig<'a, C> {
     }
 }
 impl<C: Config> Config for PaletteConfig<'_, C> {
-    fn text<'a>(&self, key: &str, buffer: &'a mut [u8]) -> Option<&'a [u8]> {
-        let raw = self.config.text(key, buffer)?;
-        let len = raw.len();
+    fn text(&self, key: &str) -> Option<Cow<'_, str>> {
+        let raw = self.config.text(key)?;
         let reference = key.starts_with("preset_color_schemes/") && key.ends_with("_color");
         let index = reference
-            .then(|| SYSTEM_COLORS.iter().position(|name| name.as_bytes() == raw))
+            .then(|| SYSTEM_COLORS.iter().position(|name| *name == raw.as_ref()))
             .flatten();
         if let Some(index) = index {
             let prefix = key.rsplit_once('/')?.0;
-            let mut format_buffer = [0; 7];
             let format = ColorFormat::from_config(
                 self.config
-                    .text(&format!("{prefix}/color_format"), &mut format_buffer),
+                    .text(&format!("{prefix}/color_format"))
+                    .as_deref()
+                    .map(str::as_bytes),
             );
             let color = self.palette[index];
             let value = match format {
@@ -33,14 +35,9 @@ impl<C: Config> Config for PaletteConfig<'_, C> {
                 ColorFormat::Argb => color.swap_bytes().rotate_right(8),
                 ColorFormat::Rgba => color.swap_bytes(),
             };
-            let literal = format!("0x{value:08X}");
-            if buffer.len() <= literal.len() {
-                return None;
-            }
-            buffer[..literal.len()].copy_from_slice(literal.as_bytes());
-            Some(&buffer[..literal.len()])
+            Some(Cow::Owned(format!("0x{value:08X}")))
         } else {
-            Some(&buffer[..len])
+            Some(raw)
         }
     }
     fn integer(&self, key: &str) -> Option<i32> {

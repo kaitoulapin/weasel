@@ -1,9 +1,12 @@
-use std::ffi::{CString, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::{
+    borrow::Cow,
+    ffi::{CString, c_char, c_void},
+};
 
 use crate::style::{ColorFormat, Config, Style};
 
-type TextLookup = unsafe extern "C" fn(*mut c_void, *const c_char, *mut u8, usize) -> isize;
+type TextLookup = unsafe extern "C" fn(*mut c_void, *const c_char, *mut *const u8) -> isize;
 type NumberLookup = unsafe extern "C" fn(*mut c_void, *const c_char, *mut i32) -> u8;
 
 #[repr(C)]
@@ -41,14 +44,25 @@ fn with_native_key<T>(key: &str, invoke: impl FnOnce(*const c_char) -> T) -> T {
 }
 
 impl Config for RawConfig {
-    fn text<'a>(&self, key: &str, output: &'a mut [u8]) -> Option<&'a [u8]> {
+    fn text(&self, key: &str) -> Option<Cow<'_, str>> {
         let function = self.text?;
+        let mut data = std::ptr::null();
         let length = with_native_key(key, |key| {
-            // SAFETY: the callback borrows this buffer and key only until it
-            // returns. It may write at most the supplied buffer length.
-            unsafe { function(self.context, key, output.as_mut_ptr(), output.len()) }
+            // SAFETY: the callback supplies borrowed bytes valid until the next
+            // callback. Copy them before invoking any other native operation.
+            unsafe { function(self.context, key, &mut data) }
         });
-        output.get(..usize::try_from(length).ok()?)
+        let length = usize::try_from(length).ok()?;
+        if length == 0 {
+            return Some(Cow::Borrowed(""));
+        }
+        if data.is_null() {
+            return None;
+        }
+        // SAFETY: the callback contract supplies length readable bytes; isize
+        // bounds the slice size, and no pointer escapes this method.
+        let bytes = unsafe { std::slice::from_raw_parts(data, length) };
+        String::from_utf8(bytes.to_vec()).ok().map(Cow::Owned)
     }
 
     fn integer(&self, key: &str) -> Option<i32> {
@@ -90,7 +104,7 @@ pub unsafe extern "C" fn weasel_style_parse_color(
 
 /// # Safety
 /// Config and its synchronous callbacks must remain valid; callbacks may not
-/// unwind or retain buffers. The CXX style object is exclusively borrowed,
+/// unwind or retain buffers. Text is valid until the next config callback. The CXX style object is exclusively borrowed,
 /// theme points to readable bytes (or is null for zero length).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weasel_style_resolve(

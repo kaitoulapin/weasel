@@ -18,9 +18,12 @@ struct native_reader {
 
 weasel::StyleConfigReader read_native(const native_reader& context) {
   return {&context,
-          [](const void* ptr, const char* key, char* buffer, size_t size) {
+          [](const void* ptr, const char* key) -> std::optional<std::string> {
             const auto& ctx = *static_cast<const native_reader*>(ptr);
-            return !!ctx.api->config_get_string(ctx.config, key, buffer, size);
+            const auto* value = ctx.api->config_get_cstring(ctx.config, key);
+            if (!value)
+              return std::nullopt;
+            return std::string(value);
           },
           [](const void* ptr, const char* key, int* output) {
             const auto& ctx = *static_cast<const native_reader*>(ptr);

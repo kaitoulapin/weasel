@@ -58,7 +58,7 @@ impl StyleField {
     }
 
     pub fn valid(self, value: &str) -> bool {
-        if value.len() > 2000 || value.chars().any(char::is_control) {
+        if value.chars().any(char::is_control) {
             return false;
         }
         match self.kind {

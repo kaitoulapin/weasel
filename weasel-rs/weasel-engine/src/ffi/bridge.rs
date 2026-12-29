@@ -18,6 +18,11 @@ pub(super) mod generated {
         value: i32,
     }
 
+    struct ConfigText {
+        found: bool,
+        value: String,
+    }
+
     #[repr(i32)]
     enum WeaselServiceState {
         Stopped,
@@ -75,6 +80,6 @@ pub(super) mod generated {
         fn vello_gpu_backend(self: &WeaselConfig) -> String;
         fn integer(self: &WeaselConfig, key: &[u8]) -> ConfigNumber;
         fn boolean(self: &WeaselConfig, key: &[u8]) -> ConfigNumber;
-        fn string(self: &WeaselConfig, key: &[u8], buffer: &mut [u8]) -> bool;
+        fn string(self: &WeaselConfig, key: &[u8]) -> ConfigText;
     }
 }

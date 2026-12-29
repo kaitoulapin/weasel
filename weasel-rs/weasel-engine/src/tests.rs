@@ -186,8 +186,10 @@ fn real_runtime_sessions_policy_style_response_and_teardown() {
             config.list_entries("fixture/items").unwrap().unwrap().len(),
             2
         );
-        let mut text = [0u8; 128];
-        assert!(config.string_into(c"fixture/text", &mut text).unwrap());
+        assert_eq!(
+            config.string("fixture/text").unwrap().as_deref(),
+            Some("fixture value long enough")
+        );
         assert!(config.is_map_cstr(c"fixture/empty_map").unwrap());
     }
     let first = state.registry.create(engine).unwrap().get();
@@ -825,4 +827,93 @@ fn owned_styles_resolve_real_schema_and_application_overrides() {
         styles.erase(id);
     }
     assert!(styles.ids().is_empty());
+}
+
+#[test]
+fn real_runtime_preserves_long_configuration_scalars() {
+    let _exclusive = REAL_RUNTIME.lock().unwrap_or_else(|e| e.into_inner());
+    let (root, traits) = fixture();
+    let font = format!(
+        "{}{}",
+        "Segoe UI Emoji:2600:2600,".repeat(180),
+        "Microsoft YaHei,\u{5b57}\u{4f53}"
+    );
+    assert!(font.len() > 4096);
+    let theme_name = "dark".repeat(80);
+    let notification = "long_option".repeat(30);
+    let icon_name = format!("{}.ico", "long_icon".repeat(32));
+    let frontend = include_str!("../testdata/weasel.yaml")
+        .replace(
+            "font_face: 'Segoe UI'",
+            &format!("font_face: '{font}'\n  comment_font_face: '{font}'"),
+        )
+        .replace("global_dark", &theme_name)
+        .replace(
+            "[ascii_mode, schema]",
+            &format!("[ascii_mode, {notification}]"),
+        );
+    fs::write(root.path().join("shared/weasel.yaml"), frontend).unwrap();
+    let schema = include_str!("../testdata/fixture.schema.yaml").replace("native.ico", &icon_name);
+    fs::write(root.path().join("shared/fixture.schema.yaml"), schema).unwrap();
+    let mut state = EngineState::prepare(traits, 42).unwrap();
+    let mut styles = crate::SessionStyles::default();
+    let palette = [0xff112233; 9];
+    let started = initialize_service(
+        &mut state.engine,
+        &mut state.registry,
+        &mut state.policy,
+        &mut state.presentation,
+        StartupOptions {
+            deployer_running: false,
+            resume_only: false,
+            render: true,
+            dark: true,
+        },
+        |config, layer, name| styles.base_layer(config, layer, name, palette),
+    );
+    assert_eq!(started.state, ServiceState::Ready);
+    let expected: Vec<_> = font.encode_utf16().collect();
+    assert_eq!(styles.base().font_face, expected);
+    assert_eq!(styles.base().comment_font_face, expected);
+    assert_eq!(styles.base().label_font_face, expected);
+    assert_eq!(styles.base().values.back_color, 0xff123456);
+    assert!(
+        state
+            .policy
+            .notice(
+                b"option",
+                notification.as_bytes(),
+                notification.as_bytes(),
+                false,
+                false
+            )
+            .1
+    );
+    assert!(
+        !state
+            .policy
+            .notice(
+                b"option",
+                notification.as_bytes(),
+                &notification.as_bytes()[..256],
+                false,
+                false
+            )
+            .1
+    );
+    let mut native_icon = None;
+    theme::schema(
+        &state.engine,
+        c"fixture",
+        false,
+        |_, _, _| true,
+        |kind, value| {
+            if kind == Icon::Native {
+                native_icon = value.map(|name| name.to_string_lossy().into_owned());
+            }
+            true
+        },
+    );
+    assert_eq!(native_icon.as_deref(), Some(icon_name.as_str()));
+    stop_service(&mut state.engine, &mut state.registry);
 }

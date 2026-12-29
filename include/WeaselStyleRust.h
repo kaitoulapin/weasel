@@ -2,6 +2,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <string>
 
 extern "C" std::uint8_t weasel_style_parse_color(const std::uint8_t* data,
                                                  std::size_t size,
@@ -13,7 +15,7 @@ namespace weasel {
 // safe Rust-owned configuration. Adapters retain their handles for the call.
 struct StyleConfigReader {
   const void* context;
-  bool (*string)(const void*, const char*, char*, size_t);
+  std::optional<std::string> (*string)(const void*, const char*);
   bool (*integer)(const void*, const char*, int*);
   bool (*boolean)(const void*, const char*, int*);
 };

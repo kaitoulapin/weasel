@@ -148,12 +148,12 @@ inline WeaselServiceState service_state(const WeaselEngine* engine) noexcept {
 inline StyleConfigReader style_reader(const WeaselConfig* config) noexcept {
   return {
       config,
-      [](const void* context, const char* key, char* buffer, std::size_t size) {
-        // CXX takes a byte slice over the original native output buffer.
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-        auto* bytes = reinterpret_cast<std::uint8_t*>(buffer);
-        return static_cast<const WeaselConfig*>(context)->string(
-            config_key(key), {bytes, size});
+      [](const void* context, const char* key) -> std::optional<std::string> {
+        const auto value =
+            static_cast<const WeaselConfig*>(context)->string(config_key(key));
+        if (!value.found)
+          return std::nullopt;
+        return std::string(value.value.data(), value.value.size());
       },
       [](const void* context, const char* key, int* output) {
         const auto value =
