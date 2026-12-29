@@ -87,6 +87,8 @@ sequenceDiagram
 
 设置界面使用 GPUI（图形 UI 框架）和 Fluent 风格控件。界面通过 Rust 库直接调用配置 API，后台工作由 `worker.rs` 等模块协调。
 
+共享控件位于 `weasel-config-ui/src/fluent_components.rs` 与 `fluent_components/`，供设置窗口和主题编辑器复用，不依赖具体页面状态。设置主窗口的状态与生命周期位于 `view.rs`，导航和布局位于 `view/shell.rs`，各设置页面及操作适配器位于 `view/`。
+
 UI 不在持有输入会话或配置数据库句柄时等待用户操作。获取样式、生成预览和应用草稿分别处理。预览需要的数据由配置库提供为安全拥有的 Rust 值。
 
 `weasel-config-ui/src/preview.rs` 及主题编辑器负责示例输入、草稿和预览窗口生命周期，`weasel-platform` 的 `NativePreview`、`LocalCandidateRenderer`、`PanelHost` 负责实际图形资源、布局与呈现。

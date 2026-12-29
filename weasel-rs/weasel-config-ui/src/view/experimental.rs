@@ -1,10 +1,13 @@
 //! Rabbit-only experimental feature controls.
-use super::{Page, Settings, Update, card};
+use super::{Page, Settings, Update};
 use crate::{
     appearance::Palette,
-    dropdown::{Choice, Dropdown, KeyAction, PopupOptions, TriggerOptions},
+    fluent_components::{
+        card,
+        dropdown::{Choice, Dropdown, KeyAction, PopupOptions, TriggerOptions},
+        toggle::{ToggleVisual, fluent_toggle},
+    },
     localization::tr,
-    toggle::{ToggleVisual, fluent_toggle},
 };
 use gpui::{AnyElement, Context, Task, div, prelude::*, px};
 use weasel_config::{

@@ -1,9 +1,12 @@
 //! Input behavior controls, independent of scheme installation and appearance.
-use super::{Settings, Update, card};
+use super::{Settings, Update};
 use crate::{
     appearance::Palette,
+    fluent_components::{
+        card,
+        toggle::{ToggleVisual, fluent_toggle},
+    },
     localization::tr,
-    toggle::{ToggleVisual, fluent_toggle},
 };
 use gpui::{Context, div, prelude::*};
 use weasel_config::BehaviorOption;

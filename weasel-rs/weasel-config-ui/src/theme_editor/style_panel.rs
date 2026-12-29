@@ -1,5 +1,7 @@
-use crate::dropdown::{Choice, Dropdown, KeyAction, PopupOptions, TriggerOptions};
-use crate::toggle::{ToggleVisual, fluent_toggle};
+use crate::fluent_components::dropdown::{
+    Choice, Dropdown, KeyAction, PopupOptions, TriggerOptions,
+};
+use crate::fluent_components::toggle::{ToggleVisual, fluent_toggle};
 use gpui::{AnyElement, FocusHandle, KeyDownEvent};
 use weasel_config::{GlobalStyleEdit, StyleField, StyleKind, style_fields};
 

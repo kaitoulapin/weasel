@@ -10,10 +10,10 @@ use weasel_config::{Config, GlobalStyleEdit, SYSTEM_COLORS, ThemeEdit, color_key
 use crate::{
     appearance::{ColorWatch, Palette, SystemColors},
     color_picker::{Hsv, color_picker},
+    fluent_components::{ButtonStyle, scrollbar::Scrollbar, selection_indicator, themed_button},
     localization::{theme_field_id, theme_system_id, tr},
     preview::Preview,
-    scrollbar::Scrollbar,
-    view::{ButtonStyle, Settings, selection_indicator, themed_button},
+    view::Settings,
 };
 
 mod native_input;

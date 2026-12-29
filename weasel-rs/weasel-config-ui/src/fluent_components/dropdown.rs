@@ -1,8 +1,8 @@
 //! Shared Fluent-style single-choice flyout for the settings windows.
 use crate::{
     appearance::Palette,
+    fluent_components::{fluent_icon, selection_indicator},
     motion,
-    view::{fluent_icon, selection_indicator},
 };
 use gpui::{
     Anchor, AnyElement, Bounds, Context, Pixels, anchored, canvas, deferred, div, point,

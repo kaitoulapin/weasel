@@ -1,11 +1,18 @@
 //! Maintenance-page controls for preferences owned by the current user.
 
-use super::{ButtonStyle, Settings, Update, button, card, file_button, fluent_icon};
+use super::{
+    Settings, Update,
+    controls::{button, file_button},
+};
 use crate::{
     appearance::Palette,
-    dropdown::{Choice, Dropdown, KeyAction, PopupOptions, TriggerOptions},
+    fluent_components::{
+        ButtonStyle, card,
+        dropdown::{Choice, Dropdown, KeyAction, PopupOptions, TriggerOptions},
+        fluent_icon,
+        toggle::{ToggleVisual, fluent_toggle},
+    },
     localization::tr,
-    toggle::{ToggleVisual, fluent_toggle},
 };
 use gpui::{Context, FontWeight, Window, div, prelude::*, px};
 use std::path::PathBuf;
