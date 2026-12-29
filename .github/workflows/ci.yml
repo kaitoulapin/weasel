@@ -74,7 +74,7 @@ jobs:
       - name: Test real WinSparkle DLL and update signature enforcement
         shell: pwsh
         run: |
-          python -B test/TestWinSparkleUpdate.py --dll output/WinSparkle.dll --openssl "$env:ProgramFiles\Git\usr\bin\openssl.exe"
+          python -B test/TestWinSparkleUpdate.py --dll output/WinSparkle.dll --server output/WeaselServer.exe --openssl "$env:ProgramFiles\Git\usr\bin\openssl.exe"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Verify normal TSF excludes diagnostics
         shell: pwsh

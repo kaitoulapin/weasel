@@ -1,8 +1,8 @@
 """Exercise the real WinSparkle DLL with localhost data and no installer execution.
 
-The child runs on an isolated Windows desktop. A test-only callback consumes
-the downloaded bytes rather than launching any program. No Weasel preferences,
-installed binaries or production signing keys are used.
+The child runs on an isolated Windows desktop using the server manifest. A
+test-only callback consumes downloaded bytes rather than launching programs.
+No Weasel preferences, installed binaries or production keys are modified.
 """
 
 import argparse
@@ -15,6 +15,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -109,7 +110,28 @@ class ProcessInfo(c.Structure):
                 ("dwProcessId", w.DWORD), ("dwThreadId", w.DWORD)]
 
 
-def isolated_child(args):
+def manifest_python(server, root):
+    """Run the SDK under the actual linked server manifest, not Python's."""
+    mt = shutil.which("mt.exe")
+    if mt is None:
+        sdk_bin = Path(os.environ["ProgramFiles(x86)"]) / "Windows Kits/10/bin"
+        candidates = sorted(sdk_bin.glob("10.*/x64/mt.exe"),
+                            key=lambda p: tuple(map(int, p.parent.parent.name.split("."))),
+                            reverse=True)
+        if not candidates:
+            raise RuntimeError("Windows SDK manifest tool not found")
+        mt = str(candidates[0])
+    manifest = root / "server.manifest"
+    host = root / "python.exe"
+    shutil.copy2(sys.executable, host)
+    subprocess.run([mt, "-nologo", f"-inputresource:{server.resolve()};#1",
+                    f"-out:{manifest}"], check=True)
+    subprocess.run([mt, "-nologo", "-manifest", str(manifest),
+                    f"-outputresource:{host};#1"], check=True)
+    return host
+
+
+def isolated_child(args, host):
     user = c.WinDLL("user32", use_last_error=True)
     kernel = c.WinDLL("kernel32", use_last_error=True)
     user.CreateDesktopW.argtypes = [w.LPCWSTR, w.LPCWSTR, c.c_void_p, w.DWORD, w.DWORD, c.c_void_p]
@@ -134,10 +156,17 @@ def isolated_child(args):
     startup = StartupInfo()
     startup.cb = c.sizeof(startup)
     startup.lpDesktop = name
-    cmdline = c.create_unicode_buffer(subprocess.list2cmdline([sys.executable, "-B", str(Path(__file__).resolve()), *args]))
+    cmdline = c.create_unicode_buffer(subprocess.list2cmdline([str(host), "-B", str(Path(__file__).resolve()), *args]))
+    # The temporary executable uses the original Python installation's DLLs and
+    # standard library; no change to the user's environment or Python install.
+    env = dict(os.environ)
+    env["PYTHONHOME"] = sys.base_prefix
+    env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env["PATH"]
+    block = c.create_unicode_buffer("\0".join(f"{k}={v}" for k, v in sorted(
+        env.items(), key=lambda pair: pair[0].upper())) + "\0\0")
     try:
-        if not kernel.CreateProcessW(None, cmdline, None, None, False, 0x08000000,
-                                     None, None, c.byref(startup), c.byref(info)):
+        if not kernel.CreateProcessW(None, cmdline, None, None, False, 0x08000400,
+                                     block, None, c.byref(startup), c.byref(info)):
             raise c.WinError(c.get_last_error())
         try:
             if kernel.WaitForSingleObject(info.hProcess, 40_000) != 0:
@@ -156,9 +185,10 @@ def isolated_child(args):
         user.CloseDesktop(desktop)
 
 
-def test(dll, openssl):
+def test(dll, openssl, server):
     with tempfile.TemporaryDirectory(prefix="rabbit-update-sdk-") as tmp:
         root = Path(tmp)
+        host = manifest_python(server, root)
         key = root / "key.pem"
         subprocess.run([openssl, "genpkey", "-algorithm", "ED25519", "-out", key], check=True)
         der = subprocess.check_output([openssl, "pkey", "-in", key, "-pubout", "-outform", "DER"])
@@ -208,7 +238,7 @@ def test(dll, openssl):
                     try:
                         isolated_child(["--child", "--dll", str(dll), "--url", base + feed_path,
                                         "--public-key", pub, "--current", current, "--mode", mode,
-                                        "--registry", registry, "--result", str(result)])
+                                        "--registry", registry, "--result", str(result)], host)
                         events = json.loads(result.read_text(encoding="utf-8"))
                         assert expect in events, (name, events, requests)
                         assert (download in requests) == downloaded, (name, requests)
@@ -223,6 +253,11 @@ def test(dll, openssl):
 
                 run("manual-found", xml, "0.18.0.371", "manual", "found", False)
                 run("manual-current", xml, "0.18.0.372", "manual", "not-found", False)
+                minimum = xml.find("channel/item/" + appcast.sparkle("minimumSystemVersion"))
+                supported = minimum.text
+                minimum.text = "99.0.0"
+                run("unsupported-os", xml, "0.18.0.371", "manual", "not-found", False)
+                minimum.text = supported
                 run("signed", xml, "0.18.0.371", "installer", "verified", True)
                 content[download] = PAYLOAD + b"tampered"
                 run("tampered", xml, "0.18.0.371", "installer", "error", True)
@@ -243,10 +278,34 @@ def test(dll, openssl):
                 thread.join()
 
 
+def live_check(dll, server, url, current):
+    """Manual check only, using the public feed and a deliberately old build."""
+    with tempfile.TemporaryDirectory(prefix="rabbit-update-live-") as tmp:
+        root = Path(tmp)
+        host = manifest_python(server, root)
+        result = root / "result.json"
+        registry = "Software\\RabbitIME\\UpdateTests\\" + uuid.uuid4().hex
+        key = (ROOT / "update/eddsa-public-key.txt").read_text().strip()
+        try:
+            isolated_child(["--child", "--dll", str(dll), "--url", url,
+                            "--public-key", key, "--current", current, "--mode", "manual",
+                            "--registry", registry, "--result", str(result)], host)
+            events = json.loads(result.read_text(encoding="utf-8"))
+            print(f"live {current} -> {url}: {events}")
+            assert "found" in events and "verified" not in events, events
+        finally:
+            try:
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, registry)
+            except FileNotFoundError:
+                pass
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dll", type=Path, required=True)
     parser.add_argument("--openssl", default="openssl")
+    parser.add_argument("--server", type=Path, default=ROOT / "output/WeaselServer.exe")
+    parser.add_argument("--live-feed")
     parser.add_argument("--child", action="store_true")
     parser.add_argument("--url")
     parser.add_argument("--public-key")
@@ -263,5 +322,9 @@ if __name__ == "__main__":
                 child, args.dll, args.url, args.public_key, args.current,
                 args.mode, args.registry, args.result,
             ).result()
+    elif args.live_feed:
+        if not args.current:
+            parser.error("--live-feed requires --current")
+        live_check(args.dll.resolve(), args.server, args.live_feed, args.current)
     else:
-        test(args.dll.resolve(), args.openssl)
+        test(args.dll.resolve(), args.openssl, args.server)
