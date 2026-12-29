@@ -132,7 +132,7 @@ pub mod bridge {
         pub index: usize,
     }
     pub struct FillSettings {
-        pub radius: u32,
+        pub radius: f32,
         pub shadow: bool,
         pub shadow_x: i32,
         pub shadow_y: i32,

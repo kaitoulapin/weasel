@@ -181,7 +181,7 @@ impl OffscreenD2d {
                         command.color,
                         command.corners,
                         &FillSettings {
-                            radius: command.radius as u32,
+                            radius: command.radius,
                             shadow: command.kind == DrawKind::Shadow,
                             shadow_x: (style.values.shadow_offset_x as f32 * scale) as i32,
                             shadow_y: (style.values.shadow_offset_y as f32 * scale) as i32,

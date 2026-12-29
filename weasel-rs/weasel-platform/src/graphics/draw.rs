@@ -113,11 +113,12 @@ impl D2dDrawing {
         if value >> 24 == 0 {
             return Ok(());
         }
+        let radius = radius.max(0.0);
         // SAFETY: all interfaces belong to the active UI thread and
         // temporary objects remain alive through their drawing calls.
         unsafe {
             self.brush.SetColor(&color(value));
-            if !shadow && radius == 0 {
+            if !shadow && radius == 0.0 {
                 self.context.FillRectangle(&rectangle(rect), &self.brush);
                 return Ok(());
             }
@@ -131,7 +132,7 @@ impl D2dDrawing {
             } else {
                 rect
             };
-            let geometry = path(&self.d2d_factory, rect, radius as f32, corners)?;
+            let geometry = path(&self.d2d_factory, rect, radius, corners)?;
             if shadow {
                 let target = self.context.CreateCompatibleRenderTarget(
                     None,
@@ -442,7 +443,7 @@ impl WindowGraphics {
             match command.kind {
                 DrawKind::Shadow | DrawKind::Fill => {
                     let settings = FillSettings {
-                        radius: command.radius as u32,
+                        radius: command.radius,
                         shadow: command.kind == DrawKind::Shadow,
                         shadow_x: inputs.shadow_x,
                         shadow_y: inputs.shadow_y,

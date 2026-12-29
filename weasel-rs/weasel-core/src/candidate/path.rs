@@ -117,6 +117,25 @@ mod tests {
         );
     }
     #[test]
+    fn negative_radius_is_rect_and_fractional_radius_is_preserved() {
+        let corners = Corners {
+            top_left: true,
+            top_right: true,
+            bottom_left: true,
+            bottom_right: true,
+            hemispherical: true,
+        };
+        assert_eq!(
+            rounded_path(RECT, -0.5, corners),
+            rounded_path(RECT, 0.0, corners)
+        );
+        let path = rounded_path(RECT, 2.5, corners);
+        assert_eq!(path.start, point(2.5, 0.0));
+        assert_eq!(path.segments[1].end, point(20.0, 2.5));
+        assert!(path.segments[1].cubic);
+    }
+
+    #[test]
     fn radius_clamped_and_selective_corners() {
         let p = rounded_path(
             RECT,

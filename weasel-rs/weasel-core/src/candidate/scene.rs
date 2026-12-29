@@ -84,7 +84,8 @@ impl SceneBuilder<'_> {
             self.scale(s.round_corner_ex) as f32 - self.scale(style.border) as f32 / 2.0
         } else {
             style.radius as f32
-        };
+        }
+        .max(0.0);
         let draw_shadow = visible(style.shadow) && self.scale(s.shadow_radius) != 0;
         let mut push = |kind, color, radius, stroke_width| {
             self.scene.commands.push(DrawCommand {
@@ -107,7 +108,7 @@ impl SceneBuilder<'_> {
             push(
                 DrawKind::Stroke,
                 style.stroke,
-                radius - style.border as f32 / 2.0,
+                (radius - style.border as f32 / 2.0).max(0.0),
                 style.border,
             );
         }
@@ -651,6 +652,53 @@ mod tests {
         assert_eq!(texts.len(), 7); // transparent comment omitted
         assert_eq!(commands.last().unwrap().kind, DrawKind::Icon);
     }
+    #[test]
+    fn highlight_radius_preserves_fractional_values_and_clamps_negative_values() {
+        let bounds = rect(0, 0, 30, 20);
+        for (round_corner_ex, border, hemispherical, expected) in [
+            (8, 3, true, [6.5, 6.5, 5.0]),
+            (1, 3, true, [0.0, 0.0, 0.0]),
+            (0, 3, false, [0.0, 0.0, 0.0]),
+            (0, 3, true, [0.0, 0.0, 0.0]),
+            (1, 3, false, [1.0, 1.0, 0.0]),
+        ] {
+            let mut style = style();
+            style.values.round_corner_ex = round_corner_ex;
+            let frame = sample(style, FrameStatus::default(), false);
+            let mut builder = SceneBuilder {
+                frame: &frame,
+                reversed: false,
+                scene: RenderScene {
+                    direction: TextDirection::Horizontal,
+                    commands: Vec::new(),
+                },
+            };
+            builder.layer(
+                bounds,
+                Highlight {
+                    radius: round_corner_ex,
+                    border,
+                    fill: 0xff00_0001,
+                    shadow: 0xff00_0002,
+                    stroke: 0xff00_0003,
+                    corners: Corners {
+                        hemispherical,
+                        ..ALL_CORNERS
+                    },
+                },
+            );
+            let commands = &builder.scene.commands;
+            assert_eq!(
+                commands.iter().map(|c| c.kind).collect::<Vec<_>>(),
+                [DrawKind::Shadow, DrawKind::Fill, DrawKind::Stroke]
+            );
+            assert_eq!(
+                commands.iter().map(|c| c.radius).collect::<Vec<_>>(),
+                expected
+            );
+        }
+    }
+
     #[test]
     fn hover_half_alpha_and_mark_follow_reversed_hit_geometry() {
         let frame = sample(style(), FrameStatus::default(), false);
