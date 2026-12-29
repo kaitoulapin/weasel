@@ -55,7 +55,7 @@ Rime 的通用定制方法可参考[《Rime 定制指南》](https://github.com/
 - [雾凇拼音（Rime Ice）](https://github.com/iDvel/rime-ice)：iDvel 及社区贡献者，Ice 包固定对应 2026.06.30 发行归档（GPL-3.0-only）。
 - 朙月拼音（明月拼音）系列及八股文词典：部分数据来自 CC-CEDICT、Android 拼音、新酷音、OpenCC 等开源项目。维护者：佛振、瑾昀。
 - 注音、地球拼音：维护者为佛振、瑾昀。
-- 仓颉五代：发明人为朱邦复先生，码表源自 www.chinesecj.com，构词码表作者为惜缘。
+- 仓颉五代：发明人为朱邦复先生，码表源自 [www.chinesecj.com](https://www.chinesecj.com/)，构词码表作者为惜缘。
 
 五笔、粤拼、上海及苏州吴语、中古汉语拼音和国际音标等方案可以通过 [plum-rs](https://github.com/rime-rs/plum-rs) 获取。
 
