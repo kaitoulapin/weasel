@@ -75,9 +75,38 @@ runs:
       env:
         CACHE_ACCESS: ${{ github.event_name == 'pull_request' && 'READ_ONLY' || 'READ_WRITE' }}
       run: |
-        "RUSTC_WRAPPER=sccache" >> $env:GITHUB_ENV
+        # Xmake's MSVC run environment may replace PATH. Cargo must invoke an
+        # absolute executable, not rely on the runner's preceding PATH setup.
+        $wrapper = Get-Command sccache.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (!$wrapper -or !(Test-Path -LiteralPath $wrapper.Source -PathType Leaf)) {
+          Write-Warning 'sccache executable unavailable; using rustc directly.'
+          return
+        }
+        # The probe can start the daemon. Configure its backend first, not
+        # just in the environment of subsequent workflow steps.
+        $cacheEnv = @{
+          SCCACHE_GHA_ENABLED = 'on'
+          SCCACHE_GHA_VERSION = 'weasel-rust-v1'
+          SCCACHE_GHA_RW_MODE = $env:CACHE_ACCESS
+          SCCACHE_IGNORE_SERVER_IO_ERROR = '1'
+        }
+        foreach ($entry in $cacheEnv.GetEnumerator()) {
+          [Environment]::SetEnvironmentVariable($entry.Key, $entry.Value, 'Process')
+        }
+        try {
+          $rustc = & rustup which --toolchain stable rustc
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $rustc -PathType Leaf)) {
+            throw 'Cannot resolve stable rustc.'
+          }
+          & $wrapper.Source $rustc -vV
+          if ($LASTEXITCODE -ne 0) { throw 'sccache could not invoke rustc.' }
+        } catch {
+          Write-Warning "Rust compiler cache unavailable: $_; using rustc directly."
+          return
+        }
+        Write-Host "Rust compiler cache wrapper: $($wrapper.Source)"
+        "RUSTC_WRAPPER=$($wrapper.Source)" >> $env:GITHUB_ENV
         "CARGO_INCREMENTAL=0" >> $env:GITHUB_ENV
-        "SCCACHE_GHA_ENABLED=on" >> $env:GITHUB_ENV
-        "SCCACHE_GHA_VERSION=weasel-rust-v1" >> $env:GITHUB_ENV
-        "SCCACHE_GHA_RW_MODE=$env:CACHE_ACCESS" >> $env:GITHUB_ENV
-        "SCCACHE_IGNORE_SERVER_IO_ERROR=1" >> $env:GITHUB_ENV
+        foreach ($entry in $cacheEnv.GetEnumerator()) {
+          "$($entry.Key)=$($entry.Value)" >> $env:GITHUB_ENV
+        }
