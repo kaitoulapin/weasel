@@ -513,7 +513,7 @@ pub(super) fn run_desktop(check_updates: bool) -> Result<i32, Box<dyn std::error
     let prefs = handle.call(|frontend| frontend.preferences().clone())?;
     let notice = NoticeWindow::new(hwnd)?;
     let channel = UpdateChannel::startup(check_updates, selected_channel());
-    let updates = initialize_updates(&root, channel);
+    let updates = initialize_updates(&root, channel, target);
     #[cfg(feature = "independent-rendering")]
     let independent_renderer = weasel_platform::process::RendererProcess::start(
         &root,
@@ -537,6 +537,7 @@ pub(super) fn run_desktop(check_updates: bool) -> Result<i32, Box<dyn std::error
         commands,
         tray,
         updates,
+        update_feedback: Cell::new(UpdateFeedback::default()),
         root,
         #[cfg(feature = "independent-rendering")]
         independent_renderer,

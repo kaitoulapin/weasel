@@ -28,9 +28,10 @@ rule("weasel.config-ui")
       table.join2(args, {"--features", "weasel-config-ui/vello-gpu"})
     end
     if testing then
-      -- Shared catalog tests belong to the core crate, not the GPUI adapter.
+      -- Shared catalog and update-worker tests belong to core/platform, not
+      -- the GPUI adapter. The worker fixture uses no native SDK or network.
       table.join2(args, {"-p", "weasel-config-ui", "-p", "weasel-core", "-p", "weasel-platform",
-                         "--features", "weasel-core/localization"})
+                         "--features", "weasel-core/localization,weasel-platform/updates"})
     end
     os.execv(cargo.program, args, {envs = table.join(buildtarget:toolchain("msvc"):runenvs(), {
       CARGO_ENCODED_RUSTFLAGS = "-Ctarget-feature=+crt-static",

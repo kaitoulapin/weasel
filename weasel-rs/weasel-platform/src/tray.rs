@@ -2,7 +2,9 @@ use std::io;
 use windows_sys::{
     Win32::UI::{
         Shell::{NIF_GUID, NIF_INFO, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW},
-        WindowsAndMessaging::{PostMessageW, SetMenuDefaultItem, WM_APP, WM_COMMAND},
+        WindowsAndMessaging::{
+            KillTimer, PostMessageW, SetMenuDefaultItem, SetTimer, WM_APP, WM_COMMAND,
+        },
     },
     core::GUID,
 };
@@ -35,6 +37,16 @@ impl TrayTarget {
     pub fn command(self, command: u16) -> bool {
         // SAFETY: WM_COMMAND carries integer parameters, never borrowed pointers.
         unsafe { PostMessageW(self.0 as _, WM_COMMAND, usize::from(command), 0) != 0 }
+    }
+
+    pub fn set_timer(self, id: usize, delay_ms: u32) -> bool {
+        // SAFETY: numeric HWND and timer ID; WM_TIMER carries no borrowed data.
+        unsafe { SetTimer(self.0 as _, id, delay_ms, None) != 0 }
+    }
+
+    pub fn kill_timer(self, id: usize) {
+        // SAFETY: only the specified numeric timer on this HWND is removed.
+        unsafe { KillTimer(self.0 as _, id) };
     }
 
     pub fn refresh(self, message: u32, delayed: bool) -> bool {

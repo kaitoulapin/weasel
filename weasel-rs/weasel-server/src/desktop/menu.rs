@@ -1,3 +1,4 @@
+use super::update_feedback::UpdateFeedback;
 use std::io;
 #[cfg(feature = "desktop-host")]
 use std::path::Path;
@@ -31,6 +32,7 @@ pub(super) enum Command {
     InputSchemes = 40017,
     Appearance = 40018,
     ShowMenu = 40019,
+    OpenReleases = 40020,
 }
 
 impl Command {
@@ -50,6 +52,7 @@ impl Command {
         Self::InputSchemes,
         Self::Appearance,
         Self::ShowMenu,
+        Self::OpenReleases,
     ];
 
     pub(super) fn from_id(id: u16) -> Option<Self> {
@@ -61,6 +64,9 @@ impl Command {
 
     pub(super) fn from_menu_id(id: &str) -> Option<Self> {
         let value = id.parse::<u16>().ok()?;
+        if value == Self::OpenReleases as u16 {
+            return Some(Self::OpenReleases);
+        }
         MENU.iter()
             .flatten()
             .find_map(|&(command, _)| (command as u16 == value).then_some(command))
@@ -125,17 +131,48 @@ fn entries(config_available: bool) -> impl Iterator<Item = Option<(Command, Nati
 }
 
 #[cfg(feature = "desktop-host")]
-pub(super) fn build(install_dir: &Path) -> io::Result<Menu> {
+pub(super) fn build(install_dir: &Path, update: UpdateFeedback) -> io::Result<Menu> {
     build_for(
         language(),
         install_dir.join("weasel-config-ui.exe").is_file(),
+        update,
     )
 }
 
-fn build_for(language: UiLanguage, config_available: bool) -> io::Result<Menu> {
+fn build_for(
+    language: UiLanguage,
+    config_available: bool,
+    update: UpdateFeedback,
+) -> io::Result<Menu> {
     let menu = Menu::new();
     for entry in entries(config_available) {
         let result = match entry {
+            Some((Command::CheckUpdate, key)) => {
+                menu.append(&MenuItem::with_id(
+                    (Command::CheckUpdate as u16).to_string(),
+                    text(
+                        language,
+                        if update.busy() {
+                            NativeMessage::UpdateChecking
+                        } else {
+                            key
+                        },
+                    ),
+                    !update.busy(),
+                    None,
+                ))
+                .map_err(io::Error::other)?;
+                if update.show_releases() {
+                    menu.append(&MenuItem::with_id(
+                        (Command::OpenReleases as u16).to_string(),
+                        text(language, NativeMessage::UpdateOpenReleases),
+                        true,
+                        None,
+                    ))
+                    .map_err(io::Error::other)?;
+                }
+                continue;
+            }
             Some((command, key)) => menu.append(&MenuItem::with_id(
                 (command as u16).to_string(),
                 text(language, key),
@@ -167,7 +204,7 @@ mod tests {
             UiLanguage::Korean,
         ] {
             for available in [true, false] {
-                let menu = build_for(language, available).unwrap();
+                let menu = build_for(language, available, UpdateFeedback::Idle).unwrap();
                 let items = menu.items();
                 assert_eq!(items.len(), entries(available).count());
                 for (item, entry) in items.into_iter().zip(entries(available)) {
@@ -181,6 +218,51 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn update_menu_disables_check_and_exposes_release_fallback_only_when_needed() {
+        use tray_icon::menu::MenuItemKind;
+        for (state, expected_enabled, expected_fallback) in [
+            (UpdateFeedback::Idle, true, false),
+            (
+                UpdateFeedback::Checking(std::time::Instant::now()),
+                false,
+                false,
+            ),
+            (UpdateFeedback::Slow, false, true),
+            (UpdateFeedback::Dismissed, false, true),
+            (UpdateFeedback::Failed, true, true),
+        ] {
+            let menu = build_for(UiLanguage::English, true, state).unwrap();
+            let items = menu
+                .items()
+                .into_iter()
+                .filter_map(|item| match item {
+                    MenuItemKind::MenuItem(item) => Some(item),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            let check = items
+                .iter()
+                .find(|item| item.id().as_ref() == "40003")
+                .unwrap();
+            assert_eq!(check.is_enabled(), expected_enabled);
+            assert_eq!(
+                check.text(),
+                text(
+                    UiLanguage::English,
+                    if expected_enabled {
+                        NativeMessage::CheckUpdate
+                    } else {
+                        NativeMessage::UpdateChecking
+                    }
+                )
+            );
+            let fallback = items.iter().find(|item| item.id().as_ref() == "40020");
+            assert_eq!(fallback.is_some(), expected_fallback);
+            assert_eq!(Command::from_menu_id("40020"), Some(Command::OpenReleases));
         }
     }
 

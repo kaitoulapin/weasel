@@ -104,7 +104,7 @@ impl UpdateTarget {
 
     /// Experimental packages are only distributed on Nightly. Never offer a
     /// stable Classic installer to replace one.
-    fn channel(self, preference: UpdateChannel) -> UpdateChannel {
+    pub(super) fn channel(self, preference: UpdateChannel) -> UpdateChannel {
         if self.variant == "classic" {
             preference
         } else {

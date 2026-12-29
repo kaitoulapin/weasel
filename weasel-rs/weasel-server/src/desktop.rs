@@ -5,3 +5,4 @@ mod host;
 mod menu;
 mod tray;
 mod update_channel;
+mod update_feedback;

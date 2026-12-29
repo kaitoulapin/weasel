@@ -16,6 +16,7 @@ use windows_sys::Win32::{
 
 const COLOR_TIMER: usize = 1;
 const TRAY_TIMER: usize = 2;
+pub(crate) const UPDATE_TIMER: usize = 3;
 const COLOR_RETRY_MS: u32 = 30;
 const TRAY_DELAY_MS: u32 = 100;
 
@@ -130,6 +131,7 @@ impl<E: Effects + 'static> Handler for ServiceHost<E> {
             WM_DESTROY => {
                 window.kill_timer(COLOR_TIMER);
                 window.kill_timer(TRAY_TIMER);
+                window.kill_timer(UPDATE_TIMER);
                 self.stop_theme();
                 self.effects.destroyed();
                 None
@@ -150,6 +152,9 @@ impl<E: Effects + 'static> Handler for ServiceHost<E> {
                 self.effects.refresh_tray();
                 Some(0)
             }
+            // The desktop checks the monotonic deadline after dispatch.
+            // Do not kill a newer timer on receipt of a stale WM_TIMER.
+            WM_TIMER if wparam == UPDATE_TIMER => Some(0),
             WM_TIMER if wparam == COLOR_TIMER => {
                 self.color_changed(window);
                 Some(0)

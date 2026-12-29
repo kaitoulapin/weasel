@@ -6,7 +6,10 @@ use weasel_platform::tray::TrayTarget;
 
 #[cfg(feature = "desktop-host")]
 use {
-    super::menu::{self, Command},
+    super::{
+        menu::{self, Command},
+        update_feedback::UpdateFeedback,
+    },
     std::{
         cell::RefCell,
         ffi::OsString,
@@ -315,7 +318,23 @@ impl TrayUi {
         }
     }
 
-    pub(super) fn show_menu(&self) {
+    pub(super) fn notify(&self, message: NativeMessage) {
+        let Ok(inner) = self.inner.try_borrow() else {
+            return;
+        };
+        if let Some(icon) = inner.registration.icon()
+            && let Err(error) = balloon(
+                icon.window_handle() as isize,
+                inner.guid,
+                menu::ime_name(),
+                &menu::text(menu::language(), message),
+            )
+        {
+            weasel_platform::desktop::log(&format!("update notification: {error}"));
+        }
+    }
+
+    pub(super) fn show_menu(&self, update: UpdateFeedback) {
         let Ok(inner) = self.inner.try_borrow_mut() else {
             return;
         };
@@ -323,7 +342,7 @@ impl TrayUi {
             return;
         };
         // Read locale and availability each time, as the original RC menu did.
-        match menu::build(&inner.install_dir) {
+        match menu::build(&inner.install_dir, update) {
             Ok(menu) => {
                 icon.set_menu(Some(Box::new(menu)));
                 icon.show_menu();

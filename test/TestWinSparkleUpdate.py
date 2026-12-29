@@ -7,6 +7,7 @@ installed binaries or production signing keys are used.
 
 import argparse
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import ctypes as c
 from ctypes import wintypes as w
 import http.server
@@ -68,7 +69,7 @@ def child(dll, url, key, current, mode, registry, result):
     bind("set_appcast_url", [c.c_char_p])(url.encode("ascii"))
     if bind("set_eddsa_public_key", [c.c_char_p], c.c_int)(key.encode("ascii")) != 1:
         raise RuntimeError("SDK rejected the Ed25519 public key")
-    callback("set_did_find_update_callback", lambda: record("found", mode == "portable"))
+    callback("set_did_find_update_callback", lambda: record("found", mode in ("portable", "manual")))
     callback("set_did_not_find_update_callback", lambda: record("not-found", True))
     callback("set_error_callback", lambda: record("error", True))
     callback("set_shutdown_request_callback", lambda: record("shutdown"))
@@ -79,7 +80,11 @@ def child(dll, url, key, current, mode, registry, result):
     bind("set_user_run_installer_callback", [RUN_CALLBACK])(installer)
     bind("init", [])()
     try:
-        check = "check_update_without_ui" if mode == "portable" else "check_update_with_ui_and_install"
+        check = {
+            "portable": "check_update_without_ui",
+            "manual": "check_update_with_ui",
+            "installer": "check_update_with_ui_and_install",
+        }[mode]
         bind(check, [])()
         if not completed.wait(25):
             events.append("timeout")
@@ -216,6 +221,8 @@ def test(dll, openssl):
                         except FileNotFoundError:
                             pass
 
+                run("manual-found", xml, "0.18.0.371", "manual", "found", False)
+                run("manual-current", xml, "0.18.0.372", "manual", "not-found", False)
                 run("signed", xml, "0.18.0.371", "installer", "verified", True)
                 content[download] = PAYLOAD + b"tampered"
                 run("tampered", xml, "0.18.0.371", "installer", "error", True)
@@ -249,6 +256,12 @@ if __name__ == "__main__":
     parser.add_argument("--result", type=Path)
     args = parser.parse_args()
     if args.child:
-        child(args.dll, args.url, args.public_key, args.current, args.mode, args.registry, args.result)
+        # Exercise the same SDK owner-thread arrangement used by Rabbit.
+        # Future.result() also propagates native fixture failures to the child.
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="updater-owner") as worker:
+            worker.submit(
+                child, args.dll, args.url, args.public_key, args.current,
+                args.mode, args.registry, args.result,
+            ).result()
     else:
         test(args.dll.resolve(), args.openssl)

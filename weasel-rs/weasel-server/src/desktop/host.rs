@@ -3,22 +3,25 @@ use super::{
     menu::{self, Command},
     tray::{TrayMailbox, TrayUi},
     update_channel::{UpdateChannel, UpdateTarget},
+    update_feedback::{SLOW_AFTER, UpdateFeedback},
 };
 use crate::startup::{Next, windows};
 use std::{
+    cell::Cell,
     collections::VecDeque,
     io,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
+    time::Instant,
 };
-use weasel_core::UiLanguage;
+use weasel_core::{NativeMessage, UiLanguage};
 use weasel_platform::{
     desktop::{self, log},
     process::{Sta, launch_sibling},
     registry::CurrentUserKey,
     shell::{open_directory, open_url},
     tray::TrayTarget,
-    updates::Updates,
+    updates::{UpdateEvent, Updates, log_event},
     window::{quit_message_loop, run_message_loop},
 };
 
@@ -41,11 +44,19 @@ fn selected_channel() -> UpdateChannel {
 }
 
 /// Update failures must never prevent the input service from starting.
-fn initialize_updates(root: &Path, channel: UpdateChannel) -> Option<(UpdateTarget, Updates)> {
+fn initialize_updates(
+    root: &Path,
+    channel: UpdateChannel,
+    event_target: TrayTarget,
+) -> Option<(UpdateTarget, Updates)> {
     let target = match UpdateTarget::load(root) {
-        Ok(target) => target?,
+        Ok(Some(target)) => target,
+        Ok(None) => {
+            log_event("no published update bundle identity; release-page fallback");
+            return None;
+        }
         Err(error) => {
-            log(&format!("update package identity: {error}"));
+            log_event(&format!("update package identity: {error}"));
             return None;
         }
     };
@@ -54,7 +65,7 @@ fn initialize_updates(root: &Path, channel: UpdateChannel) -> Option<(UpdateTarg
     ) {
         Ok(key) => key,
         Err(error) => {
-            log(&format!("invalid update signing key: {error}"));
+            log_event(&format!("invalid update signing key: {error}"));
             return None;
         }
     };
@@ -63,10 +74,11 @@ fn initialize_updates(root: &Path, channel: UpdateChannel) -> Option<(UpdateTarg
         &target.feed(channel),
         env!("WEASEL_NUMERIC_BUILD_VERSION"),
         &key,
+        event_target,
     ) {
         Ok(updates) => Some((target, updates)),
         Err(error) => {
-            log(&format!("WinSparkle initialization: {error}"));
+            log_event(&format!("WinSparkle initialization: {error}"));
             None
         }
     }
@@ -106,6 +118,7 @@ pub(super) struct Desktop {
     commands: Arc<Commands>,
     tray: Option<TrayUi>,
     updates: Option<(UpdateTarget, Updates)>,
+    update_feedback: Cell<UpdateFeedback>,
     root: PathBuf,
     #[cfg(feature = "independent-rendering")]
     independent_renderer: Option<weasel_platform::process::RendererProcess>,
@@ -130,6 +143,7 @@ impl Desktop {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             run_message_loop(|| {
                 effects();
+                self.poll_updates();
                 if let Some(tray) = &self.tray {
                     tray.apply(&self.mailbox);
                 }
@@ -161,7 +175,7 @@ impl Desktop {
             Command::Exit => quit_message_loop(),
             Command::ShowMenu => {
                 if let Some(tray) = &self.tray {
-                    tray.show_menu();
+                    tray.show_menu(self.update_feedback.get());
                 }
             }
             Command::Deploy => self.launch("weasel-config.exe", &["deploy"])?,
@@ -181,20 +195,125 @@ impl Desktop {
             Command::Homepage => open_url("https://rime.im/")?,
             Command::Forum => open_url("https://rime.im/discuss/")?,
             Command::CheckUpdate => self.check_updates()?,
+            Command::OpenReleases => self.open_releases().inspect_err(|_| {
+                self.update_notice(NativeMessage::UpdateFailed);
+            })?,
         }
         Ok(())
     }
 
-    fn check_updates(&self) -> io::Result<()> {
+    fn update_notice(&self, message: NativeMessage) {
+        if let Some(tray) = &self.tray {
+            tray.notify(message);
+        }
+    }
+
+    fn finish_update(&self, failed: bool) {
+        let mut state = self.update_feedback.get();
+        let dismissed = state == UpdateFeedback::Dismissed;
+        if state.complete(failed) {
+            self.update_feedback.set(state);
+            self.commands
+                .target
+                .kill_timer(crate::service_window::UPDATE_TIMER);
+            // WinSparkle owns the available/current/cancelled dialogs. Report
+            // an error in the tray as well, since the SDK UI may be unavailable.
+            if failed && !dismissed {
+                self.update_notice(NativeMessage::UpdateFailed);
+            }
+        }
+    }
+
+    fn poll_updates(&self) {
+        if let Some((_, updates)) = &self.updates {
+            for event in updates.take_events() {
+                match event {
+                    UpdateEvent::Found | UpdateEvent::NoUpdate => {
+                        if self.update_feedback.get().busy() {
+                            log_event(&format!("update result: {event:?}"));
+                        }
+                        self.finish_update(false);
+                    }
+                    UpdateEvent::Error | UpdateEvent::Unavailable => {
+                        if self.update_feedback.get().busy() {
+                            log_event(&format!("update result: {event:?}"));
+                        }
+                        self.finish_update(true);
+                    }
+                    UpdateEvent::CallReturned => {
+                        log_event("manual update check returned from WinSparkle")
+                    }
+                    // Closing the progress UI does not stop the SDK's network
+                    // worker. Stop prompting but keep the pending check guard.
+                    UpdateEvent::Dismissed => {
+                        let mut state = self.update_feedback.get();
+                        if state.dismiss() {
+                            self.update_feedback.set(state);
+                            self.commands
+                                .target
+                                .kill_timer(crate::service_window::UPDATE_TIMER);
+                        }
+                    }
+                }
+            }
+        }
+        let mut state = self.update_feedback.get();
+        if state.tick(Instant::now()) {
+            self.update_feedback.set(state);
+            self.commands
+                .target
+                .kill_timer(crate::service_window::UPDATE_TIMER);
+            self.update_notice(NativeMessage::UpdateSlow);
+            log_event("manual update check still awaiting an SDK result");
+        }
+    }
+
+    fn open_releases(&self) -> io::Result<()> {
         let channel = selected_channel();
-        if let Some((target, updates)) = &self.updates {
-            if language_id() != updates.language() {
-                self.launch("WeaselServer.exe", &["/update"])?;
-            } else {
-                updates.check(Some(&target.feed(channel)));
+        let channel = self
+            .updates
+            .as_ref()
+            .map_or(channel, |(target, _)| target.channel(channel));
+        self.update_notice(NativeMessage::UpdateOpeningReleases);
+        log_event("opening update releases page");
+        open_url(&channel.releases_page())
+    }
+
+    fn check_updates(&self) -> io::Result<()> {
+        // Consume any pending SDK-wide callbacks before starting a manual check.
+        self.poll_updates();
+        let mut state = self.update_feedback.get();
+        if !state.begin(Instant::now()) {
+            return Ok(());
+        }
+        self.update_feedback.set(state);
+        let Some((target, updates)) = self
+            .updates
+            .as_ref()
+            .filter(|(_, updates)| updates.available())
+        else {
+            let result = self.open_releases();
+            self.finish_update(result.is_err());
+            return result;
+        };
+        self.update_notice(NativeMessage::UpdateChecking);
+        if !self.commands.target.set_timer(
+            crate::service_window::UPDATE_TIMER,
+            SLOW_AFTER.as_millis() as u32,
+        ) {
+            log_event("cannot arm manual update feedback timer");
+        }
+        if language_id() != updates.language() {
+            if let Err(error) = self.launch("WeaselServer.exe", &["/update"]) {
+                self.finish_update(true);
+                return Err(error);
             }
         } else {
-            open_url(&channel.releases_page())?;
+            log_event("manual update check requested");
+            if let Err(error) = updates.check(&target.feed(selected_channel())) {
+                self.finish_update(true);
+                return Err(error);
+            }
         }
         Ok(())
     }
