@@ -37,7 +37,13 @@ struct Preferences {
     priority: RendererPriority,
 }
 impl Preferences {
+    fn enabled(self) -> bool {
+        decode_independent_mode(self.mode).is_some()
+    }
     fn requires_restart(self, next: Self) -> bool {
+        if !self.enabled() && !next.enabled() {
+            return false;
+        }
         decode_independent_mode(self.mode).map(|(backend, _)| backend)
             != decode_independent_mode(next.mode).map(|(backend, _)| backend)
             || weasel_core::render_backend::renderer_owned_mode(self.mode)
@@ -111,6 +117,27 @@ impl RendererProcess {
                 spawn_in_job(&mut command, job)
             },
             log,
+        )
+    }
+
+    #[cfg(all(
+        test,
+        feature = "independent-renderer",
+        feature = "independent-presenter"
+    ))]
+    pub(crate) fn start_fixture(
+        mode: u8,
+        mut command: impl FnMut(u8, RendererPriority) -> Command + Send + 'static,
+    ) -> io::Result<Self> {
+        Self::start_with(
+            Preferences {
+                mode,
+                priority: RendererPriority::AboveNormal,
+            },
+            move |preferences, job| {
+                spawn_in_job(&mut command(preferences.mode, preferences.priority), job)
+            },
+            |message| eprintln!("{message}"),
         )
     }
 
@@ -258,6 +285,16 @@ fn supervise(
     let mut delay = INITIAL_DELAY;
     while !stopped(&control.stop)? {
         let preferences = control.take_preferences()?;
+        // Keep the supervisor alive so a hot enable can start the renderer,
+        // but do not create a child (or retry timer) in legacy mode.
+        if !preferences.enabled() {
+            delay = INITIAL_DELAY;
+            match wait(control, None, INFINITE)? {
+                Wake::Stop => return Ok(()),
+                Wake::Changed => continue,
+                _ => return Err(io::Error::other("unexpected disabled renderer wake")),
+            }
+        }
         let started = Instant::now();
         match spawn(preferences, job) {
             Ok(mut child) => match wait(control, Some(&child), INFINITE) {
@@ -267,7 +304,7 @@ fn supervise(
                 }
                 Ok(Wake::Changed) => {
                     terminate(&mut child);
-                    log("independent renderer preferences changed; prewarming new backend");
+                    log("independent renderer preferences changed; stopping old renderer");
                     delay = INITIAL_DELAY;
                     continue;
                 }
@@ -343,12 +380,12 @@ mod tests {
             "{}-fixture-{nonce}",
             crate::graphics::independent::endpoint_name().unwrap()
         );
-        let launch = || {
+        let launch = |mode| {
             let renderer = renderer.clone();
             let directory = root.path().to_owned();
             RendererProcess::start_with(
                 Preferences {
-                    mode: 1,
+                    mode,
                     priority: RendererPriority::AboveNormal,
                 },
                 move |preferences, job| {
@@ -367,7 +404,7 @@ mod tests {
             )
             .unwrap()
         };
-        let supervisor = launch();
+        let supervisor = launch(0);
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -392,6 +429,15 @@ mod tests {
             }
         };
 
+        // Initially off: keep the owner but never bind a renderer endpoint.
+        thread::sleep(INITIAL_DELAY * 2);
+        assert!(
+            ClientOptions::new().open(&name).is_err(),
+            "legacy startup launched renderer"
+        );
+        supervisor
+            .reconfigure(1, RendererPriority::AboveNormal)
+            .unwrap();
         let mut pid = wait_for_pid(0);
         supervisor.reconfigure(9, RendererPriority::Normal).unwrap();
         pid = wait_for_pid(pid);
@@ -415,6 +461,26 @@ mod tests {
             pid = wait_for_pid(pid);
             assert_eq!(crate::process::priority_class_name(pid), Some("normal"));
         }
+        // Disable after a live connection; the actual child must exit and the
+        // supervisor must stay idle until a new enable, including owned mode.
+        for mode in [9, 25, 1] {
+            let child = process(pid);
+            supervisor.reconfigure(0, RendererPriority::Normal).unwrap();
+            assert_eq!(
+                // SAFETY: authenticated fixture child handle remains live.
+                unsafe { WaitForSingleObject(child.as_raw_handle(), 5000) },
+                WAIT_OBJECT_0
+            );
+            thread::sleep(INITIAL_DELAY * 2);
+            assert!(
+                ClientOptions::new().open(&name).is_err(),
+                "disabled renderer respawned"
+            );
+            supervisor
+                .reconfigure(mode, RendererPriority::Normal)
+                .unwrap();
+            pid = wait_for_pid(pid);
+        }
         let child = process(pid);
         drop(supervisor);
         assert_eq!(
@@ -430,7 +496,7 @@ mod tests {
 
         // Kill during shutdown as well: neither a queued exit signal nor a
         // pending retry may launch a new process after the owner is dropped.
-        let supervisor = launch();
+        let supervisor = launch(1);
         let pid = wait_for_pid(0);
         let child = process(pid);
         // SAFETY: this handle identifies the new isolated fixture child.
@@ -442,6 +508,46 @@ mod tests {
             "crash during shutdown must not respawn"
         );
     }
+    #[test]
+    fn disabled_supervisor_waits_for_enable_and_never_retries_disabled_mode() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let supervisor = RendererProcess::start_with(
+            Preferences {
+                mode: 0,
+                priority: RendererPriority::Normal,
+            },
+            move |prefs, _| {
+                tx.send(prefs.mode).unwrap();
+                Err(io::ErrorKind::NotFound.into())
+            },
+            |_| {},
+        )
+        .unwrap();
+        // Preference changes while disabled do not schedule a child launch.
+        supervisor
+            .reconfigure(0, RendererPriority::AboveNormal)
+            .unwrap();
+        assert!(rx.recv_timeout(INITIAL_DELAY * 2).is_err());
+        supervisor
+            .reconfigure(9, RendererPriority::AboveNormal)
+            .unwrap();
+        assert_eq!(rx.recv_timeout(Duration::from_secs(10)).unwrap(), 9);
+        supervisor
+            .reconfigure(0, RendererPriority::AboveNormal)
+            .unwrap();
+        // The prior attempt may be in flight, but disabled mode must never
+        // be spawned, including while the crash-loop backoff expires.
+        while let Ok(mode) = rx.recv_timeout(INITIAL_DELAY * 2) {
+            assert_eq!(mode, 9);
+        }
+        supervisor
+            .reconfigure(25, RendererPriority::AboveNormal)
+            .unwrap();
+        assert_eq!(rx.recv_timeout(Duration::from_secs(10)).unwrap(), 25);
+        drop(supervisor);
+        assert!(rx.try_iter().all(|mode| mode == 25));
+    }
+
     #[test]
     fn crash_loop_backoff_is_bounded_and_recovers_after_stable_run() {
         let mut delay = INITIAL_DELAY;

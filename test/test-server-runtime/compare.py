@@ -123,7 +123,58 @@ def capture_notices(Client, p, K, dir, prefix, clients, records):
         U.DestroyWindow(backdrop)
     q.cmd(3)
 
-def replay(repo, server, data, work, phase, prefix, registry, notices, logging_mode=None):
+def check_renderer_lifecycle(Client, p, K, directory, endpoint, clients):
+    """Exercise actual hot reload and process exit in the isolated namespace."""
+    def wait_pipe(present):
+        deadline = time.monotonic() + 15
+        while bool(K.WaitNamedPipeW(endpoint, 0)) != present:
+            assert p.poll() is None, p.returncode
+            assert time.monotonic() < deadline, (present, endpoint)
+            time.sleep(0.025)
+
+    def no_pipe():
+        for _ in range(20):
+            assert not K.WaitNamedPipeW(endpoint, 0), 'disabled renderer endpoint exists'
+            time.sleep(0.025)
+
+    no_pipe()
+    config = directory / 'profile/Rime/build/rabbit.yaml'
+    original = config.read_text(encoding='utf-8')
+    enabled, count = re.subn(r'(?m)^(\s*independent_rendering:\s*)false\b', r'\g<1>true', original)
+    assert count == 1, count
+    K.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]
+    K.OpenProcess.restype = w.HANDLE
+    K.WaitForSingleObject.argtypes = [w.HANDLE, w.DWORD]
+    K.WaitForSingleObject.restype = w.DWORD
+    q = Client(p.pid)
+    clients.append(q)
+    for cycle in range(3):
+        config.write_text(enabled, encoding='utf-8')
+        # Default Rabbit config selects D2D CPU-first (mode 9).
+        assert q.cmd(17, 9, sid=0)[0] == 1, 'enable reload not acknowledged'
+        wait_pipe(True)
+        handle = K.CreateFileW(endpoint, 3221225472, 0, None, 3, 0, None)
+        assert handle not in (None, c.c_void_p(-1).value), c.get_last_error()
+        try:
+            pid = w.ULONG()
+            assert K.GetNamedPipeServerProcessId(handle, c.byref(pid))
+            child = K.OpenProcess(0x100000, False, pid.value)  # SYNCHRONIZE only
+            assert child
+        finally:
+            K.CloseHandle(handle)
+        try:
+            config.write_text(original, encoding='utf-8')
+            assert q.cmd(17, 0, sid=0)[0] == 1, 'disable reload not acknowledged'
+            assert K.WaitForSingleObject(child, 15000) == 0, 'Renderer child did not exit'
+            wait_pipe(False)
+            no_pipe()
+        finally:
+            K.CloseHandle(child)
+        print(f'actual renderer lifecycle cycle {cycle + 1}: enabled and exited', flush=True)
+    clients.pop().close()
+
+
+def replay(repo, server, data, work, phase, prefix, registry, notices, logging_mode=None, renderer_lifecycle=None):
     """Create an isolated test instance, then exercise its own pipe and HWND."""
     dir = work / phase
     dir.mkdir(parents=True)
@@ -144,6 +195,20 @@ def replay(repo, server, data, work, phase, prefix, registry, notices, logging_m
             assert not x in exe
         assert n > 0 or a.startswith('rabbit-render'), (a, n)
     (dir / 'WeaselServer.exe').write_bytes(exe)
+    endpoint = None
+    if renderer_lifecycle is not None and phase == 'candidate':
+        # The renderer uses the same per-session namespace as this Server;
+        # rename the pipe in its disposable copy, not in the installed IME.
+        raw = renderer_lifecycle.read_bytes()
+        for encoding in ('utf-8', 'utf-16-le'):
+            old = 'rabbit-render-v1-'.encode(encoding)
+            new = ('rabbit-' + prefix + '-v1-').encode(encoding)
+            assert len(old) == len(new)
+            raw = raw.replace(old, new)
+        renderer = dir / 'weasel-renderer.exe'
+        renderer.write_bytes(raw)
+        endpoint = subprocess.check_output([str(renderer), '--endpoint'], creationflags=134217728).decode().strip()
+        assert 'rabbit-' + prefix + '-v1-' in endpoint, endpoint
     for d in ['data', 'profile/Rime', 'local', 'temp']:
         (dir / d).mkdir(parents=True)
     log_dir = dir / 'temp/rime.weasel/rabbit-logs'
@@ -156,6 +221,8 @@ def replay(repo, server, data, work, phase, prefix, registry, notices, logging_m
             contents = contents.replace('show_notifications: false', 'show_notifications: [schema, ascii_mode]')
         (dir / 'data' / name).write_text(contents, encoding='utf-8')
     shutil.copy2(data, dir / 'data/weasel.yaml')
+    if renderer_lifecycle is not None:
+        shutil.copy2(repo / 'output/data/rabbit.yaml', dir / 'data/rabbit.yaml')
     custom = "patch:\n      style/display_tray_icon: false\n      style/inline_preedit: true\n      style/preedit_type: preview_all\n      style/label_format: '[%s] %%'\n      style/color_scheme: aqua\n      style/color_scheme_dark: aqua\n      show_notifications: false\n    "
     if notices:
         custom = custom.replace('show_notifications: false', 'show_notifications: [schema, ascii_mode]\n      show_notifications_time: 4500\n      style/ascii_tip_follow_cursor: false')
@@ -221,6 +288,8 @@ def replay(repo, server, data, work, phase, prefix, registry, notices, logging_m
             assert p.poll() is None, p.returncode
             assert time.monotonic() < deadline
             time.sleep(0.02)
+        if endpoint is not None:
+            check_renderer_lifecycle(Client, p, K, dir, endpoint, clients)
         if notices:
             capture_notices(Client, p, K, dir, prefix, clients, records)
             q = clients.pop()
@@ -287,6 +356,7 @@ def main():
     cli.add_argument('--data', type=Path, default=Path('output/data/weasel.yaml'))
     cli.add_argument('--notices', action='store_true', help='Compare actual notice windows against a temporary black background (interactive desktop required)')
     cli.add_argument('--logging', choices=['required', 'unavailable'], help='Verify the candidate real logger or simulate an unavailable log directory')
+    cli.add_argument('--renderer-lifecycle', type=Path, help='Verify the candidate actual Renderer exits and restarts through config hot reload')
     args = cli.parse_args()
     repo = Path.cwd()
     root = repo / 'build' / 'server-runtime-ab'
@@ -300,8 +370,8 @@ def main():
     except FileNotFoundError:
         pass
     try:
-        old = replay(repo, args.baseline.resolve(), args.data.resolve(), work, 'baseline', prefix, registry, args.notices)
-        new = replay(repo, args.candidate.resolve(), args.data.resolve(), work, 'candidate', prefix, registry, args.notices, args.logging)
+        old = replay(repo, args.baseline.resolve(), args.data.resolve(), work, 'baseline', prefix, registry, args.notices, renderer_lifecycle=args.renderer_lifecycle)
+        new = replay(repo, args.candidate.resolve(), args.data.resolve(), work, 'candidate', prefix, registry, args.notices, args.logging, args.renderer_lifecycle)
         assert old == new, [(a[0], a[1], b[1]) for a, b in zip(old, new) if a != b]
         print('All notice geometry and pixels identical:' if args.notices else 'All wire replies identical:', work)
     finally:

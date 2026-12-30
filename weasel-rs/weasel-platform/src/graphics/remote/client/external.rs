@@ -130,11 +130,12 @@ impl Presenter {
             self.hide();
             self.mode = mode;
         }
-        if self
-            .connection
-            .as_ref()
-            .is_some_and(|c| c.failed.load(Ordering::Acquire))
+        if let Some(connection) = &self.connection
+            && connection.failed.load(Ordering::Acquire)
         {
+            if connection.renderer_exited.load(Ordering::Acquire) {
+                self.last_retry = None;
+            }
             self.connection = None;
             self.latest = None;
             self.pending_highlight = None;

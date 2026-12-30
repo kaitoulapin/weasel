@@ -168,7 +168,7 @@ xmake build weasel-renderer
 
 ```powershell
 $env:WEASEL_RENDERER_TEST_EXE = (Resolve-Path "..\build\renderer-stage\x64\weasel-renderer.exe").Path
-cargo test --release -p weasel-platform --features independent-renderer,independent-presenter,vello-gpu actual_tip_strict_backends -- --ignored --nocapture --test-threads=1
+cargo test --release -p weasel-platform --features independent-renderer,independent-presenter,vello-gpu,renderer-supervisor actual_tip_strict_backends -- --ignored --nocapture --test-threads=1
 ```
 
 根据验证目的修改过滤测试名。
@@ -178,6 +178,9 @@ cargo test --release -p weasel-platform --features independent-renderer,independ
 | `actual_tip_copy_presenter` | 真实独立进程及共享像素呈现 |
 | `actual_tip_copy_presenter_resizes_slots` | 共享槽容量变化 |
 | `actual_tip_strict_backends` | 禁止传统回退时的后端呈现 |
+| `renderer_restarts_without_input_and_stops_with_owner` | 关闭状态不启动、热启用、崩溃恢复与服务退出 |
+| `actual_renderer_hot_enable_first_frame` | 分离呈现四后端冷启用、同宿主重连及禁止意外回退 |
+| `owned_hot_enable_first_frame` | 完全独立呈现四后端的真实 HWND 首帧与退出 |
 | `actual_tip_persistent_surface` | 持久 GPU 合成路径 |
 | `actual_tip_persistent_surface_fallback` | 持久合成不支持时的兼容协商 |
 | `actual_tip_pulls_bgra_handles` | 共享 BGRA 资源的 Pull 句柄方式 |

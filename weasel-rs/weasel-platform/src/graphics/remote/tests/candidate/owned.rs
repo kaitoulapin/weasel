@@ -872,6 +872,136 @@ fn renderer_window_ab() {
     client.show(SW_HIDE);
 }
 
+#[cfg(feature = "renderer-supervisor")]
+#[test]
+#[ignore = "supervised real renderer-owned candidate window with isolated foreground fixture"]
+fn owned_hot_enable_first_frame() {
+    use crate::process::RendererProcess;
+    use std::os::windows::io::FromRawHandle;
+    use weasel_core::render_backend::RendererPriority;
+    use windows_sys::Win32::System::{
+        Pipes::GetNamedPipeServerProcessId,
+        Threading::{OpenProcess, SYNCHRONIZATION_SYNCHRONIZE, WaitForSingleObject},
+    };
+    let _sta = crate::process::Sta::new().unwrap();
+    let foreground = create_window(WS_EX_NOACTIVATE, 0, 800, 600);
+    let foreground_id = foreground.0 as usize as u64;
+    let anchor = Rect {
+        left: 100,
+        top: 100,
+        right: 102,
+        bottom: 125,
+    };
+    let work = panel::monitor_area(anchor).work;
+    let dpi = panel::window_dpi(foreground.0 as isize).y as u32;
+    let client = panel::new_panel_host();
+    assert!(client.create_with_handler(0, false, std::rc::Rc::new(|_, _, _, _| {})));
+    let exe = std::env::current_exe().unwrap().canonicalize().unwrap();
+    let launch_exe = exe.clone();
+    let nonce = u64::from(std::process::id()) * 100 + 97;
+    let endpoint = format!(
+        "{}-fixture-{nonce}",
+        crate::graphics::independent::endpoint_name().unwrap()
+    );
+    let temp = tempfile::tempdir().unwrap();
+    let directory = temp.path().to_owned();
+    let supervisor = RendererProcess::start_fixture(0, move |mode, _priority| {
+        let mut command = Command::new(&launch_exe);
+        command
+            .args([
+                "--exact",
+                "graphics::remote::tests::candidate::owned::owned_fixture_child",
+                "--ignored",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env("WEASEL_TEST_NONCE", nonce.to_string())
+            .env("WEASEL_TEST_MODE", mode.to_string())
+            .env("WEASEL_TEST_FOREGROUND_WINDOW", foreground_id.to_string())
+            .env("TEMP", &directory);
+        command
+    })
+    .unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let _enter = rt.enter();
+    let s = snapshot(1, 1, dpi);
+    let (content, status, style) = crate::graphics::remote::model::model(&s).unwrap();
+    for (mode, backend) in [(17, "D2D"), (26, "WARP"), (19, "DX12"), (24, "Vulkan")] {
+        assert!(ClientOptions::new().open(&endpoint).is_err());
+        let mut external = Presenter::fixture(exe.clone(), endpoint.clone(), foreground_id);
+        let submit = |external: &mut Presenter| {
+            external.submit(
+                &content,
+                &status,
+                &style,
+                ExternalDrawRequest {
+                    hwnd: client.hwnd(),
+                    anchor,
+                    work,
+                    dpi,
+                    mode,
+                },
+            )
+        };
+        assert!(submit(&mut external));
+        let first = external.latest_id().unwrap();
+        thread::sleep(Duration::from_millis(150));
+        assert!(external.shown().is_none());
+        assert!(submit(&mut external));
+        assert_eq!(
+            external.latest_id(),
+            Some(first),
+            "initial pipe wait replaced the submitted candidate"
+        );
+        let start = Instant::now();
+        supervisor
+            .reconfigure(mode, RendererPriority::AboveNormal)
+            .unwrap();
+        wait(
+            || {
+                external
+                    .shown()
+                    .is_some_and(|state| state.visible && state.id == Some(first))
+            },
+            "first owned remote frame after enabling",
+        );
+        let pipe = ClientOptions::new().open(&endpoint).unwrap();
+        let mut pid = 0;
+        assert_ne!(
+            // SAFETY: fixture pipe handle and writable PID output.
+            unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle(), &mut pid) },
+            0
+        );
+        assert!(
+            !owned_visible(pid).is_null(),
+            "renderer-owned window not actually visible"
+        );
+        println!(
+            "owned {backend}: hot enable to first frame {:?}",
+            start.elapsed()
+        );
+        // SAFETY: child PID authenticated by the test pipe; synchronize only.
+        let child = unsafe { OpenProcess(SYNCHRONIZATION_SYNCHRONIZE, 0, pid) };
+        assert!(!child.is_null());
+        // SAFETY: successful process open transfers ownership.
+        let child = unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(child) };
+        drop(pipe);
+        external.hide();
+        supervisor
+            .reconfigure(0, RendererPriority::AboveNormal)
+            .unwrap();
+        assert_eq!(
+            // SAFETY: live isolated child handle through wait.
+            unsafe { WaitForSingleObject(child.as_raw_handle(), 5000) },
+            windows_sys::Win32::Foundation::WAIT_OBJECT_0
+        );
+        assert!(owned_visible(pid).is_null());
+    }
+}
+
 #[test]
 #[ignore = "isolated renderer window benchmark subprocess"]
 fn owned_fixture_child() {

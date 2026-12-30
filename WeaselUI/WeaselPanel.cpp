@@ -327,6 +327,13 @@ void WeaselPanel::Refresh() {
   state_->mark_external_anchor_submitted(false);
   if (!m_pD2D)
     m_pD2D = std::make_shared<D2D>(m_style);
+  // A local-mode refresh retires the old remote stream even if the HWND
+  // stays alive. Re-enabling must negotiate a fresh surface, not reuse a
+  // connection to the renderer that was intentionally stopped.
+  if (graphics::independent_remote_mode(
+          m_pD2D->m_style.independent_render_mode) &&
+      !graphics::independent_remote_mode(m_style.independent_render_mode))
+    m_pD2D->HideRemoteFrame();
   if (m_pD2D->m_style != m_style)
     m_pD2D->m_style = m_style;
   m_pD2D->AttachWindow(this->hwnd());

@@ -122,3 +122,6 @@ commit and 36–40 KiB working set, no observed additional idle CPU time.
 Uncommitted stack address space and kernel memory are excluded. Hot key P99
 ranges overlap (15–20 µs). The real Rime fixture and native lifecycle tests
 also passed. No protocol, timeout or input priority policy was changed.
+
+
+Use `--renderer-lifecycle build/renderer-stage/x64/weasel-renderer.exe` with an independent-rendering candidate to verify disabled startup, three real hot enable/disable cycles, the renderer process exit, and unchanged legacy input replies. The isolated fixture uses the default Rabbit D2D CPU-first mode and never launches or stops the installed input method.

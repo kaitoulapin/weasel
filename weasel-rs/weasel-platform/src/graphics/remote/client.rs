@@ -44,20 +44,25 @@ use windows::Win32::Graphics::{
     Dxgi::Common::*,
 };
 use windows_sys::Win32::{
-    Foundation::{DuplicateHandle, FreeLibrary, HMODULE},
+    Foundation::{
+        DuplicateHandle, ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY, FreeLibrary, HMODULE, STILL_ACTIVE,
+    },
     System::{
         LibraryLoader::{GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GetModuleHandleExW},
         Memory::{FILE_MAP_READ, MapViewOfFile, UnmapViewOfFile},
         Pipes::{GetNamedPipeServerProcessId, GetNamedPipeServerSessionId},
         Threading::{
             CallbackMayRunLong, FreeLibraryWhenCallbackReturns, GetCurrentProcess,
-            PTP_CALLBACK_INSTANCE, QueryFullProcessImageNameW, TrySubmitThreadpoolCallback,
+            GetExitCodeProcess, PTP_CALLBACK_INSTANCE, QueryFullProcessImageNameW,
+            TrySubmitThreadpoolCallback,
         },
     },
     UI::WindowsAndMessaging::{PostMessageW, WM_APP},
 };
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(5);
+const ENDPOINT_START_TIMEOUT: Duration = Duration::from_secs(2);
+const ENDPOINT_RETRY_INTERVAL: Duration = Duration::from_millis(20);
 // Power-of-two buckets absorb small candidate-size changes without reopening
 // mappings. The negotiated capacity remains bounded by the wire limit.
 const MIN_SLOT_BYTES: u64 = 256 * 1024;
@@ -165,6 +170,7 @@ struct Connection {
     result: FrameSlot,
     external_mailbox: Arc<Mutex<external::Mailbox>>,
     failed: Arc<AtomicBool>,
+    renderer_exited: Arc<AtomicBool>,
 }
 impl Connection {
     fn start(
@@ -191,6 +197,7 @@ impl Connection {
         let result = Arc::new(Mutex::new(None));
         let external_mailbox = Arc::new(Mutex::new(external::Mailbox::default()));
         let failed = Arc::new(AtomicBool::new(false));
+        let renderer_exited = Arc::new(AtomicBool::new(false));
         // Hold an actual DLL reference until the Windows threadpool callback
         // has returned. TSF can otherwise unload while a request is in flight.
         let mut module: HMODULE = null_mut();
@@ -217,6 +224,7 @@ impl Connection {
             result: result.clone(),
             external_mailbox: external_mailbox.clone(),
             failed: failed.clone(),
+            renderer_exited: renderer_exited.clone(),
             #[cfg(test)]
             expected,
             #[cfg(test)]
@@ -241,6 +249,7 @@ impl Connection {
             result,
             external_mailbox,
             failed,
+            renderer_exited,
         })
     }
 }
@@ -274,6 +283,7 @@ struct Context {
     result: FrameSlot,
     external_mailbox: Arc<Mutex<external::Mailbox>>,
     failed: Arc<AtomicBool>,
+    renderer_exited: Arc<AtomicBool>,
     #[cfg(test)]
     expected: Option<std::path::PathBuf>,
     #[cfg(test)]
@@ -292,6 +302,7 @@ unsafe extern "system" fn run_callback(instance: PTP_CALLBACK_INSTANCE, raw: *mu
     }
     let hwnd = context.hwnd;
     let failed = context.failed.clone();
+    let renderer_exited = context.renderer_exited.clone();
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -305,13 +316,14 @@ unsafe extern "system" fn run_callback(instance: PTP_CALLBACK_INSTANCE, raw: *mu
             return;
         };
         let mode = context.mode;
+        let mut peer = None;
         #[cfg(test)]
         let fixture = context.endpoint.is_some();
         #[cfg(test)]
-        let result = runtime.block_on(run(*context));
+        let result = runtime.block_on(run(*context, &mut peer));
         #[cfg(not(test))]
         let result = runtime.block_on(async {
-            let task = run(*context);
+            let task = run(*context, &mut peer);
             tokio::pin!(task);
             let mut flush = tokio::time::interval(Duration::from_millis(500));
             flush.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -326,6 +338,13 @@ unsafe extern "system" fn run_callback(instance: PTP_CALLBACK_INSTANCE, raw: *mu
             && error != "idle"
             && error != "closed"
         {
+            // The authenticated peer may have been deliberately stopped by
+            // the supervisor. Do not poison surface capability for a process
+            // lifetime change. A real in-process renderer failure remains
+            // eligible for the existing fallback policy.
+            if peer.as_ref().is_some_and(renderer_has_exited) {
+                renderer_exited.store(true, Ordering::Release);
+            }
             failed.store(true, Ordering::Release);
             // SAFETY: notification is value-only; obsolete HWNDs cannot access this connection.
             unsafe {
@@ -368,7 +387,61 @@ async fn flush_report<W: AsyncWrite + Unpin>(
     }
     Ok(())
 }
-async fn run(mut context: Context) -> Result<(), String> {
+/// A hot enable or supervised restart may publish a new frame before the
+/// renderer binds its pipe. Keep the latest frame pending on the existing
+/// background connection worker rather than treating that race as a surface
+/// failure. Genuine connection/identity failures retain the recovery policy.
+async fn open_renderer_pipe(
+    name: &str,
+    requests: &watch::Receiver<Option<RenderSnapshot>>,
+) -> Result<NamedPipeClient, String> {
+    let mut options = ClientOptions::new();
+    // Do not allow a spoofed pipe to impersonate an elevated host.
+    options.security_qos_flags(0x0001_0000); // SECURITY_IDENTIFICATION
+    let deadline = tokio::time::Instant::now() + ENDPOINT_START_TIMEOUT;
+    loop {
+        if requests.has_changed().is_err() {
+            return Err("closed".into());
+        }
+        match options.open(name) {
+            Ok(pipe) => return Ok(pipe),
+            Err(error)
+                if matches!(
+                    error.raw_os_error().map(|code| code as u32),
+                    Some(ERROR_FILE_NOT_FOUND | ERROR_PIPE_BUSY)
+                ) && tokio::time::Instant::now() < deadline =>
+            {
+                tokio::time::sleep_until(
+                    (tokio::time::Instant::now() + ENDPOINT_RETRY_INTERVAL).min(deadline),
+                )
+                .await;
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+}
+
+fn renderer_has_exited(peer: &OwnedHandle) -> bool {
+    // A broken pipe can become observable slightly before process teardown.
+    // Give the kernel a brief grace period on the background callback only;
+    // never wait on the input/paint thread or broaden the authenticated rights.
+    for attempt in 0..4 {
+        let mut code = 0;
+        // SAFETY: authenticated handle has PROCESS_QUERY_LIMITED_INFORMATION.
+        if unsafe { GetExitCodeProcess(peer.as_raw_handle(), &mut code) } == 0 {
+            return false;
+        }
+        if code != STILL_ACTIVE as u32 {
+            return true;
+        }
+        if attempt < 3 {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    false
+}
+
+async fn run(mut context: Context, peer_slot: &mut Option<OwnedHandle>) -> Result<(), String> {
     #[cfg(test)]
     let expected = context
         .expected
@@ -385,11 +458,9 @@ async fn run(mut context: Context) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     #[cfg(not(test))]
     let name = identity::endpoint_name().map_err(|e| e.to_string())?;
-    let mut options = ClientOptions::new();
-    // Do not allow a spoofed pipe to impersonate an elevated host.
-    options.security_qos_flags(0x0001_0000); // SECURITY_IDENTIFICATION
-    let pipe = options.open(name).map_err(|e| e.to_string())?;
+    let pipe = open_renderer_pipe(&name, &context.rx).await?;
     let (peer, can_pull) = authenticate(&pipe, &expected).map_err(|e| e.to_string())?;
+    let peer = peer_slot.insert(peer);
     let (read, write) = split(pipe);
     let (mut reader, mut writer) = (Reader::new(read), Writer::new(write));
     let gpu = match context.mode {
@@ -501,7 +572,6 @@ async fn run(mut context: Context) -> Result<(), String> {
             return Err("source handle offer not confirmed".into());
         }
     }
-    drop(peer);
     let mut closed = context.rx.clone();
     let mut last_report = None;
     loop {
@@ -729,6 +799,7 @@ impl RemotePresenter {
             let failed = connection.failed.load(Ordering::Acquire);
             if failed || connection.requests.is_closed() {
                 let failed_direct = connection.extent.is_some();
+                let renderer_exited = connection.renderer_exited.load(Ordering::Acquire);
                 if self.shown_stream == Some(connection.stream) && failed_direct {
                     self.shown = false;
                     self.blanked = false;
@@ -736,7 +807,9 @@ impl RemotePresenter {
                 self.connection = None;
                 self.key = None;
                 self.image = None;
-                if failed && failed_direct {
+                if renderer_exited {
+                    self.last_connection = None;
+                } else if failed && failed_direct {
                     surface_failure(backend_mode);
                     self.force_copy = true;
                     self.last_connection = None;
@@ -1018,6 +1091,36 @@ type RectWire = weasel_ipc::render::wire::Rect;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test(flavor = "current_thread")]
+    async fn initial_pipe_open_waits_for_delayed_endpoint_and_cancels_on_close() {
+        use tokio::net::windows::named_pipe::ServerOptions;
+        let name = format!(
+            r"\\.\pipe\RabbitRendererColdTest-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
+        let (tx, rx) = watch::channel(None);
+        // Poll the actual client before the endpoint exists. Creating it later
+        // must not require a new stream or turn a wait into a render failure.
+        let open = open_renderer_pipe(&name, &rx);
+        tokio::pin!(open);
+        tokio::select! {
+            result = &mut open => panic!("premature endpoint result: {result:?}"),
+            _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+        }
+        let server = ServerOptions::new()
+            .first_pipe_instance(true)
+            .create(&name)
+            .unwrap();
+        let (client, connected) = tokio::join!(open, server.connect());
+        assert!(client.is_ok());
+        connected.unwrap();
+        drop(client);
+        drop(server);
+        drop(tx);
+        assert_eq!(open_renderer_pipe(&name, &rx).await.unwrap_err(), "closed");
+    }
+
     #[test]
     fn slot_capacity_tracks_candidate_extent() {
         assert_eq!(slot_capacity(396, 80), Some(MIN_SLOT_BYTES));

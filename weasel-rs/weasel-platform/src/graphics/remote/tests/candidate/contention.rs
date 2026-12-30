@@ -225,6 +225,243 @@ fn actual_renderer_priority_preferences() {
     }
 }
 
+#[cfg(all(feature = "renderer-supervisor", feature = "independent-renderer"))]
+#[test]
+#[ignore = "actual renderer lifecycle, real candidate presentation on Windows"]
+fn actual_renderer_hot_enable_first_frame() {
+    use crate::process::RendererProcess;
+    use std::os::windows::io::FromRawHandle;
+    use weasel_core::render_backend::RendererPriority;
+    use windows_sys::Win32::System::{
+        Pipes::GetNamedPipeServerProcessId,
+        Threading::{OpenProcess, SYNCHRONIZATION_SYNCHRONIZE, WaitForSingleObject},
+    };
+    let _sta = crate::process::Sta::new().unwrap();
+    let binary = std::path::PathBuf::from(
+        std::env::var_os("WEASEL_RENDERER_TEST_EXE").expect("staged renderer"),
+    )
+    .canonicalize()
+    .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let nonce = u64::from(std::process::id()) * 100 + 96;
+    let endpoint = format!(
+        "{}-fixture-{nonce}",
+        crate::graphics::independent::endpoint_name().unwrap()
+    );
+    let exe = binary.clone();
+    let directory = root.path().to_owned();
+    let supervisor = RendererProcess::start_fixture(0, move |mode, priority| {
+        let mut command = Command::new(&exe);
+        command
+            .args([
+                "--fixture",
+                &nonce.to_string(),
+                &mode.to_string(),
+                priority.as_config(),
+            ])
+            .env("TEMP", &directory);
+        command
+    })
+    .unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let _enter = runtime.enter();
+    let mut measure =
+        IndependentRenderer::new_selected(RendererBackend::Direct2d(D2dDevicePreference::CpuFirst))
+            .unwrap();
+    let prepared = measure
+        .prepare(
+            &snapshot(1, 1, 96),
+            Lease {
+                id: Some(id(1)),
+                slot: 0,
+            },
+        )
+        .unwrap()
+        .unwrap();
+    let frame = prepared.frame;
+    let size = frame.layout().size;
+    let mut shared = new_shared_graphics();
+    assert_eq!(shared.ensure(), 0);
+    let only = std::env::var("WEASEL_TEST_INDEPENDENT_RENDERER").ok();
+    for (mode, backend, direct) in [
+        (1, "Direct2D", true),
+        (10, "D2D CPU-first", false),
+        (3, "DX12", true),
+        (8, "Vulkan", false),
+    ] {
+        if only
+            .as_deref()
+            .is_some_and(|filter| !backend.starts_with(filter))
+        {
+            continue;
+        }
+        assert!(
+            ClientOptions::new().open(&endpoint).is_err(),
+            "renderer running in legacy mode"
+        );
+        let host = create_window(
+            WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
+            0,
+            640,
+            500,
+        );
+        let mut window = new_window_graphics();
+        assert_eq!(
+            window.rebuild(
+                &shared,
+                host.0 as isize,
+                size.width as u32,
+                size.height as u32,
+                0
+            ),
+            0
+        );
+        window.remote.expected = Some(binary.clone());
+        window.remote.endpoint = Some(endpoint.clone());
+        window.remote.test_direct = direct;
+        let req = || RemoteDrawRequest {
+            hwnd: host.0 as isize,
+            anchor: Rect {
+                left: 40,
+                top: 30,
+                right: 42,
+                bottom: 40,
+            },
+            work: Rect {
+                left: 0,
+                top: 0,
+                right: 1600,
+                bottom: 1000,
+            },
+            dpi: 96,
+            mode,
+            reversed: false,
+            hover: -1,
+            bar_scale: 1.0,
+            highlighted_override: -1,
+        };
+        // Inject the exact race: first frame arrives before the server's hot
+        // enable starts the child. No failure, fallback, or new stream allowed.
+        assert_eq!(
+            window.prepare_remote_frame(&frame, req()),
+            RemoteFrameState::Pending
+        );
+        let stream = window.remote.allocation().unwrap().0;
+        thread::sleep(Duration::from_millis(150));
+        assert_eq!(
+            window.prepare_remote_frame(&frame, req()),
+            RemoteFrameState::Pending
+        );
+        let begin = Instant::now();
+        supervisor
+            .reconfigure(mode, RendererPriority::AboveNormal)
+            .unwrap();
+        wait_ready(&mut window, &frame, req);
+        assert_eq!(
+            window.remote.allocation().unwrap().0,
+            stream,
+            "startup discarded first stream"
+        );
+        if direct {
+            assert!(
+                window
+                    .resources
+                    .as_ref()
+                    .unwrap()
+                    .remote_content
+                    .borrow()
+                    .is_some(),
+                "unexpected surface-to-copy fallback"
+            );
+        }
+        println!(
+            "{backend}: hot enable to remote first frame {:?}",
+            begin.elapsed()
+        );
+        let pipe = ClientOptions::new().open(&endpoint).unwrap();
+        let mut pid = 0;
+        assert_ne!(
+            // SAFETY: live isolated fixture pipe and writable PID output.
+            unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle(), &mut pid) },
+            0
+        );
+        // SAFETY: PID belongs to the isolated fixture; synchronize only.
+        let child = unsafe { OpenProcess(SYNCHRONIZATION_SYNCHRONIZE, 0, pid) };
+        assert!(!child.is_null());
+        // SAFETY: successful process open transfers the handle.
+        let child = unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(child) };
+        drop(pipe);
+        supervisor
+            .reconfigure(0, RendererPriority::AboveNormal)
+            .unwrap();
+        assert_eq!(
+            // SAFETY: isolated child handle remains live through wait.
+            unsafe { WaitForSingleObject(child.as_raw_handle(), 5000) },
+            windows_sys::Win32::Foundation::WAIT_OBJECT_0
+        );
+        assert!(ClientOptions::new().open(&endpoint).is_err());
+        // The existing host may never observe the intermediate Off style.
+        // Keep its old connection alive and send a fresh candidate revision
+        // while the previous renderer is already gone.
+        let next = make_candidate_frame(
+            frame.content().clone(),
+            frame.status().clone(),
+            frame.style().clone(),
+            frame.layout().clone(),
+            2,
+            1.0,
+            false,
+        );
+        supervisor
+            .reconfigure(mode, RendererPriority::AboveNormal)
+            .unwrap();
+        wait_ready(&mut window, &next, req);
+        assert_ne!(
+            window.remote.allocation().unwrap().0,
+            stream,
+            "re-enable retained dead stream"
+        );
+        if direct {
+            assert!(
+                window
+                    .resources
+                    .as_ref()
+                    .unwrap()
+                    .remote_content
+                    .borrow()
+                    .is_some(),
+                "restart fell back to copy"
+            );
+        }
+        let pipe = ClientOptions::new().open(&endpoint).unwrap();
+        let mut pid = 0;
+        assert_ne!(
+            // SAFETY: live isolated fixture pipe and writable PID output.
+            unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle(), &mut pid) },
+            0
+        );
+        // SAFETY: authenticated fixture process, synchronize only.
+        let child = unsafe { OpenProcess(SYNCHRONIZATION_SYNCHRONIZE, 0, pid) };
+        assert!(!child.is_null());
+        // SAFETY: successful process open transfers the handle.
+        let child = unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(child) };
+        drop(pipe);
+        drop(window);
+        supervisor
+            .reconfigure(0, RendererPriority::AboveNormal)
+            .unwrap();
+        assert_eq!(
+            // SAFETY: isolated child handle stays live through wait.
+            unsafe { WaitForSingleObject(child.as_raw_handle(), 5000) },
+            windows_sys::Win32::Foundation::WAIT_OBJECT_0
+        );
+        println!("{backend}: same host re-enabled without fallback");
+    }
+}
+
 #[test]
 #[ignore = "isolated WARP process; limited two-CPU scheduling benchmark"]
 fn actual_warp_affinity_contention() {

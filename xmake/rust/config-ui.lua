@@ -53,7 +53,7 @@ rule("weasel.config-ui")
       os.execv(cargo.program, {"test", "--locked", "--manifest-path",
         path.join(os.projectdir(), "weasel-rs", "weasel-platform", "Cargo.toml"),
         "--target", triple, "--target-dir", cargo_dir, "--profile", profile,
-        "-p", "weasel-platform", "--features", "logging,independent-presenter", "--lib"},
+        "-p", "weasel-platform", "--features", "logging,independent-presenter,renderer-supervisor", "--lib"},
         {envs = envs})
     else
       local built = path.join(cargo_dir, triple, profile == "dev" and "debug" or profile)
