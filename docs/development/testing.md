@@ -112,6 +112,16 @@ python test/test-server-runtime/compare.py <旧版Server.exe> <新版Server.exe>
 
 隔离的独立渲染试验不能借用真实安装目录的 Renderer 身份。严格模式的完整视觉验证需要使用真实注册环境或专门的受信测试端点，不能为了让测试通过而关闭生产身份验证。
 
+## 候选窗迁移差分
+
+`test-render` 的图形差分夹具保留迁移前的 C++ 测量和绘制适配器。常规测试比较真实 Direct2D 离屏图像的像素哈希、完整布局及生命周期；生产 DLL 不链接旧测量契约。CI 的独立呈现配置额外运行同一组候选窗测试。
+
+在 Release 配置中运行以下基准，两条路径都使用实际隐藏 HWND、同样的字体、DPI 和候选数据。CI 记录每帧耗时但不设置共享 Runner 的延迟阈值。
+
+```powershell
+xmake run test-render --gtest_filter=FrameSnapshotBenchmark.DISABLED_FullFrameConstruction --gtest_also_run_disabled_tests --gtest_repeat=3
+```
+
 ## 输入 IPC 争用测试
 
 独立的 Windows IPC contention 任务运行当前 Rust `MessageClient` 与 Rust 服务端的隔离测试，不注入宿主应用，不连接已安装的输入法。每组默认记录 12 次独立冷连接、1 次预热及 500 次热按键；重连单独统计。八组包括空闲、12 路争用和 32 路极端争用，以及不同 Actor/回复线程优先级的对照。

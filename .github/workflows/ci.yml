@@ -115,6 +115,16 @@ jobs:
           }
           xmake test -v --output-on-failure -g native
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Record candidate layout A/B (advisory latency)
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'candidate-layout-ab.txt'
+          xmake run test-render --gtest_filter=FrameSnapshotBenchmark.DISABLED_FullFrameConstruction --gtest_also_run_disabled_tests --gtest_repeat=3 2>&1 | Tee-Object $report
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          '### Candidate layout A/B (μs per frame, no latency threshold)' >> $env:GITHUB_STEP_SUMMARY
+          '```text' >> $env:GITHUB_STEP_SUMMARY
+          Get-Content $report | Select-String '^frame-snapshot-us' | ForEach-Object { $_.Line } >> $env:GITHUB_STEP_SUMMARY
+          '```' >> $env:GITHUB_STEP_SUMMARY
       - name: Test language profile helper
         shell: powershell
         run: ./test/TestWeaselLanguageProfile.ps1
@@ -142,6 +152,9 @@ jobs:
           xmake build WeaselTSF
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./test/TestTsfDiagnostics.ps1 -Dll ./output/weaselx64.dll -IndependentPresenter
+          # Unlike the ordinary code-test lane, exercise the independent presentation feature.
+          xmake test -v --output-on-failure test-render/native
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           xmake f -a x64 -m release --tests=y --independent-rendering=y --vello=y --tsf-diagnostics=y -y
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           xmake test -v --output-on-failure TestTsfLifecycle/native
