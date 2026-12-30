@@ -2,7 +2,9 @@ use super::*;
 use crate::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
-use windows_sys::Win32::Foundation::ERROR_PIPE_CONNECTED;
+use windows_sys::Win32::Foundation::{
+    ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED,
+};
 use windows_sys::Win32::Storage::FileSystem::{FlushFileBuffers, PIPE_ACCESS_DUPLEX};
 use windows_sys::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, PIPE_TYPE_MESSAGE};
 
@@ -136,7 +138,7 @@ fn drops_the_connection_on_a_short_reply() {
             .kind(),
         io::ErrorKind::UnexpectedEof
     );
-    assert!(client.pipe.is_none());
+    assert!(!client.transport.connected());
     worker.join().unwrap();
 }
 
@@ -202,7 +204,7 @@ fn unresponsive_peer_does_not_keep_client_waiting_or_replay_request() {
     let started = Instant::now();
     let result = client.send(RequestHeader::new(Command::ShutdownServer, 0, 0));
     let elapsed = started.elapsed();
-    let disconnected = client.pipe.is_none();
+    let disconnected = !client.transport.connected();
     drop(client);
     finished.send(()).unwrap();
     worker.join().unwrap();
@@ -276,7 +278,7 @@ fn server_peer_probe_detects_timed_out_client_before_dispatch() {
             let before = peer.connected();
             client.timeout = Duration::from_millis(100);
             let reply = client.send(RequestHeader::new(Command::Echo, 1, 1));
-            let disconnected = client.pipe.is_none();
+            let disconnected = !client.transport.connected();
             let after = peer.connected();
             Ok((ready, before, reply, disconnected, after))
         })();
@@ -358,4 +360,66 @@ fn server_keeps_pipe_name_available_during_rapid_reconnects() {
         worker.join().unwrap().unwrap();
         drop(exercise.unwrap());
     });
+}
+
+#[test]
+fn message_client_accepts_full_legacy_body_and_clears_it_on_header_reply() {
+    let name = name();
+    let fixture = server(&name);
+    let worker = thread::spawn(move || {
+        accept(&fixture);
+        read(&fixture, &mut [0; 12]).unwrap();
+        let mut reply = [0u8; crate::MAX_BODY_BYTES + 4];
+        reply[0] = 1;
+        // Raw UTF-16, including a surrogate and embedded NUL.
+        reply[4..8].copy_from_slice(&[0, 0xd8, 0, 0]);
+        *reply.last_chunk_mut::<2>().unwrap() = [0xff, 0xff];
+        write(&fixture, &reply).unwrap();
+        read(&fixture, &mut [0; 12]).unwrap();
+        write(&fixture, &[0; 4]).unwrap();
+        flush(&fixture);
+    });
+    let mut client = MessageClient::new(&name);
+    let header = RequestHeader::new(Command::ProcessKeyEvent, 0, 7);
+    assert_eq!(
+        client
+            .transact(header, &[], Duration::from_secs(3))
+            .unwrap(),
+        ReplyHeader(1)
+    );
+    assert_eq!(client.response().len(), crate::MAX_BODY_BYTES / 2);
+    assert_eq!(&client.response()[..2], &[0xd800, 0]);
+    assert_eq!(client.response().last(), Some(&0xffff));
+    assert_eq!(
+        client
+            .transact(header, &[], Duration::from_secs(3))
+            .unwrap(),
+        ReplyHeader(0)
+    );
+    assert!(client.response().is_empty());
+    worker.join().unwrap();
+}
+
+#[test]
+fn message_client_rejects_partial_utf16_reply_without_retaining_stale_data() {
+    let name = name();
+    let fixture = server(&name);
+    let worker = thread::spawn(move || {
+        accept(&fixture);
+        read(&fixture, &mut [0; 12]).unwrap();
+        write(&fixture, &[1, 0, 0, 0, 0]).unwrap();
+    });
+    let mut client = MessageClient::new(&name);
+    let result = client.transact(
+        RequestHeader::new(Command::Echo, 0, 1),
+        &[],
+        Duration::from_secs(3),
+    );
+    assert_eq!(
+        result.unwrap_err().raw_os_error(),
+        Some(windows_sys::Win32::Foundation::ERROR_INVALID_DATA as i32)
+    );
+    assert!(!client.connected());
+    assert!(client.response().is_empty());
+    worker.join().unwrap();
 }

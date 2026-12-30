@@ -58,7 +58,7 @@ Set `WEASEL_BENCH_EXTENDED=1` for 2,000 requests per stress configuration.
 For a native 500 ms transport check, configure Xmake with tests enabled,
 build `xmake build benchmark-ipc-priority-client`, and set
 `WEASEL_BENCH_NATIVE_CLIENT` to the resulting executable. This uses the actual
-C++ PipeChannel and deliberately does not inject keys through TSF into an
+Rust MessageClient through a thin test-only CXX adapter and deliberately does not inject keys through TSF into an
 application. Each native scenario reports four independent measurements:
 
 - `native_cold`: initial pipe connection and non-mutating Echo, using one

@@ -4,7 +4,48 @@
 //! style field sequence and CandidateInfo with Text/TextAttribute vectors.
 //! Encode precisely the version-20 wire representation used by the previous
 //! implementation. Keep native Boost differential tests as the oracle.
+#![forbid(unsafe_code)]
+mod decoder;
+pub(crate) mod reader;
 mod writer;
+
+pub use decoder::decode_candidates;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArchiveError {
+    InvalidSignature,
+    UnsupportedVersion(i32),
+    InvalidNumber,
+    IntegerOverflow,
+    InvalidMetadata,
+    InvalidBoolean(i32),
+    InvalidEnum { name: &'static str, value: i32 },
+    ImpossibleCount,
+    Truncated,
+    TrailingData,
+    Allocation,
+}
+
+impl std::fmt::Display for ArchiveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidSignature => f.write_str("invalid legacy archive signature"),
+            Self::UnsupportedVersion(version) => {
+                write!(f, "unsupported legacy archive version {version}")
+            }
+            Self::InvalidNumber => f.write_str("invalid archive integer"),
+            Self::IntegerOverflow => f.write_str("archive integer out of bounds"),
+            Self::InvalidMetadata => f.write_str("invalid archive class metadata"),
+            Self::InvalidBoolean(value) => write!(f, "invalid archive Boolean {value}"),
+            Self::InvalidEnum { name, value } => write!(f, "invalid {name} archive value {value}"),
+            Self::ImpossibleCount => f.write_str("archive vector count exceeds remaining data"),
+            Self::Truncated => f.write_str("truncated archive field"),
+            Self::TrailingData => f.write_str("trailing archive data"),
+            Self::Allocation => f.write_str("unable to reserve bounded archive storage"),
+        }
+    }
+}
+impl std::error::Error for ArchiveError {}
 
 use writer::Writer;
 

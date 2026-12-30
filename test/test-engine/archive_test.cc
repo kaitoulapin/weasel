@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include <weasel_archive.h>
 #include "archive_encoder.h"
+#include "archive_rust_adapter.h"
 #include <weasel_style_bridge.h>
 #include <boost/archive/text_woarchive.hpp>
 #include <boost/archive/text_wiarchive.hpp>
@@ -54,9 +55,14 @@ TEST(ArchiveParity, AllVectorAndClassRegistrationCombinations) {
           ASSERT_TRUE(weasel::test::encode_candidates(value, actual));
           const auto legacy = Legacy(value);
           weasel::CandidateInfo decoded;
-          ASSERT_TRUE(weasel::archive::DecodeCandidates(legacy, decoded));
+          weasel::CandidateInfo native_oracle;
+          ASSERT_TRUE(weasel::archive::DecodeCandidates(legacy, native_oracle));
+          EXPECT_EQ(native_oracle, value);
+          ASSERT_TRUE(weasel::test::archive_rust_adapter::DecodeCandidates(
+              legacy, decoded));
           EXPECT_EQ(decoded, value);
-          ASSERT_TRUE(weasel::archive::DecodeCandidates(actual, decoded));
+          ASSERT_TRUE(weasel::test::archive_rust_adapter::DecodeCandidates(
+              actual, decoded));
           EXPECT_EQ(decoded, value);
           EXPECT_EQ(actual, legacy)
               << "groups " << n << ", " << m << ", " << k << " flags " << flags;
@@ -116,14 +122,21 @@ TEST(ArchiveParity, EveryStyleFieldAndSignedColors) {
     copy.values.font_point += 1;
     EXPECT_NE(copy.values.font_point, snapshot.values.font_point);
     weasel::UIStyle decoded;
+    weasel::UIStyle native_oracle;
+    ASSERT_TRUE(weasel::archive::DecodeStyle(legacy, native_oracle));
+#define ARCHIVE_FIELD(name) EXPECT_EQ(native_oracle.name, value.name) << #name;
+#include <weasel_style_archive_fields.inc>
+#undef ARCHIVE_FIELD
     decoded.reserve_mark_space = true;
-    ASSERT_TRUE(weasel::archive::DecodeStyle(legacy, decoded));
+    ASSERT_TRUE(
+        weasel::test::archive_rust_adapter::DecodeStyle(legacy, decoded));
 #define ARCHIVE_FIELD(name) EXPECT_EQ(decoded.name, value.name) << #name;
 #include <weasel_style_archive_fields.inc>
 #undef ARCHIVE_FIELD
     EXPECT_TRUE(decoded.reserve_mark_space);
     decoded.reserve_mark_space = false;
-    ASSERT_TRUE(weasel::archive::DecodeStyle(actual, decoded));
+    ASSERT_TRUE(
+        weasel::test::archive_rust_adapter::DecodeStyle(actual, decoded));
 #define ARCHIVE_FIELD(name) EXPECT_EQ(decoded.name, value.name) << #name;
 #include <weasel_style_archive_fields.inc>
 #undef ARCHIVE_FIELD
@@ -192,7 +205,8 @@ TEST(ArchiveParity, CompatibleArchiveVersions) {
     boost::archive::text_wiarchive archive(stream);
     weasel::CandidateInfo legacy, decoded;
     archive >> legacy;
-    ASSERT_TRUE(weasel::archive::DecodeCandidates(payload, decoded));
+    ASSERT_TRUE(
+        weasel::test::archive_rust_adapter::DecodeCandidates(payload, decoded));
     EXPECT_EQ(decoded, legacy);
     EXPECT_EQ(decoded, original);
   }
@@ -205,7 +219,7 @@ TEST(ArchiveParity, InvalidPayloadsLeaveDestinationUnchanged) {
   auto decoded = original;
   const auto good = Legacy(original);
   for (size_t i = 0; i < good.size(); ++i) {
-    EXPECT_FALSE(weasel::archive::DecodeCandidates(
+    EXPECT_FALSE(weasel::test::archive_rust_adapter::DecodeCandidates(
         std::wstring_view(good).substr(0, i), decoded))
         << i;
     EXPECT_EQ(decoded, original);
@@ -220,10 +234,12 @@ TEST(ArchiveParity, InvalidPayloadsLeaveDestinationUnchanged) {
            L"999999999999999999999 0",
            L"22 serialization::archive 20 0 0 0 0 0 0 0 0 1 0 0 0 9999999999 x",
        }) {
-    EXPECT_FALSE(weasel::archive::DecodeCandidates(malformed, decoded));
+    EXPECT_FALSE(weasel::test::archive_rust_adapter::DecodeCandidates(malformed,
+                                                                      decoded));
     EXPECT_EQ(decoded, original);
   }
-  EXPECT_FALSE(weasel::archive::DecodeCandidates(good + L" junk", decoded));
+  EXPECT_FALSE(weasel::test::archive_rust_adapter::DecodeCandidates(
+      good + L" junk", decoded));
   EXPECT_EQ(decoded, original);
 
   weasel::UIStyle style;
@@ -233,13 +249,14 @@ TEST(ArchiveParity, InvalidPayloadsLeaveDestinationUnchanged) {
   sent.font_face = L"New font";
   const auto style_payload = Legacy(sent);
   for (size_t i = 0; i < style_payload.size(); ++i) {
-    EXPECT_FALSE(weasel::archive::DecodeStyle(
+    EXPECT_FALSE(weasel::test::archive_rust_adapter::DecodeStyle(
         std::wstring_view(style_payload).substr(0, i), style))
         << i;
     EXPECT_EQ(style.font_face, L"Existing font");
     EXPECT_TRUE(style.reserve_mark_space);
   }
-  EXPECT_FALSE(weasel::archive::DecodeStyle(style_payload + L" 99", style));
+  EXPECT_FALSE(weasel::test::archive_rust_adapter::DecodeStyle(
+      style_payload + L" 99", style));
   EXPECT_EQ(style.font_face, L"Existing font");
   EXPECT_TRUE(style.reserve_mark_space);
 }
@@ -286,12 +303,50 @@ TEST(ArchiveParity, CandidateAndStyleDecodeBenchmarks) {
     EXPECT_EQ(native.second, iterations * observe(original));
     return std::pair{old.first, native.first};
   };
-  const auto c = run(candidates, weasel::archive::DecodeCandidates,
-                     [](const auto& value) { return value.candies.size(); });
-  const auto s = run(style, weasel::archive::DecodeStyle,
+  const auto c =
+      run(candidates, weasel::test::archive_rust_adapter::DecodeCandidates,
+          [](const auto& value) { return value.candies.size(); });
+  const auto s = run(style, weasel::test::archive_rust_adapter::DecodeStyle,
                      [](const auto& value) { return value.font_face.size(); });
+  const auto c_oracle =
+      run(candidates, weasel::archive::DecodeCandidates,
+          [](const auto& value) { return value.candies.size(); });
+  const auto s_oracle =
+      run(style, weasel::archive::DecodeStyle,
+          [](const auto& value) { return value.font_face.size(); });
   std::cout << "Candidate decode: Boost " << c.first << " ns, C++23 "
-            << c.second << " ns\nStyle decode: Boost " << s.first
-            << " ns, C++23 " << s.second << " ns\n";
+            << c_oracle.second << " ns, Rust bridge " << c.second
+            << " ns\nStyle decode: Boost " << s.first << " ns, C++23 "
+            << s_oracle.second << " ns, Rust bridge " << s.second << " ns\n";
+}
+
+TEST(ArchiveParity, InvalidAndUnpairedUtf16Differential) {
+  weasel::CandidateInfo value{};
+  value.candies.emplace_back(
+      std::wstring{wchar_t(0xd800), L'\0', L' ', wchar_t(0xdc00)});
+  value.comments.emplace_back(L"\ttrail  ");
+  const auto payload = Legacy(value);
+  const auto compare = [&](std::wstring_view input) {
+    auto native = value;
+    auto replacement = value;
+    const bool old_ok = weasel::archive::DecodeCandidates(input, native);
+    const bool new_ok = weasel::test::archive_rust_adapter::DecodeCandidates(
+        input, replacement);
+    EXPECT_EQ(old_ok, new_ok);
+    EXPECT_EQ(native, replacement);
+  };
+  // Every truncation and every single-unit perturbation, including delimiter
+  // and signed-number changes, must retain the old decoder contract.
+  for (size_t i = 0; i <= payload.size(); ++i) {
+    SCOPED_TRACE(i);
+    compare(std::wstring_view(payload).substr(0, i));
+    if (i < payload.size()) {
+      auto mutated = payload;
+      mutated[i] = L'9';
+      compare(mutated);
+      mutated[i] = L' ';
+      compare(mutated);
+    }
+  }
 }
 }  // namespace

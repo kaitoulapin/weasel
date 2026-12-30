@@ -114,13 +114,21 @@ python test/test-server-runtime/compare.py <旧版Server.exe> <新版Server.exe>
 
 ## 输入 IPC 争用测试
 
-独立的 Windows IPC contention 任务运行真实 C++ PipeChannel 与 Rust 服务端的隔离测试，不注入宿主应用，不连接已安装的输入法。每组默认记录 12 次独立冷连接、1 次预热及 500 次热按键；重连单独统计。八组包括空闲、12 路争用和 32 路极端争用，以及不同 Actor/回复线程优先级的对照。
+独立的 Windows IPC contention 任务运行当前 Rust `MessageClient` 与 Rust 服务端的隔离测试，不注入宿主应用，不连接已安装的输入法。每组默认记录 12 次独立冷连接、1 次预热及 500 次热按键；重连单独统计。八组包括空闲、12 路争用和 32 路极端争用，以及不同 Actor/回复线程优先级的对照。
 
 - 冷连接测量管道连接及 Echo 确认，期限为 3,000 ms，不代表完整进程启动或词典加载。
 - 热按键只测已经确认连接后的实际请求，期限为 500 ms；不把预热或重连时间混入热按键分布。
 - 报告记录 P50/P95/P99、最大值、超时、错误、迟到确认和完整样本数，并保留 CI 产物。共享 Runner 的性能波动不设硬性延迟门禁；正常回归仍是必需检查。
 
 本地可使用 `xmake build weasel-server-priority-bench`；真实原生客户端目标是 `benchmark-ipc-priority-client`。合成测试资料、环境变量、运行命令和预启动 Worker 的历史 A/B 数据见仓库中的 `test/test-server-runtime/README.md`。
+
+传统客户端迁移的独立 A/B 另在 `TestResponseParser`：`ClientMigration.BothClientsPreserveSessionProtocolAndReplyBody` 常规执行，验证命令、参数、会话与 UTF-16 回复的一致性；以下 Release 测试记录冷连接和暖按键，分别覆盖空闲、12 路与 32 路争用，不对共享 Runner 的延迟作硬性断言。
+
+```powershell
+xmake f -m release --tests=y
+xmake build TestResponseParser
+xmake run TestResponseParser --gtest_filter="ClientMigration.DISABLED_*AB" --gtest_also_run_disabled_tests
+```
 
 ## 自动更新验证
 

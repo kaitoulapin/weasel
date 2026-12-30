@@ -296,6 +296,14 @@ jobs:
           if ($cold.Count -ne 8 -or $warmup.Count -ne 8 -or $complete.Count -ne 8) {
             throw "Incomplete IPC measurement report: cold=$($cold.Count), warmup=$($warmup.Count), key=$($complete.Count)"
           }
+      - name: Compare legacy and Rust client transport (advisory)
+        if: always()
+        shell: pwsh
+        run: |
+          xmake build TestResponseParser
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake run TestResponseParser --gtest_filter=ClientMigration.DISABLED_ColdAndWarmAB --gtest_also_run_disabled_tests 2>&1 | Tee-Object -Append 'build/ipc-priority-bench/report.txt'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Report measured latency without a hard threshold
         if: always()
         shell: pwsh
@@ -303,7 +311,7 @@ jobs:
           '### IPC contention benchmark (advisory)' >> $env:GITHUB_STEP_SUMMARY
           $report = 'build/ipc-priority-bench/report.txt'
           if (Test-Path $report) {
-            $measurements = Select-String -Path $report -Pattern 'actor_priority=|native_(cold|warmup|reconnect|key),n=|native_result,|native_affinity=|native measurement contract' | ForEach-Object { $_.Line }
+            $measurements = Select-String -Path $report -Pattern 'actor_priority=|native_(cold|warmup|reconnect|key),n=|native_result,|native_affinity=|native measurement contract|(?:cpp|rust)_(?:cold|warm),n=' | ForEach-Object { $_.Line }
             if ($measurements) {
               '```text' >> $env:GITHUB_STEP_SUMMARY
               $measurements >> $env:GITHUB_STEP_SUMMARY

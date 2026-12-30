@@ -38,8 +38,8 @@ desktop-host = ["native-host", "dep:weasel-engine", "dep:winresource", "dep:weas
 vello = ["desktop-host", "weasel-platform/vello"]
 tsf-diagnostics = ["weasel-platform?/tsf-diagnostics"]
 independent-rendering = ["desktop-host", "weasel-engine?/independent-rendering", "weasel-platform/renderer-supervisor", "weasel-platform/independent-presenter"]
-test-archive = ["native-engine", "weasel-engine/test-archive"]
-test-transport = ["native-host", "dep:cxx", "weasel-ipc/test-transport"]
+test-archive = ["native-engine", "weasel-ipc/native-client-bridge", "weasel-engine/test-archive"]
+test-transport = ["native-host", "weasel-ipc/native-client-bridge", "dep:cxx", "weasel-ipc/test-transport"]
 winresource = ["dep:winresource"]
 weasel-resource-build = ["dep:weasel-resource-build"]
 

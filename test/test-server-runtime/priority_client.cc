@@ -1,6 +1,6 @@
 #include <windows.h>
 #include <WeaselIPC.h>
-#include <PipeChannel.h>
+#include <weasel_ipc_test_client_bridge.h>
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -12,7 +12,28 @@ namespace {
 constexpr DWORD kKeyTimeoutMs = 500;
 constexpr DWORD kHandshakeTimeoutMs = 3000;
 using Clock = std::chrono::steady_clock;
-using Channel = weasel::PipeChannel<weasel::PipeMessage>;
+class Channel {
+ public:
+  explicit Channel(const std::wstring& name) : client_(make(name)) {}
+  bool Connected() const { return client_->connected(); }
+  void Disconnect() { client_->disconnect(); }
+  DWORD Transact(const weasel::PipeMessage& request, DWORD timeout_ms) {
+    const auto result = weasel::ipc_test_data::exchange(
+        *client_, request.Msg, request.wParam, request.lParam, timeout_ms);
+    if (result.error != ERROR_SUCCESS)
+      throw static_cast<DWORD>(result.error);
+    return result.value;
+  }
+
+ private:
+  static rust::Box<weasel::ipc_test_data::MessageClient> make(
+      const std::wstring& name) {
+    const std::vector<std::uint16_t> units(name.begin(), name.end());
+    return weasel::ipc_test_data::new_message_client(
+        {units.data(), units.size()});
+  }
+  rust::Box<weasel::ipc_test_data::MessageClient> client_;
+};
 
 struct Measurements {
   std::vector<long long> elapsed;

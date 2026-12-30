@@ -6604,6 +6604,7 @@ name = "weasel-ipc"
 version = "0.18.0"
 dependencies = [
  "async-channel",
+ "cxx",
  "prost",
  "prost-build",
  "protox",

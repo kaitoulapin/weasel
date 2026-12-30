@@ -84,6 +84,7 @@ pub mod generated {
     extern "Rust" {
         fn default_style() -> Style;
         fn clone_style(style: &Style) -> Style;
+        fn decode_style_archive(input: &[u16]) -> Result<Style>;
     }
 }
 
@@ -95,4 +96,8 @@ fn default_style() -> Style {
 
 fn clone_style(style: &Style) -> Style {
     style.clone()
+}
+
+fn decode_style_archive(input: &[u16]) -> Result<Style, crate::archive::ArchiveError> {
+    Style::decode_archive(input)
 }

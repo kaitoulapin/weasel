@@ -1,16 +1,24 @@
-use crate::overlapped::{Cancellation, OverlappedIo};
+#[cfg(feature = "native-client-bridge")]
+mod bridge;
+mod session;
+#[cfg(feature = "test-transport")]
+mod test_bridge;
+mod transport;
+#[cfg(all(test, feature = "native-server"))]
+use crate::overlapped::Cancellation;
+pub use session::SessionClient;
 use std::io;
 #[cfg(test)]
 use std::os::windows::io::AsRawHandle;
-use std::os::windows::io::{AsHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
+pub use transport::MessageClient;
 
-use crate::{REPLY_HEADER_BYTES, ReplyHeader, RequestHeader};
+use crate::{ReplyHeader, RequestHeader};
 
 use windows_sys::Win32::Foundation::{
-    ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_NOT_CONNECTED, ERROR_SEM_TIMEOUT,
-    GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE,
+    ERROR_PIPE_BUSY, ERROR_SEM_TIMEOUT, GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Storage::FileSystem::{CreateFileW, FILE_FLAG_OVERLAPPED, OPEN_EXISTING};
 #[cfg(test)]
@@ -24,8 +32,7 @@ use windows_sys::Win32::System::WindowsProgramming::GetUserNameW;
 /// A disconnected write can reconnect once; a lost reply is never replayed.
 /// The deadline covers connect/reconnect, write and reply; cancellation drains native I/O.
 pub struct HeaderClient {
-    name: Box<[u16]>,
-    pipe: Option<OwnedHandle>,
+    transport: MessageClient,
     timeout: Duration,
 }
 
@@ -35,101 +42,55 @@ impl HeaderClient {
     }
 
     pub fn connect_with_timeout(name: &[u16], timeout: Duration) -> io::Result<Self> {
-        if name.is_empty() || name.contains(&0) {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        let name = name.iter().copied().chain([0]).collect::<Box<_>>();
-        let pipe = Self::open(&name, deadline(timeout)?)?;
-        Ok(Self {
-            name,
-            pipe: Some(pipe),
-            timeout,
-        })
-    }
-
-    fn open(name: &[u16], deadline: Instant) -> io::Result<OwnedHandle> {
-        loop {
-            let wait = remaining(deadline)?.min(500);
-            // SAFETY: connect built a NUL-terminated name. The overlapped
-            // client uses no inheritable security attributes or template.
-            let raw = unsafe {
-                CreateFileW(
-                    name.as_ptr(),
-                    GENERIC_READ | GENERIC_WRITE,
-                    0,
-                    null(),
-                    OPEN_EXISTING,
-                    FILE_FLAG_OVERLAPPED,
-                    null_mut(),
-                )
-            };
-            if raw != INVALID_HANDLE_VALUE {
-                // SAFETY: CreateFileW returned a new, owned handle.
-                let pipe = unsafe { OwnedHandle::from_raw_handle(raw) };
-                // SAFETY: the pipe is live; only the read mode is changed.
-                if unsafe { SetNamedPipeHandleState(raw, &PIPE_READMODE_MESSAGE, null(), null()) }
-                    == 0
-                {
-                    return Err(io::Error::last_os_error());
-                }
-                return Ok(pipe);
-            }
-            let error = io::Error::last_os_error();
-            if error.raw_os_error() != Some(ERROR_PIPE_BUSY as i32) {
-                return Err(error);
-            }
-            // SAFETY: same NUL-terminated name as CreateFileW. Bound each wait
-            // by the remaining transaction deadline.
-            if unsafe { WaitNamedPipeW(name.as_ptr(), wait) } == 0 {
-                let error = io::Error::last_os_error();
-                if error.raw_os_error() != Some(ERROR_SEM_TIMEOUT as i32) {
-                    return Err(error);
-                }
-            }
-        }
+        let mut transport = MessageClient::new(name);
+        transport.connect(timeout)?;
+        Ok(Self { transport, timeout })
     }
 
     /// Sends a fixed-size request and expects exactly one reply DWORD.
-    /// Commands that return response bodies require a different client.
     pub fn send(&mut self, request: RequestHeader) -> io::Result<ReplyHeader> {
-        let request = request.encode();
-        let deadline = deadline(self.timeout)?;
-        let mut io = OverlappedIo::new()?;
-        let stop = Cancellation::new()?;
-        let write = |pipe: &OwnedHandle, io: &mut OverlappedIo| -> io::Result<()> {
-            if io.write(pipe.as_handle(), &stop, &request, remaining(deadline)?)? != request.len() {
-                return Err(io::ErrorKind::WriteZero.into());
+        self.transport.transact_header(request, self.timeout)
+    }
+}
+
+fn open_pipe(name: &[u16], deadline: Instant) -> io::Result<OwnedHandle> {
+    loop {
+        let wait = remaining(deadline)?.min(500);
+        // SAFETY: connect built a NUL-terminated name. The overlapped
+        // client uses no inheritable security attributes or template.
+        let raw = unsafe {
+            CreateFileW(
+                name.as_ptr(),
+                GENERIC_READ | GENERIC_WRITE,
+                0,
+                null(),
+                OPEN_EXISTING,
+                FILE_FLAG_OVERLAPPED,
+                null_mut(),
+            )
+        };
+        if raw != INVALID_HANDLE_VALUE {
+            // SAFETY: CreateFileW returned a new, owned handle.
+            let pipe = unsafe { OwnedHandle::from_raw_handle(raw) };
+            // SAFETY: the pipe is live; only the read mode is changed.
+            if unsafe { SetNamedPipeHandleState(raw, &PIPE_READMODE_MESSAGE, null(), null()) } == 0
+            {
+                return Err(io::Error::last_os_error());
             }
-            Ok(())
-        };
-        let mut pipe = match self.pipe.take() {
-            Some(pipe) => pipe,
-            None => Self::open(&self.name, deadline)?,
-        };
-        if let Err(error) = write(&pipe, &mut io) {
-            if !matches!(
-                error.raw_os_error().map(|code| code as u32),
-                Some(ERROR_BROKEN_PIPE | ERROR_NO_DATA | ERROR_PIPE_NOT_CONNECTED)
-            ) {
+            return Ok(pipe);
+        }
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() != Some(ERROR_PIPE_BUSY as i32) {
+            return Err(error);
+        }
+        // SAFETY: same NUL-terminated name as CreateFileW. Bound each wait
+        // by the remaining transaction deadline.
+        if unsafe { WaitNamedPipeW(name.as_ptr(), wait) } == 0 {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() != Some(ERROR_SEM_TIMEOUT as i32) {
                 return Err(error);
             }
-
-            // The server may have restarted since the previous request. Only
-            // reconnect when the write hit a disconnected pipe; never replay
-            // after a successful write and a lost acknowledgement.
-            drop(pipe);
-            pipe = Self::open(&self.name, deadline)?;
-            write(&pipe, &mut io)?;
         }
-
-        // The server writes one DWORD after handling the message (zero is
-        // normal). Reading it is sufficient; a separate flush adds no ordering.
-        let mut reply = [0; REPLY_HEADER_BYTES];
-        if io.read(pipe.as_handle(), &stop, &mut reply, remaining(deadline)?)? != reply.len() {
-            return Err(io::ErrorKind::UnexpectedEof.into());
-        }
-        self.pipe = Some(pipe);
-        Ok(ReplyHeader::decode(reply))
     }
 }
 

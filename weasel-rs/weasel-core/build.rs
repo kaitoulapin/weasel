@@ -23,6 +23,13 @@ fn main() {
     let mut implementation = String::from(
         "impl Style {\npub fn encode_archive(&self) -> Vec<u16> {\nuse crate::archive::{self, StyleField};\narchive::encode_style(&[\n",
     );
+    let mut decode = String::from(
+        "/// Decode the fixed legacy style archive; the caller applies separate configuration extensions.\n\
+         pub fn decode_archive(input: &[u16]) -> Result<Self, crate::archive::ArchiveError> {\n\
+         let mut reader = crate::archive::reader::Reader::new(input)?;\n",
+    );
+    let mut decoded_values = Vec::new();
+    let mut decoded_top = Vec::new();
     for line in archive
         .lines()
         .filter(|line| line.starts_with("ARCHIVE_FIELD("))
@@ -42,8 +49,41 @@ fn main() {
             Some(kind) => panic!("unsupported archive field {field}: {kind}"),
         };
         writeln!(implementation, "{value},").unwrap();
+        let expression = match fields.get(field).copied() {
+            Some("STYLE_FLAG") => "reader.flag()?".into(),
+            Some("STYLE_COLOR") => "u32::from_ne_bytes(reader.number()?.to_ne_bytes())".into(),
+            Some("STYLE_INT") => "reader.number()?".into(),
+            Some("STYLE_ENUM") => {
+                let allowed = match field {
+                    "layout_type" => "(0..=6).contains(&n)",
+                    "align_type" | "hover_type" | "preedit_type" => "(0..=2).contains(&n)",
+                    "antialias_mode" => "(-1..=3).contains(&n)",
+                    _ => panic!("unknown archive enum {field}"),
+                };
+                format!("reader.enum_number(\"{field}\", |n| {allowed})?")
+            }
+            None if field == "client_caps" => "reader.number()?".into(),
+            None => "reader.owned_text()?".into(),
+            Some(kind) => panic!("unsupported archive field {field}: {kind}"),
+        };
+        writeln!(decode, "let {field} = {expression};").unwrap();
+        if fields.contains_key(field) {
+            decoded_values.push(field);
+        } else {
+            decoded_top.push(field);
+        }
     }
-    implementation.push_str("])\n}\n}\n");
+    implementation.push_str("])\n}\n");
+    decode.push_str("reader.finish()?;\nOk(Self { values: StyleValues {\n");
+    for field in decoded_values {
+        writeln!(decode, "{field},").unwrap();
+    }
+    decode.push_str("..StyleValues::default() },\n");
+    for field in decoded_top {
+        writeln!(decode, "{field},").unwrap();
+    }
+    decode.push_str("})\n}\n}\n");
+    implementation.push_str(&decode);
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
     let icons = weasel_resource_build::Catalog::for_cargo().expect("load shared icons");
     fs::write(out.join("icon_ids.rs"), icons.rust_constants()).expect("write icon IDs");

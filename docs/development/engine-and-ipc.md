@@ -1,6 +1,6 @@
 # 输入引擎与通信
 
-输入引擎与传统 IPC 的职责分别由 `weasel-engine`、`weasel-ipc` 和 `weasel-server` 承担。原有的 C++ TSF 仍是输入客户端，服务端已经不依赖生产 C++ 引擎或 Server 宿主。
+输入引擎与传统 IPC 的职责分别由 `weasel-engine`、`weasel-ipc` 和 `weasel-server` 承担。TSF 的 COM 前端仍为 C++；传统 IPC 的客户端与服务端均由 Rust 实现，服务端不依赖生产 C++ 引擎或 Server 宿主。
 
 ## Rime 会话
 
@@ -21,7 +21,7 @@ WeaselServer 在引擎 Actor 中创建 `weasel-engine::Frontend`。其内部持�
 
 ## 传统 IPC 协议
 
-传统 IPC 使用用户相关的 Windows Named Pipe，采用消息模式。管道由 `weasel-ipc/src/server.rs` 管理，原生客户端位于 `WeaselIPC/`，Rust 客户端位于 `weasel-ipc/src/client.rs`。
+传统 IPC 使用用户相关的 Windows Named Pipe，采用消息模式。服务端由 `weasel-ipc/src/server.rs` 管理。客户端位于 `weasel-ipc/src/client/`：`transport.rs` 负责消息传输及缓冲区，`session.rs` 负责非零会话标识、重连退避及恢复策略，`bridge.rs` 通过 CXX 暴露给 TSF。`HeaderClient` 与 TSF 共用同一传输实现；`WeaselIPC/WeaselClientImpl.cpp` 只负责 C++ 值类型投影。
 
 请求头保留旧协议的 3 个小端 DWORD（12 字节）。
 
@@ -66,7 +66,7 @@ sequenceDiagram
 
 ### 同步语义与异步执行
 
-TSF 的按键回调必须在返回前确定是否接管事件。因此，原生客户端仍同步等待输入结果，而不是将按键转为无需确认的异步消息。底层传输使用可取消的重叠 I/O；服务内部通过工作线程与 Actor 交换拥有所有权的请求和回复。可选独立渲染协议则由异步连接处理，并与输入协议分离。
+TSF 的按键回调必须在返回前确定是否接管事件。因此，原生客户端仍同步等待输入结果，而不是将按键转为无需确认的异步消息。客户端与服务端共用 RAII 重叠 I/O 基建；客户端一次读取完整消息，复用缓冲区，不启动额外工作线程或 Tokio runtime。普通请求写入与回复共用绝对期限，已发出的请求禁止重放；服务内部通过工作线程与 Actor 交换拥有所有权的请求和回复。可选独立渲染协议则由异步连接处理，并与输入协议分离。
 
 Echo 仅用于探测当前逻辑会话身份，直接在现有 IPC 工作线程查询会话存在性快照及服务状态，不进入请求协调门或引擎 Actor，也不刷新 Rime 会话活动时间。该路径不新增后台进程。
 
@@ -80,7 +80,7 @@ Echo 仅用于探测当前逻辑会话身份，直接在现有 IPC 工作线程�
 
 `weasel-engine/src/response.rs` 组合完整的旧协议 UTF-16 回复。它负责状态、组合文本、候选序号和注释、内联预编辑配置等内容。
 
-候选列表和 `UIStyle` 使用兼容原 Boost 宽文本档案的专用编解码。Rust 编码位于 `weasel-core/src/archive.rs`，C++ 解码位于 `WeaselIPC/archive_reader.cc`。它不是通用 Boost.Serialization 实现。
+候选列表和 `UIStyle` 使用兼容原 Boost 宽文本档案的专用编解码。Rust 编解码位于 `weasel-core/src/archive/`，生成的样式字段顺序仍来自同一字段清单。旧 TSF 当前继续使用 `WeaselIPC/archive_reader.cc`：Rust 解码再转换为 C++ 类型有额外分配和拷贝，Release A/B 未达到现有 C++ reader 性能，故不启用这条生产路径。待 Rust TSF 直接消费类型化模型时重新验证。它不是通用 Boost.Serialization 实现。
 
 协议字段顺序及版本仍须保持与旧客户端兼容。不应因内部结构重命名，就随意改变线上字段或用另一种序列化格式替代旧档案。Boost 只在独立兼容性测试中作为参照，正式程序不依赖 Boost.Serialization。
 

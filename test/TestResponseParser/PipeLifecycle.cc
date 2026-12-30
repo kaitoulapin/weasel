@@ -4,6 +4,10 @@
 #include "pipe_fixture.h"
 #include "../../WeaselIPC/WeaselClientImpl.h"
 #include <PipeChannel.h>
+#include "../test-common/ipc/legacy_client.h"
+#include <algorithm>
+#include <iostream>
+#include <mutex>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -563,4 +567,203 @@ TEST(PipeLifecycle, ExpiredDeadlineDoesNotWaitForMissingReply) {
   EXPECT_LT(std::chrono::steady_clock::now() - start,
             std::chrono::milliseconds(100));
   EXPECT_FALSE(client.Connected());
+}
+namespace {
+template <class Client>
+std::vector<long long> measure_client(const std::wstring& name,
+                                      int keys,
+                                      int cold,
+                                      std::vector<long long>& cold_times) {
+  using Clock = std::chrono::steady_clock;
+  const auto micros = [](auto start) {
+    return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() -
+                                                                 start)
+        .count();
+  };
+  Client client(name);
+  std::vector<long long> warm;
+  for (int i = 0; i < cold; ++i) {
+    const auto start = Clock::now();
+    EXPECT_TRUE(client.Connect());
+    client.StartSession();
+    EXPECT_TRUE(client.has_session());
+    cold_times.push_back(micros(start));
+    client.EndSession();
+    client.Disconnect();
+  }
+  EXPECT_TRUE(client.Connect());
+  client.StartSession();
+  EXPECT_TRUE(client.has_session());
+  for (int i = 0; i < keys; ++i) {
+    const auto start = Clock::now();
+    EXPECT_TRUE(client.ProcessKeyEvent(weasel::KeyEvent(L'a', 0)));
+    EXPECT_TRUE(client.GetResponseData([](LPWSTR text, DWORD length) {
+      return std::wstring_view(text, length)
+          .starts_with(L"action=status\nstatus.ascii_mode=0\n.\n");
+    }));
+    warm.push_back(micros(start));
+  }
+  return warm;
+}
+
+void print_latency(std::string_view label, std::vector<long long> values) {
+  std::ranges::sort(values);
+  const auto percentile = [&](size_t p) {
+    return values[(values.size() * p + 99) / 100 - 1];
+  };
+  std::cout << label << ",n=" << values.size() << ",p50_us=" << percentile(50)
+            << ",p95_us=" << percentile(95) << ",p99_us=" << percentile(99)
+            << ",max_us=" << values.back() << '\n';
+}
+}  // namespace
+
+TEST(ClientMigration, BothClientsPreserveSessionProtocolAndReplyBody) {
+  const auto name = L"\\\\.\\pipe\\WeaselClientMigration-" +
+                    std::to_wstring(GetCurrentProcessId());
+  std::mutex mutex;
+  std::vector<weasel::PipeMessage> commands;
+  std::vector<std::wstring> metadata;
+  TestListener listener(
+      name, [&](weasel::PipeMessage message,
+                weasel::test::pipe_test_connection& connection) {
+        {
+          std::lock_guard lock(mutex);
+          commands.push_back(message);
+          if (message.Msg == WEASEL_IPC_START_SESSION)
+            metadata.emplace_back(connection.receive_buffer());
+        }
+        if (message.Msg == WEASEL_IPC_START_SESSION)
+          connection.send(71);
+        else if (message.Msg == WEASEL_IPC_ECHO)
+          connection.send(message.lParam);
+        else if (message.Msg == WEASEL_IPC_PROCESS_KEY_EVENT) {
+          connection << L"action=status\nstatus.ascii_mode=0\n.\n";
+          connection.send(1);
+        } else
+          connection.send(0);
+      });
+  ASSERT_TRUE(listener.Ready());
+  auto exercise = [&]<class Client>() {
+    Client client(name);
+    EXPECT_TRUE(client.Connect());
+    client.StartSession();
+    EXPECT_TRUE(client.has_session());
+    EXPECT_TRUE(client.Echo());
+    client.FocusIn();
+    client.UpdateInputPosition(RECT{-2500, -30, -2499, 110});
+    EXPECT_TRUE(client.ProcessKeyEvent(weasel::KeyEvent(L'a', 0)));
+    EXPECT_TRUE(client.GetResponseData([](LPWSTR text, DWORD count) {
+      return std::wstring_view(text, count)
+          .starts_with(L"action=status\nstatus.ascii_mode=0\n.\n");
+    }));
+    client.FocusOut();
+    EXPECT_FALSE(client.GetResponseData([](LPWSTR, DWORD) { return true; }));
+    client.SelectCandidateOnCurrentPage(3);
+    client.HighlightCandidateOnCurrentPage(2);
+    client.ChangePage(true);
+    client.CommitComposition();
+    client.ClearComposition();
+    client.TrayCommand(123);
+    client.EndSession();
+    EXPECT_FALSE(client.has_session());
+    client.Disconnect();
+  };
+  exercise.template operator()<weasel::LegacyClient>();
+  exercise.template operator()<weasel::ClientImpl>();
+  listener.Stop();
+  std::lock_guard lock(mutex);
+  ASSERT_EQ(metadata.size(), 2u);
+  EXPECT_EQ(metadata[0], metadata[1]);
+  ASSERT_EQ(commands.size() % 2, 0u);
+  ASSERT_GT(commands.size(), 0u);
+  const auto count = commands.size() / 2;
+  for (size_t i = 0; i < count; ++i) {
+    EXPECT_EQ(commands[i].Msg, commands[i + count].Msg) << i;
+    EXPECT_EQ(commands[i].wParam, commands[i + count].wParam) << i;
+    EXPECT_EQ(commands[i].lParam, commands[i + count].lParam) << i;
+  }
+}
+
+TEST(ClientMigration, DISABLED_ColdAndWarmAB) {
+  const auto name = L"\\\\.\\pipe\\WeaselClientBenchmark-" +
+                    std::to_wstring(GetCurrentProcessId());
+  TestListener listener(
+      name, [&](weasel::PipeMessage message,
+                weasel::test::pipe_test_connection& connection) {
+        if (message.Msg == WEASEL_IPC_START_SESSION)
+          connection.send(73);
+        else if (message.Msg == WEASEL_IPC_PROCESS_KEY_EVENT) {
+          connection << L"action=status\nstatus.ascii_mode=0\n.\n";
+          connection.send(1);
+        } else
+          connection.send(0);
+      });
+  ASSERT_TRUE(listener.Ready());
+  for (int run = 0; run < 3; ++run) {
+    std::vector<long long> old_cold, new_cold, old_warm, new_warm;
+    if (run % 2 == 0) {
+      old_warm =
+          measure_client<weasel::LegacyClient>(name, 5000, 100, old_cold);
+      new_warm = measure_client<weasel::ClientImpl>(name, 5000, 100, new_cold);
+    } else {
+      new_warm = measure_client<weasel::ClientImpl>(name, 5000, 100, new_cold);
+      old_warm =
+          measure_client<weasel::LegacyClient>(name, 5000, 100, old_cold);
+    }
+    print_latency("cpp_cold", std::move(old_cold));
+    print_latency("rust_cold", std::move(new_cold));
+    print_latency("cpp_warm", std::move(old_warm));
+    print_latency("rust_warm", std::move(new_warm));
+  }
+}
+
+TEST(ClientMigration, DISABLED_ContentionAB) {
+  const auto name = L"\\\\.\\pipe\\WeaselClientStress-" +
+                    std::to_wstring(GetCurrentProcessId());
+  TestListener listener(
+      name, [&](weasel::PipeMessage message,
+                weasel::test::pipe_test_connection& connection) {
+        if (message.Msg == WEASEL_IPC_START_SESSION)
+          connection.send(75);
+        else if (message.Msg == WEASEL_IPC_PROCESS_KEY_EVENT) {
+          connection << L"action=status\nstatus.ascii_mode=0\n.\n";
+          connection.send(1);
+        } else
+          connection.send(0);
+      });
+  ASSERT_TRUE(listener.Ready());
+  const auto cores = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+  std::cout << "logical_processors=" << cores << '\n';
+  for (unsigned threads : {12u, 32u}) {
+    std::vector<std::jthread> competitors;
+    std::atomic_uint ready{0};
+    for (unsigned i = 0; i < threads; ++i) {
+      competitors.emplace_back([&](std::stop_token stop) {
+        ready.fetch_add(1);
+        while (!stop.stop_requested())
+          std::atomic_signal_fence(std::memory_order_seq_cst);
+      });
+    }
+    while (ready.load() < threads)
+      std::this_thread::yield();
+    for (int run = 0; run < 2; ++run) {
+      std::vector<long long> old_cold, new_cold, old_warm, new_warm;
+      if (run % 2 == 0) {
+        old_warm =
+            measure_client<weasel::LegacyClient>(name, 1500, 20, old_cold);
+        new_warm = measure_client<weasel::ClientImpl>(name, 1500, 20, new_cold);
+      } else {
+        new_warm = measure_client<weasel::ClientImpl>(name, 1500, 20, new_cold);
+        old_warm =
+            measure_client<weasel::LegacyClient>(name, 1500, 20, old_cold);
+      }
+      std::cout << "competitors=" << threads << ",run=" << run << '\n';
+      print_latency("cpp_cold", std::move(old_cold));
+      print_latency("rust_cold", std::move(new_cold));
+      print_latency("cpp_warm", std::move(old_warm));
+      print_latency("rust_warm", std::move(new_warm));
+    }
+    for (auto& worker : competitors)
+      worker.request_stop();
+  }
 }

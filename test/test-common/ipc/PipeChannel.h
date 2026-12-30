@@ -7,7 +7,7 @@
 
 namespace weasel {
 
-// The native TSF client owns one message-mode connection and its buffers.
+// Historical C++ client transport, retained only as a differential test oracle.
 // Calls stay synchronous to TSF but the underlying overlapped I/O is bounded.
 // Server channels now live in weasel-ipc.
 class PipeChannelBase {

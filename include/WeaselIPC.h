@@ -91,6 +91,10 @@ class ClientImpl;
 class Client {
  public:
   Client();
+  Client(const Client&) = delete;
+  Client& operator=(const Client&) = delete;
+  Client(Client&&) = delete;
+  Client& operator=(Client&&) = delete;
   virtual ~Client();
 
   // 连接到已运行的服务。
@@ -114,7 +118,7 @@ class Client {
   void AbandonInput() noexcept;
   DWORD last_transport_error() const noexcept;
   // 请求服务处理按键消息
-  bool ProcessKeyEvent(KeyEvent const& keyEvent);
+  bool ProcessKeyEvent(KeyEvent const& key_event);
   // 上屏正在編輯的文字
   bool CommitComposition();
   // 清除正在編輯的文字
@@ -132,12 +136,12 @@ class Client {
   // 输入窗口失去焦点
   void FocusOut();
   // 托盤菜單
-  void TrayCommand(UINT menuId);
+  void TrayCommand(UINT menu_id);
   // 读取server返回的数据
   bool GetResponseData(ResponseHandler handler);
 
  private:
-  ClientImpl* m_pImpl;
+  std::unique_ptr<ClientImpl> m_pImpl;
 };
 
 class Server {

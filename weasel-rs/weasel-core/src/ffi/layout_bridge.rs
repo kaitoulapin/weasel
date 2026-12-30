@@ -377,6 +377,7 @@ pub mod generated {
 
     extern "Rust" {
         type CandidateFrame;
+        fn decode_candidate_archive(input: &[u16]) -> Result<FrameContent>;
         type InteractionState;
         fn make_candidate_frame(
             content: FrameContent,
@@ -558,4 +559,10 @@ use crate::candidate::label::format_candidate_label;
 unsafe impl cxx::ExternType for crate::candidate::frame::CandidateFrame {
     type Id = cxx::type_id!("weasel::layout_data::CandidateFrame");
     type Kind = cxx::kind::Opaque;
+}
+
+fn decode_candidate_archive(
+    input: &[u16],
+) -> Result<generated::FrameContent, crate::archive::ArchiveError> {
+    crate::archive::decode_candidates(input)
 }

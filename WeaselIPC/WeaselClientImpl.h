@@ -1,15 +1,16 @@
 #pragma once
 #include <WeaselIPC.h>
-#include <PipeChannel.h>
-#include <optional>
+#include <weasel_ipc_client_bridge.h>
 
 namespace weasel {
 
+// Thin ownership adapter for the still-native TSF boundary. All connection,
+// session, deadline and retry policy lives in weasel-ipc.
 class ClientImpl {
  public:
   ClientImpl();
   explicit ClientImpl(std::wstring pipe_name);
-  ~ClientImpl();
+  ~ClientImpl() = default;
 
   bool Connect();
   void Disconnect();
@@ -19,10 +20,10 @@ class ClientImpl {
   void StartMaintenance();
   void EndMaintenance();
   bool Echo();
-  bool has_session() const noexcept { return _Active(); }
+  bool has_session() const noexcept;
   void AbandonInput() noexcept;
-  DWORD last_transport_error() const noexcept { return last_error_; }
-  bool ProcessKeyEvent(KeyEvent const& keyEvent);
+  DWORD last_transport_error() const noexcept;
+  bool ProcessKeyEvent(KeyEvent const& key_event);
   bool CommitComposition();
   bool ClearComposition();
   bool SelectCandidateOnCurrentPage(size_t index);
@@ -31,34 +32,11 @@ class ClientImpl {
   void UpdateInputPosition(RECT const& rc);
   void FocusIn();
   void FocusOut();
-  void TrayCommand(UINT menuId);
+  void TrayCommand(UINT menu_id);
   bool GetResponseData(ResponseHandler const& handler);
 
- protected:
-  void _InitializeClientInfo();
-  bool _WriteClientInfo();
-
-  std::optional<LRESULT> _TrySendMessage(WEASEL_IPC_COMMAND Msg,
-                                         DWORD wParam,
-                                         DWORD lParam);
-  LRESULT _SendMessage(WEASEL_IPC_COMMAND Msg, DWORD wParam, DWORD lParam);
-  void _Backoff() noexcept;
-  void _Recovered() noexcept;
-  void _RetireSession() noexcept;
-
-  bool _Active() const { return channel.Connected() && session_id != 0; }
-
  private:
-  UINT session_id;
-  UINT retired_session_id_ = 0;
-  bool needs_reset_ = false;
-  DWORD last_error_ = ERROR_SUCCESS;
-  DWORD retry_delay_ms_ = 250;
-  ULONGLONG retry_after_ = 0;
-  std::wstring app_name;
-
-  // The client and its session belong to a single TSF COM apartment.
-  PipeChannel<PipeMessage> channel;
+  rust::Box<ipc_data::SessionClient> client_;
 };
 
 }  // namespace weasel

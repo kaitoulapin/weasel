@@ -90,6 +90,26 @@ struct Pending<'a> {
 }
 
 impl Pending<'_> {
+    #[cfg(feature = "native-client")]
+    fn cancel_and_finish(mut self) -> io::Result<usize> {
+        let mut transferred = 0;
+        // SAFETY: the operation and buffer remain live through cancellation and reaping.
+        let ok = unsafe {
+            CancelIoEx(self.file.as_raw_handle(), self.operation);
+            GetOverlappedResult(
+                self.file.as_raw_handle(),
+                self.operation,
+                &mut transferred,
+                1,
+            )
+        };
+        self.armed = false;
+        if ok == 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(transferred as usize)
+        }
+    }
     fn finish(mut self) -> io::Result<usize> {
         let mut transferred = 0;
         // SAFETY: only called on successful issue or after completion event.
@@ -130,6 +150,29 @@ impl Drop for Pending<'_> {
     }
 }
 
+pub(crate) struct TransferFailure {
+    pub(crate) error: io::Error,
+    #[cfg(feature = "native-client")]
+    pub(crate) issued: bool,
+}
+
+impl TransferFailure {
+    fn before(error: io::Error) -> Self {
+        Self {
+            error,
+            #[cfg(feature = "native-client")]
+            issued: false,
+        }
+    }
+    fn after(error: io::Error) -> Self {
+        Self {
+            error,
+            #[cfg(feature = "native-client")]
+            issued: true,
+        }
+    }
+}
+
 /// A reusable completion event with a typed, synchronous facade over overlapped I/O.
 /// Each call keeps the borrowed pipe and data alive until completion or cancellation.
 pub(crate) struct OverlappedIo {
@@ -159,6 +202,7 @@ impl OverlappedIo {
         }
     }
 
+    #[cfg(any(test, feature = "native-server", feature = "ui-activation"))]
     pub(crate) fn read(
         &mut self,
         pipe: BorrowedHandle<'_>,
@@ -181,6 +225,7 @@ impl OverlappedIo {
         }
     }
 
+    #[cfg(any(feature = "native-server", feature = "ui-activation"))]
     pub(crate) fn write(
         &mut self,
         pipe: BorrowedHandle<'_>,
@@ -203,10 +248,61 @@ impl OverlappedIo {
         }
     }
 
+    /// A failed write is retryable only when Windows rejected the issue itself.
+    #[cfg(feature = "native-client")]
+    pub(crate) fn client_write(
+        &mut self,
+        pipe: BorrowedHandle<'_>,
+        stop: &Cancellation,
+        buffer: &[u8],
+        timeout: u32,
+    ) -> Result<usize, TransferFailure> {
+        let size = u32::try_from(buffer.len())
+            .map_err(|_| TransferFailure::before(io::ErrorKind::InvalidInput.into()))?;
+        // SAFETY: the initialized buffer outlives the issued operation and its guard.
+        unsafe {
+            self.run_detailed(pipe, stop, timeout, false, |operation| {
+                WriteFile(
+                    pipe.as_raw_handle(),
+                    buffer.as_ptr(),
+                    size,
+                    null_mut(),
+                    operation,
+                )
+            })
+        }
+    }
+
+    /// Read a whole message; accept an already-completed reply at the deadline.
+    #[cfg(feature = "native-client")]
+    pub(crate) fn client_read(
+        &mut self,
+        pipe: BorrowedHandle<'_>,
+        stop: &Cancellation,
+        buffer: &mut [u8],
+        timeout: u32,
+    ) -> io::Result<usize> {
+        let size = u32::try_from(buffer.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
+        // SAFETY: the exclusive borrow outlives the operation and cancellation drain.
+        unsafe {
+            self.run_detailed(pipe, stop, timeout, true, |operation| {
+                ReadFile(
+                    pipe.as_raw_handle(),
+                    buffer.as_mut_ptr(),
+                    size,
+                    null_mut(),
+                    operation,
+                )
+            })
+        }
+        .map_err(|failure| failure.error)
+    }
+
     /// # Safety
     /// The callback issues exactly one native operation on this overlapped pipe.
     /// Any buffer must remain valid and exclusively accessible (for reads) until
     /// this function returns or unwinds. Never return borrowed raw storage.
+    #[cfg(any(test, feature = "native-server", feature = "ui-activation"))]
     unsafe fn run(
         &mut self,
         file: BorrowedHandle<'_>,
@@ -214,12 +310,29 @@ impl OverlappedIo {
         timeout: u32,
         issue: impl FnOnce(*mut OVERLAPPED) -> BOOL,
     ) -> io::Result<usize> {
+        // SAFETY: same callback and buffer contract as run_detailed.
+        unsafe { self.run_detailed(file, stop, timeout, false, issue) }
+            .map_err(|failure| failure.error)
+    }
+
+    /// # Safety
+    /// Same native operation and buffer lifetime contract as run.
+    unsafe fn run_detailed(
+        &mut self,
+        file: BorrowedHandle<'_>,
+        stop: &Cancellation,
+        timeout: u32,
+        accept_late: bool,
+        issue: impl FnOnce(*mut OVERLAPPED) -> BOOL,
+    ) -> Result<usize, TransferFailure> {
+        #[cfg(not(feature = "native-client"))]
+        let _ = accept_late;
         if stop.requested() {
-            return Err(aborted());
+            return Err(TransferFailure::before(aborted()));
         }
         // SAFETY: this event is exclusively owned by the reusable I/O adapter.
         if unsafe { ResetEvent(self.event.as_raw_handle()) } == 0 {
-            return Err(io::Error::last_os_error());
+            return Err(TransferFailure::before(io::Error::last_os_error()));
         }
         let mut operation = OVERLAPPED {
             hEvent: self.event.as_raw_handle(),
@@ -235,20 +348,32 @@ impl OverlappedIo {
             if error.raw_os_error() != Some(ERROR_IO_PENDING as i32) {
                 // No operation was queued by a failed immediate call.
                 pending.armed = false;
-                return Err(error);
+                return Err(TransferFailure::before(error));
             }
             let events = [stop.event.as_raw_handle(), self.event.as_raw_handle()];
             // SAFETY: both handles and the guarded operation remain live.
             match unsafe { WaitForMultipleObjects(2, events.as_ptr(), 0, timeout) } {
                 result if result == WAIT_OBJECT_0 + 1 => {}
-                WAIT_OBJECT_0 => return Err(aborted()),
-                WAIT_TIMEOUT => return Err(io::ErrorKind::TimedOut.into()),
-                WAIT_FAILED => return Err(io::Error::last_os_error()),
-                _ => return Err(io::Error::other("unexpected overlapped wait result")),
+                WAIT_OBJECT_0 => return Err(TransferFailure::after(aborted())),
+                WAIT_TIMEOUT => {
+                    #[cfg(feature = "native-client")]
+                    if accept_late {
+                        return pending
+                            .cancel_and_finish()
+                            .map_err(|_| TransferFailure::after(io::ErrorKind::TimedOut.into()));
+                    }
+                    return Err(TransferFailure::after(io::ErrorKind::TimedOut.into()));
+                }
+                WAIT_FAILED => return Err(TransferFailure::after(io::Error::last_os_error())),
+                _ => {
+                    return Err(TransferFailure::after(io::Error::other(
+                        "unexpected overlapped wait result",
+                    )));
+                }
             }
             // Any early return drops Pending and drains the native I/O.
         }
-        pending.finish()
+        pending.finish().map_err(TransferFailure::after)
     }
 }
 
@@ -413,6 +538,29 @@ mod tests {
             };
         }));
         assert!(issued && result.is_err());
+        read_again(&mut io, &pipe, &client);
+    }
+
+    #[cfg(feature = "native-client")]
+    #[test]
+    fn expired_transaction_reads_buffered_message_without_waiting_for_missing_reply() {
+        let (pipe, client) = pair();
+        let mut io = OverlappedIo::new().unwrap();
+        let stop = Cancellation::new().unwrap();
+        write_client(&client, 0x7a);
+        let mut bytes = [0; 32];
+        assert_eq!(
+            io.client_read(pipe.as_handle(), &stop, &mut bytes, 0)
+                .unwrap(),
+            1
+        );
+        assert_eq!(bytes[0], 0x7a);
+        assert_eq!(
+            io.client_read(pipe.as_handle(), &stop, &mut bytes, 0)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::TimedOut
+        );
         read_again(&mut io, &pipe, &client);
     }
 }

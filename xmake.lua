@@ -76,7 +76,7 @@ if is_arch("x64", "x86", "arm64") then
   if has_config("tests") then
     includes("test/test-common/engine-fixture")
   end
-  if is_mode("debug") then
+  if is_mode("debug") or has_config("tests") then
     includes("test/test-common/ipc/legacy-server")
   end
 end
@@ -87,9 +87,9 @@ end
 
 if is_mode("debug") then
   includes("test/TestWeaselIPC")
-  if has_config("tests") then
-    includes("test/TestResponseParser")
-  end
+end
+if has_config("tests") then
+  includes("test/TestResponseParser")
 end
 
 rule("subcmd")

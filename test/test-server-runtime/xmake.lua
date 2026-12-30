@@ -2,8 +2,9 @@ target("benchmark-ipc-priority-client")
   set_kind("binary")
   set_default(false)
   add_files("priority_client.cc")
-  add_deps("WeaselIPC")
-  add_rules("subcmd")
+  add_deps("weasel_server_test_native")
+  add_rules("weasel.cxx", {bridge = "ipc_test_client"})
+  add_rules("subcmd", "weasel.link-rust-server-test")
 
 -- Keep the advisory benchmark on the same SDK and MSVC environment as the
 -- production server; never depend on credentials or the installed IME.
