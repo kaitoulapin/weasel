@@ -286,7 +286,10 @@ fn input_actor_priority_under_contention() {
         ("stress-above-plus-reply", 32, true),
     ];
     let extended = std::env::var_os("WEASEL_BENCH_EXTENDED").is_some();
-    let sample_count = if extended { 2000 } else { 160 };
+    let sample_count = std::env::var("WEASEL_BENCH_SAMPLES")
+        .map(|value| value.parse::<usize>().expect("positive sample count"))
+        .unwrap_or(if extended { 2000 } else { 160 });
+    assert!(sample_count > 0);
     for (label, load, above) in cases {
         if extended && (!above || label == "load-above-b") {
             continue;

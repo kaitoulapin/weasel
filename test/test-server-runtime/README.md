@@ -47,6 +47,7 @@ cargo test --manifest-path weasel-rs/weasel-server/Cargo.toml --release --featur
 ```
 
 Set `WEASEL_BENCH_EXTENDED=1` for 2,000 requests per stress configuration.
+`WEASEL_BENCH_SAMPLES` overrides the per-configuration sample count.
 For a native 500 ms transport check, configure Xmake with tests enabled,
 build `xmake build benchmark-ipc-priority-client`, and set
 `WEASEL_BENCH_NATIVE_CLIENT` to the resulting executable. This uses the actual
@@ -55,3 +56,13 @@ it deliberately does not inject keys through TSF into an application. The
 Rust client mode records receipt, actor queue/execute, reply-worker wake,
 client-after-write, and coarse thread CPU time. Results measure scheduling
 and transport, not renderer or host application latency.
+
+The Windows IPC contention advisory CI job runs all eight scenarios with
+500 native requests each against a fresh copy of the checked-in engine
+test fixture. It records the latency percentiles, maximum, timeouts and
+accepted late acknowledgements in the job summary and uploads the report
+and engine logs, even on failure. The fixture is a reproducible scheduling
+baseline, not a substitute for full-size Wanxiang PRO profiling. No latency
+threshold or advisory-job result is a release prerequisite. The same CI
+entry point can be invoked locally using `xmake build weasel-server-priority-bench`
+with the three profile environment variables set.

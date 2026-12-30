@@ -166,6 +166,60 @@ jobs:
           if-no-files-found: error
           path: output/archives/weasel-x64-${{ needs.lint.outputs.artifact_version }}-independent-vello-gpu-*
 
+  ipc-priority-benchmark:
+    name: Windows IPC contention (advisory)
+    needs: lint
+    runs-on: windows-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    env:
+      WEASEL_LIBRIME_REVISION: ${{ needs.lint.outputs.librime_revision }}
+      WEASEL_BENCH_SAMPLES: '500'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build-cache
+        with:
+          sdk-lane: x64-x86
+          librime-revision: ${{ needs.lint.outputs.librime_revision }}
+      - name: Run isolated native IPC pressure A/B
+        shell: pwsh
+        run: |
+          $root = Join-Path $PWD 'build/ipc-priority-bench'
+          New-Item -ItemType Directory -Force "$root/shared", "$root/user", "$root/log" | Out-Null
+          Copy-Item weasel-rs/weasel-engine/testdata/*.yaml "$root/shared"
+          $env:WEASEL_BENCH_SHARED = "$root/shared"
+          $env:WEASEL_BENCH_USER = "$root/user"
+          $env:WEASEL_BENCH_LOG = "$root/log"
+          xmake f -a x64 -m release --tests=y --independent-rendering=y --tsf-diagnostics=y -y 2>&1 | Tee-Object "$root/report.txt"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake build weasel-server-priority-bench 2>&1 | Tee-Object -Append "$root/report.txt"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Report measured latency without a hard threshold
+        if: always()
+        shell: pwsh
+        run: |
+          '### IPC contention benchmark (advisory)' >> $env:GITHUB_STEP_SUMMARY
+          $report = 'build/ipc-priority-bench/report.txt'
+          if (Test-Path $report) {
+            $measurements = Select-String -Path $report -Pattern 'actor_priority=|native_key,n=|native_affinity=' | ForEach-Object { $_.Line }
+            if ($measurements) {
+              '```text' >> $env:GITHUB_STEP_SUMMARY
+              $measurements >> $env:GITHUB_STEP_SUMMARY
+              '```' >> $env:GITHUB_STEP_SUMMARY
+            } else { 'No measurements; see job logs.' >> $env:GITHUB_STEP_SUMMARY }
+          } else { 'Benchmark did not reach execution; see job logs.' >> $env:GITHUB_STEP_SUMMARY }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ipc-priority-benchmark-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          path: |
+            build/ipc-priority-bench/report.txt
+            build/ipc-priority-bench/log/**
+
   build-x86:
     name: Windows x86 (cross build)
     needs: lint
