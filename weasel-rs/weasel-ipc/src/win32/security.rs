@@ -25,13 +25,13 @@ impl Drop for Descriptor {
     }
 }
 
-pub(super) struct PipeSecurity {
+pub(crate) struct PipeSecurity {
     attributes: Option<SECURITY_ATTRIBUTES>,
     _descriptor: Option<Descriptor>,
 }
 
 impl PipeSecurity {
-    pub(super) fn new(weasel: bool) -> io::Result<Self> {
+    pub(crate) fn new(weasel: bool) -> io::Result<Self> {
         if !weasel {
             return Ok(Self {
                 attributes: None,
@@ -119,10 +119,14 @@ mod tests {
         // SAFETY: successful creation transfers a fresh owned handle.
         let server = unsafe { OwnedHandle::from_raw_handle(raw) };
         let mut child = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "server::security::tests::server_pipe_does_not_outlive_parent_when_child_is_running"])
+            .args([
+                "--exact",
+                "win32::security::tests::server_pipe_does_not_outlive_parent_when_child_is_running",
+            ])
             .env(FIXTURE, "1")
             .creation_flags(CREATE_NO_WINDOW)
-            .spawn().unwrap();
+            .spawn()
+            .unwrap();
         drop(server);
         // SAFETY: the same unique, terminated fixture name is used. No user pipe is touched.
         let probe = unsafe {

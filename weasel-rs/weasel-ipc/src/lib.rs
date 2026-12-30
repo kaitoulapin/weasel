@@ -12,20 +12,14 @@ mod frame;
         feature = "ui-activation"
     )
 ))]
-#[allow(
-    unsafe_code,
-    reason = "shared Win32 overlapped I/O ownership and cancellation"
-)]
-mod overlapped;
+#[allow(unsafe_code, reason = "private RAII Win32 boundary")]
+mod win32;
 
 #[cfg(all(windows, feature = "ui-activation"))]
-#[allow(unsafe_code, reason = "Win32 session-local activation pipe transport")]
+#[forbid(unsafe_code)]
 pub mod activation;
 #[cfg(all(windows, feature = "native-client"))]
-#[allow(
-    unsafe_code,
-    reason = "Win32 named-pipe client and owned handle adapter"
-)]
+#[forbid(unsafe_code)]
 pub mod client;
 #[cfg(all(
     windows,
@@ -37,10 +31,7 @@ pub mod client;
 )]
 mod ffi;
 #[cfg(all(windows, feature = "native-server"))]
-#[allow(
-    unsafe_code,
-    reason = "Win32 overlapped pipe transport and security descriptor adapter"
-)]
+#[forbid(unsafe_code)]
 pub mod server;
 pub use frame::{
     Command, FrameError, MAX_BODY_BYTES, MAX_FRAME_BYTES, REPLY_HEADER_BYTES, REQUEST_HEADER_BYTES,

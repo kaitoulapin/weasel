@@ -1,12 +1,17 @@
 use super::*;
-use crate::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::thread;
-use windows_sys::Win32::Foundation::{
-    ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED,
+#[cfg(feature = "native-server")]
+use crate::server::Cancellation;
+use crate::{
+    Command, ReplyHeader, RequestHeader,
+    win32::test_pipe::{accept, flush, read, server, write},
 };
-use windows_sys::Win32::Storage::FileSystem::{FlushFileBuffers, PIPE_ACCESS_DUPLEX};
-use windows_sys::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, PIPE_TYPE_MESSAGE};
+use std::{
+    io,
+    sync::atomic::{AtomicUsize, Ordering},
+    thread,
+    time::{Duration, Instant},
+};
+use windows_sys::Win32::Foundation::{ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_PIPE_NOT_CONNECTED};
 
 fn name() -> Vec<u16> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -17,44 +22,6 @@ fn name() -> Vec<u16> {
     )
     .encode_utf16()
     .collect()
-}
-
-fn server(name: &[u16]) -> OwnedHandle {
-    let name = name.iter().copied().chain([0]).collect::<Vec<_>>();
-    // SAFETY: the name is NUL-terminated, and the fixture uses synchronous
-    // message mode and default security in a uniquely named local pipe.
-    let raw = unsafe {
-        CreateNamedPipeW(
-            name.as_ptr(),
-            PIPE_ACCESS_DUPLEX,
-            PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE,
-            1,
-            4096,
-            4096,
-            0,
-            null(),
-        )
-    };
-    assert_ne!(raw, INVALID_HANDLE_VALUE, "{}", io::Error::last_os_error());
-    // SAFETY: CreateNamedPipeW succeeded and transfers ownership to the fixture.
-    unsafe { OwnedHandle::from_raw_handle(raw) }
-}
-
-fn accept(pipe: &OwnedHandle) {
-    // SAFETY: the handle is live and synchronous; no OVERLAPPED is needed.
-    let ok = unsafe { ConnectNamedPipe(pipe.as_raw_handle(), null_mut()) };
-    if ok == 0 {
-        assert_eq!(
-            io::Error::last_os_error().raw_os_error(),
-            Some(ERROR_PIPE_CONNECTED as i32)
-        );
-    }
-}
-
-fn flush(pipe: &OwnedHandle) {
-    // SAFETY: the fixture owns the live pipe. Flush waits for the client to
-    // read the last reply before the fixture closes its end of the connection.
-    assert_ne!(unsafe { FlushFileBuffers(pipe.as_raw_handle()) }, 0);
 }
 
 #[test]

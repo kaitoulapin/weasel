@@ -1,7 +1,10 @@
 //! Message-mode client transport for the legacy request/reply protocol.
 //! No worker or runtime is created in the injected TSF host.
-use super::{deadline, open_pipe, remaining};
-use crate::overlapped::{Cancellation, OverlappedIo, TransferFailure};
+#![forbid(unsafe_code)]
+use crate::win32::{
+    client::{deadline, open_pipe, remaining, utf16_bytes_mut},
+    overlapped::{Cancellation, OverlappedIo, TransferFailure},
+};
 use crate::{
     MAX_BODY_BYTES, REPLY_HEADER_BYTES, ReplyFrame, ReplyHeader, RequestFrame, RequestHeader,
 };
@@ -144,14 +147,7 @@ impl MessageClient {
             return Err(os_error(ERROR_WRITE_FAULT));
         }
         self.reply.resize(reply_capacity / 2, 0);
-        // SAFETY: u16 has no invalid bit pattern and the byte view exclusively
-        // borrows precisely the initialized storage for the duration of the read.
-        let bytes = unsafe {
-            std::slice::from_raw_parts_mut(
-                self.reply.as_mut_ptr().cast::<u8>(),
-                self.reply.len() * 2,
-            )
-        };
+        let bytes = utf16_bytes_mut(&mut self.reply);
         // A descheduled host may reach this point after the deadline. Read once
         // with zero wait, accepting only a reply already available or completed.
         let wait = remaining(end).unwrap_or(0);

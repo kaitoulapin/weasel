@@ -1,37 +1,25 @@
 //! Single-instance election and one-byte, session-local page activation IPC.
 use std::{
     io,
-    os::windows::io::{AsHandle, AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle},
-    ptr::null,
+    os::windows::io::{AsHandle, BorrowedHandle, OwnedHandle},
     sync::Arc,
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 
-use async_channel::{Receiver, Sender};
-use windows_sys::Win32::{
-    Foundation::{
-        ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA,
-        ERROR_NO_DATA, ERROR_OPERATION_ABORTED, ERROR_PIPE_BUSY, GENERIC_READ, GENERIC_WRITE,
-        INVALID_HANDLE_VALUE,
+pub use crate::win32::activation::session_id;
+use crate::win32::{
+    activation::{
+        allow_server_foreground, client_in_session, create_activation_pipe, disconnect,
+        open_overlapped,
     },
-    Storage::FileSystem::{
-        CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, OPEN_EXISTING,
-        PIPE_ACCESS_DUPLEX,
-    },
-    System::{
-        Pipes::{
-            CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientSessionId,
-            GetNamedPipeServerProcessId, PIPE_READMODE_MESSAGE, PIPE_REJECT_REMOTE_CLIENTS,
-            PIPE_TYPE_MESSAGE, PIPE_WAIT,
-        },
-        RemoteDesktop::ProcessIdToSessionId,
-        Threading::GetCurrentProcessId,
-    },
-    UI::WindowsAndMessaging::AllowSetForegroundWindow,
+    overlapped::{Cancellation, OverlappedIo},
 };
-
-use crate::overlapped::{Cancellation, OverlappedIo};
+use async_channel::{Receiver, Sender};
+use windows_sys::Win32::Foundation::{
+    ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_NO_DATA,
+    ERROR_OPERATION_ABORTED, ERROR_PIPE_BUSY,
+};
 
 pub enum Start<T> {
     Primary(Primary, Receiver<T>),
@@ -56,15 +44,6 @@ impl Drop for Primary {
     }
 }
 
-pub fn session_id() -> io::Result<u32> {
-    let mut id = 0;
-    // SAFETY: Provide valid writable storage and the current process ID.
-    if unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut id) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(id)
-}
-
 /// Elect a primary instance or forward a single-byte request. The protocol
 /// decoder is supplied by the application and only decoded values are delivered.
 pub fn start_at<T: Send + 'static>(
@@ -79,45 +58,32 @@ pub fn start_at<T: Send + 'static>(
     let deadline = Instant::now() + Duration::from_secs(3);
     let name: Vec<u16> = path.encode_utf16().chain([0]).collect();
     loop {
-        // SAFETY: name is NUL-terminated. The default security descriptor is
-        // used, remote clients are rejected, and the first instance flag
-        // provides atomic ownership even if many launches race.
-        let pipe = unsafe {
-            CreateNamedPipeW(
-                name.as_ptr(),
-                PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED,
-                PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-                1,
-                16,
-                16,
-                0,
-                null(),
-            )
+        let create_error = match create_activation_pipe(&name) {
+            Ok(pipe) => {
+                let stop = Arc::new(Cancellation::new()?);
+                let worker_stop = Arc::clone(&stop);
+                let worker_pipe = pipe.try_clone()?;
+                let (sender, receiver) = async_channel::unbounded();
+                let worker = thread::Builder::new()
+                    .name("weasel-config-launch".into())
+                    .spawn(move || {
+                        if let Err(error) =
+                            serve(&worker_pipe, &worker_stop, session, sender, decode)
+                        {
+                            eprintln!("weasel-config-ui: activation listener: {error}");
+                        }
+                    })?;
+                return Ok(Start::Primary(
+                    Primary {
+                        stop,
+                        worker: Some(worker),
+                        _pipe: pipe,
+                    },
+                    receiver,
+                ));
+            }
+            Err(error) => error,
         };
-        if pipe != INVALID_HANDLE_VALUE {
-            // SAFETY: this is the newly created unique handle.
-            let pipe = unsafe { OwnedHandle::from_raw_handle(pipe) };
-            let stop = Arc::new(Cancellation::new()?);
-            let worker_stop = Arc::clone(&stop);
-            let worker_pipe = pipe.try_clone()?;
-            let (sender, receiver) = async_channel::unbounded();
-            let worker = thread::Builder::new()
-                .name("weasel-config-launch".into())
-                .spawn(move || {
-                    if let Err(error) = serve(&worker_pipe, &worker_stop, session, sender, decode) {
-                        eprintln!("weasel-config-ui: activation listener: {error}");
-                    }
-                })?;
-            return Ok(Start::Primary(
-                Primary {
-                    stop,
-                    worker: Some(worker),
-                    _pipe: pipe,
-                },
-                receiver,
-            ));
-        }
-        let create_error = io::Error::last_os_error();
         if !matches!(create_error.raw_os_error(), Some(e) if e == ERROR_ACCESS_DENIED as i32 || e == ERROR_PIPE_BUSY as i32)
         {
             return Err(create_error);
@@ -141,31 +107,8 @@ const ACK: u8 = 0xa5;
 
 fn forward(path: &str, request: u8) -> io::Result<()> {
     let name: Vec<u16> = path.encode_utf16().chain([0]).collect();
-    // SAFETY: name is NUL terminated; the new file handle is overlapped and
-    // used only for a bounded request and acknowledgment.
-    let client = unsafe {
-        CreateFileW(
-            name.as_ptr(),
-            GENERIC_READ | GENERIC_WRITE,
-            0,
-            null(),
-            OPEN_EXISTING,
-            FILE_FLAG_OVERLAPPED,
-            std::ptr::null_mut(),
-        )
-    };
-    if client == INVALID_HANDLE_VALUE {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: unique handle from CreateFileW.
-    let client = unsafe { OwnedHandle::from_raw_handle(client) };
-    let mut pid = 0;
-    // SAFETY: client is a local live pipe; pid points to writable storage.
-    if unsafe { GetNamedPipeServerProcessId(client.as_raw_handle(), &mut pid) } != 0 {
-        // SAFETY: the process ID comes from the named pipe. Windows still
-        // enforces its foreground rules; a failure does not prevent navigation.
-        unsafe { AllowSetForegroundWindow(pid) };
-    }
+    let client = open_overlapped(&name)?;
+    allow_server_foreground(client.as_handle());
     let stop = Cancellation::new()?;
     let mut io = OverlappedIo::new()?;
     let pipe = client.as_handle();
@@ -231,17 +174,13 @@ fn serve<T: Send + 'static>(
             Ok(()) => {}
             Err(error) if cancelled_or_timed_out(&error) => break,
             Err(error) if error.raw_os_error() == Some(ERROR_NO_DATA as i32) => {
-                // SAFETY: the previous connection closed before accepting.
-                unsafe { DisconnectNamedPipe(pipe.as_raw_handle()) };
+                // The previous connection closed before accepting.
+                disconnect(pipe);
                 continue;
             }
             Err(error) => return Err(error),
         }
-        let mut client_session = 0;
-        // SAFETY: the pipe is connected and the output is writable. The
-        // client waits for our acknowledgment before closing its handle.
-        if unsafe { GetNamedPipeClientSessionId(pipe.as_raw_handle(), &mut client_session) } != 0
-            && client_session == session
+        if client_in_session(pipe, session)
             && let Ok(Some(byte)) = read_byte(&mut io, pipe, stop)
             && let Some(request) = decode(byte)
             && sender.send_blocking(request).is_ok()
@@ -251,8 +190,8 @@ fn serve<T: Send + 'static>(
             // client to consume ACK and close, bounded by read_byte's timeout.
             let _ = read_byte(&mut io, pipe, stop);
         }
-        // SAFETY: all associated operations have completed or been reaped.
-        unsafe { DisconnectNamedPipe(pipe.as_raw_handle()) };
+        // All associated operations have completed or been reaped.
+        disconnect(pipe);
     }
     Ok(())
 }
@@ -280,25 +219,10 @@ mod tests {
         assert!(forward(&path, 1).is_err());
         assert!(primary.worker.as_ref().unwrap().is_finished());
         let name: Vec<u16> = path.encode_utf16().chain([0]).collect();
-        // SAFETY: unique fixture name; the handle must not be creatable until
-        // the primary owner drops, even though its worker has already exited.
-        let duplicate = unsafe {
-            CreateNamedPipeW(
-                name.as_ptr(),
-                PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED,
-                PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-                1,
-                16,
-                16,
-                0,
-                null(),
-            )
-        };
-        if duplicate != INVALID_HANDLE_VALUE {
-            // SAFETY: close this unexpected owned test handle before failing.
-            drop(unsafe { OwnedHandle::from_raw_handle(duplicate) });
-            panic!("election escaped the primary owner");
-        }
+        assert!(
+            create_activation_pipe(&name).is_err(),
+            "election escaped the primary owner"
+        );
         drop(primary);
         assert!(matches!(
             start_at(&path, session, 0, Some).unwrap(),
