@@ -20,7 +20,7 @@ pub(super) mod capture;
 mod descriptor;
 mod layout_backend;
 use layout_backend::ColumnCache;
-pub(super) use layout_backend::highlight_overflow;
+pub(crate) use layout_backend::highlight_overflow;
 const MAX_FORMATS: usize = 32;
 struct CachedFormat {
     format: IDWriteTextFormat1,

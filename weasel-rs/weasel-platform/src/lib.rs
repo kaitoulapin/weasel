@@ -46,10 +46,7 @@ pub mod window;
 ))]
 pub use window::panel;
 
-// The CXX metrics adapter is linked in the native integration test target.
-#[cfg(all(feature = "native-bridge", not(test)))]
-#[allow(unsafe_code, reason = "generated CXX measurement adapter boundary")]
-mod render_bridge;
+mod ffi;
 
 // The native TSF static archive exports the typed IPC client even without rendering IPC.
 #[cfg(feature = "native-bridge")]
