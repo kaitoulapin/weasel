@@ -1,5 +1,6 @@
 //! Synchronous adapter for the existing native measurements. The render crate
 //! depends only on its safe trait and on Core's owned value models.
+use crate::graphics::tip::fixture::fixture_hash;
 use weasel_core::{
     Style,
     candidate::chrome::FontSizes,
@@ -47,6 +48,8 @@ mod bridge {
         type FrameLayout = weasel_core::candidate::frame::FrameLayout;
         #[namespace = "weasel::style_data"]
         type Style = weasel_core::Style;
+        #[namespace = "weasel::layout_data"]
+        type CandidateFrame = weasel_core::candidate::frame::CandidateFrame;
         type MetricsAdapter;
         fn dpi_scale(self: &MetricsAdapter) -> f32;
         fn status_icon_size(self: &MetricsAdapter) -> i32;
@@ -64,6 +67,14 @@ mod bridge {
         ) -> bool;
     }
     extern "Rust" {
+        fn fixture_hash(
+            hwnd: isize,
+            work: Rect,
+            frame: &CandidateFrame,
+            reversed: bool,
+            hover: i32,
+            bar: f32,
+        ) -> u64;
         type PanelState;
         fn new_panel_state() -> Box<PanelState>;
         fn input_rect(self: &PanelState) -> Rect;

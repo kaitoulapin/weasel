@@ -116,3 +116,6 @@ pub mod pixel_test;
 
 #[cfg(feature = "graphics")]
 pub mod local;
+
+#[cfg(feature = "native-bridge")]
+pub(crate) mod tip;

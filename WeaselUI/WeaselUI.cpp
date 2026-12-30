@@ -116,7 +116,6 @@ bool UI::Create(HWND parent, bool preview_mode) {
   if (!panel_)
     panel_ = std::make_shared<WeaselPanel>(model_);
   const auto panel = panel_;
-  panel->SetPreviewMode(preview_mode);
   return panel->Create(parent, preview_mode);
 }
 

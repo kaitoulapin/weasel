@@ -139,7 +139,7 @@ Rust 源码统一位于 `weasel-rs\` 下，使用 Rust 2024 Edition。各 crate 
 - `WeaselUI/`：TSF 侧 UI 外观适配、旧调用入口、CXX 转接和窗口事件协调。
 - `weasel-common/`：共享的 C++ 模块和 Windows 辅助接口。
 
-候选窗布局、绘制模型和图形资源所有权已经在 Rust 实现。C++ 侧仍保留 TSF 对象及其调用契约，不再维护一套平行的候选布局算法。
+候选窗布局、绘制模型、图形资源、呈现控制器和输入交互均由 Rust 实现。C++ 侧仅保留 TSF COM 对象、模型值投影与回调适配契约，不再维护生产候选窗状态机。旧实现仅在差分测试中保留。
 
 原有 `WeaselIPCServer/` 和 `weasel-rs-native/server/` 已从生产构建移除。旧引擎和管道的兼容性夹具位于 `test/test-common/engine-fixture/` 与 `test/test-common/ipc/`，包括历史 C++ 客户端及服务端。Server 和 Engine 的 FFI 仅在显式测试特性下编译。
 

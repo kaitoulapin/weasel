@@ -6,22 +6,25 @@
 #include <utility>
 
 namespace weasel {
+struct ui_model;
 class WeaselPanel;
+namespace layout_data {
+enum class CandidateAction : std::uint8_t;
+}
 namespace panel {
-enum class Event : std::uint8_t;
 
-// The HWND does not own the C++ UI. Each message locks this weak adapter
-// for its synchronous callback; the Rust host owns the adapter itself.
+// Native callback adapter holds no window or renderer resources.
 class PanelDispatch final {
  public:
-  explicit PanelDispatch(std::weak_ptr<WeaselPanel> owner)
-      : owner_(std::move(owner)) {}
-  void dispatch(Event event,
-                SSIZE_T hwnd,
-                std::size_t wparam,
-                SSIZE_T lparam) const noexcept;
+  explicit PanelDispatch(std::weak_ptr<ui_model> model)
+      : model_(std::move(model)) {}
+  void bind(std::weak_ptr<WeaselPanel> owner) { owner_ = std::move(owner); }
+  bool action(layout_data::CandidateAction action,
+              std::size_t index) const noexcept;
+  bool composing() const noexcept;
 
  private:
+  std::weak_ptr<ui_model> model_;
   std::weak_ptr<WeaselPanel> owner_;
 };
 }  // namespace panel

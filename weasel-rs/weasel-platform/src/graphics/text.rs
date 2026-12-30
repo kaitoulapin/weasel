@@ -154,7 +154,7 @@ impl TextGraphics {
     pub(super) fn factory_ref(&self) -> Option<&IDWriteFactory2> {
         self.factory.as_ref()
     }
-    #[cfg(feature = "independent-renderer")]
+    #[cfg(any(feature = "independent-renderer", feature = "native-bridge"))]
     pub(super) fn active_format(&self, index: usize) -> Option<&IDWriteTextFormat1> {
         self.active.get(index).and_then(Option::as_ref)
     }

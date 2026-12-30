@@ -1,6 +1,8 @@
-#include "../../WeaselUI/candidate_frame.h"
-#include "../../WeaselUI/candidate_renderer.h"
-#include "../../WeaselUI/d2d_layout_metrics.h"
+#include "legacy/candidate_frame.h"
+#include "legacy/candidate_renderer.h"
+#include "legacy/d2d_layout_metrics.h"
+#include "legacy/tip_device.h"
+#include "weasel_render_bridge.h"
 
 #include <gtest/gtest.h>
 #include <wil/resource.h>
@@ -240,6 +242,36 @@ TEST(LayoutRenderParity, MixedScriptsAndComments) {
           }
         }
         EXPECT_GT(alpha_count, 0u);
+        if (!configured_vello && !std::getenv("WEASEL_RENDER_BACKEND")) {
+          // A separate hidden host avoids sharing a DirectComposition target.
+          wil::unique_hwnd tip_host(CreateWindowExW(
+              0, L"STATIC", L"rust parity", WS_POPUP, 0, 0, 960, 540, nullptr,
+              nullptr, GetModuleHandleW(nullptr), nullptr));
+          ASSERT_TRUE(tip_host);
+          TipDevice tip(style);
+          ASSERT_TRUE(tip.AttachWindow(tip_host.get()));
+          tip.InitDirectWriteResources();
+          const auto migrated = build_tip_frame(context, status, style, false,
+                                                {0, 0, 960, 540}, tip, 1);
+          ASSERT_TRUE(migrated);
+          EXPECT_EQ(migrated->native().layout.size.cx,
+                    frame->native().layout.size.cx);
+          EXPECT_EQ(migrated->native().layout.size.cy,
+                    frame->native().layout.size.cy);
+          EXPECT_EQ(migrated->model().presentation(false).hits.size(),
+                    frame->model().presentation(false).hits.size());
+          tip.ReleaseWindowResources();
+          // Rebuild the new device from the tested frame values to verify both
+          // measurement and actual rendering after releasing its previous HWND.
+          // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+          const auto actual = render::fixture_hash(
+              reinterpret_cast<std::intptr_t>(tip_host.get()), {0, 0, 960, 540},
+              migrated->model(), variant == 3 && mode == 0,
+              variant == 1 ? 2 : -1, variant == 3 ? 0.7f : 1.0f);
+          EXPECT_EQ(actual, hash);
+          graphics::reset_tip_shared();
+        }
+
         std::cout << (variant == 0 ? "render-parity " : "render-extra ")
                   << (variant == 0 ? "" : std::to_string(variant) + " ") << mode
                   << " " << dark << " " << size.width << "x" << size.height

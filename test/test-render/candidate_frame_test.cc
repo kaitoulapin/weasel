@@ -1,6 +1,7 @@
-#include "../../WeaselUI/candidate_frame.h"
+#include "legacy/candidate_frame.h"
+#include "weasel_graphics_bridge.h"
 #include "../../WeaselUI/WeaselPanel.h"
-#include "../../WeaselUI/layout_metrics.h"
+#include "legacy/layout_metrics.h"
 #include <WeaselUI.h>
 #include <array>
 #include <cwchar>
@@ -452,6 +453,38 @@ TEST(CandidateFrame, IndependentFirstShowCannotUseDefaultOrigin) {
   panel->DestroyWindow();
 }
 
+TEST(CandidateFrame, RendererOwnedModeDoesNotRetainLocalFrame) {
+  if (!graphics::renderer_owned_mode(26))
+    GTEST_SKIP() << "independent presentation not compiled";
+  const auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
+  auto model = std::make_shared<ui_model>();
+  model->style.font_face = L"Segoe UI";
+  model->style.font_point = 14;
+  model->context.cinfo.candies.emplace_back(L"fixture");
+  model->context.cinfo.labels.emplace_back(L"1");
+  model->context.cinfo.comments.emplace_back();
+  model->status.composing = true;
+  auto panel = std::make_shared<WeaselPanel>(model);
+  ASSERT_TRUE(panel->Create(nullptr));
+  panel->Refresh();
+  panel->MoveTo({100, 100, 102, 123});
+  panel->ShowWindow(SW_SHOWNA);
+  ASSERT_TRUE(panel->IsShown());
+  ASSERT_TRUE(panel->current_frame());
+  panel->ShowWindow(SW_HIDE);
+  // The mode switch must discard local graphics without submitting a frame
+  // while hidden; no connection is made to the user's installed renderer.
+  model->style.independent_render_mode = 26;
+  panel->Refresh();
+  EXPECT_FALSE(panel->IsShown());
+  EXPECT_FALSE(panel->current_frame());
+  model->style.independent_render_mode = 0;
+  panel->Refresh();
+  ASSERT_TRUE(panel->current_frame());
+  panel->ShowWindow(SW_SHOWNA);
+  EXPECT_TRUE(panel->IsShown());
+  panel->DestroyWindow();
+}
 TEST(CandidateFrame, HostCancelsTimersOnDestroyAndRecreate) {
   const auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
   auto model = std::make_shared<ui_model>();

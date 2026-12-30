@@ -33,8 +33,6 @@ use windows_sys::Win32::{
 pub use crate::ffi::panel::bridge;
 
 use bridge::Event;
-#[cfg(feature = "native-bridge")]
-use bridge::PanelDispatch;
 mod coordinates;
 use coordinates::Drag;
 pub use coordinates::{cursor_location, icon_size, monitor_area, window_dpi};
@@ -192,28 +190,15 @@ impl PanelHost {
     pub fn hwnd(&self) -> isize {
         self.0.hwnd.get() as isize
     }
+    #[cfg(feature = "native-bridge")]
+    pub(crate) fn visible(&self) -> bool {
+        // SAFETY: the host owns this HWND on the current UI thread.
+        unsafe { IsWindowVisible(self.hwnd() as HWND) != 0 }
+    }
     pub fn is_window(&self) -> bool {
         let hwnd = self.0.hwnd.get();
         // SAFETY: IsWindow validates the numeric HWND.
         !hwnd.is_null() && unsafe { IsWindow(hwnd) } != 0
-    }
-    #[cfg(feature = "native-bridge")]
-    pub fn create(
-        &self,
-        parent: isize,
-        preview: bool,
-        dispatch: cxx::SharedPtr<PanelDispatch>,
-    ) -> bool {
-        if dispatch.is_null() {
-            return false;
-        }
-        self.create_with_handler(
-            parent,
-            preview,
-            Rc::new(move |event, hwnd, wparam, lparam| {
-                dispatch.dispatch(event, hwnd, wparam, lparam)
-            }),
-        )
     }
     pub fn create_with_handler(&self, parent: isize, preview: bool, dispatch: Handler) -> bool {
         self.create_with_redirection(parent, preview, dispatch, false)

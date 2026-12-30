@@ -1,6 +1,7 @@
-#include "../../WeaselUI/d2d.h"
-#include "../../WeaselUI/candidate_frame.h"
-#include "../../WeaselUI/d2d_layout_metrics.h"
+#include "legacy/d2d.h"
+#include "legacy/candidate_frame.h"
+#include "legacy/d2d_layout_metrics.h"
+#include "legacy/tip_device.h"
 
 #include <gtest/gtest.h>
 #include <wil/resource.h>
@@ -100,6 +101,56 @@ TEST(GraphicsResources, FactoryRecoveryRetainsActiveFontMeasurements) {
   EXPECT_EQ(before->model().layout(), after->model().layout());
 }
 
+TEST(GraphicsResources, RustTipRecoveryAndReattach) {
+  const auto apartment = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
+  const auto cleanup = wil::scope_exit([] {
+    graphics::drain_tip_deferred();
+    graphics::reset_tip_shared();
+  });
+  wil::unique_hwnd host(CreateWindowExW(
+      0, L"STATIC", L"Rust resource fixture", WS_POPUP, 0, 0, 160, 90, nullptr,
+      nullptr, GetModuleHandleW(nullptr), nullptr));
+  ASSERT_TRUE(host);
+  UIStyle style;
+  style.font_face = L"Segoe UI";
+  style.font_point = 14;
+  Context context;
+  context.cinfo.candies.emplace_back(L"candidate");
+  context.cinfo.labels.emplace_back(L"1");
+  context.cinfo.comments.emplace_back();
+  Status status;
+  status.composing = true;
+  TipDevice device(style);
+  ASSERT_TRUE(device.AttachWindow(host.get()));
+  device.InitDirectWriteResources();
+  ASSERT_TRUE(device.IsReady());
+  ASSERT_TRUE(device.HasFont());
+  ASSERT_FALSE(device.OnResize(0, 90));
+  ASSERT_TRUE(device.IsReady());
+  ASSERT_TRUE(SetWindowPos(host.get(), nullptr, 0, 0, 240, 140,
+                           SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE));
+  ASSERT_TRUE(device.OnResize(240, 140));
+  auto before = build_tip_frame(context, status, style, false, {}, device, 1);
+  ASSERT_TRUE(before);
+  ASSERT_GT(before->model().layout().candidates[0].text.right,
+            before->model().layout().candidates[0].text.left);
+  ASSERT_TRUE(device.DrawFrame(before->model(), false, -1, 1.f, -1));
+  device.ApplyRecovery(graphics::RecoveryStage::Refresh,
+                       DXGI_ERROR_DEVICE_REMOVED);
+  ASSERT_TRUE(device.IsReady());
+  auto after =
+      build_tip_frame(context, status, style, false, {}, device, 2, &*before);
+  ASSERT_TRUE(after);
+  EXPECT_EQ(before->model().layout(), after->model().layout());
+  device.ReleaseWindowResources();
+  EXPECT_FALSE(device.IsReady());
+  graphics::reset_tip_shared();
+  ASSERT_TRUE(device.AttachWindow(host.get()));
+  device.InitDirectWriteResources();
+  ASSERT_TRUE(device.IsReady());
+  ASSERT_TRUE(device.HasFont());
+  EXPECT_TRUE(device.DrawFrame(after->model(), false, -1, 1.f, -1));
+}
 TEST(GraphicsResources, SharedFactoriesAreApartmentLocal) {
   const auto apartment = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
   auto& local = DeviceResources::Get();

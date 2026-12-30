@@ -56,6 +56,9 @@ struct layout_result {
   bool show_status_icon{};
 };
 
+[[nodiscard]] layout_result project_native_layout(
+    const layout_data::FrameLayout& layout);
+
 // The native adapter publishes one coherent revision, shared by drawing and
 // hit testing. No HWND, COM object or callback is part of the frame.
 struct frame_projection {
@@ -102,6 +105,17 @@ class candidate_frame final {
     bool in_server,
     const RECT& work_area,
     layout_metrics& metrics,
+    std::uint64_t revision,
+    const candidate_frame* previous = nullptr);
+
+class TipDevice;
+[[nodiscard]] std::optional<candidate_frame> build_tip_frame(
+    Context context,
+    Status status,
+    UIStyle style,
+    bool in_server,
+    const RECT& work_area,
+    TipDevice& device,
     std::uint64_t revision,
     const candidate_frame* previous = nullptr);
 

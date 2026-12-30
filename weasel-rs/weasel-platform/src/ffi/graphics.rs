@@ -6,6 +6,9 @@ use crate::graphics::{
     renderer_owned_mode, set_vello_requested, strict_remote_mode,
 };
 
+#[cfg(feature = "native-bridge")]
+use crate::graphics::tip::{TipGraphics, drain_tip_deferred, new_tip_graphics, reset_tip_shared};
+
 #[cxx::bridge(namespace = "weasel::graphics")]
 pub mod bridge {
     #[derive(Default)]
@@ -163,6 +166,10 @@ pub mod bridge {
     }
 
     unsafe extern "C++" {
+        #[cfg(feature = "native-bridge")]
+        include!("loader_lock.h");
+        #[cfg(feature = "native-bridge")]
+        fn loader_lock_held() -> bool;
         include!("weasel_layout_bridge.h");
         #[namespace = "weasel::layout_data"]
         type Rect = weasel_core::candidate::layout::Rect;
@@ -186,6 +193,38 @@ pub mod bridge {
         type FrameLayout = weasel_core::candidate::frame::FrameLayout;
         #[namespace = "weasel::layout_data"]
         type FontSizes = weasel_core::candidate::chrome::FontSizes;
+    }
+
+    #[cfg(feature = "native-bridge")]
+    extern "Rust" {
+        type TipGraphics;
+        fn new_tip_graphics() -> Box<TipGraphics>;
+        fn reset_tip_shared();
+        fn drain_tip_deferred();
+        fn ready(self: &TipGraphics) -> bool;
+        fn has_font(self: &TipGraphics) -> bool;
+        fn dpi_scale(self: &TipGraphics) -> f32;
+        fn set_style(self: &mut TipGraphics, style: &Style);
+        fn attach(self: &mut TipGraphics, hwnd: isize) -> bool;
+        fn configure(self: &mut TipGraphics);
+        fn release_window(self: &mut TipGraphics);
+        fn recover(self: &mut TipGraphics, stage: RecoveryStage, hr: i32);
+        fn resize(self: &mut TipGraphics, width: i32, height: i32) -> bool;
+        fn build_layout(
+            self: &mut TipGraphics,
+            content: &FrameContent,
+            status: &FrameStatus,
+            style: &Style,
+            area: Rect,
+        ) -> FrameLayout;
+        fn draw_frame(
+            self: &mut TipGraphics,
+            frame: &CandidateFrame,
+            reversed: bool,
+            hover: i32,
+            bar: f32,
+            highlighted_override: i32,
+        ) -> bool;
     }
 
     extern "Rust" {

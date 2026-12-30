@@ -8,6 +8,6 @@ pub(crate) mod graphics;
 ))]
 #[allow(unsafe_code, reason = "generated CXX panel boundary")]
 pub(crate) mod panel;
-#[cfg(all(feature = "native-bridge", not(test)))]
+#[cfg(all(feature = "native-layout-fixture", not(test)))]
 #[allow(unsafe_code, reason = "generated CXX measurement adapter boundary")]
 mod render;

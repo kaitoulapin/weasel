@@ -1,5 +1,6 @@
-#include "../../WeaselUI/candidate_frame.h"
-#include "../../WeaselUI/d2d_layout_metrics.h"
+#include "legacy/candidate_frame.h"
+#include "legacy/d2d_layout_metrics.h"
+#include "legacy/tip_device.h"
 #include <gtest/gtest.h>
 #include <wil/resource.h>
 #include <chrono>
@@ -26,11 +27,12 @@ class snapshot_metrics final : public layout_metrics {
   }
 };
 
-void run_snapshot_benchmark(const char* kind,
-                            int count,
-                            UIStyle style,
-                            layout_metrics& metrics,
-                            int repeats) {
+template <class Build>
+void run_snapshot_benchmark_impl(const char* kind,
+                                 int count,
+                                 UIStyle style,
+                                 Build build,
+                                 int repeats) {
   Context input;
   input.preedit.str = L"shu";
   input.preedit.attributes.emplace_back(0, 2, HIGHLIGHTED);
@@ -42,15 +44,15 @@ void run_snapshot_benchmark(const char* kind,
   Status status;
   status.schema_id = L"fixture";
   status.composing = true;
-  auto previous =
-      build_candidate_frame(input, status, style, false, {}, metrics, 0);
+  auto previous = build(input, status, style, 0,
+                        static_cast<const candidate_frame*>(nullptr));
   ASSERT_TRUE(previous);
   std::size_t checksum{};
   const auto start = std::chrono::steady_clock::now();
   for (int i = 0; i < repeats; ++i) {
     input.cinfo.highlighted = i % count;
-    auto frame = build_candidate_frame(input, status, style, false, {}, metrics,
-                                       i + 1, previous ? &*previous : nullptr);
+    auto frame =
+        build(input, status, style, i + 1, previous ? &*previous : nullptr);
     if (frame)
       checksum += static_cast<std::size_t>(frame->count());
     previous = std::move(frame);
@@ -61,6 +63,34 @@ void run_snapshot_benchmark(const char* kind,
   std::cout << "frame-snapshot-us " << kind << " " << count << " "
             << static_cast<int>(style.layout_type) << " "
             << elapsed.count() / repeats << '\n';
+}
+
+void run_snapshot_benchmark(const char* kind,
+                            int count,
+                            const UIStyle& style,
+                            layout_metrics& metrics,
+                            int repeats) {
+  run_snapshot_benchmark_impl(
+      kind, count, style,
+      [&](const auto& input, const auto& status, const auto& config,
+          auto revision, auto previous) {
+        return build_candidate_frame(input, status, config, false, {}, metrics,
+                                     revision, previous);
+      },
+      repeats);
+}
+void run_tip_benchmark(int count,
+                       const UIStyle& style,
+                       TipDevice& tip,
+                       int repeats) {
+  run_snapshot_benchmark_impl(
+      "rust-dwrite", count, style,
+      [&](const auto& input, const auto& status, const auto& config,
+          auto revision, auto previous) {
+        return build_tip_frame(input, status, config, false, {}, tip, revision,
+                               previous);
+      },
+      repeats);
 }
 
 // Opt-in benchmark: no timing assertions or dependence on real input data.
@@ -91,11 +121,26 @@ TEST(FrameSnapshotBenchmark, DISABLED_FullFrameConstruction) {
     snapshot_metrics fake;
     run_snapshot_benchmark("fake", 6, style, fake, 2000);
     run_snapshot_benchmark("fake", 100, style, fake, 500);
+    wil::unique_hwnd legacy_window(CreateWindowExW(
+        0, L"STATIC", L"legacy benchmark", WS_POPUP, 0, 0, 640, 480, nullptr,
+        nullptr, GetModuleHandleW(nullptr), nullptr));
+    ASSERT_TRUE(legacy_window);
     D2D device(style);
+    device.AttachWindow(legacy_window.get());
     device.InitDirectWriteResources();
     ASSERT_TRUE(device.pTextFormat);
     d2d_layout_metrics metrics(device);
-    run_snapshot_benchmark("dwrite", 6, style, metrics, 250);
+    run_snapshot_benchmark("dwrite", 6, style, metrics, 500);
+    wil::unique_hwnd window(CreateWindowExW(
+        0, L"STATIC", L"snapshot benchmark", WS_POPUP, 0, 0, 640, 480, nullptr,
+        nullptr, GetModuleHandleW(nullptr), nullptr));
+    ASSERT_TRUE(window);
+    TipDevice tip(style);
+    ASSERT_TRUE(tip.AttachWindow(window.get()));
+    tip.InitDirectWriteResources();
+    run_tip_benchmark(6, style, tip, 500);
+    tip.ReleaseWindowResources();
+    graphics::reset_tip_shared();
   }
 }
 }  // namespace

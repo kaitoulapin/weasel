@@ -6,6 +6,11 @@
     )
 ))]
 pub(crate) mod dpi;
+#[cfg(all(
+    feature = "native-bridge",
+    any(not(test), feature = "preview", feature = "independent-renderer")
+))]
+pub(crate) mod tip_panel;
 
 #[cfg(all(feature = "graphics", any(not(test), feature = "preview")))]
 pub mod notice;

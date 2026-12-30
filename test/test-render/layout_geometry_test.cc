@@ -1,7 +1,7 @@
 #include <windows.h>
 #include <wil/resource.h>
-#include "../../WeaselUI/candidate_frame.h"
-#include "../../WeaselUI/d2d_layout_metrics.h"
+#include "legacy/candidate_frame.h"
+#include "legacy/d2d_layout_metrics.h"
 #include <gtest/gtest.h>
 
 import std;

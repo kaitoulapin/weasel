@@ -1,6 +1,8 @@
 #include "candidate_frame.h"
 
 #include "layout_metrics.h"
+#include "tip_device.h"
+#include "model_bridge.h"
 
 #include <algorithm>
 #include <memory>
@@ -22,50 +24,6 @@ layout_data::Corners frame_corners(corner_rounding value) {
 
 layout_data::FrameRange frame_range(const TextRange& range) {
   return {range.start, range.end, range.cursor};
-}
-
-layout_data::FrameText frame_text(const Text& text) {
-  layout_data::FrameText owned{.text = style_data::utf16_text(text.str)};
-  owned.attributes.reserve(text.attributes.size());
-  for (const auto& attribute : text.attributes)
-    owned.attributes.push_back(
-        {frame_range(attribute.range), static_cast<int>(attribute.type)});
-  return owned;
-}
-
-rust::Vec<layout_data::FrameText> frame_texts(const std::vector<Text>& texts) {
-  rust::Vec<layout_data::FrameText> owned;
-  owned.reserve(texts.size());
-  for (const auto& text : texts)
-    owned.push_back(frame_text(text));
-  return owned;
-}
-
-layout_data::FrameContent frame_content(const Context& context) {
-  const auto& page = context.cinfo;
-  return {
-      .preedit = frame_text(context.preedit),
-      .auxiliary = frame_text(context.aux),
-      .current_page = page.currentPage,
-      .total_pages = page.totalPages,
-      .highlighted = page.highlighted,
-      .last_page = page.is_last_page,
-      .candidates = frame_texts(page.candies),
-      .labels = frame_texts(page.labels),
-      .comments = frame_texts(page.comments),
-  };
-}
-
-layout_data::FrameStatus frame_status(const Status& status) {
-  return {
-      .schema_id = style_data::utf16_text(status.schema_id),
-      .schema_name = style_data::utf16_text(status.schema_name),
-      .ascii_mode = status.ascii_mode,
-      .composing = status.composing,
-      .disabled = status.disabled,
-      .full_shape = status.full_shape,
-      .icon_type = static_cast<int>(status.type),
-  };
 }
 
 layout_data::FrameTextGeometry frame_text_geometry(
@@ -102,6 +60,9 @@ layout_data::FrameLayout frame_layout(const layout_result& layout) {
          frame_corners(candidate.rounding)});
   return result;
 }
+}  // namespace
+
+namespace {
 RECT native_rect(layout_data::Rect r) {
   return {r.left, r.top, r.right, r.bottom};
 }
@@ -113,7 +74,7 @@ text_geometry native_geometry(const layout_data::FrameTextGeometry& t) {
   return {native_rect(t.bounds), native_rect(t.before),
           native_rect(t.highlighted), native_rect(t.after)};
 }
-layout_result native_layout(const layout_data::FrameLayout& r) {
+layout_result native_layout_impl(const layout_data::FrameLayout& r) {
   layout_result result{
       .size = {r.size.width, r.size.height},
       .content = native_rect(r.content),
@@ -141,20 +102,17 @@ layout_result native_layout(const layout_data::FrameLayout& r) {
   return result;
 }
 }  // namespace
+layout_result project_native_layout(const layout_data::FrameLayout& layout) {
+  return native_layout_impl(layout);
+}
 
-layout_data::FrameContent project_frame_content(const Context& context) {
-  return frame_content(context);
-}
-layout_data::FrameStatus project_frame_status(const Status& status) {
-  return frame_status(status);
-}
 namespace {
 rust::Box<layout_data::CandidateFrame> snapshot(
     const frame_projection& native,
     bool in_server,
     const candidate_frame* previous) {
-  auto content = frame_content(native.context);
-  auto status = frame_status(native.status);
+  auto content = project_frame_content(native.context);
+  auto status = project_frame_status(native.status);
   auto layout = frame_layout(native.layout);
   if (previous && !(previous->native().style != native.style))
     return layout_data::make_candidate_frame_reusing_style(
@@ -183,6 +141,47 @@ RECT candidate_hit_rect(const layout_data::FramePresentation& presentation,
   return {rect.left, rect.top, rect.right, rect.bottom};
 }
 
+namespace {
+template <typename Measure>
+std::optional<candidate_frame> build_frame(Context context,
+                                           Status status,
+                                           UIStyle style,
+                                           bool in_server,
+                                           const RECT& work_area,
+                                           float scale,
+                                           Measure measure,
+                                           std::uint64_t revision,
+                                           const candidate_frame* previous) {
+  if (style.layout_type < UIStyle::LAYOUT_VERTICAL ||
+      style.layout_type >= UIStyle::LAYOUT_TYPE_LAST)
+    return std::nullopt;
+  auto content = project_frame_content(context);
+  auto native_status = project_frame_status(status);
+  const bool reuse = previous && !(previous->native().style != style);
+  auto model = [&] {
+    if (reuse) {
+      auto measured = measure(content, native_status, previous->model().style(),
+                              style, frame_rect(work_area));
+      return layout_data::make_candidate_frame_reusing_style(
+          std::move(content), std::move(native_status), previous->model(),
+          std::move(measured), revision, scale, in_server);
+    }
+    auto owned_style = style_data::capture_style(style);
+    auto measured = measure(content, native_status, owned_style, style,
+                            frame_rect(work_area));
+    return layout_data::make_candidate_frame(
+        std::move(content), std::move(native_status), std::move(owned_style),
+        std::move(measured), revision, scale, in_server);
+  }();
+  auto geometry = project_native_layout(model->layout());
+  const auto hidden = model->hidden();
+  return candidate_frame{
+      frame_projection{std::move(context), std::move(status), std::move(style),
+                       std::move(geometry), revision, hidden, scale},
+      std::move(model)};
+}
+}  // namespace
+
 std::optional<candidate_frame> build_candidate_frame(
     Context context,
     Status status,
@@ -192,34 +191,32 @@ std::optional<candidate_frame> build_candidate_frame(
     layout_metrics& metrics,
     std::uint64_t revision,
     const candidate_frame* previous) {
-  if (style.layout_type < UIStyle::LAYOUT_VERTICAL ||
-      style.layout_type >= UIStyle::LAYOUT_TYPE_LAST)
-    return std::nullopt;
-  auto content = frame_content(context);
-  auto native_status = frame_status(status);
-  const bool reuse = previous && !(previous->native().style != style);
-  const auto scale = metrics.dpi_scale();
-  auto model = [&] {
-    if (reuse) {
-      auto measured = metrics.build_layout(content, native_status,
-                                           previous->model().style(), style,
-                                           frame_rect(work_area));
-      return layout_data::make_candidate_frame_reusing_style(
-          std::move(content), std::move(native_status), previous->model(),
-          std::move(measured), revision, scale, in_server);
-    }
-    auto owned_style = style_data::capture_style(style);
-    auto measured = metrics.build_layout(content, native_status, owned_style,
-                                         style, frame_rect(work_area));
-    return layout_data::make_candidate_frame(
-        std::move(content), std::move(native_status), std::move(owned_style),
-        std::move(measured), revision, scale, in_server);
-  }();
-  auto geometry = native_layout(model->layout());
-  const auto hidden = model->hidden();
-  return candidate_frame{
-      frame_projection{std::move(context), std::move(status), std::move(style),
-                       std::move(geometry), revision, hidden, scale},
-      std::move(model)};
+  return build_frame(
+      std::move(context), std::move(status), std::move(style), in_server,
+      work_area, metrics.dpi_scale(),
+      [&](const auto& content, const auto& state, const auto& owned,
+          const auto& native, auto area) {
+        return metrics.build_layout(content, state, owned, native, area);
+      },
+      revision, previous);
+}
+
+std::optional<candidate_frame> build_tip_frame(
+    Context context,
+    Status status,
+    UIStyle style,
+    bool in_server,
+    const RECT& work_area,
+    TipDevice& device,
+    std::uint64_t revision,
+    const candidate_frame* previous) {
+  return build_frame(
+      std::move(context), std::move(status), std::move(style), in_server,
+      work_area, device.DpiScale(),
+      [&](const auto& content, const auto& state, const auto& owned,
+          const auto&, auto area) {
+        return device.native().build_layout(content, state, owned, area);
+      },
+      revision, previous);
 }
 }  // namespace weasel

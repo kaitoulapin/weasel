@@ -28,7 +28,7 @@ impl FrameText {
 }
 
 impl FrameContent {
-    fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.preedit.is_empty() && self.auxiliary.is_empty() && self.candidates.is_empty()
     }
 
@@ -241,6 +241,7 @@ impl Snapshot {
 
 /// Immutable owner shared between the native projection and the interaction
 /// controller. A future renderer can borrow the Rust-native fields directly.
+#[derive(Clone)]
 pub struct CandidateFrame(Arc<Snapshot>);
 
 pub fn make_candidate_frame(
