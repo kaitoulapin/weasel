@@ -21,7 +21,7 @@ WeaselServer 在引擎 Actor 中创建 `weasel-engine::Frontend`。其内部持�
 
 ## 传统 IPC 协议
 
-传统 IPC 使用用户相关的 Windows Named Pipe，采用消息模式。服务端由 `weasel-ipc/src/server.rs` 管理。客户端位于 `weasel-ipc/src/client/`：`transport.rs` 负责消息传输及缓冲区，`session.rs` 负责非零会话标识、重连退避及恢复策略，`bridge.rs` 通过 CXX 暴露给 TSF。`HeaderClient` 与 TSF 共用同一传输实现；`WeaselIPC/WeaselClientImpl.cpp` 只负责 C++ 值类型投影。
+传统 IPC 使用用户相关的 Windows Named Pipe，采用消息模式。服务端由 `weasel-ipc/src/server.rs` 管理。客户端位于 `weasel-ipc/src/client/`：`transport.rs` 负责消息传输及缓冲区，`session.rs` 负责非零会话标识、重连退避及恢复策略。所有对外 ABI 集中在 `weasel-ipc/src/ffi/`：`client.rs` 为 TSF 的 CXX 接口，`server.rs` 为服务端 C ABI，`test_client.rs` 和 `test_transport.rs` 仅用于测试。`HeaderClient` 与 TSF 共用同一传输实现；`WeaselIPC/WeaselClientImpl.cpp` 只负责 C++ 值类型投影。
 
 请求头保留旧协议的 3 个小端 DWORD（12 字节）。
 

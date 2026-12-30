@@ -1,6 +1,6 @@
 //! Narrow test-only raw request fixture for the native contention executable.
-use super::{MessageClient, transport::native_error};
 use crate::RequestHeader;
+use crate::client::{MessageClient, native_error};
 use std::time::Duration;
 
 #[cxx::bridge(namespace = "weasel::ipc_test_data")]

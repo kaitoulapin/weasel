@@ -1,8 +1,4 @@
-#[cfg(feature = "native-client-bridge")]
-mod bridge;
 mod session;
-#[cfg(feature = "test-transport")]
-mod test_bridge;
 mod transport;
 #[cfg(all(test, feature = "native-server"))]
 use crate::overlapped::Cancellation;
@@ -14,6 +10,8 @@ use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 pub use transport::MessageClient;
+#[cfg(feature = "test-transport")]
+pub(crate) use transport::native_error;
 
 use crate::{ReplyHeader, RequestHeader};
 

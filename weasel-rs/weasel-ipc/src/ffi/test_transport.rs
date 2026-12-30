@@ -1,5 +1,5 @@
 //! C ABI adapter for isolated native transport tests only.
-use super::status;
+use super::server::status;
 use crate::{
     ReplyHeader, RequestFrame,
     server::{self, Cancellation, ReplyWriter},

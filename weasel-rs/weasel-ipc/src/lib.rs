@@ -27,7 +27,10 @@ pub mod activation;
     reason = "Win32 named-pipe client and owned handle adapter"
 )]
 pub mod client;
-#[cfg(all(windows, feature = "native-server"))]
+#[cfg(all(
+    windows,
+    any(feature = "native-server", feature = "native-client-bridge")
+))]
 #[allow(
     unsafe_code,
     reason = "native ABI boundary; keep foreign pointer access here"

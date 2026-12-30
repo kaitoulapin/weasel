@@ -181,7 +181,7 @@ pub(super) fn os_error(code: u32) -> io::Error {
     io::Error::from_raw_os_error(code as i32)
 }
 
-pub(super) fn native_error(error: &io::Error) -> u32 {
+pub(crate) fn native_error(error: &io::Error) -> u32 {
     error
         .raw_os_error()
         .map(|code| code as u32)

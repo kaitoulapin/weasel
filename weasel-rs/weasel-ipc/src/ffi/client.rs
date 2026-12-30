@@ -27,7 +27,7 @@ mod ffi {
         fn response(self: &SessionClient) -> &[u16];
     }
 }
-use super::SessionClient;
+use crate::client::SessionClient;
 
 fn new_session_client(name: &[u16], app: &[u16]) -> Box<SessionClient> {
     Box::new(SessionClient::new(name, app))
