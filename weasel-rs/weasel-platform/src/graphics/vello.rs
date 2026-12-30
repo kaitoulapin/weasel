@@ -25,6 +25,7 @@ use windows::{
 
 pub(super) enum VelloTarget {
     Local,
+    #[cfg(feature = "graphics")]
     Owned(Option<isize>),
 }
 struct PresentationFailure {
@@ -217,6 +218,7 @@ impl WindowGraphics {
     ) -> RenderOutcome {
         let (native_hwnd, report) = match target {
             VelloTarget::Local => (None, true),
+            #[cfg(feature = "graphics")]
             VelloTarget::Owned(hwnd) => (hwnd, false),
         };
         // SAFETY: the caller owns formats and the optional same-thread HWND.

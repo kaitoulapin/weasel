@@ -69,22 +69,3 @@ impl Drop for ClassLease {
         }
     }
 }
-
-pub(crate) struct DpiScope(DPI_AWARENESS_CONTEXT);
-impl DpiScope {
-    pub(crate) fn new() -> Self {
-        // SAFETY: supported Windows targets provide per-monitor v2; prior
-        // context is saved and restored only when the call succeeded.
-        Self(unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) })
-    }
-}
-impl Drop for DpiScope {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            // SAFETY: context was returned by the same thread's API call.
-            unsafe {
-                SetThreadDpiAwarenessContext(self.0);
-            }
-        }
-    }
-}

@@ -123,7 +123,7 @@ fn start(initial: Option<RendererBackend>) -> Option<Link> {
                 return;
             };
             // Keep the HWND owner per-monitor-aware for placement, input and rendering.
-            let _dpi = panel::DpiScope::new();
+            let _dpi = crate::window::dpi::DpiScope::new();
             let mut msg = MSG::default();
             // SAFETY: create the Win32 message queue before publishing its thread ID.
             unsafe {

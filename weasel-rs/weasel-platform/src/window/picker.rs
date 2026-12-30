@@ -1,6 +1,7 @@
 //! The desktop picker captures one GDI snapshot only in memory.
+use crate::window::dpi::DpiScope;
 use crate::window::owned::{Background, Context, Cursor, Handler, OwnedWindow, WindowSpec};
-use std::{cell::Cell, io, marker::PhantomData, rc::Rc};
+use std::{cell::Cell, io};
 use windows::{
     Win32::{
         Foundation::{COLORREF, HWND as TypedHwnd},
@@ -15,10 +16,6 @@ use windows::{
 use windows_sys::Win32::{
     Foundation::{LPARAM, LRESULT, POINT, WPARAM},
     UI::{
-        HiDpi::{
-            DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
-            SetThreadDpiAwarenessContext,
-        },
         Input::KeyboardAndMouse::VK_ESCAPE,
         WindowsAndMessaging::{
             GetCursorPos, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
@@ -28,28 +25,6 @@ use windows_sys::Win32::{
         },
     },
 };
-
-struct DpiGuard(DPI_AWARENESS_CONTEXT, PhantomData<Rc<()>>);
-impl DpiGuard {
-    fn new() -> io::Result<Self> {
-        // SAFETY: change only the current thread's DPI context and save its old value.
-        let previous =
-            unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
-        if previous.is_null() {
-            Err(io::Error::last_os_error())
-        } else {
-            Ok(Self(previous, PhantomData))
-        }
-    }
-}
-impl Drop for DpiGuard {
-    fn drop(&mut self) {
-        // SAFETY: the previous context is from this same thread.
-        unsafe {
-            SetThreadDpiAwarenessContext(self.0);
-        }
-    }
-}
 
 struct ScreenDc(HDC);
 impl ScreenDc {
@@ -304,7 +279,7 @@ impl Handler for Picker {
 
 /// Block in a temporary foreground picker; return ABGR or None when cancelled.
 pub fn pick() -> io::Result<Option<u32>> {
-    let _dpi = DpiGuard::new()?;
+    let _dpi = DpiScope::try_new()?;
     let bounds = Bounds::desktop()?;
     let snapshot = Snapshot::capture(&ScreenDc::new()?, bounds)?;
     let picker = Picker {

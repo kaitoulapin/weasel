@@ -23,10 +23,6 @@ use windows_sys::Win32::{
         Threading::GetCurrentThreadId,
     },
     UI::{
-        HiDpi::{
-            DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
-            SetThreadDpiAwarenessContext,
-        },
         Input::KeyboardAndMouse::{
             GetAsyncKeyState, GetCapture, ReleaseCapture, VK_LBUTTON, VK_RBUTTON,
         },
@@ -48,7 +44,7 @@ const REMOTE_FRAME: u32 = WM_APP + 2;
 const CLICK_TIMER: usize = 20241209;
 const HIDE_TIMER: usize = 20241107;
 mod class;
-pub(crate) use class::DpiScope;
+use crate::window::dpi::DpiScope;
 use class::{CLASS, ClassLease};
 type Handler = Rc<dyn Fn(Event, isize, usize, isize)>;
 

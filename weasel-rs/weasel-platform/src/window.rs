@@ -1,3 +1,12 @@
+#[cfg(any(
+    feature = "desktop-picker",
+    all(
+        feature = "graphics",
+        any(not(test), feature = "preview", feature = "independent-renderer")
+    )
+))]
+pub(crate) mod dpi;
+
 #[cfg(all(feature = "graphics", any(not(test), feature = "preview")))]
 pub mod notice;
 #[cfg(all(

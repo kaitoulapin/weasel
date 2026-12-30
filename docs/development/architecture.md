@@ -118,6 +118,18 @@ Rust 源码统一位于 `weasel-rs\` 下，使用 Rust 2024 Edition。各 crate 
 
 算法引擎与配置工具均通过 `rime-api-xbuild` 调用 librime。该 API crate 封装了原生 C ABI 的资源所有权和生命周期；应用层不直接依赖 `librime-sys-xbuild`。
 
+### Windows 平台适配层
+
+`weasel-platform/src/` 按 Windows 资源及呈现职责组织，不引入新的抽象或后台进程：
+
+- `graphics/`：`device.rs` 管理共享 DirectX 设备和工厂，`surface.rs` 管理交换链与合成资源，`window.rs` 管理每个 HWND 的图形生命周期；Direct2D、Vello、DirectWrite 文本及字体捕获各有独立模块。`independent/` 持有独立渲染服务、窗口所有权和后端执行，`remote/` 持有宿主侧连接及协议值投影。
+- `window/`：通用窗口、候选窗、通知、预览、桌面取色及同线程 DPI 上下文。候选窗的类注册和消息分发与窗口状态分开。
+- `process/`：COM apartment、命名对象、线程优先级及 Renderer 进程监督；`desktop/` 管理桌面初始化、托盘、Shell。
+- `system/appearance/`：设置应用及服务端分别使用自身的 WinRT 投影和订阅，避免混淆颜色回退或事件生命周期。
+- `diagnostics/` 和 `logging/` 分别负责 ETW、实际呈现状态和日志队列、轮转；`ffi/` 集中 CXX 契约，具体资源实现保留在其责任模块中。
+
+原有公开 Rust 路径仍通过重导出兼容。IPC 核心协议和管道传输在 `weasel-ipc`；平台层只在独立渲染或原生桥接 feature 下依赖该 crate，保持单向依赖。
+
 ## C++ 和 Rust 的边界
 
 仍需保留的 C++ 生产代码集中在以下目录。

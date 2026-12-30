@@ -60,7 +60,7 @@ fn hidden_window_samples_memory_and_keeps_lifetime_until_button_up() {
         .lock()
         .unwrap_or_else(|error| error.into_inner());
     std::thread::spawn(|| {
-        let _dpi = DpiGuard::new().unwrap();
+        let _dpi = DpiScope::try_new().unwrap();
         let picker = fixture();
         let window = OwnedWindow::create(picker.bounds.spec(), picker).unwrap();
         let hwnd = window.context().hwnd();
@@ -85,7 +85,7 @@ fn cancellation_and_repeated_window_creation_are_safe() {
         .lock()
         .unwrap_or_else(|error| error.into_inner());
     std::thread::spawn(|| {
-        let _dpi = DpiGuard::new().unwrap();
+        let _dpi = DpiScope::try_new().unwrap();
         for message in [WM_KEYDOWN, WM_ACTIVATE, WM_RBUTTONUP, WM_CLOSE] {
             for _ in 0..4 {
                 let picker = fixture();
@@ -153,7 +153,7 @@ fn window_drop_releases_snapshot_resources_and_restores_dpi() {
     std::thread::spawn(|| {
         // SAFETY: read current thread's DPI context before acquiring a guard.
         let original = unsafe { GetThreadDpiAwarenessContext() };
-        let _dpi = DpiGuard::new().unwrap();
+        let _dpi = DpiScope::try_new().unwrap();
         let round = || {
             let picker = fixture();
             let window = OwnedWindow::create(picker.bounds.spec(), picker).unwrap();

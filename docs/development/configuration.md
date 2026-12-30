@@ -93,7 +93,7 @@ UI 不在持有输入会话或配置数据库句柄时等待用户操作。获�
 
 `weasel-config-ui/src/preview.rs` 及主题编辑器负责示例输入、草稿和预览窗口生命周期，`weasel-platform` 的 `NativePreview`、`LocalCandidateRenderer`、`PanelHost` 负责实际图形资源、布局与呈现。
 
-系统外观与无障碍设置的 WinRT 读取、颜色变更和动画偏好事件订阅统一由 `weasel-platform/src/system/appearance.rs` 提供，订阅通过有界通道合并通知，RAII 自动撤销事件。设置 UI 只负责将类型化 RGB 快照投影为 GPUI 画刷、响应动效偏好及决定窗口外观；Windows 版本查询使用 `weasel_platform::system::version()`。生产配置 UI 不再直接依赖 Windows API crate，预览测试 fixture 保留原生 Win32 调用。
+系统外观与无障碍设置的 WinRT 读取、颜色变更和动画偏好事件订阅统一由 `weasel-platform/src/system/appearance/settings.rs` 提供，订阅通过有界通道合并通知，RAII 自动撤销事件。设置 UI 只负责将类型化 RGB 快照投影为 GPUI 画刷、响应动效偏好及决定窗口外观；Windows 版本查询使用 `weasel_platform::system::version()`。生产配置 UI 不再直接依赖 Windows API crate，预览测试 fixture 保留原生 Win32 调用。
 
 预览在设置进程中完成，不经过 TSF 和独立渲染 IPC。已经删除旧生产 C++ 预览适配器。其视觉数据、颜色解析、排版模型和绘制逻辑与真实候选窗共享。
 

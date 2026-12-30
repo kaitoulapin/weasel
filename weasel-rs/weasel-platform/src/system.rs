@@ -1,7 +1,7 @@
-#[cfg(feature = "settings-appearance")]
+#[cfg(any(feature = "settings-appearance", feature = "system-theme"))]
 pub mod appearance;
 #[cfg(feature = "system-theme")]
-pub mod theme;
+pub use appearance::theme;
 
 use std::{io, path::PathBuf};
 use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;

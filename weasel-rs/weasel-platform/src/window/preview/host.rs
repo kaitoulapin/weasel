@@ -276,7 +276,8 @@ impl Host {
         // SAFETY: the caller owns the editor on this thread. Successful installation holds an Rc until removal.
         unsafe {
             if owner != 0 && IsWindow(owner as HWND) != 0 {
-                SetWindowLongPtrW(editor as HWND, GWLP_HWNDPARENT, owner);
+                // SetWindowLongPtrW aliases SetWindowLongW on 32-bit Windows.
+                SetWindowLongPtrW(editor as HWND, GWLP_HWNDPARENT, owner as _);
             }
             if SetWindowSubclass(editor as HWND, Some(subclass), raw, raw) == 0 {
                 drop(Rc::from_raw(raw as *const State));
