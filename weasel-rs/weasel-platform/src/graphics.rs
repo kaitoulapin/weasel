@@ -350,6 +350,15 @@ fn raw<T: Interface>(value: &T) -> usize {
     value.as_raw() as usize
 }
 
+// Match upstream: the diagnostic layer is opt-in via debug builds, never in Release.
+const D2D_FACTORY_OPTIONS: D2D1_FACTORY_OPTIONS = D2D1_FACTORY_OPTIONS {
+    debugLevel: if cfg!(debug_assertions) {
+        D2D1_DEBUG_LEVEL_INFORMATION
+    } else {
+        D2D1_DEBUG_LEVEL_NONE
+    },
+};
+
 struct SharedResources {
     direct3d: ID3D11Device,
     #[cfg(feature = "vello-base")]
@@ -448,12 +457,9 @@ impl SharedResources {
         // UI thread owns this factory and has initialized COM.
         let (dxgi_factory, d2d_factory, d2d_device, composition, write_factory, imaging_factory) = unsafe {
             let dxgi_factory = CreateDXGIFactory2::<IDXGIFactory2>(DXGI_CREATE_FACTORY_FLAGS(0))?;
-            let options = D2D1_FACTORY_OPTIONS {
-                debugLevel: D2D1_DEBUG_LEVEL_INFORMATION,
-            };
             let d2d_factory = D2D1CreateFactory::<ID2D1Factory2>(
                 D2D1_FACTORY_TYPE_SINGLE_THREADED,
-                Some(&options),
+                Some(&D2D_FACTORY_OPTIONS),
             )?;
             let d2d_device = d2d_factory.CreateDevice(&dxgi_device)?;
             let composition = DCompositionCreateDevice::<_, IDCompositionDevice>(&dxgi_device)?;
@@ -1208,6 +1214,15 @@ fn disable_failed_vello(backend: VelloGpuBackend) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn direct2d_debug_layer_matches_build_profile() {
+        #[cfg(debug_assertions)]
+        assert_eq!(D2D_FACTORY_OPTIONS.debugLevel, D2D1_DEBUG_LEVEL_INFORMATION);
+        #[cfg(not(debug_assertions))]
+        assert_eq!(D2D_FACTORY_OPTIONS.debugLevel, D2D1_DEBUG_LEVEL_NONE);
+    }
+
     #[cfg(feature = "vello-base")]
     #[test]
     #[ignore = "requires an interactive Windows GPU with DX12 and Vulkan; run separately"]
