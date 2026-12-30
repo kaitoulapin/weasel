@@ -91,3 +91,26 @@ baseline, not a substitute for full-size Wanxiang PRO profiling. No latency
 threshold or advisory-job result is a release prerequisite. The same CI
 entry point can be invoked locally using `xmake build weasel-server-priority-bench`
 with the three profile environment variables set.
+
+### Prestarted connection worker experiment (2026-12-30)
+
+The candidate reserves the next pipe instance before handing off the current
+connection to one scoped standby worker. A naive prestart prototype caused
+771/1,000 immediate reconnect failures (Win32 ERROR_FILE_NOT_FOUND); the
+revised candidate and original both completed 1,000/1,000.
+
+An ABBA transport comparison (840 cold connections, 9,600 hot key attempts,
+18 logical CPUs, full-load scenarios pinned at 100%) found no connection
+errors or incomplete key groups in the revised candidate. Under 100% load
+with a 100 ms inter-connection gap, cold P50 went from 65.060 ms to 0.187 ms
+and P95 from 180.288 ms to 76.143 ms. With eight parallel clients, P99 went
+from 1,147.262 ms to 958.234 ms. Unpaced full-core burst P95 increased from
+179.567 ms to 203.192 ms; extreme two-core contention still produced timeouts
+(5/52 original vs 2/52 candidate). These are observations, not latency gates.
+
+Resource A/B (fresh processes, 32 held connections, 20,000 keys per run):
+one extra idle thread/handle, approximately 52–56 KiB additional private
+commit and 36–40 KiB working set, no observed additional idle CPU time.
+Uncommitted stack address space and kernel memory are excluded. Hot key P99
+ranges overlap (15–20 µs). The real Rime fixture and native lifecycle tests
+also passed. No protocol, timeout or input priority policy was changed.

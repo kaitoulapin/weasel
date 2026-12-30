@@ -290,3 +290,72 @@ fn server_peer_probe_detects_timed_out_client_before_dispatch() {
         assert!(!after);
     });
 }
+
+#[cfg(feature = "native-server")]
+#[test]
+fn server_keeps_pipe_name_available_during_rapid_reconnects() {
+    let name = name();
+    let stop = Cancellation::new().unwrap();
+    thread::scope(|scope| {
+        let worker = scope.spawn(|| {
+            crate::server::listen(&name, false, &stop, |frame, reply| {
+                reply.send(ReplyHeader(frame.header.session_id))
+            })
+        });
+        let exercise = (|| -> io::Result<_> {
+            let started = Instant::now();
+            let mut first = loop {
+                match HeaderClient::connect_with_timeout(&name, Duration::from_secs(5)) {
+                    Ok(client) => break client,
+                    Err(error) if started.elapsed() >= Duration::from_secs(5) => {
+                        return Err(error);
+                    }
+                    Err(_) => thread::sleep(Duration::from_millis(10)),
+                }
+            };
+            let ack = first.send(RequestHeader::new(Command::Echo, 0, 1))?;
+            if ack != ReplyHeader(1) {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            drop(first);
+
+            // Do not retry NotFound: a started listener must remain reachable
+            // when a short-lived client closes the previous last instance.
+            for id in 2..=129 {
+                let mut client = HeaderClient::connect_with_timeout(&name, Duration::from_secs(5))?;
+                let ack = client.send(RequestHeader::new(Command::Echo, 0, id))?;
+                if ack != ReplyHeader(id) {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+            }
+
+            // A client may connect and close before the server posts
+            // ConnectNamedPipe. The following connection must still work.
+            for id in 130..=145 {
+                drop(HeaderClient::connect_with_timeout(
+                    &name,
+                    Duration::from_secs(5),
+                )?);
+                let mut client = HeaderClient::connect_with_timeout(&name, Duration::from_secs(5))?;
+                if client.send(RequestHeader::new(Command::Echo, 0, id))? != ReplyHeader(id) {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+            }
+
+            // Stop must cancel outstanding idle reads as well as the
+            // prefabricated worker that has not acquired a connection yet.
+            let mut held = Vec::new();
+            for id in 146..=161 {
+                let mut client = HeaderClient::connect_with_timeout(&name, Duration::from_secs(5))?;
+                if client.send(RequestHeader::new(Command::Echo, 0, id))? != ReplyHeader(id) {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                held.push(client);
+            }
+            Ok(held)
+        })();
+        stop.signal();
+        worker.join().unwrap().unwrap();
+        drop(exercise.unwrap());
+    });
+}

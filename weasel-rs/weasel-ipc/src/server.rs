@@ -91,12 +91,7 @@ impl ReplyWriter<'_> {
     }
 }
 
-fn accept(
-    name: &[u16],
-    security: &PipeSecurity,
-    stop: &Cancellation,
-    io: &mut OverlappedIo,
-) -> io::Result<OwnedHandle> {
+fn create_pipe(name: &[u16], security: &PipeSecurity) -> io::Result<OwnedHandle> {
     // SAFETY: listen owns the terminated name and the security descriptor
     // through CreateNamedPipeW. The new endpoint is overlapped, message mode.
     let raw = unsafe {
@@ -115,9 +110,7 @@ fn accept(
         return Err(io::Error::last_os_error());
     }
     // SAFETY: successful CreateNamedPipeW returns exclusive ownership.
-    let pipe = unsafe { OwnedHandle::from_raw_handle(raw) };
-    io.connect(pipe.as_handle(), stop)?;
-    Ok(pipe)
+    Ok(unsafe { OwnedHandle::from_raw_handle(raw) })
 }
 
 fn serve(
@@ -168,15 +161,76 @@ pub fn listen(
     thread::scope(|scope| {
         let _signal = SignalOnDrop(stop);
         let mut workers: Vec<thread::ScopedJoinHandle<'_, ()>> = Vec::new();
+        let mut waiting_pipe = None;
+        let mut standby = None;
         while !stop.requested() {
-            let pipe = match accept(&name, &security, stop, &mut io) {
+            let pipe = match waiting_pipe
+                .take()
+                .map_or_else(|| create_pipe(&name, &security), Ok)
+            {
                 Ok(pipe) => pipe,
                 Err(_) if stop.wait(RETRY_MILLIS)? => break,
                 Err(_) => continue,
             };
+
+            // One worker can park before the next connection arrives.
+            // If speculative creation fails, retain the on-demand path.
+            if standby.is_none() {
+                let (tx, rx) = std::sync::mpsc::sync_channel::<OwnedHandle>(1);
+                let handler = &handler;
+                if let Ok(worker) = thread::Builder::new().spawn_scoped(scope, move || {
+                    if let Ok(pipe) = rx.recv() {
+                        let _ = serve(pipe, stop, handler);
+                    }
+                }) {
+                    workers.push(worker);
+                    standby = Some(tx);
+                }
+            }
+
+            let connected = io.connect(pipe.as_handle(), stop);
             if stop.requested() {
                 break;
             }
+
+            // Reserve the next pipe instance before handing off or dropping
+            // this one. A fast client may otherwise close the last instance
+            // before the listener can create another, making the name vanish.
+            // ConnectNamedPipe also accepts a client that opens the reserved
+            // instance before we post its overlapped connect operation.
+            waiting_pipe = create_pipe(&name, &security).ok();
+
+            if connected.is_err() {
+                drop(pipe);
+                if stop.wait(RETRY_MILLIS)? {
+                    break;
+                }
+                continue;
+            }
+            if stop.requested() {
+                break;
+            }
+
+            // The channel holds at most one pipe, and the sender is used
+            // exactly once. A lost standby cannot stall the listener.
+            let fallback = match standby.take() {
+                Some(tx) => match tx.try_send(pipe) {
+                    Ok(()) => None,
+                    Err(
+                        std::sync::mpsc::TrySendError::Full(pipe)
+                        | std::sync::mpsc::TrySendError::Disconnected(pipe),
+                    ) => Some(pipe),
+                },
+                None => Some(pipe),
+            };
+            if let Some(pipe) = fallback {
+                let handler = &handler;
+                workers.push(thread::Builder::new().spawn_scoped(scope, move || {
+                    // A malformed, closed or cancelled peer affects only itself.
+                    let _ = serve(pipe, stop, handler);
+                })?);
+            }
+
             let mut index = 0;
             while index < workers.len() {
                 if workers[index].is_finished() {
@@ -185,13 +239,10 @@ pub fn listen(
                     index += 1;
                 }
             }
-            let handler = &handler;
-            workers.push(thread::Builder::new().spawn_scoped(scope, move || {
-                // A malformed, closed or cancelled peer affects only itself.
-                let _ = serve(pipe, stop, handler);
-            })?);
         }
         stop.signal();
+        drop(waiting_pipe);
+        drop(standby);
         for worker in workers {
             let _ = worker.join();
         }
