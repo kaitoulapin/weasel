@@ -56,7 +56,7 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup-build-cache
         with:
-          sdk-lane: x64-x86
+          sdk-lane: installer-x64-x86
           librime-revision: ${{ needs.lint.outputs.librime_revision }}
       - name: Install x86 Rust target for TSF
         run: rustup target add i686-pc-windows-msvc --toolchain stable
@@ -184,7 +184,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-build-cache
         with:
-          sdk-lane: x64-x86
+          sdk-lane: ipc-benchmark-x64
           librime-revision: ${{ needs.lint.outputs.librime_revision }}
       - name: Run isolated native IPC pressure A/B
         shell: pwsh
