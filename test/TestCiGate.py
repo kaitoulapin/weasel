@@ -54,5 +54,41 @@ class CiGateTest(unittest.TestCase):
         self.assertEqual(len(lanes), len(set(lanes)), "Distinct workloads must not compete for one SDK cache")
 
 
+    def test_delivery_outcomes_for_each_trigger(self):
+        cases = [
+            ("push", "kaitoulapin/weasel", "refs/tags/0.18.0-rabbit.8", "success", "skipped", "success"),
+            ("push", "kaitoulapin/weasel", "refs/heads/rabbit-ime", "success", "skipped", "success"),
+            ("workflow_dispatch", "kaitoulapin/weasel", "refs/heads/ci/verify", "success", "skipped", "skipped"),
+            ("pull_request", "kaitoulapin/weasel", "refs/pull/1/merge", "skipped", "skipped", "skipped"),
+            ("push", "rime/weasel", "refs/tags/0.18.0", "skipped", "success", "skipped"),
+            ("push", "rime/weasel", "refs/heads/master", "skipped", "success", "skipped"),
+            ("push", "other/weasel", "refs/heads/master", "skipped", "skipped", "skipped"),
+        ]
+        for event, repo, ref, delivery, upstream, rabbit in cases:
+            planned = {"required-checks": "success", "validate-delivery": delivery,
+                       "release": upstream, "rabbit-release": rabbit}
+            with self.subTest(event=event, repo=repo, ref=ref):
+                GATE.verify_delivery({j: {"result": v} for j, v in planned.items()}, event, repo, ref)
+                for job, result in planned.items():
+                    for invalid in {"success", "failure", "skipped", "cancelled"} - {result}:
+                        results = {j: {"result": v} for j, v in planned.items()}
+                        results[job]["result"] = invalid
+                        with self.subTest(job=job, invalid=invalid), self.assertRaises(ValueError):
+                            GATE.verify_delivery(results, event, repo, ref)
+
+    def test_publication_conditions_override_implicit_success(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        for job in ("validate-delivery", "release", "rabbit-release"):
+            with self.subTest(job=job):
+                body = re.search(rf"^  {job}:\n(.*?)(?=^  [\w-]+:\n|\Z)", workflow, re.M | re.S)[1]
+                condition = re.search(r"^    if: >-\n(.*?)(?=^    \w)", body, re.M | re.S)[1]
+                self.assertIn("!cancelled()", condition)
+                self.assertIn("needs.lint.result == 'success'", condition)
+                self.assertIn("needs.required-checks.result == 'success'", condition)
+                if job == "rabbit-release":
+                    self.assertIn("needs.validate-delivery.result == 'success'", condition)
+        self.assertIn("needs: [required-checks, validate-delivery, release, rabbit-release]", workflow)
+        self.assertIn("run: python3 -B .github/scripts/check-ci-results.py --delivery", workflow)
+
 if __name__ == "__main__":
     unittest.main()

@@ -6,6 +6,12 @@ on:
     tags: ['[0-9]+.*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      delivery:
+        description: Validate the Nightly or stable delivery plan without publishing
+        type: choice
+        options: [nightly, stable]
+        default: nightly
 
 permissions:
   contents: read
@@ -34,7 +40,7 @@ jobs:
       - name: Resolve artifact version and build plan
         id: version
         env:
-          EXPERIMENTAL: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !github.event.deleted && github.repository == 'kaitoulapin/weasel' && github.ref == 'refs/heads/rabbit-ime') }}
+          EXPERIMENTAL: ${{ (github.event_name == 'workflow_dispatch' && inputs.delivery != 'stable') || (github.event_name == 'push' && !github.event.deleted && github.repository == 'kaitoulapin/weasel' && github.ref == 'refs/heads/rabbit-ime') }}
         run: |
           version=$(xmake l -c 'import("version", {rootdir = path.join(os.curdir(), "xmake", "version")}); print(version.artifact_version(os.curdir()))')
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\.[0-9a-f]+$ ]]
@@ -460,7 +466,10 @@ jobs:
   validate-delivery:
     name: Validate Rabbit delivery and Appcasts
     needs: [lint, required-checks]
+    # The experimental job is intentionally skipped for stable releases.
+    # Override implicit success() and trust the explicit aggregate gate.
     if: >-
+      !cancelled() && needs.lint.result == 'success' && needs.required-checks.result == 'success' &&
       github.repository == 'kaitoulapin/weasel' &&
       (github.event_name == 'workflow_dispatch' ||
         (github.event_name == 'push' && !github.event.deleted &&
@@ -490,6 +499,7 @@ jobs:
           TAG: ${{ github.ref_name }}
           ARTIFACT_VERSION: ${{ needs.lint.outputs.artifact_version }}
           EXPERIMENTAL: ${{ needs.lint.outputs.experimental }}
+          EVENT: ${{ github.event_name }}
         run: |
           shopt -s nullglob
           tag="$TAG"
@@ -499,6 +509,9 @@ jobs:
           if [[ "$EXPERIMENTAL" == true ]]; then
             tag=latest
             test -s "artifacts/x64-experimental/weasel-x64-$ARTIFACT_VERSION-independent-vello-gpu-symbols.7z"
+          elif [[ "$EVENT" == workflow_dispatch ]]; then
+            # A synthetic stable tag is used only for signed feed validation.
+            tag="$(tr -d '\r\n' < VERSION)-rabbit.999999"
           fi
           python3 -B update/generate-appcast.py --tag "$tag" \
             --artifact-version "$ARTIFACT_VERSION" --output appcasts \
@@ -517,7 +530,10 @@ jobs:
 
   release:
     needs: [lint, required-checks]
-    if: github.event_name == 'push' && github.repository == 'rime/weasel' && (github.ref_type == 'tag' || github.ref == 'refs/heads/master')
+    if: >-
+      !cancelled() && needs.lint.result == 'success' && needs.required-checks.result == 'success' &&
+      github.event_name == 'push' && !github.event.deleted && github.repository == 'rime/weasel' &&
+      (github.ref_type == 'tag' || github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -558,6 +574,8 @@ jobs:
     name: ${{ github.ref_type == 'tag' && 'Publish Rabbit IME release' || 'Publish Rabbit IME Nightly' }}
     needs: [lint, required-checks, validate-delivery]
     if: >-
+      !cancelled() && needs.lint.result == 'success' && needs.required-checks.result == 'success' &&
+      needs.validate-delivery.result == 'success' &&
       github.event_name == 'push' && !github.event.deleted &&
       github.repository == 'kaitoulapin/weasel' &&
       (github.ref == 'refs/heads/rabbit-ime' ||
@@ -786,3 +804,29 @@ jobs:
             --verify-tag --generate-notes "${notes_start[@]}" --notes "$notes" --draft \
             --title "Rabbit IME ${TAG%-rabbit.*} · Release ${TAG##*-rabbit.}"
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+
+  verify-delivery:
+    name: Verify delivery and publication outcome
+    needs: [required-checks, validate-delivery, release, rabbit-release]
+    if: always() && !cancelled() && !(github.event_name == 'push' && github.event.deleted)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Reject unexpected skipped delivery or publication
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
+          REPOSITORY: ${{ github.repository }}
+          REF: ${{ github.ref }}
+        run: python3 -B .github/scripts/check-ci-results.py --delivery
+      - name: Verify published stable release
+        if: github.repository == 'kaitoulapin/weasel' && github.event_name == 'push' && github.ref_type == 'tag' && contains(github.ref_name, '-rabbit.')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets |
+            jq -e --arg tag "$TAG" '.tagName == $tag and (.isDraft | not) and (.isPrerelease | not) and (.assets | length == 18)'
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == "$TAG" ]]
