@@ -32,6 +32,12 @@ pub fn register_restart() {
 }
 
 pub fn log(message: &str) {
+    #[cfg(feature = "logging")]
+    crate::logging::event("server", message);
+    debug_log(message);
+}
+
+pub(crate) fn debug_log(message: &str) {
     let text: Vec<u16> = format!("[weasel-server] {message}\n")
         .encode_utf16()
         .chain([0])

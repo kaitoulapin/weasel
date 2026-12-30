@@ -51,7 +51,7 @@ fn rect(value: wire::Rect) -> Rect {
         bottom: value.bottom,
     }
 }
-#[cfg(any(feature = "independent-renderer", test))]
+#[cfg(feature = "independent-renderer")]
 pub(crate) fn checked_rect(value: Option<wire::Rect>) -> Result<Rect, String> {
     let value = value.ok_or("missing screen rectangle")?;
     if [value.left, value.top, value.right, value.bottom]

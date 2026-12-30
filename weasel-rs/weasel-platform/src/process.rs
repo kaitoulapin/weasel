@@ -10,6 +10,21 @@ use windows_sys::Win32::System::Threading::{
     CreateMutexW, OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE,
 };
 
+/// Lower only the owned log writer. It must not contend with cold IPC
+/// workers at the same base priority; the input process keeps its priority.
+#[cfg(feature = "logging")]
+pub(crate) fn lower_current_log_writer() -> io::Result<()> {
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+    };
+    // SAFETY: the pseudo-handle refers only to the calling thread.
+    if unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) } == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
 /// Raise only the engine's dedicated input worker above ordinary background
 /// CPU work. The process stays in its existing priority class.
 pub fn prioritize_current_input_thread() -> io::Result<()> {
@@ -208,6 +223,26 @@ pub fn session_id() -> io::Result<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "logging")]
+    #[test]
+    fn log_writer_priority_is_local_to_its_thread() {
+        use windows_sys::Win32::System::Threading::{
+            GetCurrentThread, GetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+        };
+        // SAFETY: query only the pseudo-handle of this test thread.
+        let original = unsafe { GetThreadPriority(GetCurrentThread()) };
+        std::thread::spawn(|| {
+            lower_current_log_writer().unwrap();
+            // SAFETY: query only the isolated writer thread.
+            let actual = unsafe { GetThreadPriority(GetCurrentThread()) };
+            assert_eq!(actual, THREAD_PRIORITY_BELOW_NORMAL);
+        })
+        .join()
+        .unwrap();
+        // SAFETY: the parent thread is still running and unchanged.
+        assert_eq!(unsafe { GetThreadPriority(GetCurrentThread()) }, original);
+    }
     use windows_sys::Win32::System::Com::COINIT_MULTITHREADED;
 
     #[test]

@@ -13,7 +13,7 @@ vello-gpu = ["weasel-platform/vello-gpu"]
 workspace = true
 
 [target."cfg(windows)".dependencies]
-weasel-platform = { version = "0.18.0", path = "../weasel-platform", features = ["independent-renderer"] }
+weasel-platform = { version = "0.18.0", path = "../weasel-platform", features = ["independent-renderer", "logging"] }
 
 [build-dependencies]
 weasel-resource-build = { version = "0.18.0", path = "../weasel-resource-build" }

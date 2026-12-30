@@ -241,7 +241,11 @@ weasel-config experimental status
 
 后者要求编译实验功能。它读取最近的实际呈现类型、绘制设备、Renderer 优先级及后端详情，而不是仅打印配置偏好。WARP 仍能经 DirectComposition 呈现，Vello 也可能因图形接口或设备能力回退到 BGRA 回读；判断实际设备应读取 `drawing_device` 字段。输入事件或候选帧的细节不应无目的记录在长期日志中。
 
-独立渲染相关诊断在日志目录中以 `renderer-<session>.log` 和 `renderer-client-<session>.log` 等文件记录。呈现端日志可用于区分连接失败、等待帧、几何校验失败、回退和合成失败。后台进程存在不意味着已经产生并成功呈现第一帧。
+Rabbit 应用层诊断统一使用 `tracing`，位于日志目录的 `rabbit-logs/` 子目录。`server-<session>.log`、`renderer-<session>.log` 和 `client-<session>.log` 按 Windows 会话与进程角色区分，每份最多 1 MiB，保留 3 份历史文件。服务启动时清理超过 7 天且没有当前写入者的旧会话文件；旧版本文件保留只读，不继续增长。算法服务及 Renderer 使用有界异步队列，写盘线程为 Below Normal，写入失败和轮转失败不扩大文件预算；队列满时丢弃诊断事件，并在正常写入者退出或客户端批次写入时记录丢弃数；强制结束进程可能丢失尚未写盘的记录。TSF 宿主不初始化全局订阅器、不新建常驻日志线程，渲染客户端事件由现有连接回调限量写入。
+
+设置界面按需读取 `server-<session>.state` 和 `renderer-<session>.state`，它们是原子覆盖的有界当前状态快照，不是历史日志；仅在状态改变时发布，后台进程存活标记防止过期信息冒充当前状态。普通构建记录实际渲染故障，逐帧呈现、清屏和几何跟踪仅在 TSF 诊断构建中记录。后台进程存在不意味着已经产生并成功呈现第一帧。
+
+`cargo test -p weasel-platform --features logging --lib` 覆盖轮转、容量、锁定归档、异步队列饱和、过期清理及状态快照测试。Windows 代码测试通过 Xmake 的 `weasel-config-ui-test` 独立执行该检查；librime 日志和 ETW Provider 不受迁移影响。
 
 分析偶发闪烁时，应区分候选窗 HWND 被隐藏、合成面暂时为空、帧未出队和 TSF 组合输入真正结束。可视化采样和同步事件记录有助于建立时间关联，不应只凭使用了某个后端就推断根因。
 

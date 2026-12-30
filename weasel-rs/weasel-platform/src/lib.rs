@@ -21,6 +21,8 @@ pub mod graphics;
     reason = "ETW provider registration and string event boundary"
 )]
 pub mod ipc_diagnostics;
+#[cfg(any(feature = "logging", feature = "independent-presenter"))]
+pub mod logging;
 #[cfg(all(feature = "graphics", any(not(test), feature = "preview")))]
 pub mod notice;
 #[cfg(feature = "preview")]

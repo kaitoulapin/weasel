@@ -199,7 +199,7 @@ impl Presenter {
         self.latest = Some(snapshot);
         true
     }
-    #[cfg(test)]
+    #[cfg(all(test, feature = "independent-renderer"))]
     pub(in crate::graphics) fn fixture(
         expected: std::path::PathBuf,
         endpoint: String,
@@ -212,7 +212,7 @@ impl Presenter {
             ..Default::default()
         }
     }
-    #[cfg(test)]
+    #[cfg(all(test, feature = "independent-renderer"))]
     pub(in crate::graphics) fn latest_id(&self) -> Option<FrameId> {
         self.latest.as_ref()?.id
     }

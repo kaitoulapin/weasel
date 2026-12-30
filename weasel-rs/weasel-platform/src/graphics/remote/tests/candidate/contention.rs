@@ -187,6 +187,24 @@ fn actual_renderer_priority_preferences() {
             assert_eq!(GetPriorityClass(GetCurrentProcess()), parent);
         }
         let directory = root.path().join("rime.weasel");
+        let state_dir = directory.join("rabbit-logs");
+        let log = state_dir.join(format!("renderer-{session}.log"));
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            if std::fs::read_to_string(&log)
+                .is_ok_and(|text| text.contains("logging initialized") && text.contains("pid="))
+            {
+                break;
+            }
+            assert!(Instant::now() < deadline, "real Renderer log not written");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            state_dir
+                .join(format!("renderer-{session}.state"))
+                .is_file()
+        );
+        assert!(!directory.join(format!("renderer-{session}.log")).exists());
         let status = crate::render_diagnostics::read(&directory, session)
             .unwrap()
             .unwrap();

@@ -307,7 +307,22 @@ unsafe extern "system" fn run_callback(instance: PTP_CALLBACK_INSTANCE, raw: *mu
         let mode = context.mode;
         #[cfg(test)]
         let fixture = context.endpoint.is_some();
-        if let Err(error) = runtime.block_on(run(*context))
+        #[cfg(test)]
+        let result = runtime.block_on(run(*context));
+        #[cfg(not(test))]
+        let result = runtime.block_on(async {
+            let task = run(*context);
+            tokio::pin!(task);
+            let mut flush = tokio::time::interval(Duration::from_millis(500));
+            flush.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                tokio::select! {
+                    result = &mut task => break result,
+                    _ = flush.tick(), if !cfg!(test) => crate::logging::flush_client_events(),
+                }
+            }
+        });
+        if let Err(error) = result
             && error != "idle"
             && error != "closed"
         {
@@ -323,49 +338,15 @@ unsafe extern "system" fn run_callback(instance: PTP_CALLBACK_INSTANCE, raw: *mu
             }
             client_trace(mode, &error);
         }
+        if !cfg!(test) {
+            crate::logging::flush_client_events();
+        }
     }));
 }
 
 pub(in crate::graphics) fn client_trace(mode: u8, error: &str) {
-    use std::io::Write;
-    static WRITER: Mutex<()> = Mutex::new(());
-    let Ok(_guard) = WRITER.lock() else {
-        return;
-    };
-    let Some(temp) = std::env::var_os("TEMP") else {
-        return;
-    };
-    let Ok(session) = crate::process::session_id() else {
-        return;
-    };
-    let root = std::path::PathBuf::from(temp).join("rime.weasel");
-    if std::fs::create_dir_all(&root).is_err() {
-        return;
-    }
-    let path = root.join(format!("renderer-client-{session}.log"));
-    let mut options = std::fs::OpenOptions::new();
-    options.create(true).write(true);
-    if std::fs::metadata(&path).is_ok_and(|meta| meta.len() > 128 * 1024) {
-        options.truncate(true);
-    } else {
-        options.append(true);
-    }
-    if let Ok(mut output) = options.open(path) {
-        let error: String = error
-            .chars()
-            .take(500)
-            .map(|c| if c.is_control() { ' ' } else { c })
-            .collect();
-        let time = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default();
-        let _ = writeln!(
-            output,
-            "{}.{:03} pid={} gpu_preference={mode} {error}",
-            time.as_secs(),
-            time.subsec_millis(),
-            std::process::id()
-        );
+    if !cfg!(test) {
+        crate::logging::client_event(mode, error);
     }
 }
 async fn flush_report<W: AsyncWrite + Unpin>(
@@ -664,7 +645,7 @@ pub(in crate::graphics) struct RemotePresenter {
     pub(in crate::graphics) test_direct: bool,
 }
 impl RemotePresenter {
-    #[cfg(test)]
+    #[cfg(all(test, feature = "independent-renderer"))]
     pub(in crate::graphics) fn allocation(&self) -> Option<(StreamId, u64)> {
         self.connection
             .as_ref()

@@ -932,7 +932,9 @@ impl WindowGraphics {
     }
     #[cfg(feature = "independent-presenter")]
     fn trace_remote_context(context: Option<(u8, u64, isize)>, event: impl std::fmt::Display) {
-        if let Some((mode, revision, hwnd)) = context {
+        if cfg!(feature = "tsf-diagnostics")
+            && let Some((mode, revision, hwnd)) = context
+        {
             remote::client::client_trace(
                 mode,
                 &format!("trace hwnd={hwnd:x} revision={revision} {event}"),
@@ -983,11 +985,11 @@ impl WindowGraphics {
                         && !hidden_first))
             {
                 if self.remote.needs_blank() {
-                    self.trace_remote(if state == bridge::RemoteFrameState::Failed {
-                        "request failed; clearing"
+                    if state == bridge::RemoteFrameState::Failed {
+                        remote::client::client_trace(request.mode, "request failed; clearing");
                     } else {
-                        "first frame pending; clearing"
-                    });
+                        self.trace_remote("first frame pending; clearing");
+                    }
                 }
                 self.remote_clear();
             }
@@ -1051,7 +1053,7 @@ impl WindowGraphics {
                 return true;
             }
             if strict {
-                self.trace_remote("presentation failed; clearing");
+                remote::client::client_trace(request.mode, "presentation failed; clearing");
                 self.remote_clear();
             }
         }

@@ -221,7 +221,11 @@ impl LocalCandidateRenderer {
             .as_deref()
             .is_some_and(|frame| self.window.remote_frame(frame, request))
     }
-    #[cfg(all(test, feature = "independent-presenter"))]
+    #[cfg(all(
+        test,
+        feature = "independent-presenter",
+        feature = "independent-renderer"
+    ))]
     pub(in crate::graphics) fn configure_fixture_remote(
         &mut self,
         exe: std::path::PathBuf,

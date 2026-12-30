@@ -355,6 +355,9 @@ pub(super) fn run(command_line: &[u16]) -> Result<i32, Box<dyn std::error::Error
         Next::RunWithUpdate => true,
     };
     create_user_dir()?;
+    let _logging = weasel_platform::logging::start(weasel_platform::logging::Role::Server)
+        .map_err(|error| log(&format!("logging initialization: {error}")))
+        .ok();
     #[cfg(feature = "vello")]
     let _renderer_diagnostics = desktop::log_dir()
         .and_then(|directory| {
@@ -365,5 +368,9 @@ pub(super) fn run(command_line: &[u16]) -> Result<i32, Box<dyn std::error::Error
         })
         .map_err(|error| log(&format!("renderer diagnostics: {error}")))
         .ok();
-    pure::run_desktop(check_updates)
+    let result = pure::run_desktop(check_updates);
+    if let Err(error) = &result {
+        log(&format!("server stopped: {error}"));
+    }
+    result
 }

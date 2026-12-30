@@ -1,8 +1,7 @@
 use std::{
     collections::VecDeque,
     ffi::{CStr, CString, c_char},
-    fs::{self, OpenOptions},
-    io::{self, Write},
+    io,
     marker::PhantomData,
     rc::Rc,
     sync::{
@@ -11,7 +10,7 @@ use std::{
         mpsc::{self, Receiver, SyncSender},
     },
     thread::{self, JoinHandle},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 use crate::tray::TrayTarget;
@@ -108,39 +107,11 @@ impl Events {
 }
 
 static ROUTER: Mutex<Option<Weak<Events>>> = Mutex::new(None);
-static LOG_LOCK: Mutex<()> = Mutex::new(());
-const MAX_LOG_BYTES: u64 = 64 * 1024;
-
 /// Sparse lifecycle events only; never include typed input or credentials.
-/// Retain a bounded log even in ordinary Nightly builds without an ETW session.
 pub fn log_event(message: &str) {
-    crate::desktop::log(message);
-    let _guard = LOG_LOCK.lock().unwrap_or_else(|error| error.into_inner());
-    let write = || -> io::Result<()> {
-        let directory = crate::desktop::log_dir()?;
-        fs::create_dir_all(&directory)?;
-        let path = directory.join("update-check.log");
-        let timestamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis();
-        let line = format!("{timestamp} pid={} {message}\n", std::process::id());
-        if line.len() as u64 > MAX_LOG_BYTES {
-            return Err(io::Error::other("oversized update log message"));
-        }
-        let rotate = fs::metadata(&path)
-            .is_ok_and(|metadata| metadata.len().saturating_add(line.len() as u64) > MAX_LOG_BYTES);
-        let mut file = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .append(!rotate)
-            .truncate(rotate)
-            .open(path)?;
-        file.write_all(line.as_bytes())
-    };
-    if let Err(error) = write() {
-        crate::desktop::log(&format!("update log: {error}"));
-    }
+    #[cfg(feature = "logging")]
+    crate::logging::event("updates", message);
+    crate::desktop::debug_log(message);
 }
 
 fn publish(event: UpdateEvent) {

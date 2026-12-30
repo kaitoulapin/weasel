@@ -425,6 +425,54 @@ fn verify_native_measurement_contract(client: &std::ffi::OsStr) {
     );
 }
 
+// Optional adversarial diagnostic output in the same constrained process
+// as the native IPC benchmark. Never enabled by normal production or CI.
+struct LoggingPressure {
+    stop: Arc<AtomicBool>,
+    worker: Option<JoinHandle<()>>,
+    _logging: weasel_platform::logging::Guard,
+}
+
+impl LoggingPressure {
+    fn start(root: &std::path::Path, mode: &str) -> Self {
+        let logging =
+            weasel_platform::logging::start_in(weasel_platform::logging::Role::Server, root)
+                .unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let running = stop.clone();
+        let worker = if mode == "idle" {
+            None
+        } else {
+            let (batch, pause) = if mode == "normal" { (1, 100) } else { (64, 10) };
+            Some(thread::spawn(move || {
+                while !running.load(Ordering::Acquire) {
+                    for _ in 0..batch {
+                        weasel_platform::logging::event(
+                            "benchmark",
+                            "synthetic concurrent diagnostic event",
+                        );
+                    }
+                    thread::sleep(Duration::from_millis(pause));
+                }
+            }))
+        };
+        println!("logging_pressure={mode}");
+        Self {
+            stop,
+            worker,
+            _logging: logging,
+        }
+    }
+}
+impl Drop for LoggingPressure {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(worker) = self.worker.take() {
+            worker.join().unwrap();
+        }
+    }
+}
+
 #[test]
 #[ignore = "opt-in isolated CPU contention benchmark; requires WEASEL_BENCH_SHARED and WEASEL_BENCH_USER disposable profile"]
 fn input_actor_priority_under_contention() {
@@ -435,6 +483,9 @@ fn input_actor_priority_under_contention() {
     if let Some(client) = std::env::var_os("WEASEL_BENCH_NATIVE_CLIENT") {
         verify_native_measurement_contract(&client);
     }
+    let _logging_pressure = std::env::var("WEASEL_BENCH_LOGGING")
+        .ok()
+        .map(|mode| LoggingPressure::start(std::path::Path::new(&log), &mode));
     let profile = EngineProfile {
         shared,
         user,

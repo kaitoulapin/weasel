@@ -1,7 +1,7 @@
 //! Read-only diagnostics for the last candidate frame presented by the server.
-//! The journal is separate from the user profile and the input IPC. Records are
-//! written only on transitions, on a background thread. A session-local named
-//! mutex proves the recorded server instance is still alive.
+//! Bounded role snapshots are separate from logs and input IPC. The writer
+//! coalesces state transitions off the input thread; a named presence guard
+//! proves the recorded process is still alive.
 use crate::process::NamedMutex;
 use std::{
     fs::File,
@@ -106,6 +106,13 @@ fn journal(directory: &Path, session: u32) -> PathBuf {
     directory.join(format!("renderer-{session}.log"))
 }
 
+fn state_path(directory: &Path, session: u32, independent: bool) -> PathBuf {
+    let role = if independent { "renderer" } else { "server" };
+    directory
+        .join("rabbit-logs")
+        .join(format!("{role}-{session}.state"))
+}
+
 fn marker_name(session: u32, token: &str) -> Vec<u16> {
     format!(r"Local\Weasel.RenderStatus.{session}.{token}")
         .encode_utf16()
@@ -150,9 +157,86 @@ fn decode(line: &str) -> Option<(&str, bool, RenderStatus)> {
     ))
 }
 
-/// Read at most the tail of the current session's journal. A dead or legacy
-/// server, incomplete record, or missing file never masquerades as a renderer.
+/// Read both role snapshots; a live renderer's priority is independent of
+/// which role most recently published a frame. Keep a read-only fallback for
+/// older builds that have no snapshots yet.
 pub fn read(directory: &Path, session: u32) -> io::Result<Option<RenderStatus>> {
+    let server = read_snapshot(directory, session, false)?;
+    let renderer = read_snapshot(directory, session, true)?;
+    let latest = [&server, &renderer]
+        .into_iter()
+        .filter_map(Option::as_ref)
+        .max_by_key(|record| record.time);
+    let Some(latest) = latest else {
+        return read_legacy(directory, session);
+    };
+    if !NamedMutex::exists(&marker_name(session, &latest.token))? {
+        return Ok(None);
+    }
+    let mut status = latest.status.clone();
+    if let Some(renderer) = renderer {
+        let marker = marker_name(session, &renderer.token);
+        if NamedMutex::exists(&marker)? {
+            let pid = renderer
+                .token
+                .split_once('-')
+                .and_then(|(pid, _)| pid.parse().ok());
+            let priority = pid.and_then(crate::process::priority_class_name);
+            if NamedMutex::exists(&marker)? {
+                status.process_priority = priority.map(str::to_owned);
+            }
+        }
+    }
+    Ok(Some(status))
+}
+
+struct Snapshot {
+    token: String,
+    time: u64,
+    status: RenderStatus,
+}
+
+fn read_snapshot(
+    directory: &Path,
+    session: u32,
+    independent: bool,
+) -> io::Result<Option<Snapshot>> {
+    let file = match File::open(state_path(directory, session, independent)) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let mut data = Vec::new();
+    file.take(RECORD_LIMIT + 1).read_to_end(&mut data)?;
+    if data.len() as u64 > RECORD_LIMIT {
+        return Ok(None);
+    }
+    let Some(line) = std::str::from_utf8(&data)
+        .ok()
+        .and_then(|s| s.strip_suffix('\n'))
+    else {
+        return Ok(None);
+    };
+    if line.contains('\n') {
+        return Ok(None);
+    }
+    let Some((token, role, status)) = decode(line) else {
+        return Ok(None);
+    };
+    if role != independent {
+        return Ok(None);
+    }
+    let Some(time) = line.split('\t').nth(2).and_then(|value| value.parse().ok()) else {
+        return Ok(None);
+    };
+    Ok(Some(Snapshot {
+        token: token.to_owned(),
+        time,
+        status,
+    }))
+}
+
+fn read_legacy(directory: &Path, session: u32) -> io::Result<Option<RenderStatus>> {
     let mut file = match File::open(journal(directory, session)) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -205,15 +289,16 @@ pub fn read(directory: &Path, session: u32) -> io::Result<Option<RenderStatus>> 
 mod producer {
     use super::*;
     use std::{
-        fs::{self, OpenOptions},
-        io::Write,
-        sync::{Mutex, mpsc},
+        fs,
+        os::windows::fs::MetadataExt,
+        sync::{Arc, Mutex, mpsc},
         thread::{self, JoinHandle},
         time::{SystemTime, UNIX_EPOCH},
     };
 
     struct Reporter {
-        tx: mpsc::Sender<RenderStatus>,
+        tx: mpsc::SyncSender<()>,
+        pending: Arc<Mutex<Option<RenderStatus>>>,
         last: RenderStatus,
         request: Option<(bool, String)>,
         fallback: Option<String>,
@@ -254,13 +339,27 @@ mod producer {
                 detail: detail.to_owned(),
                 process_priority: None,
             };
-            let _ = self.tx.send(status.clone());
+            #[cfg(feature = "logging")]
+            if matches!(
+                status.kind,
+                RenderStatusKind::Failed | RenderStatusKind::Direct2dFallback
+            ) {
+                crate::logging::warning(
+                    "render",
+                    &format!("{}: {}", status.kind.as_str(), status.detail),
+                );
+            }
+            *self
+                .pending
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(status.clone());
+            let _ = self.tx.try_send(());
             self.last = status;
         }
     }
 
     fn record(
-        file: &mut File,
+        path: &Path,
         token: &str,
         independent: bool,
         status: &RenderStatus,
@@ -268,7 +367,7 @@ mod producer {
         let time = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
-            .as_secs();
+            .as_nanos() as u64;
         // Bound the one-line diagnostic and exclude control characters.
         let detail: String = status
             .detail
@@ -285,7 +384,19 @@ mod producer {
             "{version}\t{token}\t{time}\t{}\t{detail}\n",
             status.kind.as_str()
         );
-        file.write_all(line.as_bytes())
+        let tmp = path.with_extension("state.tmp");
+        for name in [path, tmp.as_path()] {
+            match fs::symlink_metadata(name) {
+                Ok(meta) if !meta.is_file() || meta.file_attributes() & 0x400 != 0 => {
+                    return Err(io::ErrorKind::PermissionDenied.into());
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+        }
+        fs::write(&tmp, line.as_bytes())?;
+        fs::rename(tmp, path)
     }
 
     pub struct DiagnosticsGuard {
@@ -331,7 +442,13 @@ mod producer {
                 "renderer diagnostics active",
             ));
         }
-        fs::create_dir_all(directory)?;
+        let path = state_path(directory, session, independent);
+        let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+        fs::create_dir_all(dir)?;
+        let meta = fs::symlink_metadata(dir)?;
+        if !meta.is_dir() || meta.file_attributes() & 0x400 != 0 {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         let token = format!(
             "{}-{}",
             std::process::id(),
@@ -343,33 +460,36 @@ mod producer {
         let marker = NamedMutex::try_create(&marker_name(session, &token))?.ok_or_else(|| {
             io::Error::new(io::ErrorKind::AlreadyExists, "renderer marker exists")
         })?;
-        let mut file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(journal(directory, session))?;
         let initial = RenderStatus {
             kind: RenderStatusKind::Pending,
             drawing_device: None,
             detail: String::new(),
             process_priority: None,
         };
-        // Separate any interrupted record left by a previous server.
-        file.write_all(b"\n")?;
-        // A new server starts with an unambiguous, live pending record.
-        record(&mut file, &token, independent, &initial)?;
-        let (tx, rx) = mpsc::channel();
+        // A fresh process starts with an unambiguous, live pending state.
+        record(&path, &token, independent, &initial)?;
+        let pending = Arc::new(Mutex::new(None::<RenderStatus>));
+        let worker_pending = pending.clone();
+        let (tx, rx) = mpsc::sync_channel(1);
         let worker = thread::Builder::new()
             .name("renderer-diagnostics".into())
             .spawn(move || {
                 let _marker = marker;
-                while let Ok(status) = rx.recv() {
-                    if record(&mut file, &token, independent, &status).is_err() {
+                while rx.recv().is_ok() {
+                    let status = worker_pending
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .take();
+                    if let Some(status) = status
+                        && record(&path, &token, independent, &status).is_err()
+                    {
                         break;
                     }
                 }
             })?;
         *reporter = Some(Reporter {
             tx,
+            pending,
             last: initial,
             request: None,
             fallback: None,
@@ -453,7 +573,7 @@ pub(crate) use producer::{produced, remote_requested};
 #[cfg(test)]
 mod tests {
     use super::producer::{direct2d, failed, presented, request, start, vello_failed};
-    use super::{DrawingDevice, RenderStatus, RenderStatusKind, decode, journal, read};
+    use super::{DrawingDevice, RenderStatus, RenderStatusKind, decode, read, state_path};
     use std::{
         thread,
         time::{Duration, Instant},
@@ -474,6 +594,51 @@ mod tests {
             assert!(Instant::now() < deadline, "missing diagnostic {kind:?}");
             thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    #[test]
+    fn independent_role_snapshots_select_latest_and_reject_dead_state() {
+        let root = tempfile::tempdir().unwrap();
+        let session = std::process::id().wrapping_add(600_000);
+        let server_token = format!("{}-101", std::process::id());
+        let renderer_token = format!("{}-102", std::process::id());
+        let server = super::NamedMutex::try_create(&super::marker_name(session, &server_token))
+            .unwrap()
+            .unwrap();
+        let renderer = super::NamedMutex::try_create(&super::marker_name(session, &renderer_token))
+            .unwrap()
+            .unwrap();
+        let s = state_path(root.path(), session, false);
+        let r = state_path(root.path(), session, true);
+        std::fs::create_dir_all(s.parent().unwrap()).unwrap();
+        std::fs::write(&s, format!("v1\t{server_token}\t20\td2d\tserver\n")).unwrap();
+        std::fs::write(
+            &r,
+            format!("v2-renderer\t{renderer_token}\t30\td2d-independent\tremote\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            read(root.path(), session).unwrap().unwrap().kind,
+            RenderStatusKind::Direct2dIndependent
+        );
+        std::fs::write(
+            &s,
+            format!("v1\t{server_token}\t40\td2d-fallback\tserver\n"),
+        )
+        .unwrap();
+        let state = read(root.path(), session).unwrap().unwrap();
+        assert_eq!(state.kind, RenderStatusKind::Direct2dFallback);
+        assert!(state.process_priority.is_some());
+        drop(renderer);
+        assert!(
+            read(root.path(), session)
+                .unwrap()
+                .unwrap()
+                .process_priority
+                .is_none()
+        );
+        drop(server);
+        assert!(read(root.path(), session).unwrap().is_none());
     }
 
     #[test]
@@ -527,7 +692,7 @@ mod tests {
         let status = await_kind(root.path(), session, RenderStatusKind::Direct2dFallback);
         assert_eq!(status.detail, "adapter unavailable");
         assert_eq!(status.drawing_device, Some(DrawingDevice::Warp));
-        let log = journal(root.path(), session);
+        let log = state_path(root.path(), session, false);
         let len = std::fs::metadata(&log).unwrap().len();
         for _ in 0..100 {
             direct2d(Some(DrawingDevice::Warp));
@@ -548,8 +713,25 @@ mod tests {
             "composition failed",
         );
         await_kind(root.path(), session, RenderStatusKind::VelloDx12Readback);
+        for n in 0..500 {
+            failed(&format!("present failed {n}"));
+        }
         failed("present failed");
         await_kind(root.path(), session, RenderStatusKind::Failed);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            if read(root.path(), session)
+                .unwrap()
+                .is_some_and(|status| status.detail == "present failed")
+            {
+                break;
+            }
+            assert!(Instant::now() < deadline, "latest state was not published");
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!super::journal(root.path(), session).exists());
+        assert!(std::fs::metadata(&log).unwrap().len() <= super::RECORD_LIMIT);
+        assert_eq!(std::fs::read_dir(log.parent().unwrap()).unwrap().count(), 1);
         drop(guard);
         assert_eq!(read(root.path(), session).unwrap(), None);
     }

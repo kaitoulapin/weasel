@@ -123,7 +123,7 @@ def capture_notices(Client, p, K, dir, prefix, clients, records):
         U.DestroyWindow(backdrop)
     q.cmd(3)
 
-def replay(repo, server, data, work, phase, prefix, registry, notices):
+def replay(repo, server, data, work, phase, prefix, registry, notices, logging_mode=None):
     """Create an isolated test instance, then exercise its own pipe and HWND."""
     dir = work / phase
     dir.mkdir(parents=True)
@@ -146,6 +146,10 @@ def replay(repo, server, data, work, phase, prefix, registry, notices):
     (dir / 'WeaselServer.exe').write_bytes(exe)
     for d in ['data', 'profile/Rime', 'local', 'temp']:
         (dir / d).mkdir(parents=True)
+    log_dir = dir / 'temp/rime.weasel/rabbit-logs'
+    if logging_mode == 'unavailable':
+        log_dir.parent.mkdir()
+        log_dir.write_bytes(b'isolated log directory obstruction')
     fixture = (repo / 'test/test-engine/fixture.h').read_text(encoding='utf-8')
     for name, contents in zip(['default.yaml', 'fixture.schema.yaml', 'fixture.dict.yaml'], re.findall('R"yaml\\((.*?)\\)yaml"', fixture, re.S)):
         if notices:
@@ -259,6 +263,18 @@ def replay(repo, server, data, work, phase, prefix, registry, notices):
             p.wait(10)
     if not notices:
         assert any(('ctx.cand=' in bytes.fromhex(body).decode('utf-16-le', errors='replace') for _, _, body in records))
+    if logging_mode == 'required':
+        logs = sorted(log_dir.glob('server-*.log'))
+        assert len(logs) == 1, logs
+        text = logs[0].read_text(encoding='utf-8')
+        assert 'logging initialized' in text and 'component="updates"' in text, text
+        assert 'pid=' in text and 'session=' in text, text
+        assert not (log_dir.parent / 'update-check.log').exists()
+        assert all(file.stat().st_size <= 1024 * 1024 for file in log_dir.glob('*.log*'))
+        print('real application log verified:', logs[0], logs[0].stat().st_size, 'bytes', flush=True)
+    elif logging_mode == 'unavailable':
+        assert log_dir.read_bytes() == b'isolated log directory obstruction'
+        print('unavailable logger did not block input or alter obstruction', flush=True)
     result = {'source_sha256': hashlib.sha256(src).hexdigest(), 'responses': records}
     (work / (phase + '.json')).write_text(json.dumps(result, indent=2), encoding='utf-8')
     print(phase, len(records), 'notices captured' if notices else 'wire replies captured', flush=True)
@@ -270,6 +286,7 @@ def main():
     cli.add_argument('candidate', type=Path)
     cli.add_argument('--data', type=Path, default=Path('output/data/weasel.yaml'))
     cli.add_argument('--notices', action='store_true', help='Compare actual notice windows against a temporary black background (interactive desktop required)')
+    cli.add_argument('--logging', choices=['required', 'unavailable'], help='Verify the candidate real logger or simulate an unavailable log directory')
     args = cli.parse_args()
     repo = Path.cwd()
     root = repo / 'build' / 'server-runtime-ab'
@@ -284,7 +301,7 @@ def main():
         pass
     try:
         old = replay(repo, args.baseline.resolve(), args.data.resolve(), work, 'baseline', prefix, registry, args.notices)
-        new = replay(repo, args.candidate.resolve(), args.data.resolve(), work, 'candidate', prefix, registry, args.notices)
+        new = replay(repo, args.candidate.resolve(), args.data.resolve(), work, 'candidate', prefix, registry, args.notices, args.logging)
         assert old == new, [(a[0], a[1], b[1]) for a, b in zip(old, new) if a != b]
         print('All notice geometry and pixels identical:' if args.notices else 'All wire replies identical:', work)
     finally:

@@ -19,6 +19,11 @@ hide. It requires an interactive Windows desktop; a small test background
 is visible only during the captures. The installed input method is not
 restarted, queried, or modified.
 
+The candidate's actual application logger can additionally be checked with
+`--logging required` (structured log, component fields and file budget) or
+`--logging unavailable` (a regular file obstructs the isolated log directory;
+all input replies must still match). Neither mode touches the real log folder.
+
 Both modes use a synthetic Rime profile and disposable executable copies
 with isolated pipe, mutex, window-class and registry names. Each run
 retains the JSON and (for visual tests) BMP evidence below
@@ -45,6 +50,8 @@ build settings as the server. Run only this ignored test, not the full suite:
 ```powershell
 cargo test --manifest-path weasel-rs/weasel-server/Cargo.toml --release --features desktop-host,independent-rendering,tsf-diagnostics --lib input_actor_priority_under_contention -- --ignored --nocapture --test-threads=1
 ```
+
+Set `WEASEL_BENCH_LOGGING=idle` to test the real, otherwise idle logger, `normal` for one synthetic event per 100 ms, or `burst` (also `1`) for 64 events per 10 ms in the same constrained benchmark process, writing to the disposable log directory. Leave it unset for the IPC-only baseline.
 
 Set `WEASEL_BENCH_EXTENDED=1` for 2,000 requests per stress configuration.
 `WEASEL_BENCH_SAMPLES` overrides the per-configuration sample count.
