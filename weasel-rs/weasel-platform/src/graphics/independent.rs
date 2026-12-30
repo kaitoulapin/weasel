@@ -1,6 +1,6 @@
 //! Remote rendering owns the same native text measurement and glyph capture as
 //! the legacy path. It needs no candidate HWND or Direct3D11 swapchain.
-use super::text_capture::{CaptureServices, Fonts, capture_layout};
+use super::text::capture::{CaptureServices, Fonts, capture_layout};
 use crate::graphics::{
     TextGraphics,
     icon::{StatusIcons, icon_pixels_from_factory},

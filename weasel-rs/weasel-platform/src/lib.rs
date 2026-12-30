@@ -3,12 +3,10 @@
 
 #[allow(unsafe_code, reason = "Win32 console events and control handler")]
 pub mod console;
-#[cfg(feature = "desktop")]
-#[allow(unsafe_code, reason = "Win32 initialization and executable resources")]
 pub mod desktop;
 #[cfg(feature = "desktop-picker")]
-#[allow(unsafe_code, reason = "Win32 GDI snapshot and picker message handling")]
-pub mod desktop_picker;
+pub use window::picker as desktop_picker;
+pub mod diagnostics;
 #[cfg(feature = "graphics-base")]
 #[allow(
     unsafe_code,
@@ -16,34 +14,24 @@ pub mod desktop_picker;
 )]
 pub mod graphics;
 #[cfg(feature = "tsf-diagnostics")]
-#[allow(
-    unsafe_code,
-    reason = "ETW provider registration and string event boundary"
-)]
-pub mod ipc_diagnostics;
+pub use diagnostics::ipc as ipc_diagnostics;
 #[cfg(any(feature = "logging", feature = "independent-presenter"))]
 pub mod logging;
 #[cfg(all(feature = "graphics", any(not(test), feature = "preview")))]
-pub mod notice;
+pub use window::notice;
 #[cfg(feature = "preview")]
-#[allow(unsafe_code, reason = "Win32 preview window and graphics ownership")]
-pub mod preview;
+pub use window::preview;
 #[allow(unsafe_code, reason = "Win32 COM and synchronization ownership")]
 pub mod process;
 pub mod registry;
-pub mod render_diagnostics;
+pub use diagnostics::render as render_diagnostics;
 #[cfg(feature = "setup")]
 pub mod setup;
-#[allow(unsafe_code, reason = "Win32 shell execution")]
-pub mod shell;
+pub use desktop::shell;
 #[allow(unsafe_code, reason = "Win32 system queries")]
 pub mod system;
 #[cfg(feature = "desktop")]
-#[allow(
-    unsafe_code,
-    reason = "Win32 tray notification and menu ownership boundary"
-)]
-pub mod tray;
+pub use desktop::tray;
 #[cfg(feature = "updates")]
 #[allow(unsafe_code, reason = "WinSparkle SDK lifetime boundary")]
 pub mod updates;
@@ -56,11 +44,7 @@ pub mod window;
     feature = "graphics",
     any(not(test), feature = "preview", feature = "independent-renderer")
 ))]
-#[allow(
-    unsafe_code,
-    reason = "Win32 candidate window ownership and CXX callback boundary"
-)]
-pub mod panel;
+pub use window::panel;
 
 // The CXX metrics adapter is linked in the native integration test target.
 #[cfg(all(feature = "native-bridge", not(test)))]

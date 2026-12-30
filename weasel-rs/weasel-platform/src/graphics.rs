@@ -326,7 +326,7 @@ pub mod bridge {
 }
 
 use bridge::{SharedHandles, WindowHandles};
-mod draw;
+mod d2d;
 mod external;
 use external::{ExternalPresenter, new_external_presenter, renderer_owned_mode};
 mod icon;
@@ -335,13 +335,13 @@ mod recovery;
 mod remote;
 mod text;
 #[cfg(feature = "vello-base")]
-mod vello_draw;
-use draw::create_path;
+mod vello;
+use d2d::create_path;
 use recovery::{recovery_plan, removed_reason};
 use text::highlight_overflow;
 use text::{TextGraphics, line_metrics, new_text_graphics};
 #[cfg(feature = "independent-renderer")]
-pub use vello_draw::independent;
+pub mod independent;
 
 fn code(result: Result<()>) -> i32 {
     result.map_or_else(|e| e.code().0, |_| 0)
@@ -897,7 +897,7 @@ pub struct WindowGraphics {
     #[cfg(feature = "independent-presenter")]
     remote_work: (u32, u32),
     #[cfg(feature = "vello-base")]
-    vello: Option<vello_draw::VelloState>,
+    vello: Option<vello::VelloState>,
     _thread: PhantomData<Rc<()>>,
 }
 pub fn new_window_graphics() -> Box<WindowGraphics> {

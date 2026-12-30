@@ -333,9 +333,9 @@ impl LocalCandidateRenderer {
                     &inputs,
                     gpu,
                     if standalone {
-                        super::vello_draw::VelloTarget::Owned(native_hwnd)
+                        super::vello::VelloTarget::Owned(native_hwnd)
                     } else {
-                        super::vello_draw::VelloTarget::Local
+                        super::vello::VelloTarget::Local
                     },
                 )
             } else if standalone {

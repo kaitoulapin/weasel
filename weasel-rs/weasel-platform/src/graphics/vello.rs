@@ -1,3 +1,4 @@
+use super::text::capture::{CaptureServices, Fonts, capture_layout};
 use super::{
     TextGraphics, VelloGpuBackend, WindowGraphics, WindowResources,
     bridge::{RenderInputs, RenderOutcome, RenderStage},
@@ -21,10 +22,6 @@ use windows::{
     },
     core::Interface,
 };
-#[cfg(feature = "independent-renderer")]
-pub mod independent;
-mod text_capture;
-use text_capture::{CaptureServices, Fonts, capture_layout};
 
 pub(super) enum VelloTarget {
     Local,

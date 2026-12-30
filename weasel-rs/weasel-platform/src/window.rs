@@ -1,3 +1,21 @@
+#[cfg(all(feature = "graphics", any(not(test), feature = "preview")))]
+pub mod notice;
+#[cfg(all(
+    feature = "graphics",
+    any(not(test), feature = "preview", feature = "independent-renderer")
+))]
+#[allow(
+    unsafe_code,
+    reason = "Win32 candidate window ownership and CXX callback boundary"
+)]
+pub mod panel;
+#[cfg(feature = "desktop-picker")]
+#[allow(unsafe_code, reason = "Win32 GDI snapshot and picker message handling")]
+pub mod picker;
+#[cfg(feature = "preview")]
+#[allow(unsafe_code, reason = "Win32 preview window and graphics ownership")]
+pub mod preview;
+
 #[cfg(feature = "owned-window")]
 pub mod owned;
 

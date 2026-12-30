@@ -3,7 +3,7 @@
 use super::{TextGraphics, measure};
 use crate::graphics::{
     bridge::{ActiveFontHandles, FontSettings, LayoutSettings, TextMeasureSettings},
-    draw::path,
+    d2d::path,
     raw,
 };
 use weasel_core::{

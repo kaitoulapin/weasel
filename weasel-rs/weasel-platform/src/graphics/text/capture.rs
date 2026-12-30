@@ -22,14 +22,14 @@ use windows_numerics::Vector2;
 mod outline;
 
 #[derive(Clone)]
-pub(super) struct CapturedFont {
+pub(in crate::graphics) struct CapturedFont {
     data: FontData,
     normalized_coords: Vec<i16>,
 }
 
-pub(super) type Fonts = Arc<Mutex<VecDeque<(IDWriteFontFace, CapturedFont)>>>;
+pub(in crate::graphics) type Fonts = Arc<Mutex<VecDeque<(IDWriteFontFace, CapturedFont)>>>;
 #[cfg(test)]
-pub(super) fn font_cache_report(fonts: &Fonts) -> (usize, usize, usize) {
+pub(in crate::graphics) fn font_cache_report(fonts: &Fonts) -> (usize, usize, usize) {
     let cache = fonts.lock().unwrap();
     let mut ids = std::collections::HashSet::new();
     let bytes = cache
@@ -170,12 +170,12 @@ fn font_data(face: &IDWriteFontFace, fonts: &Fonts) -> Result<CapturedFont> {
 }
 /// Owned DirectWrite services used by synchronous layout callbacks.
 #[derive(Clone)]
-pub(super) struct CaptureServices {
+pub(in crate::graphics) struct CaptureServices {
     factory: IDWriteFactory4,
     analyzer: IDWriteTextAnalyzer1,
 }
 impl CaptureServices {
-    pub(super) fn new(factory: &IDWriteFactory2) -> Result<Self> {
+    pub(in crate::graphics) fn new(factory: &IDWriteFactory2) -> Result<Self> {
         // SAFETY: the factory is live and used on its creating UI thread.
         let analyzer = unsafe { factory.CreateTextAnalyzer()? }.cast()?;
         Ok(Self {
@@ -477,7 +477,7 @@ impl IDWriteTextRenderer1_Impl for Capture_Impl {
     }
 }
 
-pub(super) fn capture_layout(
+pub(in crate::graphics) fn capture_layout(
     services: &CaptureServices,
     fonts: &Fonts,
     layout: &IDWriteTextLayout,

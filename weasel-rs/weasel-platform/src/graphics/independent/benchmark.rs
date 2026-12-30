@@ -249,7 +249,7 @@ fn candidate_backend_benchmark() {
     }
     assert_eq!(sampled, 3);
     let hot = memory();
-    let (faces, blobs, bytes) = super::super::text_capture::font_cache_report(&renderer.fonts);
+    let (faces, blobs, bytes) = crate::graphics::text::capture::font_cache_report(&renderer.fonts);
     println!("FONT_CACHE faces={faces} blobs={blobs} bytes={bytes}");
     println!(
         "STAGES initial={:.2} initialized={:.2} prewarmed={:.2}",

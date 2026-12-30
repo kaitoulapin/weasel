@@ -188,13 +188,13 @@ Vello 与 Direct2D 的 GPU 接口、管线缓存及默认内存策略不同，�
 | --- | --- |
 | 协议与帧校验 | `weasel-ipc/proto/render.proto`、`weasel-ipc/src/render/` |
 | 进程身份及呈现适配 | `weasel-platform/src/graphics/remote/` |
-| 独立图形执行及传输实现 | `weasel-platform/src/graphics/vello_draw/independent/` |
-| 完全独立候选窗宿主 | `weasel-platform/src/graphics/vello_draw/independent/window_host.rs` |
-| 本地渲染与原生 Vulkan 呈现 | `weasel-platform/src/graphics/local.rs`、`weasel-platform/src/graphics/vello_draw.rs` |
+| 独立图形执行及传输实现 | `weasel-platform/src/graphics/independent/` |
+| 完全独立候选窗宿主 | `weasel-platform/src/graphics/independent/window_host.rs` |
+| 本地渲染与原生 Vulkan 呈现 | `weasel-platform/src/graphics/local.rs`、`weasel-platform/src/graphics/vello.rs` |
 | Vello 后端与资源策略 | `weasel-render/src/vello_backend/` |
 | 进程监督 | `weasel-platform/src/process/renderer.rs` |
 | 独立进程入口 | `weasel-renderer/src/main.rs` |
-| 状态报告 | `weasel-platform/src/render_diagnostics.rs` |
+| 状态报告 | `weasel-platform/src/diagnostics/render.rs` |
 
 开发阶段应使用隔离 Renderer 和真实呈现端测试，包括不同设备、图形资源容量、候选页交互、透明度、DPI、权限协商及异常退出。命令见[测试与诊断](testing.md)。
 
@@ -213,7 +213,7 @@ Vello 与 Direct2D 的 GPU 接口、管线缓存及默认内存策略不同，�
 
 ### 实际绘制与呈现诊断
 
-`render_diagnostics.rs` 记录最近成功呈现的类型、实际绘制设备及后端详情，而不是复制设置值。Direct2D 查询实际 D3D11 适配器，Vello 使用实际 wgpu 适配器类型；无法可靠识别设备时不猜测。分离路径将实际设备与对应帧确认关联，完全独立路径在窗口呈现后统一发布结果。状态只在实际变化时写入日志，并保留既有诊断记录和状态标识兼容性。
+`diagnostics/render.rs` 记录最近成功呈现的类型、实际绘制设备及后端详情，而不是复制设置值。Direct2D 查询实际 D3D11 适配器，Vello 使用实际 wgpu 适配器类型；无法可靠识别设备时不猜测。分离路径将实际设备与对应帧确认关联，完全独立路径在窗口呈现后统一发布结果。状态只在实际变化时写入日志，并保留既有诊断记录和状态标识兼容性。
 
 设置界面与 CLI `experimental status` 均可查询绘制设备（`drawing_device=warp`、`hardware` 或 `software`）、图形接口和呈现方式。Vello 原生呈现失败时兼容回读的诊断保留失败原因；完全独立路径的详情同时标注 Renderer 自有 HWND。
 

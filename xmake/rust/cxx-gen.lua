@@ -43,7 +43,7 @@ function generate_for(target, rule_name)
     server = {"weasel-server", "ffi/startup.rs"},
     desktop = {"weasel-server", "desktop/bridge.rs"},
     graphics = {"weasel-platform", "graphics.rs"},
-    panel = {"weasel-platform", "panel.rs"},
+    panel = {"weasel-platform", "window/panel.rs"},
     render = {"weasel-platform", "render_bridge.rs"}
   }
   local outputs, files = {}, {}

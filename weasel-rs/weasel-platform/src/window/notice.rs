@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 //! Owner-thread candidate notification host. Unlike a TIP candidate window,
 //! server tips do not require an active TSF composition to become visible.
+#![deny(unsafe_code)]
+
 use crate::{
     graphics::{
         self,

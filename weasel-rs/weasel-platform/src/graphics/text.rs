@@ -15,6 +15,8 @@ use windows::{
     core::{Error, Interface, PCWSTR, Result, w},
 };
 use windows_numerics::Vector2;
+#[cfg(feature = "vello-base")]
+pub(super) mod capture;
 mod descriptor;
 mod layout_backend;
 use layout_backend::ColumnCache;
