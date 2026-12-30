@@ -40,6 +40,8 @@ jobs:
         run: rustup component add rustfmt --toolchain stable
       - name: Check formatting
         run: xmake lint -y
+      - name: Test exact librime Git revision pinning
+        run: python3 -B test/TestLibrimePin.py
       - name: Test Appcast generation and Ed25519 signatures
         run: python3 -B -m unittest discover -s update -p 'test_*.py' -v
 

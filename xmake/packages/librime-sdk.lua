@@ -6,21 +6,27 @@ package("weasel-librime-sdk")
   set_kind("library")
   add_urls("https://github.com/kaitoulapin/librime.git")
   add_links("rime")
+  add_configs("source_revision", {description = "Full Git source revision", default = "", type = "string"})
 
   -- Xmake invokes on_source before selecting the package version and cache key.
   on_source(function (package)
     import("librime_head", {rootdir = path.join(os.projectdir(), "xmake", "packages")})
-    package:requireinfo().version = librime_head.resolve()
+    librime_head.pin(package)
   end)
 
   on_install("windows|x86", "windows|x64", "windows|arm64", function (package)
-    -- Xmake can classify a numeric-leading SHA as a regular version.
-    -- The selected version string is the immutable cache key in either case.
-    local revision = package:version_str()
-    assert(type(revision) == "string" and #revision == 40 and revision:match("^%x+$") and
-           revision == package:requireinfo().version,
-           "librime must use an exact source revision")
+    import("librime_head", {rootdir = path.join(os.projectdir(), "xmake", "packages")})
+    local revision = librime_head.selected_revision(package)
     local actual = os.iorunv("git", {"rev-parse", "HEAD"}):trim()
+    -- Xmake's *source* cache may still share the short display SHA. If a
+    -- cached checkout belongs to another commit, fetch the exact requested
+    -- object rather than reusing it or silently building an incorrect SDK.
+    if actual ~= revision then
+      os.vrunv("git", {"-c", "core.longpaths=true", "fetch", "--depth=1", "--no-tags",
+        "https://github.com/kaitoulapin/librime.git", revision})
+      os.vrunv("git", {"-c", "core.longpaths=true", "checkout", "--quiet", "--detach", "FETCH_HEAD"})
+      actual = os.iorunv("git", {"rev-parse", "HEAD"}):trim()
+    end
     assert(actual == revision, "unexpected librime source revision: " .. actual)
     import("package.tools.xmake")
     -- Xmake's package cache adds several path components before librime's

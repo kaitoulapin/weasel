@@ -15,3 +15,22 @@ function resolve()
   revision = requested:lower()
   return revision
 end
+
+-- Xmake abbreviates versions classified as Git commits to eight characters.
+-- Preserve the immutable full SHA in the requirement and cache configuration.
+function pin(package)
+  local pinned = resolve()
+  local info = package:requireinfo()
+  info.version = pinned
+  info.configs = info.configs or {}
+  info.configs.source_revision = pinned
+end
+
+function selected_revision(package)
+  local pinned = package:config("source_revision")
+  local selected = package:commit() or package:version_str()
+  assert(type(pinned) == "string" and #pinned == 40 and pinned:match("^%x+$") and
+         pinned == package:requireinfo().version and pinned == selected,
+         "librime must use an exact source revision")
+  return pinned
+end
