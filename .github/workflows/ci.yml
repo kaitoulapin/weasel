@@ -261,6 +261,7 @@ jobs:
     env:
       WEASEL_LIBRIME_REVISION: ${{ needs.lint.outputs.librime_revision }}
       WEASEL_BENCH_SAMPLES: '500'
+      WEASEL_BENCH_COLD_SAMPLES: '12'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -283,6 +284,12 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           xmake build weasel-server-priority-bench 2>&1 | Tee-Object -Append "$root/report.txt"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $cold = @(Select-String -Path "$root/report.txt" -Pattern 'native_cold,n=12,')
+          $warmup = @(Select-String -Path "$root/report.txt" -Pattern 'native_warmup,n=1,')
+          $complete = @(Select-String -Path "$root/report.txt" -Pattern 'native_result,expected=500,attempted=500,complete=true')
+          if ($cold.Count -ne 8 -or $warmup.Count -ne 8 -or $complete.Count -ne 8) {
+            throw "Incomplete IPC measurement report: cold=$($cold.Count), warmup=$($warmup.Count), key=$($complete.Count)"
+          }
       - name: Report measured latency without a hard threshold
         if: always()
         shell: pwsh
@@ -290,7 +297,7 @@ jobs:
           '### IPC contention benchmark (advisory)' >> $env:GITHUB_STEP_SUMMARY
           $report = 'build/ipc-priority-bench/report.txt'
           if (Test-Path $report) {
-            $measurements = Select-String -Path $report -Pattern 'actor_priority=|native_key,n=|native_affinity=' | ForEach-Object { $_.Line }
+            $measurements = Select-String -Path $report -Pattern 'actor_priority=|native_(cold|warmup|reconnect|key),n=|native_result,|native_affinity=|native measurement contract' | ForEach-Object { $_.Line }
             if ($measurements) {
               '```text' >> $env:GITHUB_STEP_SUMMARY
               $measurements >> $env:GITHUB_STEP_SUMMARY

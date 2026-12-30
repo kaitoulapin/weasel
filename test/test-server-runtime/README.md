@@ -51,16 +51,41 @@ Set `WEASEL_BENCH_EXTENDED=1` for 2,000 requests per stress configuration.
 For a native 500 ms transport check, configure Xmake with tests enabled,
 build `xmake build benchmark-ipc-priority-client`, and set
 `WEASEL_BENCH_NATIVE_CLIENT` to the resulting executable. This uses the actual
-C++ PipeChannel and distinguishes accepted late replies from timeout errors;
-it deliberately does not inject keys through TSF into an application. The
-Rust client mode records receipt, actor queue/execute, reply-worker wake,
+C++ PipeChannel and deliberately does not inject keys through TSF into an
+application. Each native scenario reports four independent measurements:
+
+- `native_cold`: initial pipe connection and non-mutating Echo, using one
+  3,000 ms deadline per attempt. The default is 12 fresh connections
+  per scenario, including timeouts; independent trials continue after a
+  failed attempt. Set `WEASEL_BENCH_COLD_SAMPLES` to increase the cold sample
+  count for dedicated latency studies. The session already exists; this
+  measures transport readiness, not dictionary loading or full engine startup.
+- `native_warmup`: a separate acknowledged connection for the key experiment,
+  not included in the cold distribution or key timings.
+- `native_reconnect`: the same handshake after a failed key disconnected
+  the channel, counted separately. Zero attempts report zero percentiles.
+- `native_key`: actual key attempts on an acknowledged connection, with
+  the unchanged 500 ms deadline, including timeouts and accepted late
+  replies. A timed-out key is never replayed. An unsuccessful warmup or
+  reconnect aborts only that scenario's remaining key attempts; other
+  scenarios still run. Incomplete scenarios and non-timeout transport
+  errors yield a nonzero exit code after all scenarios are reported.
+
+The fixture verifies these boundaries through the actual native client:
+an unanswered cold Echo and key, subsequent independent cold trials,
+reconnection without replay, and failed warmup/reconnect handshakes. As in the production transport, a write rejected before issuance
+can internally reconnect once; its elapsed time is still a real key attempt.
+This is not a complete TSF session-recovery test. The Rust client mode records
+receipt, actor queue/execute, reply-worker wake,
 client-after-write, and coarse thread CPU time. Results measure scheduling
 and transport, not renderer or host application latency.
 
 The Windows IPC contention advisory CI job runs all eight scenarios with
-500 native requests each against a fresh copy of the checked-in engine
-test fixture. It records the latency percentiles, maximum, timeouts and
-accepted late acknowledgements in the job summary and uploads the report
+500 native key attempts and 12 fresh connections each against a fresh copy
+of the checked-in engine test fixture, with reconnection handshakes measured
+separately. All eight reports must contain their expected sample counts.
+It records latency percentiles, maximum, timeouts, accepted late acknowledgements
+and scenario completion in the job summary and uploads the report
 and engine logs, even on failure. The fixture is a reproducible scheduling
 baseline, not a substitute for full-size Wanxiang PRO profiling. No latency
 threshold or advisory-job result is a release prerequisite. The same CI

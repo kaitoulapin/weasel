@@ -116,7 +116,7 @@ struct PipeRun {
     boost_reply: Arc<AtomicBool>,
 }
 impl PipeRun {
-    fn new(actor: ActorHandle<Frontend>) -> Self {
+    fn new(actor: ActorHandle<Frontend>, session: u32) -> Self {
         let name: Vec<u16> = format!(r"\\.\pipe\WeaselActorPriorityBench-{}", std::process::id())
             .encode_utf16()
             .collect();
@@ -128,6 +128,15 @@ impl PipeRun {
         let (tx, samples) = std::sync::mpsc::channel();
         let worker = thread::spawn(move || {
             server::listen(&worker_name, false, &worker_stop, |frame, reply| {
+                // Acknowledging Echo proves the worker is scheduled, without
+                // entering the engine actor or adding a key timing sample.
+                match frame.header.command() {
+                    Some(Command::Echo) if frame.header.session_id == session => {
+                        return reply.send(ReplyHeader(session));
+                    }
+                    Some(Command::ProcessKeyEvent) => {}
+                    _ => return Err(io::ErrorKind::InvalidData.into()),
+                }
                 let received = Instant::now();
                 let _reply_priority = worker_boost
                     .load(Ordering::Relaxed)
@@ -163,7 +172,7 @@ impl PipeRun {
             })
         });
         let started = Instant::now();
-        let client = loop {
+        let mut client = loop {
             match HeaderClient::connect_with_timeout(&name, Duration::from_secs(5)) {
                 Ok(client) => break client,
                 Err(_) if started.elapsed() < Duration::from_secs(2) => {
@@ -176,6 +185,14 @@ impl PipeRun {
                 }
             }
         };
+        match client.send(RequestHeader::new(Command::Echo, 0, session)) {
+            Ok(ReplyHeader(id)) if id == session => {}
+            result => {
+                stop.signal();
+                worker.join().unwrap().unwrap();
+                panic!("benchmark pipe handshake: {result:?}");
+            }
+        }
         Self {
             stop,
             worker: Some(worker),
@@ -229,6 +246,185 @@ fn summarize(label: &str, kind: &str, values: &mut [u128]) {
         values.iter().filter(|&&v| v >= 500_000).count()
     );
 }
+// Exercise the benchmark's measurement boundaries through the actual native
+// client, without involving Rime or relying on CPU contention to cause a
+// timeout. The first cold Echo and first key are left unanswered until disconnect.
+fn verify_native_measurement_contract(client: &std::ffi::OsStr) {
+    use std::sync::Mutex;
+    let name = format!(
+        r"\\.\pipe\WeaselActorPriorityContract-{}",
+        std::process::id()
+    );
+    let wide: Vec<u16> = name.encode_utf16().collect();
+    let stop = Arc::new(server::Cancellation::new().unwrap());
+    let worker_stop = stop.clone();
+    let first_echo = Arc::new(AtomicBool::new(true));
+    let first_key = Arc::new(AtomicBool::new(true));
+    let reject_echo = Arc::new(AtomicBool::new(false));
+    let reject_reconnect = Arc::new(AtomicBool::new(false));
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let worker_first_echo = first_echo.clone();
+    let worker_first = first_key.clone();
+    let worker_reject = reject_echo.clone();
+    let worker_reject_reconnect = reject_reconnect.clone();
+    let worker_events = events.clone();
+    let worker = thread::spawn(move || {
+        server::listen(&wide, false, &worker_stop, |frame, reply| {
+            let command = frame.header.command().unwrap();
+            worker_events
+                .lock()
+                .unwrap()
+                .push((command, frame.header.parameter));
+            let withhold = match command {
+                Command::Echo => worker_first_echo.swap(false, Ordering::Relaxed),
+                Command::ProcessKeyEvent => worker_first.swap(false, Ordering::Relaxed),
+                _ => false,
+            };
+            if withhold {
+                let peer = reply.peer_probe();
+                let start = Instant::now();
+                while peer.connected()
+                    && !worker_stop.requested()
+                    && start.elapsed() < Duration::from_secs(5)
+                {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            match command {
+                Command::Echo => {
+                    let reject = worker_reject.load(Ordering::Relaxed)
+                        || (worker_reject_reconnect.load(Ordering::Relaxed)
+                            && !worker_first.load(Ordering::Relaxed));
+                    reply.send(ReplyHeader(if reject {
+                        0
+                    } else {
+                        frame.header.session_id
+                    }))
+                }
+
+                Command::ProcessKeyEvent => reply.send(ReplyHeader(1)),
+                _ => Err(io::ErrorKind::InvalidData.into()),
+            }
+        })
+    });
+
+    // Probe listener readiness only; the native client's own connection
+    // and Echo are still measured separately.
+    let result = (|| -> io::Result<_> {
+        let wide: Vec<u16> = name.encode_utf16().collect();
+        let started = Instant::now();
+        loop {
+            match HeaderClient::connect_with_timeout(&wide, Duration::from_secs(1)) {
+                Ok(ready) => {
+                    drop(ready);
+                    break;
+                }
+                Err(_) if started.elapsed() < Duration::from_secs(2) => {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        let run = |cold_samples| {
+            std::process::Command::new(client)
+                .args([name.as_str(), "7", "2", cold_samples])
+                .output()
+        };
+        let recovered = run("3")?;
+        reject_echo.store(true, Ordering::Relaxed);
+        let cold_failed = run("1")?;
+        reject_echo.store(false, Ordering::Relaxed);
+        first_key.store(true, Ordering::Relaxed);
+        reject_reconnect.store(true, Ordering::Relaxed);
+        let reconnect_failed = run("1")?;
+        Ok((recovered, cold_failed, reconnect_failed))
+    })();
+    stop.signal();
+    worker.join().unwrap().unwrap();
+    let (recovered, cold_failed, reconnect_failed) = result.unwrap();
+    let assert_report = |output: &std::process::Output,
+                         success: bool,
+                         attempted: usize,
+                         metrics: &[(&str, usize, usize, usize)]| {
+        let report = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(output.status.success(), success, "{report}");
+        let metric = |label: &str, count: usize, timeouts: usize, errors: usize| {
+            let row = report
+                .lines()
+                .find(|line| line.starts_with(&format!("{label},n={count},")))
+                .unwrap_or_else(|| panic!("missing {label}: {report}"));
+            assert!(
+                row.contains(&format!(",timeouts={timeouts},errors={errors},")),
+                "{row}"
+            );
+        };
+        for &(label, count, timeouts, errors) in metrics {
+            metric(label, count, timeouts, errors);
+        }
+        assert!(
+            report.contains(&format!(
+                "native_result,expected=2,attempted={attempted},complete={success}"
+            )),
+            "{report}"
+        );
+    };
+    assert_report(
+        &recovered,
+        true,
+        2,
+        &[
+            ("native_cold", 3, 1, 0),
+            ("native_warmup", 1, 0, 0),
+            ("native_reconnect", 1, 0, 0),
+            ("native_key", 2, 1, 0),
+        ],
+    );
+    assert_report(
+        &cold_failed,
+        false,
+        0,
+        &[
+            ("native_cold", 1, 0, 1),
+            ("native_warmup", 1, 0, 1),
+            ("native_reconnect", 0, 0, 0),
+            ("native_key", 0, 0, 0),
+        ],
+    );
+    assert_report(
+        &reconnect_failed,
+        false,
+        1,
+        &[
+            ("native_cold", 1, 0, 0),
+            ("native_warmup", 1, 0, 0),
+            ("native_reconnect", 1, 0, 1),
+            ("native_key", 1, 1, 0),
+        ],
+    );
+    assert_eq!(
+        *events.lock().unwrap(),
+        [
+            (Command::Echo, 0),
+            (Command::Echo, 0),
+            (Command::Echo, 0),
+            (Command::Echo, 0),
+            (Command::ProcessKeyEvent, u32::from(b'n')),
+            (Command::Echo, 0),
+            (Command::ProcessKeyEvent, u32::from(b'i')),
+            (Command::Echo, 0),
+            (Command::Echo, 0),
+            (Command::Echo, 0),
+            (Command::Echo, 0),
+            (Command::ProcessKeyEvent, u32::from(b'n')),
+            (Command::Echo, 0),
+        ]
+    );
+    println!(
+        "native measurement contract: cold, reconnect, failed handshake and no replay verified"
+    );
+}
+
 #[test]
 #[ignore = "opt-in isolated CPU contention benchmark; requires WEASEL_BENCH_SHARED and WEASEL_BENCH_USER disposable profile"]
 fn input_actor_priority_under_contention() {
@@ -236,6 +432,9 @@ fn input_actor_priority_under_contention() {
     let user = std::env::var("WEASEL_BENCH_USER").unwrap();
     let log = std::env::var("WEASEL_BENCH_LOG").unwrap();
     let _affinity = Affinity::limit();
+    if let Some(client) = std::env::var_os("WEASEL_BENCH_NATIVE_CLIENT") {
+        verify_native_measurement_contract(&client);
+    }
     let profile = EngineProfile {
         shared,
         user,
@@ -274,7 +473,7 @@ fn input_actor_priority_under_contention() {
             })
             .unwrap();
     }
-    let mut pipe = PipeRun::new(handle.clone());
+    let mut pipe = PipeRun::new(handle.clone(), session);
     let cases = [
         ("idle-normal", 0, false),
         ("load-normal-a", 12, false),
@@ -290,6 +489,11 @@ fn input_actor_priority_under_contention() {
         .map(|value| value.parse::<usize>().expect("positive sample count"))
         .unwrap_or(if extended { 2000 } else { 160 });
     assert!(sample_count > 0);
+    let cold_samples = std::env::var("WEASEL_BENCH_COLD_SAMPLES")
+        .map(|value| value.parse::<usize>().expect("positive cold sample count"))
+        .unwrap_or(12);
+    assert!(cold_samples > 0);
+    let mut native_failures = Vec::new();
     for (label, load, above) in cases {
         if extended && (!above || label == "load-above-b") {
             continue;
@@ -318,15 +522,25 @@ fn input_actor_priority_under_contention() {
         if let Some(client) = std::env::var_os("WEASEL_BENCH_NATIVE_CLIENT") {
             let name = format!(r"\\.\pipe\WeaselActorPriorityBench-{}", std::process::id());
             let output = std::process::Command::new(client)
-                .args([name, session.to_string(), sample_count.to_string()])
+                .args([
+                    name,
+                    session.to_string(),
+                    sample_count.to_string(),
+                    cold_samples.to_string(),
+                ])
                 .output()
                 .unwrap();
-            println!("{label},{}", String::from_utf8_lossy(&output.stdout));
-            assert!(
-                output.status.success(),
-                "{}",
-                String::from_utf8_lossy(&output.stderr)
-            );
+            for line in String::from_utf8_lossy(&output.stdout).lines() {
+                println!("{label},{line}");
+            }
+            if !output.status.success() {
+                eprintln!(
+                    "{label},native_client_failed={},{}",
+                    output.status,
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                native_failures.push(label);
+            }
             for _ in pipe.samples.try_iter() {}
             continue;
         }
@@ -381,4 +595,8 @@ fn input_actor_priority_under_contention() {
         summarize(label, "new-session", &mut opens);
     }
     handle.call(|f| f.stop()).unwrap();
+    assert!(
+        native_failures.is_empty(),
+        "incomplete native scenarios or transport errors: {native_failures:?}"
+    );
 }
