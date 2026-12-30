@@ -18,8 +18,15 @@ local function checkout(cache, repo, revision)
     os.execv("git", {"-C", dir, "fetch", "--progress", "--depth=1",
       "https://github.com/rime/" .. repo .. ".git", revision})
     os.vrunv("git", {"-C", dir, "checkout", "--quiet", "--detach", "FETCH_HEAD"})
+    assert(os.iorunv("git", {"-C", dir, "rev-parse", "HEAD"}):trim() == revision,
+           "unexpected bundled preset revision: " .. repo)
     io.writefile(marker, revision)
   end
+  -- A stamp is not proof that the checkout still contains the pinned source.
+  assert(io.readfile(marker):trim() == revision and
+         os.iorunv("git", {"-C", dir, "rev-parse", "HEAD"}):trim() == revision and
+         os.iorunv("git", {"-C", dir, "status", "--porcelain", "--untracked-files=no"}):trim() == "",
+         "bundled preset cache does not match pinned source: " .. repo)
   return dir
 end
 local function stage_origin(cache, dest)
