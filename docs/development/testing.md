@@ -82,11 +82,13 @@ xmake test -v --output-on-failure TestResponseParser/native
 | 测试领域 | 验证重点 |
 | --- | --- |
 | 会话与输入 | 输入策略、会话标识、焦点、上屏、候选选择、样式和维护恢复 |
-| IPC 与档案 | 旧指令编号、UTF-16 数据、回复边界、Boost 档案对照、读写和取消 |
+| IPC 与档案 | 旧指令编号、UTF-16 数据、回复边界、Boost 档案对照、确定性超时、迟到确认、取消、会话恢复及 Worker 生命周期 |
 | 排版 | 字形自然宽度、行高、基线、候选尺寸、DPI、换行和反向布局 |
 | 交互和窗口 | 版本对应、翻页、高亮、鼠标命中、重入和销毁 |
 | 配色配置 | 动态系统颜色、命令行与界面校验、配置覆盖、主题和预览 |
-| 安装 | 架构、用户目录与语言设置、切换预装资源、升级和卸载清理 |
+| 安装与更新 | 架构、用户目录与语言设置、切换预装资源、升级卸载清理、Appcast 签名及实际 WinSparkle 窗口可见性 |
+
+涉及等待与并发的正确性测试应使用事件、明确握手及可观察的对端状态同步，而不是假设共享 Runner 一定能在固定时间内调度新线程。性能阈值不应代替这些确定性回归。
 
 ## Server A/B 实例对照
 
@@ -109,6 +111,26 @@ python test/test-server-runtime/compare.py <旧版Server.exe> <新版Server.exe>
 测试在固定背景上检查中英文提示窗的位置、实际 RGB 像素及自动隐藏，产物保留于 `build/server-runtime-ab/`。它不修改真实安装的输入法。
 
 隔离的独立渲染试验不能借用真实安装目录的 Renderer 身份。严格模式的完整视觉验证需要使用真实注册环境或专门的受信测试端点，不能为了让测试通过而关闭生产身份验证。
+
+## 输入 IPC 争用测试
+
+独立的 Windows IPC contention 任务运行真实 C++ PipeChannel 与 Rust 服务端的隔离测试，不注入宿主应用，不连接已安装的输入法。每组默认记录 12 次独立冷连接、1 次预热及 500 次热按键；重连单独统计。八组包括空闲、12 路争用和 32 路极端争用，以及不同 Actor/回复线程优先级的对照。
+
+- 冷连接测量管道连接及 Echo 确认，期限为 3,000 ms，不代表完整进程启动或词典加载。
+- 热按键只测已经确认连接后的实际请求，期限为 500 ms；不把预热或重连时间混入热按键分布。
+- 报告记录 P50/P95/P99、最大值、超时、错误、迟到确认和完整样本数，并保留 CI 产物。共享 Runner 的性能波动不设硬性延迟门禁；正常回归仍是必需检查。
+
+本地可使用 `xmake build weasel-server-priority-bench`；真实原生客户端目标是 `benchmark-ipc-priority-client`。合成测试资料、环境变量、运行命令和预启动 Worker 的历史 A/B 数据见仓库中的 `test/test-server-runtime/README.md`。
+
+## 自动更新验证
+
+`test/TestWinSparkleUpdate.py` 使用真实 WinSparkle DLL、Server 应用清单、隔离 GUI 测试进程及本地测试信息源，不修改真实安装的输入法。匹配架构的构建输出准备好后可运行：
+
+```powershell
+python -B test/TestWinSparkleUpdate.py --dll output/WinSparkle.dll --server output/WeaselServer.exe --openssl "$env:ProgramFiles\Git\usr\bin\openssl.exe"
+```
+
+测试读取实际安装器启动显示参数，分别确认发现更新和已是最新版时出现可见窗口，而不只判断 SDK 回调成功。还验证系统版本过滤、版本排序、架构、签名成功及篡改/缺失签名拒绝、便携通知。CI 的普通 x64 打包任务执行该检查。Appcast 生成和最终发布资产验收是独立的交付检查。
 
 ## 预览像素对照
 

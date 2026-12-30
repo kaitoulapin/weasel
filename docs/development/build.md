@@ -215,10 +215,35 @@ xmake sync-version
 
 持续集成由 `.github/workflows/ci.yml` 定义。
 
-- Linux 运行格式检查并解析固定的 Rabbit librime 提交。
-- Windows x64 运行安装、便携打包，调试及发行测试、配置测试、Clippy 和安装升级检查。
-- Windows x86 执行交叉构建及 WOW64 测试，仅上传原始测试构建产物。
-- 原生 Windows ARM64 执行相应打包、测试，并校验 PE 文件架构及 ARM64X 转发组件。
+各任务按职责并行运行，而不将所有检查集中到一个 x64 打包任务。
+
+| 任务 | 职责 |
+| --- | --- |
+| lint（Linux） | 格式检查、解析完整 librime SHA 与构建版本、验证 CI 门禁及 Appcast 生成 |
+| Rust workspace Clippy (x64) | Rust 工作区静态检查 |
+| Windows x64 code tests | 原生与 Rust 回归、配置及主题测试 |
+| Windows TSF diagnostics | 显式启用 ETW 的 TSF 测试 |
+| Windows x64 packages | 普通安装/便携包、签名、实际 WinSparkle 和安装升级验证 |
+| Windows x64 experimental packages | 仅在计划包含实验包时构建及验证实验发行 |
+| Windows x86 (cross build) | 交叉构建、WOW64 测试及原始测试产物 |
+| Windows ARM64 (native) | 原生构建测试、交付包与 PE 架构及 ARM64X 校验 |
+| Windows IPC contention (advisory) | 独立 IPC 冷、热连接性能报告，不作为发布门禁 |
+
+Required CI checks 汇总所有必需任务；只有计划中明确不需要的实验包任务可以跳过。Validate Rabbit delivery and Appcasts 验证真实产物、对应的签名与信息源，之后才允许发布。最终的 Verify delivery and publication outcome 检查发布任务未被意外跳过，并核对发布结果。正式标签只构建普通发行包，不因计划内实验任务跳过而阻断发布。
+
+手动运行 CI 时可选择 `delivery=nightly` 或 `delivery=stable`，验证相应的完整发行计划和签名 Appcast，但不发布版本。
+
+### 构建缓存
+
+Windows 构建共享 `.github/actions/setup-build-cache/action.yml`，使用三层缓存：
+
+- Xmake SDK：按工作负载、完整 librime 提交 SHA、MSVC/Windows SDK 指纹和包定义摘要区分。安装器与 IPC 性能测试独立使用缓存键，避免不完整 SDK 互相覆盖。
+- Cargo 下载：按 Cargo.lock 摘要缓存 registry 索引、归档及 Git 数据库；允许复用部分旧下载，不缓存凭据和已解压的构建结果。
+- sccache：通过 GitHub Actions 缓存受支持的 Rust 编译请求结果，使用绝对路径作为 Cargo 编译器包装器；PR 只读，缓存不可用时可回退到正常编译。
+
+不会整体上传 `.objs`、Cargo `target` 目录、签名二进制或安装包作为构建缓存。发行产物仍独立组装与验证。缓存命中不替代任何测试或签名校验。
+
+### 发行流程
 
 发行任务只接受与 `VERSION` 基础版本匹配的 `<版本>-rabbit.<正整数>` 标签，并验证该提交属于 `rabbit-ime` 历史。通过构建和验证后发布 x64、ARM64 各 4 个用户发行包及各 1 份调试符号，共 10 个发行资产，另有 8 份包类型专用 Appcast XML。
 
@@ -230,6 +255,8 @@ xmake sync-version
 
 CI 使用 `update/generate-appcast.py` 根据实际发行文件生成 XML，正式版通过 `releases/latest/download/`，Nightly 通过 `releases/download/latest/` 提供固定入口，无需 GitHub Pages。正式版 8 份、Nightly 12 份，分别匹配安装包及便携包。便携信息源只提供浏览器下载链接。
 
-安装包既按现有 Authenticode 流程签名，又通过 WinSparkle Ed25519 对最终文件字节签名。CI Secret `RABBIT_UPDATE_ED25519_KEY` 保存私钥，仓库只存放 `update/eddsa-public-key.txt` 中的公钥；CI 校验两者匹配并验证每个签名后才发布；x64 CI 使用真实 WinSparkle DLL 在隔离桌面验证签名接受、篡改拒绝、版本排序和便携通知。密钥需妥善备份，不能无迁移地轮换公钥。
+安装包既按现有 Authenticode 流程签名，又通过 WinSparkle Ed25519 对最终文件字节签名。CI Secret `RABBIT_UPDATE_ED25519_KEY` 保存私钥，仓库只存放 `update/eddsa-public-key.txt` 中的公钥；CI 校验两者匹配并验证每个签名后才发布；x64 CI 使用真实 WinSparkle DLL 在隔离桌面验证签名接受、篡改拒绝、版本排序、最低系统版本、架构匹配、便携通知和手动检查的窗口可见性。密钥需妥善备份，不能无迁移地轮换公钥。
+
+WeaselServer 的应用清单声明 Windows 10/11 兼容性，以免操作系统版本判断错误而过滤有效更新。安装器使用原用户身份启动服务，启动显示参数为 `SW_SHOWNORMAL`；服务自身仍是无主界面的后台程序，但 WinSparkle 后续可以正常显示更新窗口。
 
 本地测试和代码检查入口见[测试与诊断](testing.md)。

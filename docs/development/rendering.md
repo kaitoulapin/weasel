@@ -81,7 +81,7 @@ Rime 高亮候选时可能重新生成预编辑文本及光标属性。只有预
 
 ## 图形资源
 
-Direct2D、DirectWrite、DXGI 和 DirectComposition 的 Windows 资源由平台层持有。字体、图标、绘制缓存、设备和交换链有明确的所有者，设备故障时按资源范围恢复。
+Direct2D、DirectWrite、DXGI 和 DirectComposition 的 Windows 资源由平台层持有。字体、图标、绘制缓存、设备和交换链有明确的所有者，设备故障时按资源范围恢复。Direct2D 调试层只在启用 Rust debug assertions 的构建中开启，正式 Release 不启用；此策略与按需编译的 TSF ETW 诊断相互独立。
 
 普通 TSF 内置 Direct2D 路径保留先尝试 WARP 的设备策略，避免把硬件设备初始化风险扩散到每个注入应用。独立 Direct2D 同样默认优先 WARP，允许用户选择硬件优先。完全独立 Direct2D 的两类绘制设备均直接使用 Renderer 自有交换链和 DirectComposition，无需应用层回读。绘制设备、图形 API 与最终呈现方式是不同的诊断维度。
 

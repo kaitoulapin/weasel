@@ -21,7 +21,7 @@
 
 ## 配置编译与写入
 
-所有生产 Rime 调用均通过安全的 `rime-api` crate，而不是直接调用 librime 原始指针或 sys crate。
+所有生产 Rime 调用均通过安全的 `rime-api-xbuild` crate，而不是直接调用 librime 原始指针或 sys crate。读取配置文本使用 `Config::string`，由安全封装将借用的原生字符串立即复制并检查 UTF-8，返回有所有权的 Rust 字符串。字体映射、主题、图标及通知配置不再经过旧的 2,047 字节固定缓冲区，设置界面也不再对这类文本施加 2,000 字节的通用截断限制。输入协议及渲染数据的独立容量边界仍然适用。
 
 编译前先选择用户或共享目录下的原始 `weasel.yaml`，准备 `build/.rabbit/weasel-base.custom.yaml`。缓存仅在源文件字节变化时更新。Rime 负责解析 `rabbit.yaml` 中的引用及补丁操作。
 

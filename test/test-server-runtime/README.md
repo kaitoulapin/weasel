@@ -92,11 +92,12 @@ threshold or advisory-job result is a release prerequisite. The same CI
 entry point can be invoked locally using `xmake build weasel-server-priority-bench`
 with the three profile environment variables set.
 
-### Prestarted connection worker experiment (2026-12-30)
+### Prestarted connection worker (merged 2026-12-30)
 
-The candidate reserves the next pipe instance before handing off the current
-connection to one scoped standby worker. A naive prestart prototype caused
-771/1,000 immediate reconnect failures (Win32 ERROR_FILE_NOT_FOUND); the
+The current implementation reserves the next pipe instance before handing off
+the current connection to one scoped standby worker. The measurements below
+are historical comparisons against the pre-change baseline. A naive prestart
+prototype caused 771/1,000 immediate reconnect failures (Win32 ERROR_FILE_NOT_FOUND); the
 revised candidate and original both completed 1,000/1,000.
 
 An ABBA transport comparison (840 cold connections, 9,600 hot key attempts,

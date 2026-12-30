@@ -50,12 +50,17 @@ flowchart TD
         T --> O
     end
     subgraph SERVER["WeaselServer（Rust）"]
-        S["weasel-ipc / Dispatcher"]
+        S["weasel-ipc：监听器 / 连接 Worker"]
+        D["Dispatcher：请求协调"]
+        P1["会话存在性快照 / 服务状态"]
         A["引擎 Actor"]
         E["weasel-engine：会话、样式和回复"]
         U["桌面线程：托盘、服务提示窗"]
         V["Renderer 进程监督"]
-        S --> A --> E
+        S --> D --> A --> E
+        S <-->|"Echo：只读探测"| P1
+        E -->|"发布会话存在性"| P1
+        D -->|"维护状态"| P1
         E -->|"UI 值快照"| U
     end
     API["rime-api（安全 Rust API）"]
@@ -87,7 +92,7 @@ flowchart TD
     CFG --> API
 ```
 
-按键处理需要同步返回是否吞掉事件、组合文本和上屏结果。候选窗绘制则可以独立执行，不阻塞按键结果的传递。
+按键处理需要同步返回是否接管事件、组合文本和上屏结果。原生输入客户端使用有期限的同步事务；服务端通过连接 Worker 和引擎 Actor 解耦执行，Echo 绕过引擎队列。独立候选窗的绘制则可异步执行，不必等待绘制完成再传递按键结果。输入 IPC 并非端到端异步。
 
 独立路径下，传统输入 IPC 仍然由 Server 和 TSF 交换会话数据。分离模式中，Protobuf 通信发生在宿主呈现端与 Renderer 之间，Server 通知窗也可以使用该路径。完全独立模式中，TSF 向 Renderer 发送候选模型、光标、焦点及生命周期值，接收版本匹配的候选操作，不跨进程传输像素或图形句柄；Server 的短时通知窗仍留在服务进程内呈现。渲染 IPC 不替代输入 IPC，也不由 `weasel-engine` 解析。
 
@@ -130,7 +135,9 @@ Rust 源码统一位于 `weasel-rs\` 下，使用 Rust 2024 Edition。各 crate 
 
 - Server 的引擎 Actor 在同一线程上创建、使用和释放 `EngineRuntime`。
 - Server 桌面线程独立拥有服务窗口、托盘、通知窗口及其 Windows 图形资源。
-- IPC 工作线程传递有所有权的命令与快照，不持有可变 Rime 引用。
+- IPC 监听器预留一个等待连接的 Worker，并尽量提前创建下一管道实例。连接工作线程传递有所有权的命令与快照，不持有可变 Rime 引用。
+- 引擎 Actor 和处理输入请求的 IPC 工作线程使用 Above Normal 线程优先级；后者只在相应请求期间提升。服务进程和宿主应用的优先级不变。
+- WinSparkle 由独立更新线程持有，初始化、手动检查和清理不在桌面消息循环执行。
 - 独立 Renderer 的异步管道连接与实际图形执行线程分离。分离模式由专用图形执行线程管理设备；完全独立模式在专用 STA 管理 HWND、设备、布局、绘制和交互。
 - 设置应用在后台执行配置事务，界面线程保留窗口所有权，并负责展示结果。
 
