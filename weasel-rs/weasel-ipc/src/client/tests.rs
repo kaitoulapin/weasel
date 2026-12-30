@@ -237,28 +237,56 @@ fn server_peer_probe_detects_timed_out_client_before_dispatch() {
     let (observed, result) = std::sync::mpsc::channel();
     thread::scope(|scope| {
         let worker = scope.spawn(|| {
-            crate::server::listen(&name, false, &stop, |_, reply| {
-                let peer = reply.peer_probe();
-                let before = peer.connected();
-                thread::sleep(Duration::from_millis(250));
-                let _ = observed.send((before, peer.connected()));
+            crate::server::listen(&name, false, &stop, |frame, reply| {
+                match frame.header.parameter {
+                    0 => {
+                        // Establish an acknowledged connection and capture its
+                        // liveness probe before starting the short deadline.
+                        let peer = reply.peer_probe();
+                        reply.send(ReplyHeader(1))?;
+                        let _ = observed.send(peer);
+                    }
+                    1 => {
+                        // Leave the next request unanswered. The client must
+                        // time out and close this same connection.
+                    }
+                    _ => return Err(io::ErrorKind::InvalidData.into()),
+                }
                 Ok(())
             })
         });
-        let started = Instant::now();
-        let client = loop {
-            match HeaderClient::connect_with_timeout(&name, Duration::from_millis(100)) {
-                Ok(client) => break Ok(client),
-                Err(error) if started.elapsed() >= Duration::from_secs(2) => break Err(error),
-                Err(_) => thread::sleep(Duration::from_millis(10)),
-            }
-        };
-        let reply =
-            client.and_then(|mut client| client.send(RequestHeader::new(Command::Echo, 0, 1)));
-        let probe = result.recv_timeout(Duration::from_secs(2));
+
+        // Always stop and join the listener, including on setup failure. A
+        // slow first worker schedule is not a failure of the liveness probe.
+        let outcome = (|| -> io::Result<_> {
+            let started = Instant::now();
+            let mut client = loop {
+                match HeaderClient::connect_with_timeout(&name, Duration::from_secs(5)) {
+                    Ok(client) => break client,
+                    Err(error) if started.elapsed() >= Duration::from_secs(5) => {
+                        return Err(error);
+                    }
+                    Err(_) => thread::sleep(Duration::from_millis(10)),
+                }
+            };
+            let ready = client.send(RequestHeader::new(Command::Echo, 0, 1))?;
+            let peer = result
+                .recv_timeout(Duration::from_secs(5))
+                .map_err(io::Error::other)?;
+            let before = peer.connected();
+            client.timeout = Duration::from_millis(100);
+            let reply = client.send(RequestHeader::new(Command::Echo, 1, 1));
+            let disconnected = client.pipe.is_none();
+            let after = peer.connected();
+            Ok((ready, before, reply, disconnected, after))
+        })();
         stop.signal();
         worker.join().unwrap().unwrap();
+        let (ready, before, reply, disconnected, after) = outcome.unwrap();
+        assert_eq!(ready, ReplyHeader(1));
+        assert!(before);
         assert_eq!(reply.unwrap_err().kind(), io::ErrorKind::TimedOut);
-        assert_eq!(probe.unwrap(), (true, false));
+        assert!(disconnected);
+        assert!(!after);
     });
 }
