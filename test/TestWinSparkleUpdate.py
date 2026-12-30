@@ -15,11 +15,13 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import uuid
 import winreg
 import xml.etree.ElementTree as ET
@@ -34,7 +36,53 @@ RUN_CALLBACK = c.CFUNCTYPE(c.c_int, c.c_wchar_p)
 SHUTDOWN_CALLBACK = c.CFUNCTYPE(c.c_int)
 
 
-def child(dll, url, key, current, mode, registry, result):
+def installer_startup_show():
+    """Use the actual installer's post-install server launch policy."""
+    script = (ROOT / "installer/install.iss").read_text(encoding="utf-8")
+    matches = re.findall(
+        r"ExecAsOriginalUser\(AddBackslash\(Root\)\s*\+\s*'WeaselServer\.exe',\s*'',\s*Root,\s*(SW_\w+),",
+        script,
+    )
+    if len(matches) != 1 or matches[0] not in ("SW_HIDE", "SW_SHOWNORMAL"):
+        raise RuntimeError(f"unexpected installer server startup policy: {matches}")
+    return {"SW_HIDE": 0, "SW_SHOWNORMAL": 1}[matches[0]]
+
+
+def wait_for_visible_dialog():
+    """Check the SDK's real top-level HWND, not just its network callback."""
+    user = c.WinDLL("user32", use_last_error=True)
+    enum_callback = c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+    user.EnumWindows.argtypes = [enum_callback, w.LPARAM]
+    user.EnumWindows.restype = w.BOOL
+    user.GetWindowThreadProcessId.argtypes = [w.HWND, c.POINTER(w.DWORD)]
+    user.GetWindowTextW.argtypes = [w.HWND, w.LPWSTR, c.c_int]
+    user.IsWindowVisible.argtypes = [w.HWND]
+    user.IsWindowVisible.restype = w.BOOL
+    visible = False
+
+    @enum_callback
+    def inspect(hwnd, _):
+        nonlocal visible
+        pid = w.DWORD()
+        user.GetWindowThreadProcessId(hwnd, c.byref(pid))
+        if pid.value == os.getpid():
+            title = c.create_unicode_buffer(256)
+            user.GetWindowTextW(hwnd, title, len(title))
+            if title.value == "Software Update" and user.IsWindowVisible(hwnd):
+                visible = True
+        return True
+
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        if not user.EnumWindows(inspect, 0):
+            raise c.WinError(c.get_last_error())
+        if visible:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def child(dll, url, key, current, mode, registry, result, require_visible_dialog=False):
     sdk = c.CDLL(str(dll.resolve()))
     callbacks = []
     completed = threading.Event()
@@ -89,6 +137,8 @@ def child(dll, url, key, current, mode, registry, result):
         bind(check, [])()
         if not completed.wait(25):
             events.append("timeout")
+        if require_visible_dialog:
+            events.append("dialog-visible" if wait_for_visible_dialog() else "dialog-hidden-or-missing")
         result.write_text(json.dumps(events), encoding="utf-8")
     finally:
         bind("cleanup", [])()
@@ -123,7 +173,9 @@ def manifest_python(server, root):
         mt = str(candidates[0])
     manifest = root / "server.manifest"
     host = root / "python.exe"
-    shutil.copy2(sys.executable, host)
+    # WinSparkle lives in a GUI process. A console-subsystem Python host
+    # does not have the same STARTF_USESHOWWINDOW semantics.
+    shutil.copy2(Path(sys.executable).with_name("pythonw.exe"), host)
     subprocess.run([mt, "-nologo", f"-inputresource:{server.resolve()};#1",
                     f"-out:{manifest}"], check=True)
     subprocess.run([mt, "-nologo", "-manifest", str(manifest),
@@ -131,7 +183,7 @@ def manifest_python(server, root):
     return host
 
 
-def isolated_child(args, host):
+def isolated_child(args, host, startup_show=None):
     user = c.WinDLL("user32", use_last_error=True)
     kernel = c.WinDLL("kernel32", use_last_error=True)
     user.CreateDesktopW.argtypes = [w.LPCWSTR, w.LPCWSTR, c.c_void_p, w.DWORD, w.DWORD, c.c_void_p]
@@ -156,6 +208,9 @@ def isolated_child(args, host):
     startup = StartupInfo()
     startup.cb = c.sizeof(startup)
     startup.lpDesktop = name
+    if startup_show is not None:
+        startup.dwFlags = 1  # STARTF_USESHOWWINDOW
+        startup.wShowWindow = startup_show
     cmdline = c.create_unicode_buffer(subprocess.list2cmdline([str(host), "-B", str(Path(__file__).resolve()), *args]))
     # The temporary executable uses the original Python installation's DLLs and
     # standard library; no change to the user's environment or Python install.
@@ -229,18 +284,23 @@ def test(dll, openssl, server):
                 xml.find("channel/item/" + appcast.sparkle("releaseNotesLink")).text = base + "/notes"
                 content[download] = PAYLOAD
 
-                def run(name, feed_xml, current, mode, expect, downloaded):
+                def run(name, feed_xml, current, mode, expect, downloaded, require_visible_dialog=False):
                     feed_path = f"/{name}.xml"
                     content[feed_path] = ET.tostring(feed_xml, encoding="utf-8", xml_declaration=True)
                     result = root / f"{name}.json"
                     registry = "Software\\RabbitIME\\UpdateTests\\" + uuid.uuid4().hex
                     requests.clear()
                     try:
-                        isolated_child(["--child", "--dll", str(dll), "--url", base + feed_path,
-                                        "--public-key", pub, "--current", current, "--mode", mode,
-                                        "--registry", registry, "--result", str(result)], host)
+                        args = ["--child", "--dll", str(dll), "--url", base + feed_path,
+                                "--public-key", pub, "--current", current, "--mode", mode,
+                                "--registry", registry, "--result", str(result)]
+                        if require_visible_dialog:
+                            args.append("--require-visible-dialog")
+                        isolated_child(args, host, installer_startup_show() if require_visible_dialog else None)
                         events = json.loads(result.read_text(encoding="utf-8"))
                         assert expect in events, (name, events, requests)
+                        if require_visible_dialog:
+                            assert "dialog-visible" in events, (name, events)
                         assert (download in requests) == downloaded, (name, requests)
                         if expect != "verified":
                             assert "verified" not in events, (name, events)
@@ -251,8 +311,8 @@ def test(dll, openssl, server):
                         except FileNotFoundError:
                             pass
 
-                run("manual-found", xml, "0.18.0.371", "manual", "found", False)
-                run("manual-current", xml, "0.18.0.372", "manual", "not-found", False)
+                run("manual-found", xml, "0.18.0.371", "manual", "found", False, require_visible_dialog=True)
+                run("manual-current", xml, "0.18.0.372", "manual", "not-found", False, require_visible_dialog=True)
                 minimum = xml.find("channel/item/" + appcast.sparkle("minimumSystemVersion"))
                 supported = minimum.text
                 minimum.text = "99.0.0"
@@ -307,6 +367,7 @@ if __name__ == "__main__":
     parser.add_argument("--server", type=Path, default=ROOT / "output/WeaselServer.exe")
     parser.add_argument("--live-feed")
     parser.add_argument("--child", action="store_true")
+    parser.add_argument("--require-visible-dialog", action="store_true")
     parser.add_argument("--url")
     parser.add_argument("--public-key")
     parser.add_argument("--current")
@@ -320,7 +381,7 @@ if __name__ == "__main__":
         with ThreadPoolExecutor(max_workers=1, thread_name_prefix="updater-owner") as worker:
             worker.submit(
                 child, args.dll, args.url, args.public_key, args.current,
-                args.mode, args.registry, args.result,
+                args.mode, args.registry, args.result, args.require_visible_dialog,
             ).result()
     elif args.live_feed:
         if not args.current:

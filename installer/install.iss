@@ -898,8 +898,10 @@ begin
   { Run the normal server as the installing user, not an elevated background
     process. If Setup was itself explicitly elevated, the original token is
     unavailable and Inno uses the same current credentials. }
+  { Do not pass SW_HIDE: it also hides WinSparkle's later update dialog.
+    WeaselServer itself starts without a visible main window. }
   if not ExecAsOriginalUser(AddBackslash(Root) + 'WeaselServer.exe', '', Root,
-                           SW_HIDE, ewNoWait, ResultCode) then
+                           SW_SHOWNORMAL, ewNoWait, ResultCode) then
     Log(Format('Unable to start WeaselServer.exe: %d', [ResultCode]));
 end;
 
