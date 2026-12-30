@@ -260,8 +260,8 @@ void ClientImpl::AbandonInput() noexcept {
 }
 
 std::optional<LRESULT> ClientImpl::_TrySendMessage(WEASEL_IPC_COMMAND Msg,
-                                                    DWORD wParam,
-                                                    DWORD lParam) {
+                                                   DWORD wParam,
+                                                   DWORD lParam) {
   if (::GetTickCount64() < retry_after_)
     return std::nullopt;
   try {
@@ -296,8 +296,9 @@ std::optional<LRESULT> ClientImpl::_TrySendMessage(WEASEL_IPC_COMMAND Msg,
   }
 }
 
-LRESULT ClientImpl::_SendMessage(WEASEL_IPC_COMMAND Msg, DWORD wParam,
-                                DWORD lParam) {
+LRESULT ClientImpl::_SendMessage(WEASEL_IPC_COMMAND Msg,
+                                 DWORD wParam,
+                                 DWORD lParam) {
   return _TrySendMessage(Msg, wParam, lParam).value_or(0);
 }
 
@@ -384,7 +385,9 @@ bool Client::has_session() const noexcept {
   return m_pImpl->has_session();
 }
 
-void Client::AbandonInput() noexcept { m_pImpl->AbandonInput(); }
+void Client::AbandonInput() noexcept {
+  m_pImpl->AbandonInput();
+}
 
 DWORD Client::last_transport_error() const noexcept {
   return m_pImpl->last_transport_error();

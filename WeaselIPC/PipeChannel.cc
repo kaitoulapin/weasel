@@ -105,8 +105,8 @@ DWORD PipeChannelBase::transfer(bool write,
         // Cancel and drain before operation or its buffer can leave scope,
         // even if the native request won the race against cancellation.
         ::CancelIoEx(pipe_.get(), &operation);
-        const BOOL reaped = ::GetOverlappedResult(
-            pipe_.get(), &operation, &transferred, TRUE);
+        const BOOL reaped =
+            ::GetOverlappedResult(pipe_.get(), &operation, &transferred, TRUE);
         const DWORD reaped_error = reaped ? ERROR_SUCCESS : ::GetLastError();
         // A read may have completed before this thread ran or won the
         // cancellation race. Its bytes belong to this outstanding request;

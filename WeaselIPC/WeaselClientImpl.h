@@ -38,7 +38,9 @@ class ClientImpl {
   void _InitializeClientInfo();
   bool _WriteClientInfo();
 
-  std::optional<LRESULT> _TrySendMessage(WEASEL_IPC_COMMAND Msg, DWORD wParam, DWORD lParam);
+  std::optional<LRESULT> _TrySendMessage(WEASEL_IPC_COMMAND Msg,
+                                         DWORD wParam,
+                                         DWORD lParam);
   LRESULT _SendMessage(WEASEL_IPC_COMMAND Msg, DWORD wParam, DWORD lParam);
   void _Backoff() noexcept;
   void _Recovered() noexcept;

@@ -406,41 +406,42 @@ TEST(PipeLifecycle, BusyConnectionHasATotalDeadline) {
             std::chrono::milliseconds(1000));
 }
 
-
-TEST(PipeLifecycle, ReadOnlyTimeoutResumesLoadedSessionAndClearsAbandonedInput) {
+TEST(PipeLifecycle,
+     ReadOnlyTimeoutResumesLoadedSessionAndClearsAbandonedInput) {
   const auto name = L"\\\\.\\pipe\\WeaselIpcProbeRecovery-" +
                     std::to_wstring(::GetCurrentProcessId());
   std::atomic_uint starts{0}, clears{0}, keys{0};
   std::atomic_bool delay_echo{false};
-  TestListener listener(name, [&](weasel::PipeMessage msg,
-                                  weasel::test::pipe_test_connection& connection) {
-    switch (msg.Msg) {
-      case WEASEL_IPC_START_SESSION:
-        connection << L"action=status\n.\n";
-        ++starts;
-        connection.send(61);
-        break;
-      case WEASEL_IPC_ECHO:
-        if (delay_echo.exchange(false))
-          std::this_thread::sleep_for(std::chrono::milliseconds(700));
-        connection.send(msg.lParam == 61 ? 61 : 0);
-        break;
-      case WEASEL_IPC_CLEAR_COMPOSITION:
-        EXPECT_EQ(61u, msg.lParam);
-        ++clears;
-        connection.send(0);
-        break;
-      case WEASEL_IPC_PROCESS_KEY_EVENT:
-        EXPECT_EQ(61u, msg.lParam);
-        ++keys;
-        connection << L"action=status\n.\n";
-        connection.send(1);
-        break;
-      default:
-        connection.send(0);
-        break;
-    }
-  });
+  TestListener listener(
+      name, [&](weasel::PipeMessage msg,
+                weasel::test::pipe_test_connection& connection) {
+        switch (msg.Msg) {
+          case WEASEL_IPC_START_SESSION:
+            connection << L"action=status\n.\n";
+            ++starts;
+            connection.send(61);
+            break;
+          case WEASEL_IPC_ECHO:
+            if (delay_echo.exchange(false))
+              std::this_thread::sleep_for(std::chrono::milliseconds(700));
+            connection.send(msg.lParam == 61 ? 61 : 0);
+            break;
+          case WEASEL_IPC_CLEAR_COMPOSITION:
+            EXPECT_EQ(61u, msg.lParam);
+            ++clears;
+            connection.send(0);
+            break;
+          case WEASEL_IPC_PROCESS_KEY_EVENT:
+            EXPECT_EQ(61u, msg.lParam);
+            ++keys;
+            connection << L"action=status\n.\n";
+            connection.send(1);
+            break;
+          default:
+            connection.send(0);
+            break;
+        }
+      });
   ASSERT_TRUE(listener.Ready());
   weasel::ClientImpl client(name);
   ASSERT_TRUE(client.Connect());
@@ -465,30 +466,31 @@ TEST(PipeLifecycle, AmbiguousInputIsNeverReplayedAndOldSessionIsRetired) {
   const auto name = L"\\\\.\\pipe\\WeaselIpcKeyRecovery-" +
                     std::to_wstring(::GetCurrentProcessId());
   std::atomic_uint starts{0}, keys{0}, ends{0};
-  TestListener listener(name, [&](weasel::PipeMessage msg,
-                                  weasel::test::pipe_test_connection& connection) {
-    switch (msg.Msg) {
-      case WEASEL_IPC_START_SESSION:
-        connection << L"action=status\n.\n";
-        connection.send(70 + ++starts);
-        break;
-      case WEASEL_IPC_ECHO:
-        connection.send(msg.lParam);
-        break;
-      case WEASEL_IPC_PROCESS_KEY_EVENT:
-        ++keys;
-        std::this_thread::sleep_for(std::chrono::milliseconds(700));
-        connection.send(1);
-        break;
-      case WEASEL_IPC_END_SESSION:
-        if (msg.lParam == 71)
-          ++ends;
-        connection.send(0);
-        break;
-      default:
-        connection.send(0);
-    }
-  });
+  TestListener listener(
+      name, [&](weasel::PipeMessage msg,
+                weasel::test::pipe_test_connection& connection) {
+        switch (msg.Msg) {
+          case WEASEL_IPC_START_SESSION:
+            connection << L"action=status\n.\n";
+            connection.send(70 + ++starts);
+            break;
+          case WEASEL_IPC_ECHO:
+            connection.send(msg.lParam);
+            break;
+          case WEASEL_IPC_PROCESS_KEY_EVENT:
+            ++keys;
+            std::this_thread::sleep_for(std::chrono::milliseconds(700));
+            connection.send(1);
+            break;
+          case WEASEL_IPC_END_SESSION:
+            if (msg.lParam == 71)
+              ++ends;
+            connection.send(0);
+            break;
+          default:
+            connection.send(0);
+        }
+      });
   ASSERT_TRUE(listener.Ready());
   weasel::ClientImpl client(name);
   ASSERT_TRUE(client.Connect());
@@ -510,12 +512,13 @@ TEST(PipeLifecycle, ExpiredDeadlineAcceptsAlreadyBufferedReplyBody) {
                     std::to_wstring(::GetCurrentProcessId());
   wil::unique_handle sent(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
   ASSERT_TRUE(sent);
-  TestListener listener(name, [&](weasel::PipeMessage msg,
-                                  weasel::test::pipe_test_connection& connection) {
-    connection << L"action=status\n.\n";
-    connection.send(msg.wParam);
-    ::SetEvent(sent.get());
-  });
+  TestListener listener(name,
+                        [&](weasel::PipeMessage msg,
+                            weasel::test::pipe_test_connection& connection) {
+                          connection << L"action=status\n.\n";
+                          connection.send(msg.wParam);
+                          ::SetEvent(sent.get());
+                        });
   ASSERT_TRUE(listener.Ready());
   weasel::PipeChannel<weasel::PipeMessage> client(name, 64 * 1024, 100);
   ASSERT_TRUE(client.Connect());
@@ -537,11 +540,12 @@ TEST(PipeLifecycle, ExpiredDeadlineDoesNotWaitForMissingReply) {
                     std::to_wstring(::GetCurrentProcessId());
   wil::unique_handle release(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
   ASSERT_TRUE(release);
-  TestListener listener(name, [&](weasel::PipeMessage msg,
-                                  weasel::test::pipe_test_connection& connection) {
-    ::WaitForSingleObject(release.get(), 1000);
-    connection.send(msg.wParam);
-  });
+  TestListener listener(name,
+                        [&](weasel::PipeMessage msg,
+                            weasel::test::pipe_test_connection& connection) {
+                          ::WaitForSingleObject(release.get(), 1000);
+                          connection.send(msg.wParam);
+                        });
   auto unblock = wil::scope_exit([&] { ::SetEvent(release.get()); });
   ASSERT_TRUE(listener.Ready());
   weasel::PipeChannel<weasel::PipeMessage> client(name, 64 * 1024, 100);
