@@ -223,7 +223,10 @@ mod tests {
                 unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL) },
                 0
             );
-            let priority = || unsafe { GetThreadPriority(GetCurrentThread()) };
+            let priority = || {
+                // SAFETY: GetCurrentThread returns a valid pseudo-handle for the calling thread.
+                unsafe { GetThreadPriority(GetCurrentThread()) }
+            };
             let outer = InputPriorityGuard::acquire().unwrap();
             assert_eq!(priority(), THREAD_PRIORITY_ABOVE_NORMAL);
             let nested = InputPriorityGuard::acquire().unwrap();
