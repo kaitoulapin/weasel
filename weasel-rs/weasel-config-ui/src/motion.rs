@@ -5,10 +5,7 @@ use gpui::{
     prelude::*, px,
 };
 use std::time::Duration;
-use windows::{
-    Foundation::TypedEventHandler,
-    UI::ViewManagement::{UISettings, UISettingsAnimationsEnabledChangedEventArgs},
-};
+use weasel_platform::system::appearance::MotionWatch;
 
 const PAGE_MS: u64 = 220;
 const FLYOUT_MS: u64 = 150;
@@ -19,45 +16,14 @@ fn ease_out(t: f32) -> f32 {
     1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
 }
 
-/// Default to reduced motion if Windows cannot report the preference.
-struct SystemMotion {
-    settings: UISettings,
-    token: Option<i64>,
-}
-
-impl SystemMotion {
-    fn reduce(&self) -> bool {
-        !self.settings.AnimationsEnabled().unwrap_or(false)
-    }
-}
-
-impl Drop for SystemMotion {
-    fn drop(&mut self) {
-        if let Some(token) = self.token {
-            let _ = self.settings.RemoveAnimationsEnabledChanged(token);
-        }
-    }
-}
-
 /// Subscribe once per application, not once per control or animation frame.
 pub(crate) fn follow_system(cx: &mut App) {
-    let Ok(settings) = UISettings::new() else {
+    let Some((watch, receiver)) = MotionWatch::new() else {
         cx.set_reduce_motion(true);
         return;
     };
-    let (sender, receiver) = async_channel::bounded::<()>(1);
-    let token = settings
-        .AnimationsEnabledChanged(&TypedEventHandler::<
-            UISettings,
-            UISettingsAnimationsEnabledChangedEventArgs,
-        >::new(move |_, _| {
-            let _ = sender.try_send(());
-            Ok(())
-        }))
-        .ok();
-    let watch = SystemMotion { settings, token };
     cx.set_reduce_motion(watch.reduce());
-    if token.is_some() {
+    if watch.subscribed() {
         cx.spawn(async move |cx| {
             while receiver.recv().await.is_ok() {
                 cx.update(|cx| cx.set_reduce_motion(watch.reduce()));

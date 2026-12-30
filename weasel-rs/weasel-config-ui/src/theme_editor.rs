@@ -123,12 +123,12 @@ impl ThemeEditor {
 
         let mut colors = SystemColors::default();
         let color_updates = ColorWatch::new().map(|(watch, updates)| {
-            colors = watch.read();
+            colors = watch.read().into();
             cx.spawn(async move |this, cx| {
                 while updates.recv().await.is_ok() {
                     if this
                         .update(cx, |state, cx| {
-                            state.colors = watch.read();
+                            state.colors = watch.read().into();
                             state.preview_pending = true;
                             cx.notify();
                         })

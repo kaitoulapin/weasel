@@ -1,3 +1,5 @@
+#[cfg(feature = "settings-appearance")]
+pub mod appearance;
 #[cfg(feature = "system-theme")]
 pub mod theme;
 

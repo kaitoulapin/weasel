@@ -19,9 +19,7 @@ rfd = { version = "0.18.0", default-features = false }
 weasel-config = { path = "../weasel-config", features = ["config-api"] }
 weasel-core = { path = "../weasel-core", features = ["localization", "native-localization"] }
 weasel-ipc = { path = "../weasel-ipc", features = ["ui-activation"] }
-weasel-platform = { path = "../weasel-platform", features = ["preview"] }
-windows = { version = "0.101.0", features = ["Foundation", "UI_ViewManagement"] }
-windows-version = "0.101.0"
+weasel-platform = { path = "../weasel-platform", features = ["preview", "settings-appearance"] }
 
 [target.'cfg(windows)'.dev-dependencies]
 rime-api = { version = "=0.17.1", package = "rime-api-xbuild" }

@@ -43,7 +43,7 @@ fn main() {
     let page = requested_page.unwrap_or_default();
 
     // GPUI uses DWMWA_SYSTEMBACKDROP_TYPE, available starting with Windows 11 22H2.
-    let mica = windows_version::OsVersion::current().build >= 22621;
+    let mica = weasel_platform::system::version().is_ok_and(|(_, _, build)| build >= 22621);
     let window_background = if mica {
         WindowBackgroundAppearance::MicaBackdrop
     } else {

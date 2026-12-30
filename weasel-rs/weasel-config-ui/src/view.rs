@@ -259,10 +259,10 @@ impl Settings {
         });
         let mut colors = SystemColors::default();
         let color_updates = ColorWatch::new().map(|(watch, updates)| {
-            colors = watch.read();
+            colors = watch.read().into();
             cx.spawn(async move |this, cx| {
                 while updates.recv().await.is_ok() {
-                    let latest = watch.read();
+                    let latest: SystemColors = watch.read().into();
                     if this
                         .update(cx, |state, cx| {
                             if state.colors != latest {

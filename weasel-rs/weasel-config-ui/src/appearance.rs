@@ -1,11 +1,6 @@
 use gpui::{Rgba, WindowAppearance, rgb, rgba};
-use windows::{
-    Foundation::TypedEventHandler,
-    UI::{
-        Color,
-        ViewManagement::{AccessibilitySettings, UIColorType, UIElementType, UISettings},
-    },
-};
+use weasel_platform::system::appearance as native;
+pub(crate) use weasel_platform::system::appearance::ColorWatch;
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub(crate) struct SystemColors {
@@ -28,41 +23,6 @@ struct ContrastColors {
 }
 
 impl SystemColors {
-    fn read(settings: &UISettings, accessibility: Option<&AccessibilitySettings>) -> Self {
-        let accent = |kind| settings.GetColorValue(kind).ok().map(opaque_rgb);
-        let contrast = accessibility
-            .filter(|settings| settings.HighContrast().unwrap_or(false))
-            .and_then(|_| {
-                let color = |kind| settings.UIElementColor(kind).ok().map(opaque_rgb);
-                Some(ContrastColors {
-                    background: color(UIElementType::Window)?,
-                    foreground: color(UIElementType::WindowText)?,
-                    highlight: color(UIElementType::Highlight)?,
-                    highlight_text: color(UIElementType::HighlightText)?,
-                    disabled_text: color(UIElementType::GrayText)
-                        .or_else(|| color(UIElementType::WindowText))?,
-                })
-            });
-        Self {
-            light: [
-                UIColorType::AccentDark1,
-                UIColorType::AccentDark2,
-                UIColorType::AccentDark3,
-            ]
-            .map(accent),
-            dark: [
-                UIColorType::AccentLight2,
-                UIColorType::AccentLight1,
-                UIColorType::AccentLight3,
-            ]
-            .map(accent),
-            accent: accent(UIColorType::Accent),
-            foreground: accent(UIColorType::Foreground),
-            background: accent(UIColorType::Background),
-            contrast,
-        }
-    }
-
     /// Exact system-token color for the editor swatches, independent of the
     /// application theme's preferred accent shade and contrast adjustments.
     pub(crate) fn theme_color(self, token: &str) -> Option<Rgba> {
@@ -85,62 +45,22 @@ impl SystemColors {
     }
 }
 
-fn opaque_rgb(color: Color) -> Rgba {
-    rgb(u32::from_be_bytes([0, color.R, color.G, color.B]))
-}
-
-pub(crate) struct ColorWatch {
-    settings: UISettings,
-    accessibility: Option<AccessibilitySettings>,
-    color_token: Option<i64>,
-    contrast_token: Option<i64>,
-}
-
-impl ColorWatch {
-    pub(crate) fn new() -> Option<(Self, async_channel::Receiver<()>)> {
-        let settings = UISettings::new().ok()?;
-        let accessibility = AccessibilitySettings::new().ok();
-        // WinRT can call from a different thread. Coalesce bursts and let GPUI
-        // read the latest palette and repaint on its own UI thread.
-        let (sender, receiver) = async_channel::bounded(1);
-        let colors = sender.clone();
-        let color_token = settings
-            .ColorValuesChanged(&TypedEventHandler::new(move |_, _| {
-                let _ = colors.try_send(());
-                Ok(())
-            }))
-            .ok();
-        let contrast_token = accessibility.as_ref().and_then(|settings| {
-            settings
-                .HighContrastChanged(&TypedEventHandler::new(move |_, _| {
-                    let _ = sender.try_send(());
-                    Ok(())
-                }))
-                .ok()
-        });
-        Some((
-            Self {
-                settings,
-                accessibility,
-                color_token,
-                contrast_token,
-            },
-            receiver,
-        ))
-    }
-
-    pub(crate) fn read(&self) -> SystemColors {
-        SystemColors::read(&self.settings, self.accessibility.as_ref())
-    }
-}
-
-impl Drop for ColorWatch {
-    fn drop(&mut self) {
-        if let Some(token) = self.color_token {
-            let _ = self.settings.RemoveColorValuesChanged(token);
-        }
-        if let (Some(settings), Some(token)) = (&self.accessibility, self.contrast_token) {
-            let _ = settings.RemoveHighContrastChanged(token);
+impl From<native::SystemColors> for SystemColors {
+    fn from(colors: native::SystemColors) -> Self {
+        let brush = |color: native::Rgb| rgb(color.rgb24());
+        Self {
+            light: colors.light.map(|color| color.map(brush)),
+            dark: colors.dark.map(|color| color.map(brush)),
+            accent: colors.accent.map(brush),
+            foreground: colors.foreground.map(brush),
+            background: colors.background.map(brush),
+            contrast: colors.contrast.map(|c| ContrastColors {
+                background: brush(c.background),
+                foreground: brush(c.foreground),
+                highlight: brush(c.highlight),
+                highlight_text: brush(c.highlight_text),
+                disabled_text: brush(c.disabled_text),
+            }),
         }
     }
 }
@@ -356,6 +276,39 @@ fn contrast(a: Rgba, b: Rgba) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_palette_projects_exact_rgb_and_missing_values() {
+        let red = native::Rgb {
+            red: 255,
+            green: 0,
+            blue: 0,
+        };
+        let blue = native::Rgb {
+            red: 0,
+            green: 0,
+            blue: 255,
+        };
+        let colors = SystemColors::from(native::SystemColors {
+            light: [Some(red), None, Some(blue)],
+            accent: Some(blue),
+            contrast: Some(native::ContrastColors {
+                background: red,
+                foreground: blue,
+                highlight: blue,
+                highlight_text: red,
+                disabled_text: red,
+            }),
+            ..native::SystemColors::default()
+        });
+        assert_eq!(
+            colors.light,
+            [Some(rgb(0xff0000)), None, Some(rgb(0x0000ff))]
+        );
+        assert_eq!(colors.theme_color("system.accent"), Some(rgb(0x0000ff)));
+        assert!(colors.high_contrast());
+        assert_eq!(colors.contrast.unwrap().highlight_text, rgb(0xff0000));
+    }
 
     #[test]
     fn uses_system_shades_in_the_matching_appearance() {
