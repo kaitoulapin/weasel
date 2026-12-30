@@ -2,20 +2,15 @@
 target("weasel-rust-clippy")
   set_kind("phony")
   set_default(false)
-  add_packages("weasel-winsparkle-sdk")
-  add_deps("weasel-config")
-  if is_arch("x64", "arm64") then
-    add_deps("weasel-config-ui")
-  end
+  -- Clippy needs SDK headers/libraries, not already-linked applications.
+  add_packages("weasel-librime-sdk", "weasel-winsparkle-sdk")
   on_build(function(target)
     import("lib.detect.find_tool")
     import("windows_arch", {rootdir = path.join(os.projectdir(), "xmake", "windows")})
     local cargo = assert(find_tool("cargo"), "install Rust with rustup (Cargo is required)")
-    local cli = assert(target:dep("weasel-config"))
-    local ui = target:dep("weasel-config-ui")
-    local sdk = assert(cli:pkg("weasel-librime-sdk"))
-    local cargo_dir = path.absolute(path.join(cli:objectdir(), "cli-cargo"))
-    local envs = table.join(cli:toolchain("msvc"):runenvs(), {
+    local sdk = assert(target:pkg("weasel-librime-sdk"))
+    local cargo_dir = path.absolute(path.join(target:objectdir(), "clippy-cargo"))
+    local envs = table.join(target:toolchain("msvc"):runenvs(), {
       CARGO_ENCODED_RUSTFLAGS = "-Ctarget-feature=+crt-static",
       LIBRIME_SYS_SDK_DIR = sdk:installdir(),
       WEASEL_WINSPARKLE_SDK_DIR = assert(target:pkg("weasel-winsparkle-sdk")):installdir()
@@ -26,9 +21,7 @@ target("weasel-rust-clippy")
       "--target", windows_arch.rust_triple(target:arch()),
       "--profile", is_mode("debug") and "dev" or "release"
     }
-    if ui then
-      cargo_dir = path.absolute(path.join(ui:objectdir(), "config-ui-cargo"))
-    else
+    if not is_arch("x64", "arm64") then
       table.join2(args, {"--exclude", "weasel-config-ui"})
     end
     table.join2(args, {"--target-dir", cargo_dir, "--", "-D", "warnings"})

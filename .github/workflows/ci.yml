@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: ['**']
+    branches: [master, rabbit-ime]
     tags: ['[0-9]+.*']
   pull_request:
   workflow_dispatch:
@@ -16,6 +16,7 @@ jobs:
     outputs:
       librime_revision: ${{ steps.librime.outputs.revision }}
       artifact_version: ${{ steps.version.outputs.artifact_version }}
+      experimental: ${{ steps.version.outputs.experimental }}
     steps:
       - name: Resolve Rabbit librime HEAD
         id: librime
@@ -30,24 +31,127 @@ jobs:
       - uses: xmake-io/github-action-setup-xmake@v1
         with:
           xmake-version: '3.1.3'
-      - name: Resolve artifact version
+      - name: Resolve artifact version and build plan
         id: version
+        env:
+          EXPERIMENTAL: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !github.event.deleted && github.repository == 'kaitoulapin/weasel' && github.ref == 'refs/heads/rabbit-ime') }}
         run: |
           version=$(xmake l -c 'import("version", {rootdir = path.join(os.curdir(), "xmake", "version")}); print(version.artifact_version(os.curdir()))')
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\.[0-9a-f]+$ ]]
           echo "artifact_version=$version" >> "$GITHUB_OUTPUT"
+          echo "experimental=$EXPERIMENTAL" >> "$GITHUB_OUTPUT"
       - name: Install rustfmt
         run: rustup component add rustfmt --toolchain stable
       - name: Check formatting
         run: xmake lint -y
       - name: Test exact librime Git revision pinning
         run: python3 -B test/TestLibrimePin.py
+      - name: Test required CI gate
+        run: python3 -B test/TestCiGate.py
       - name: Test Appcast generation and Ed25519 signatures
         run: python3 -B -m unittest discover -s update -p 'test_*.py' -v
 
-  build:
+  clippy-x64:
+    name: Rust workspace Clippy (x64)
     needs: lint
     runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      WEASEL_LIBRIME_REVISION: ${{ needs.lint.outputs.librime_revision }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-build-cache
+        with:
+          sdk-lane: clippy-x64
+          librime-revision: ${{ needs.lint.outputs.librime_revision }}
+      - name: Check Rust workspace with Clippy
+        shell: pwsh
+        run: |
+          rustup component add clippy
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake f -p windows -a x64 -m release --toolchain=msvc --tests=n -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake clippy
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+  test-x64:
+    name: Windows x64 code tests
+    needs: lint
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      WEASEL_LIBRIME_REVISION: ${{ needs.lint.outputs.librime_revision }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-build-cache
+        with:
+          sdk-lane: test-x64
+          librime-revision: ${{ needs.lint.outputs.librime_revision }}
+      - name: Test response parser
+        shell: pwsh
+        run: |
+          xmake f -a x64 -m debug --tests=y -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake test -v --output-on-failure TestResponseParser/native
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Test configuration and theme behavior
+        shell: pwsh
+        run: |
+          xmake f -a x64 -m release --tests=y -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($target in 'weasel-config-test','weasel-config-ui-test') {
+            xmake build $target
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          xmake test -v --output-on-failure -g native
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Test language profile helper
+        shell: powershell
+        run: ./test/TestWeaselLanguageProfile.ps1
+
+  test-tsf-diagnostics:
+    name: Windows TSF diagnostics
+    needs: lint
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      WEASEL_LIBRIME_REVISION: ${{ needs.lint.outputs.librime_revision }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-build-cache
+        with:
+          sdk-lane: tsf-diagnostics-x64
+          librime-revision: ${{ needs.lint.outputs.librime_revision }}
+      - name: Test opt-in TSF diagnostics
+        shell: pwsh
+        run: |
+          xmake f -a x64 -m release --tests=y --independent-rendering=y --vello=y --tsf-diagnostics=n -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake build WeaselTSF
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./test/TestTsfDiagnostics.ps1 -Dll ./output/weaselx64.dll -IndependentPresenter
+          xmake f -a x64 -m release --tests=y --independent-rendering=y --vello=y --tsf-diagnostics=y -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake test -v --output-on-failure TestTsfLifecycle/native
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./test/TestTsfDiagnostics.ps1 -Dll ./output/weaselx64.dll -Enabled -IndependentPresenter
+          xmake f -a x64 -m release --tests=y --independent-rendering=y --vello=y --tsf-diagnostics=n -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake build WeaselTSF
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./test/TestTsfDiagnostics.ps1 -Dll ./output/weaselx64.dll -IndependentPresenter
+
+  build:
+    name: Windows x64 packages
+    needs: lint
+    runs-on: windows-latest
+    timeout-minutes: 60
     env:
       WEASEL_LIBRIME_REVISION: ${{ needs.lint.outputs.librime_revision }}
     steps:
@@ -83,54 +187,6 @@ jobs:
         run: |
           ./test/TestTsfDiagnostics.ps1 -Dll ./output/weasel.dll
           ./test/TestTsfDiagnostics.ps1 -Dll ./output/weaselx64.dll
-      - name: Test response parser
-        shell: pwsh
-        run: |
-          xmake f -a x64 -m debug --tests=y -y
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          xmake test -v --output-on-failure TestResponseParser/native
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Test configuration and theme behavior
-        shell: pwsh
-        run: |
-          xmake f -a x64 -m release --tests=y -y
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($target in 'weasel-config-test','weasel-config-ui-test') {
-            xmake build $target
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
-          xmake test -v --output-on-failure -g native
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Check Rust workspace with Clippy
-        shell: pwsh
-        run: |
-          rustup component add clippy
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          xmake clippy
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Test opt-in TSF diagnostics
-        shell: pwsh
-        run: |
-          xmake f -a x64 -m release --tests=y --independent-rendering=y --vello=y --tsf-diagnostics=n -y
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          xmake build WeaselTSF
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./test/TestTsfDiagnostics.ps1 -Dll ./output/weaselx64.dll -IndependentPresenter
-          xmake f -a x64 -m release --tests=y --independent-rendering=y --vello=y --tsf-diagnostics=y -y
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          xmake test -v --output-on-failure TestTsfLifecycle/native
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./test/TestTsfDiagnostics.ps1 -Dll ./output/weaselx64.dll -Enabled -IndependentPresenter
-          xmake f -a x64 -m release --tests=y --independent-rendering=y --vello=y --tsf-diagnostics=n -y
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          xmake build WeaselTSF
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./test/TestTsfDiagnostics.ps1 -Dll ./output/weaselx64.dll -IndependentPresenter
-          xmake f -a x64 -m release --tests=y --independent-rendering=n --vello=n --tsf-diagnostics=n -y
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Test language profile helper
-        shell: powershell
-        run: ./test/TestWeaselLanguageProfile.ps1
       - name: Test upgrade language settings
         shell: powershell
         timeout-minutes: 5
@@ -140,15 +196,6 @@ jobs:
       - name: Verify distribution contents
         shell: pwsh
         run: ./test/TestWeaselPackages.ps1 -Arch x64 -Version ${{ needs.lint.outputs.artifact_version }}
-      - name: Build Nightly x64 experimental installer and portable packages
-        if: github.event_name == 'push' && !github.event.deleted && github.repository == 'kaitoulapin/weasel' && github.ref == 'refs/heads/rabbit-ime'
-        shell: pwsh
-        run: |
-          xmake installer --arch=x64 --flavor=all --independent-rendering=y --vello=y --vello-gpu=y --tsf-diagnostics=n
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          xmake portable --arch=x64 --flavor=all --independent-rendering=y --vello=y --vello-gpu=y --tsf-diagnostics=n
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./test/TestWeaselPackages.ps1 -Arch x64 -Version ${{ needs.lint.outputs.artifact_version }} -ExperimentalVelloGpu
       - name: Remove temporary signing certificate
         if: always() && (github.repository == 'kaitoulapin/weasel' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
         shell: pwsh
@@ -161,8 +208,45 @@ jobs:
             output/archives/weasel-x64-${{ needs.lint.outputs.artifact_version }}-origin-*
             output/archives/weasel-x64-${{ needs.lint.outputs.artifact_version }}-ice-*
             output/archives/weasel-x64-${{ needs.lint.outputs.artifact_version }}-symbols.7z
+
+  build-x64-experimental:
+    name: Windows x64 experimental packages
+    needs: lint
+    if: needs.lint.outputs.experimental == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      WEASEL_LIBRIME_REVISION: ${{ needs.lint.outputs.librime_revision }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-build-cache
+        with:
+          sdk-lane: experimental-x64-x86
+          librime-revision: ${{ needs.lint.outputs.librime_revision }}
+      - name: Install x86 Rust target for TSF
+        run: rustup target add i686-pc-windows-msvc --toolchain stable
+      - name: Prepare Authenticode signing
+        if: github.repository == 'kaitoulapin/weasel' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        shell: pwsh
+        env:
+          SIGNING_CERT_BASE64: ${{ secrets.SIGNING_CERT_BASE64 }}
+          SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+        run: ./.github/scripts/signing-certificate.ps1 -Action Prepare
+      - name: Build x64 experimental installer and portable packages
+        shell: pwsh
+        run: |
+          xmake installer --arch=x64 --flavor=all --independent-rendering=y --vello=y --vello-gpu=y --tsf-diagnostics=n
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake portable --arch=x64 --flavor=all --independent-rendering=y --vello=y --vello-gpu=y --tsf-diagnostics=n
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./test/TestWeaselPackages.ps1 -Arch x64 -Version ${{ needs.lint.outputs.artifact_version }} -ExperimentalVelloGpu
+      - name: Remove temporary signing certificate
+        if: always() && (github.repository == 'kaitoulapin/weasel' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
+        shell: pwsh
+        run: ./.github/scripts/signing-certificate.ps1 -Action Cleanup
       - uses: actions/upload-artifact@v7
-        if: github.event_name == 'push' && !github.event.deleted && github.repository == 'kaitoulapin/weasel' && github.ref == 'refs/heads/rabbit-ime'
         with:
           name: weasel-x64-${{ needs.lint.outputs.artifact_version }}-independent-vello-gpu
           if-no-files-found: error
@@ -351,8 +435,81 @@ jobs:
           if-no-files-found: error
           path: output/archives/weasel-arm64-${{ needs.lint.outputs.artifact_version }}-*
 
+  required-checks:
+    name: Required CI checks
+    needs: [lint, clippy-x64, test-x64, test-tsf-diagnostics, build, build-x86, build-arm64, build-x64-experimental]
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify required job results and planned experimental coverage
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          EXPERIMENTAL: ${{ needs.lint.outputs.experimental }}
+        run: python3 -B .github/scripts/check-ci-results.py
+
+  validate-delivery:
+    name: Validate Rabbit delivery and Appcasts
+    needs: [lint, required-checks]
+    if: >-
+      github.repository == 'kaitoulapin/weasel' &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'push' && !github.event.deleted &&
+          (github.ref == 'refs/heads/rabbit-ime' ||
+            (github.ref_type == 'tag' && contains(github.ref_name, '-rabbit.')))))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: weasel-x64-${{ needs.lint.outputs.artifact_version }}
+          path: artifacts/x64
+      - uses: actions/download-artifact@v8
+        with:
+          name: weasel-arm64-${{ needs.lint.outputs.artifact_version }}
+          path: artifacts/arm64
+      - uses: actions/download-artifact@v8
+        if: needs.lint.outputs.experimental == 'true'
+        with:
+          name: weasel-x64-${{ needs.lint.outputs.artifact_version }}-independent-vello-gpu
+          path: artifacts/x64-experimental
+      - name: Generate and verify signed Rabbit Appcasts
+        env:
+          RABBIT_UPDATE_ED25519_KEY: ${{ secrets.RABBIT_UPDATE_ED25519_KEY }}
+          TAG: ${{ github.ref_name }}
+          ARTIFACT_VERSION: ${{ needs.lint.outputs.artifact_version }}
+          EXPERIMENTAL: ${{ needs.lint.outputs.experimental }}
+        run: |
+          shopt -s nullglob
+          tag="$TAG"
+          for arch in x64 arm64; do
+            test -s "artifacts/$arch/weasel-$arch-$ARTIFACT_VERSION-symbols.7z"
+          done
+          if [[ "$EXPERIMENTAL" == true ]]; then
+            tag=latest
+            test -s "artifacts/x64-experimental/weasel-x64-$ARTIFACT_VERSION-independent-vello-gpu-symbols.7z"
+          fi
+          python3 -B update/generate-appcast.py --tag "$tag" \
+            --artifact-version "$ARTIFACT_VERSION" --output appcasts \
+            artifacts/*/*-installer.exe artifacts/*/*-portable.7z
+          feeds=(appcasts/appcast-*.xml)
+          if [[ "$EXPERIMENTAL" == true ]]; then
+            [[ ${#feeds[@]} -eq 12 ]]
+          else
+            [[ ${#feeds[@]} -eq 8 ]]
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: weasel-appcasts-${{ needs.lint.outputs.artifact_version }}
+          if-no-files-found: error
+          path: appcasts/appcast-*.xml
+
   release:
-    needs: [lint, build]
+    needs: [lint, required-checks]
     if: github.event_name == 'push' && github.repository == 'rime/weasel' && (github.ref_type == 'tag' || github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
     permissions:
@@ -392,7 +549,7 @@ jobs:
 
   rabbit-release:
     name: ${{ github.ref_type == 'tag' && 'Publish Rabbit IME release' || 'Publish Rabbit IME Nightly' }}
-    needs: [lint, build, build-x86, build-arm64]
+    needs: [lint, required-checks, validate-delivery]
     if: >-
       github.event_name == 'push' && !github.event.deleted &&
       github.repository == 'kaitoulapin/weasel' &&
@@ -431,19 +588,10 @@ jobs:
         with:
           name: weasel-x64-${{ needs.lint.outputs.artifact_version }}-independent-vello-gpu
           path: artifacts/x64-experimental
-      - name: Generate and verify signed Rabbit Appcasts
-        env:
-          RABBIT_UPDATE_ED25519_KEY: ${{ secrets.RABBIT_UPDATE_ED25519_KEY }}
-          TAG: ${{ github.ref_name }}
-          KIND: ${{ github.ref_type }}
-          ARTIFACT_VERSION: ${{ needs.lint.outputs.artifact_version }}
-        run: |
-          shopt -s nullglob
-          tag="$TAG"
-          if [[ "$KIND" == branch ]]; then tag=latest; fi
-          python3 -B update/generate-appcast.py --tag "$tag" \
-            --artifact-version "$ARTIFACT_VERSION" --output appcasts \
-            artifacts/*/*-installer.exe artifacts/*/*-portable.7z
+      - uses: actions/download-artifact@v8
+        with:
+          name: weasel-appcasts-${{ needs.lint.outputs.artifact_version }}
+          path: appcasts
       - name: Package and publish Rabbit release
         env:
           GH_TOKEN: ${{ github.token }}
