@@ -1,16 +1,18 @@
-#pragma once
+module;
 #include <windows.h>
 #include <wil/com.h>
 #include <functional>
 #include <msctf.h>
 #include "../com/globals.h"
 
-import weasel.tsf.sink_subscription;
+export module weasel.tsf:compartment;
 
-class CCompartmentEventSink : public ITfCompartmentEventSink {
+import :service;
+
+export class CCompartmentEventSink : public ITfCompartmentEventSink {
  public:
   using Callback = std::function<HRESULT(REFGUID guidCompartment)>;
-  CCompartmentEventSink(Callback callback)
+  explicit inline CCompartmentEventSink(Callback callback)
       : _callback(std::move(callback)), _refCount(1) {}
   ~CCompartmentEventSink() = default;
 

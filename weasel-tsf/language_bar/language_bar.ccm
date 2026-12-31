@@ -1,14 +1,17 @@
-#pragma once
+module;
 #include <windows.h>
 #include <wil/com.h>
 #include <msctf.h>
 #include <WeaselUI.h>
 #include "../com/globals.h"
 
-class CCandidateList;
-class WeaselTSF;
+export module weasel.tsf:language_bar;
 
-class CLangBarItemButton : public ITfLangBarItemButton, public ITfSource {
+import :service;
+import :candidate;
+
+export class CLangBarItemButton : public ITfLangBarItemButton,
+                                  public ITfSource {
  public:
   CLangBarItemButton(WeaselTSF* pTextService,
                      REFGUID guid,
@@ -36,12 +39,12 @@ class CLangBarItemButton : public ITfLangBarItemButton, public ITfSource {
   /* ITfSource */
   STDMETHODIMP AdviseSink(REFIID riid, IUnknown* punk, DWORD* pdwCookie);
   STDMETHODIMP UnadviseSink(DWORD dwCookie);
-  BOOL IsLangBarDisabled() { return (_status & TF_LBI_STATUS_DISABLED); }
+  inline BOOL IsLangBarDisabled() { return (_status & TF_LBI_STATUS_DISABLED); }
 
   void UpdateWeaselStatus(weasel::Status stat);
   void SetLangbarStatus(DWORD dwStatus, BOOL fSet);
-  void DetachOwner() { _pTextService = nullptr; }
-  void ClearSink() { _pLangBarItemSink.reset(); }
+  inline void DetachOwner() { _pTextService = nullptr; }
+  inline void ClearSink() { _pLangBarItemSink.reset(); }
 
  private:
   TsfModuleReference _module;

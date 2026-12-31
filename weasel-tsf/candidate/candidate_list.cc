@@ -1,14 +1,20 @@
+module;
+#include "../com/globals.h"
+#include <WeaselIPC.h>
+#include <WeaselIPCData.h>
 #include <windows.h>
 #include <msctf.h>
 #include <wil/com.h>
 #include <cassert>
 #include <oleauto.h>
-#include "../weasel_tsf.h"
 #include "../diagnostics/composition_trace.h"
-#include "candidate_list.h"
 #include <KeyEvent.h>
 #include <math.h>
 #include <wil/resource.h>
+
+module weasel.tsf;
+import :service;
+import :candidate;
 
 import std;
 import weasel.localization;

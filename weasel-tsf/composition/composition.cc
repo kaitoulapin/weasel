@@ -1,10 +1,16 @@
+module;
+#include "../com/globals.h"
+#include <WeaselIPC.h>
+#include <WeaselIPCData.h>
 #include <windows.h>
 #include <msctf.h>
 #include <wil/com.h>
-#include "../weasel_tsf.h"
 #include "../diagnostics/composition_trace.h"
-#include "edit_session.h"
-#include "../candidate/candidate_list.h"
+
+module weasel.tsf;
+import :service;
+import :candidate;
+import :edit_session;
 
 import weasel.tsf.response_parser;
 

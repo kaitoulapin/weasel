@@ -1,15 +1,18 @@
-#pragma once
+module;
 
 #include <cassert>
 #include <utility>
 #include <msctf.h>
 #include <wil/com.h>
-#include "../weasel_tsf.h"
 
-class CEditSession : public ITfEditSession {
+export module weasel.tsf:edit_session;
+
+import :service;
+
+export class CEditSession : public ITfEditSession {
  public:
-  CEditSession(wil::com_ptr_nothrow<WeaselTSF> pTextService,
-               wil::com_ptr_nothrow<ITfContext> pContext)
+  inline CEditSession(wil::com_ptr_nothrow<WeaselTSF> pTextService,
+                      wil::com_ptr_nothrow<ITfContext> pContext)
       : _pTextService(std::move(pTextService)),
         _pContext(std::move(pContext)),
         _activationGeneration(_pTextService->ActivationGeneration()),
@@ -17,10 +20,10 @@ class CEditSession : public ITfEditSession {
     _cRef = 1;
   }
 
-  virtual ~CEditSession() {}
+  virtual inline ~CEditSession() {}
 
   /* IUnknown */
-  STDMETHODIMP QueryInterface(REFIID riid, void** ppvObject) {
+  inline STDMETHODIMP QueryInterface(REFIID riid, void** ppvObject) {
     if (ppvObject == NULL)
       return E_INVALIDARG;
 
@@ -36,9 +39,9 @@ class CEditSession : public ITfEditSession {
     return E_NOINTERFACE;
   }
 
-  STDMETHODIMP_(ULONG) AddRef() { return ++_cRef; }
+  inline STDMETHODIMP_(ULONG) AddRef() { return ++_cRef; }
 
-  STDMETHODIMP_(ULONG) Release() {
+  inline STDMETHODIMP_(ULONG) Release() {
     LONG cr = --_cRef;
     assert(_cRef >= 0);
     if (_cRef == 0)
@@ -52,12 +55,12 @@ class CEditSession : public ITfEditSession {
  protected:
   wil::com_ptr_nothrow<WeaselTSF> _pTextService;
   wil::com_ptr_nothrow<ITfContext> _pContext;
-  bool IsCurrentActivation() const {
+  inline bool IsCurrentActivation() const {
     return _pTextService->IsActiveGeneration(_activationGeneration);
   }
   // Ending an old composition can still be necessary after focus loss;
   // only live response/start/position/inline work uses the focus epoch.
-  bool IsCurrentFocus() const {
+  inline bool IsCurrentFocus() const {
     return IsCurrentActivation() &&
            _pTextService->IsCurrentFocusGeneration(_focusGeneration);
   }

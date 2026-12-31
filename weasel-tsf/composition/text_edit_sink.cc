@@ -1,8 +1,14 @@
+module;
+#include "../com/globals.h"
+#include <WeaselIPC.h>
+#include <WeaselIPCData.h>
 #include <windows.h>
 #include <msctf.h>
 #include <wil/com.h>
-#include "../weasel_tsf.h"
 #include "../diagnostics/composition_trace.h"
+
+module weasel.tsf;
+import :service;
 
 static BOOL IsRangeCovered(TfEditCookie ec,
                            ITfRange* pRangeTest,

@@ -1,15 +1,20 @@
-﻿#include <windows.h>
+module;
+#include "com/globals.h"
+#include <WeaselIPC.h>
+#include <windows.h>
 #include <msctf.h>
 #include <wil/com.h>
 #include <cassert>
 #include <WeaselIPCData.h>
 #include <wil/resource.h>
 #include <tlhelp32.h>
-#include "weasel_tsf.h"
 #include "diagnostics/composition_trace.h"
-#include "candidate/candidate_list.h"
-#include "language_bar/language_bar.h"
-#include "input/compartment.h"
+
+module weasel.tsf;
+import :service;
+import :candidate;
+import :language_bar;
+import :compartment;
 
 import weasel.tsf.response_parser;
 

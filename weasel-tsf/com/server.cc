@@ -1,10 +1,15 @@
+#include "../com/globals.h"
+#include <WeaselIPC.h>
+#include <WeaselIPCData.h>
+#include "../diagnostics/composition_trace.h"
 #include <windows.h>
 #include <msctf.h>
 #include <wil/com.h>
 #include <objbase.h>
 #include <olectl.h>
 #include "globals.h"
-#include "../weasel_tsf.h"
+
+import weasel.tsf;
 
 import weasel.tsf.registration;
 

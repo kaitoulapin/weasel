@@ -1,6 +1,13 @@
+module;
+#include "../com/globals.h"
+#include <WeaselIPC.h>
+#include <WeaselIPCData.h>
+#include "../diagnostics/composition_trace.h"
 #include <windows.h>
 #include <msctf.h>
-#include "../weasel_tsf.h"
+
+module weasel.tsf;
+import :service;
 
 import weasel.tsf.display_attribute;
 

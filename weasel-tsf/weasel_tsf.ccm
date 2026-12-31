@@ -1,0 +1,7 @@
+export module weasel.tsf;
+
+export import :service;
+export import :candidate;
+export import :language_bar;
+export import :compartment;
+export import :edit_session;

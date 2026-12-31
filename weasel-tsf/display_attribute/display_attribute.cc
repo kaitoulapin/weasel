@@ -1,8 +1,15 @@
+module;
+#include "../com/globals.h"
+#include <WeaselIPC.h>
+#include <WeaselIPCData.h>
+#include "../diagnostics/composition_trace.h"
 #include <windows.h>
 #include <msctf.h>
 #include <wil/com.h>
 #include <oleauto.h>
-#include "../weasel_tsf.h"
+
+module weasel.tsf;
+import :service;
 
 void WeaselTSF::_ClearCompositionDisplayAttributes(
     TfEditCookie ec,

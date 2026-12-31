@@ -1,4 +1,4 @@
-#pragma once
+module;
 #include <windows.h>
 #include <msctf.h>
 #include <wil/com.h>
@@ -7,10 +7,12 @@
 #include <ctffunc.h>
 #include <cstdint>
 
-class WeaselTSF;
+export module weasel.tsf:candidate;
 
-class CCandidateList : public ITfIntegratableCandidateListUIElement,
-                       public ITfCandidateListUIElementBehavior {
+import :service;
+
+export class CCandidateList : public ITfIntegratableCandidateListUIElement,
+                              public ITfCandidateListUIElementBehavior {
  public:
   explicit CCandidateList(WeaselTSF* pTextService);
   ~CCandidateList();
@@ -61,7 +63,7 @@ class CCandidateList : public ITfIntegratableCandidateListUIElement,
   void DetachOwner();
 
   wil::com_ptr_nothrow<ITfContext> GetContextDocument();
-  bool GetIsReposition() {
+  inline bool GetIsReposition() {
     if (_ui)
       return _ui->GetIsReposition();
     else

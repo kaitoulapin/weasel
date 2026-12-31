@@ -1,3 +1,8 @@
+module;
+#include "../com/globals.h"
+#include <WeaselIPC.h>
+#include <WeaselIPCData.h>
+#include "../diagnostics/composition_trace.h"
 #include <windows.h>
 #include <msctf.h>
 #include <wil/com.h>
@@ -7,9 +12,11 @@
 #include <resource.h>
 #include <wil/resource.h>
 #include <shellapi.h>
-#include "../weasel_tsf.h"
-#include "language_bar.h"
-#include "../candidate/candidate_list.h"
+
+module weasel.tsf;
+import :service;
+import :candidate;
+import :language_bar;
 
 import std;
 import weasel.process;
