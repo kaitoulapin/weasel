@@ -1,0 +1,59 @@
+name: Release - Rabbit IME
+
+on:
+  workflow_call:
+    inputs:
+      artifact_version:
+        type: string
+        required: true
+      librime_revision:
+        type: string
+        required: true
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: rabbit-release-${{ github.ref_type == 'branch' && 'latest' || github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify Rabbit release tag
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^([0-9]+\.[0-9]+\.[0-9]+)-rabbit\.[1-9][0-9]*$ ]]
+          [[ "${BASH_REMATCH[1]}" == "$(tr -d '\r\n' < VERSION)" ]]
+          git fetch --no-tags origin refs/heads/rabbit-ime:refs/remotes/origin/rabbit-ime
+          git merge-base --is-ancestor HEAD refs/remotes/origin/rabbit-ime
+      - uses: actions/download-artifact@v8
+        with:
+          name: weasel-x64-${{ inputs.artifact_version }}
+          path: artifacts/x64
+      - uses: actions/download-artifact@v8
+        with:
+          name: weasel-arm64-${{ inputs.artifact_version }}
+          path: artifacts/arm64
+      - uses: actions/download-artifact@v8
+        if: github.ref == 'refs/heads/rabbit-ime'
+        with:
+          name: weasel-x64-${{ inputs.artifact_version }}-independent-vello-gpu
+          path: artifacts/x64-experimental
+      - uses: actions/download-artifact@v8
+        with:
+          name: weasel-appcasts-${{ inputs.artifact_version }}
+          path: appcasts
+      - name: Package and publish Rabbit release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          KIND: ${{ github.ref_type }}
+          ARTIFACT_VERSION: ${{ inputs.artifact_version }}
+          LIBRIME_REVISION: ${{ inputs.librime_revision }}
+        run: bash -e .github/scripts/release/publish-rabbit.sh

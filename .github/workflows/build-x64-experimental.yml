@@ -1,0 +1,64 @@
+name: Build - x64 experimental packages
+
+on:
+  workflow_call:
+    inputs:
+      librime_revision:
+        type: string
+        required: true
+      artifact_version:
+        type: string
+        required: true
+    secrets:
+      SIGNING_CERT_BASE64:
+        required: false
+      SIGNING_CERT_PASSWORD:
+        required: false
+
+jobs:
+  run:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      WEASEL_LIBRIME_REVISION: ${{ inputs.librime_revision }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-build-cache
+        with:
+          sdk-lane: experimental-x64-x86
+          librime-revision: ${{ inputs.librime_revision }}
+      - name: Install x86 Rust target for TSF
+        run: rustup target add i686-pc-windows-msvc --toolchain stable
+      - name: Prepare Authenticode signing
+        if: github.repository == 'kaitoulapin/weasel' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        shell: pwsh
+        env:
+          SIGNING_CERT_BASE64: ${{ secrets.SIGNING_CERT_BASE64 }}
+          SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+        run: ./.github/scripts/signing-certificate.ps1 -Action Prepare
+      - name: Build x64 experimental installer and portable packages
+        shell: pwsh
+        run: |
+          xmake installer --arch=x64 --flavor=all --independent-rendering=y --vello=y --vello-gpu=y --tsf-diagnostics=n
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake portable --arch=x64 --flavor=all --independent-rendering=y --vello=y --vello-gpu=y --tsf-diagnostics=n
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./test/TestWeaselPackages.ps1 -Arch x64 -Version ${{ inputs.artifact_version }} -ExperimentalVelloGpu
+      - name: Test renderer cross-process keyboard focus
+        shell: pwsh
+        run: |
+          xmake f -p windows -a x64 -m release --independent-rendering=y --vello=y --vello-gpu=y -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake build weasel-renderer-test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Remove temporary signing certificate
+        if: always() && (github.repository == 'kaitoulapin/weasel' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
+        shell: pwsh
+        run: ./.github/scripts/signing-certificate.ps1 -Action Cleanup
+      - uses: actions/upload-artifact@v7
+        with:
+          name: weasel-x64-${{ inputs.artifact_version }}-independent-vello-gpu
+          if-no-files-found: error
+          path: output/archives/weasel-x64-${{ inputs.artifact_version }}-independent-vello-gpu-*

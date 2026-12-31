@@ -213,7 +213,16 @@ xmake sync-version
 
 同步所有内部 Cargo 包版本和锁文件。普通构建校验版本一致性，不自动改写项目清单。Git 历史提供 Windows 文件版本中的构建号与提交标识。
 
-持续集成由 `.github/workflows/ci.yml` 定义。
+持续集成统一由 `.github/workflows/ci.yml` 编排。可复用工作流（`workflow_call`）在同一提交中按职责拆分：
+
+- `quality-*.yml`：格式、构建计划、Clippy 和 Clang-Tidy。
+- `test-*.yml`：原生回归、ETW 诊断和 IPC 性能。
+- `build-*.yml`：各架构、普通及实验发行产物。
+- `release-*.yml`：产物与 Appcast 校验、上游及 Rabbit 发布。
+
+GitHub Actions 不支持 `.github/workflows/` 子目录，因此使用职责前缀。实际发布与 Appcast 校验脚本集中在 `.github/scripts/release/`，由各工作流直接调用。
+
+每个可复用工作流保留单独的执行任务，总编排仍直接核验原有 job ID 的结果，避免按组聚合掩盖失败或跳过。入口保留触发器、依赖关系和发布授权，只有打包与 Appcast 校验任务显式接收必要的签名密钥。
 
 各任务按职责并行运行，而不将所有检查集中到一个 x64 打包任务。
 

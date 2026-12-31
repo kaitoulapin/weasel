@@ -1,1 +1,2 @@
 *.ccm linguist-language=C++
+/.github/scripts/release/*.sh text eol=lf

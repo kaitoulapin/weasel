@@ -1,0 +1,29 @@
+name: Quality - Clang-Tidy
+
+on:
+  workflow_call:
+    inputs:
+      librime_revision:
+        type: string
+        required: true
+
+jobs:
+  run:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      WEASEL_LIBRIME_REVISION: ${{ inputs.librime_revision }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-build-cache
+        with:
+          sdk-lane: tidy-x64
+          librime-revision: ${{ inputs.librime_revision }}
+          cache-llvm-toolchain: 'true'
+      - name: Check TSF with strict Clang-Tidy
+        shell: pwsh
+        run: |
+          xmake tidy --strict -j 4 -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

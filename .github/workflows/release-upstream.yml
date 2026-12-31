@@ -1,0 +1,26 @@
+name: Release - upstream
+
+on:
+  workflow_call:
+    inputs:
+      artifact_version:
+        type: string
+        required: true
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: weasel-x64-${{ inputs.artifact_version }}
+          path: artifacts
+      - name: Publish nightly or create stable draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          KIND: ${{ github.ref_type }}
+        run: bash -e .github/scripts/release/publish-upstream.sh

@@ -12,6 +12,33 @@ SPEC = importlib.util.spec_from_file_location(
 GATE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(GATE)
 
+WORKFLOWS = ROOT / ".github/workflows"
+CALLS = {
+    "lint": "quality-lint",
+    "clippy-x64": "quality-clippy",
+    "tidy-x64": "quality-tidy",
+    "test-x64": "test-native",
+    "test-tsf-diagnostics": "test-tsf-diagnostics",
+    "ipc-priority-benchmark": "test-ipc-benchmark",
+    "build": "build-x64",
+    "build-x64-experimental": "build-x64-experimental",
+    "build-x86": "build-x86",
+    "build-arm64": "build-arm64",
+    "validate-delivery": "release-validate",
+    "release": "release-upstream",
+    "rabbit-release": "release-rabbit",
+}
+
+
+def job_body(workflow, job_id):
+    jobs = workflow.split("\njobs:\n", 1)[1]
+    return re.search(rf"(?m)^  {re.escape(job_id)}:\n(.*?)(?=^  [\w-]+:\n|\Z)",
+                     jobs, re.S)[1]
+
+
+def reusable_workflow(job_id):
+    return (WORKFLOWS / (CALLS[job_id] + ".yml")).read_text(encoding="utf-8")
+
 
 class CiGateTest(unittest.TestCase):
     def results(self, experimental):
@@ -50,20 +77,86 @@ class CiGateTest(unittest.TestCase):
                           workflow, re.MULTILINE)
         self.assertIsNotNone(needs)
         self.assertEqual({job.strip() for job in needs[1].split(",")}, GATE.REQUIRED)
-        lanes = re.findall(r"^\s+sdk-lane: (\S+)\s*$", workflow, re.MULTILINE)
+        lanes = [
+            lane for job in CALLS
+            for lane in re.findall(r"^\s+sdk-lane: (\S+)\s*$", reusable_workflow(job), re.MULTILINE)
+        ]
+        self.assertEqual(len(lanes), 9)
         self.assertEqual(len(lanes), len(set(lanes)), "Distinct workloads must not compete for one SDK cache")
 
 
+    def test_reusable_workflows_preserve_individual_job_results(self):
+        workflow = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+        calls = re.findall(r"(?m)^    uses: \./\.github/workflows/([\w-]+)\.yml$", workflow)
+        self.assertCountEqual(calls, CALLS.values())
+        for job, filename in CALLS.items():
+            with self.subTest(job=job):
+                caller = job_body(workflow, job)
+                leaf = reusable_workflow(job)
+                trigger, body = leaf.split("\njobs:\n", 1)
+                self.assertIn("\non:\n  workflow_call:\n", trigger)
+                self.assertNotRegex(trigger, r"(?m)^  (push|pull_request|workflow_dispatch|schedule):")
+                self.assertEqual(re.findall(r"(?m)^  ([\w-]+):$", body), ["run"])
+                self.assertIn(f"uses: ./.github/workflows/{filename}.yml", caller)
+                self.assertNotRegex(body, r"(?m)^    (if|needs):")
+                if job == "ipc-priority-benchmark":
+                    self.assertIn("    continue-on-error: true", body)
+                    self.assertNotIn(job, GATE.REQUIRED)
+                else:
+                    self.assertNotRegex(body, r"(?m)^    continue-on-error:")
+                if job == GATE.EXPERIMENTAL_JOB:
+                    self.assertIn("if: needs.lint.outputs.experimental == 'true'", caller)
+                elif job not in GATE.DELIVERY_JOBS:
+                    self.assertNotRegex(caller, r"(?m)^    if:")
+                self.assertNotIn("secrets: inherit", caller)
+                self.assertNotIn("needs.lint.", body)
+                for secret in set(re.findall(r"secrets\.(\w+)", body)):
+                    self.assertIn(f"      {secret}:\n        required: false", trigger)
+                    self.assertIn(f"{secret}: ${{{{ secrets.{secret} }}}}", caller)
+                for param in set(re.findall(r"inputs\.(\w+)", body)):
+                    self.assertIn(f"      {param}:\n        type: string\n        required: true", trigger)
+                    if job != "lint":
+                        self.assertIn(f"{param}: ${{{{ needs.lint.outputs.{param} }}}}", caller)
+                if job in ("release", "rabbit-release"):
+                    self.assertIn("permissions:\n      contents: write", caller)
+                    self.assertIn("permissions:\n      contents: write", body)
+                else:
+                    self.assertNotIn("contents: write", caller + body)
+        lint = reusable_workflow("lint")
+        for output in ("librime_revision", "artifact_version", "experimental"):
+            self.assertIn(f"value: ${{{{ jobs.run.outputs.{output} }}}}", lint)
+        self.assertIn("delivery: ${{ inputs.delivery || 'nightly' }}", job_body(workflow, "lint"))
+        rabbit = reusable_workflow("rabbit-release")
+        self.assertIn("group: rabbit-release-", rabbit)
+        self.assertIn("cancel-in-progress: false", rabbit)
+
+    def test_release_scripts_are_directly_called_and_syntax_checked(self):
+        scripts = {
+            "validate-delivery": "validate-appcasts.sh",
+            "release": "publish-upstream.sh",
+            "rabbit-release": "publish-rabbit.sh",
+        }
+        for job, filename in scripts.items():
+            with self.subTest(job=job):
+                path = ROOT / ".github/scripts/release" / filename
+                self.assertTrue(path.is_file())
+                self.assertNotIn(b"\r\n", path.read_bytes())
+                self.assertIn(f"run: bash -e .github/scripts/release/{filename}",
+                              reusable_workflow(job))
+        self.assertIn("for script in .github/scripts/release/*.sh; do", reusable_workflow("lint"))
+        self.assertIn('bash -n "$script"', reusable_workflow("lint"))
+
     def test_tidy_job_is_required_and_strict(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        job = re.search(r"(?m)^  tidy-x64:\n(.*?)(?=^  [a-z][\w-]*:)", workflow, re.S)
-        self.assertIsNotNone(job)
+        caller = job_body(workflow, "tidy-x64")
+        self.assertIn("uses: ./.github/workflows/quality-tidy.yml", caller)
+        job = job_body(reusable_workflow("tidy-x64"), "run")
         self.assertIn("tidy-x64", GATE.REQUIRED)
-        self.assertIn("xmake tidy --strict -j 4 -y", job[1])
-        self.assertIn("if ($LASTEXITCODE) { exit $LASTEXITCODE }", job[1])
-        self.assertNotRegex(job[1], r"(?m)^\s+(?:if|continue-on-error):")
-        self.assertNotIn("--files", job[1])
-        self.assertIn("cache-llvm-toolchain: 'true'", job[1])
+        self.assertIn("xmake tidy --strict -j 4 -y", job)
+        self.assertIn("if ($LASTEXITCODE) { exit $LASTEXITCODE }", job)
+        self.assertNotRegex(job, r"(?m)^\s+(?:if|continue-on-error):")
+        self.assertNotIn("--files", job)
+        self.assertIn("cache-llvm-toolchain: 'true'", job)
         action = (ROOT / ".github/actions/setup-build-cache/action.yml").read_text(encoding="utf-8")
         llvm = re.search(r"(?m)^    - name: Cache Xmake-managed LLVM\n(.*?)(?=^    - name:)", action, re.S)
         self.assertIsNotNone(llvm)

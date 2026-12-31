@@ -1,0 +1,69 @@
+name: Quality - format and build plan
+
+on:
+  workflow_call:
+    inputs:
+      delivery:
+        type: string
+        required: true
+    outputs:
+      librime_revision:
+        value: ${{ jobs.run.outputs.librime_revision }}
+      artifact_version:
+        value: ${{ jobs.run.outputs.artifact_version }}
+      experimental:
+        value: ${{ jobs.run.outputs.experimental }}
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    outputs:
+      librime_revision: ${{ steps.librime.outputs.revision }}
+      artifact_version: ${{ steps.version.outputs.artifact_version }}
+      experimental: ${{ steps.version.outputs.experimental }}
+    steps:
+      - name: Resolve Rabbit librime HEAD
+        id: librime
+        run: |
+          revision=$(git ls-remote --exit-code https://github.com/kaitoulapin/librime.git refs/heads/rabbit | cut -f1)
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          echo "Rabbit librime: $revision"
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: xmake-io/github-action-setup-xmake@v1
+        with:
+          xmake-version: '3.1.3'
+          actions-cache-folder: '.cache/xmake-lint'
+          actions-cache-key: 'weasel-lint-v1'
+      - name: Cache the lint LLVM toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.xmake/packages/l/llvm
+          # Only the lint host toolchain, never Windows SDKs or compilation artifacts.
+          key: weasel-lint-llvm-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('xmake/lint/llvm.lua') }}
+      - name: Resolve artifact version and build plan
+        id: version
+        env:
+          EXPERIMENTAL: ${{ (github.event_name == 'workflow_dispatch' && inputs.delivery != 'stable') || (github.event_name == 'push' && !github.event.deleted && github.repository == 'kaitoulapin/weasel' && github.ref == 'refs/heads/rabbit-ime') }}
+        run: |
+          version=$(xmake l -c 'import("version", {rootdir = path.join(os.curdir(), "xmake", "version")}); print(version.artifact_version(os.curdir()))')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\.[0-9a-f]+$ ]]
+          echo "artifact_version=$version" >> "$GITHUB_OUTPUT"
+          echo "experimental=$EXPERIMENTAL" >> "$GITHUB_OUTPUT"
+      - name: Install rustfmt
+        run: rustup component add rustfmt --toolchain stable
+      - name: Check formatting
+        run: xmake lint -y
+      - name: Test exact librime Git revision pinning
+        run: python3 -B test/TestLibrimePin.py
+      - name: Check release script syntax
+        run: |
+          for script in .github/scripts/release/*.sh; do
+            bash -n "$script"
+          done
+      - name: Test required CI gate
+        run: python3 -B test/TestCiGate.py
+      - name: Test Appcast generation and Ed25519 signatures
+        run: python3 -B -m unittest discover -s update -p 'test_*.py' -v

@@ -1,0 +1,76 @@
+name: Build - x86 cross-build
+
+on:
+  workflow_call:
+    inputs:
+      librime_revision:
+        type: string
+        required: true
+      artifact_version:
+        type: string
+        required: true
+    secrets:
+      SIGNING_CERT_BASE64:
+        required: false
+      SIGNING_CERT_PASSWORD:
+        required: false
+
+jobs:
+  run:
+    runs-on: windows-latest
+    env:
+      WEASEL_LIBRIME_REVISION: ${{ inputs.librime_revision }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-build-cache
+        with:
+          sdk-lane: x86
+          librime-revision: ${{ inputs.librime_revision }}
+      - name: Install x86 Rust target
+        run: rustup target add i686-pc-windows-msvc --toolchain stable
+      - name: Prepare Authenticode signing
+        if: github.repository == 'kaitoulapin/weasel' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        shell: pwsh
+        env:
+          SIGNING_CERT_BASE64: ${{ secrets.SIGNING_CERT_BASE64 }}
+          SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+        run: ./.github/scripts/signing-certificate.ps1 -Action Prepare
+      - name: Build 32-bit targets
+        shell: pwsh
+        run: |
+          xmake f -p windows -a x86 -m release --toolchain=msvc -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake build
+      - name: Test x86 binaries under WOW64
+        shell: pwsh
+        run: |
+          xmake build weasel-config-test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake test -v --output-on-failure -g native
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Sign x86 distribution binaries
+        if: github.repository == 'kaitoulapin/weasel' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        shell: pwsh
+        run: |
+          xmake sign --arch=x86
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          . ./test/AssertWeaselSignature.ps1
+          foreach ($file in 'output/Win32/WeaselServer.exe', 'output/Win32/weasel-config.exe', 'output/Win32/rime.dll', 'output/weasel.dll') {
+            Assert-WeaselSignature $file
+          }
+      - name: Remove temporary signing certificate
+        if: always() && (github.repository == 'kaitoulapin/weasel' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
+        shell: pwsh
+        run: ./.github/scripts/signing-certificate.ps1 -Action Cleanup
+      - uses: actions/upload-artifact@v7
+        with:
+          name: weasel-x86-${{ inputs.artifact_version }}
+          if-no-files-found: error
+          path: |
+            output/Win32/*.exe
+            output/Win32/*.dll
+            output/Win32/*.pdb
+            output/weasel.dll
+            output/weasel.pdb

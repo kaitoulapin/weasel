@@ -1,0 +1,54 @@
+name: Test - native and Rust
+
+on:
+  workflow_call:
+    inputs:
+      librime_revision:
+        type: string
+        required: true
+
+jobs:
+  run:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      WEASEL_LIBRIME_REVISION: ${{ inputs.librime_revision }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-build-cache
+        with:
+          sdk-lane: test-x64
+          librime-revision: ${{ inputs.librime_revision }}
+      - name: Test response parser
+        shell: pwsh
+        run: |
+          xmake f -a x64 -m debug --tests=y -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake test -v --output-on-failure TestResponseParser/native
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Test configuration and theme behavior
+        shell: pwsh
+        run: |
+          xmake f -a x64 -m release --tests=y -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($target in 'weasel-config-test','weasel-config-ui-test') {
+            xmake build $target
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          xmake test -v --output-on-failure -g native
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Record candidate layout A/B (advisory latency)
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'candidate-layout-ab.txt'
+          xmake run test-render --gtest_filter=FrameSnapshotBenchmark.DISABLED_FullFrameConstruction --gtest_also_run_disabled_tests --gtest_repeat=3 2>&1 | Tee-Object $report
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          '### Candidate layout A/B (μs per frame, no latency threshold)' >> $env:GITHUB_STEP_SUMMARY
+          '```text' >> $env:GITHUB_STEP_SUMMARY
+          Get-Content $report | Select-String '^frame-snapshot-us' | ForEach-Object { $_.Line } >> $env:GITHUB_STEP_SUMMARY
+          '```' >> $env:GITHUB_STEP_SUMMARY
+      - name: Test language profile helper
+        shell: powershell
+        run: ./test/TestWeaselLanguageProfile.ps1
