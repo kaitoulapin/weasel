@@ -33,7 +33,8 @@ void WeaselTSF::_Reconnect() {
             TSF_VALUE(::GetTickCount64() - reconnect_start, "elapsed_ms"),
             TSF_VALUE(client_.last_transport_error(), "error"),
             TSF_VALUE(client_.has_session(), "connected"));
-  weasel::ResponseParser parser(NULL, NULL, &_status, NULL, &_cand->style());
+  weasel::response_parser parser(nullptr, nullptr, &_status, nullptr,
+                                 &_cand->style());
   bool ok = client_.get_response_data(std::ref(parser));
   if (ok) {
     _UpdateLanguageBar(_status);

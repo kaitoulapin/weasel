@@ -5,19 +5,7 @@ import weasel.tsf.archive;
 
 using namespace weasel;
 
-Styler::Styler(weasel::ResponseParser* pTarget) : Deserializer(pTarget) {}
-
-Styler::~Styler() {}
-
-void Styler::Store(weasel::Deserializer::KeyType const& key,
-                   std::wstring const& value) {
-  if (!m_pTarget->p_style)
-    return;
-
-  if (!archive::decode_style(value, *m_pTarget->p_style))
-    m_pTarget->RejectArchive();
-}
-
-weasel::Deserializer::Ptr Styler::Create(weasel::ResponseParser* pTarget) {
-  return Deserializer::Ptr(new Styler(pTarget));
+void response_parser::store_style(const std::wstring& value) {
+  if (style_ && !archive::decode_style(value, *style_))
+    archive_valid_ = false;
 }

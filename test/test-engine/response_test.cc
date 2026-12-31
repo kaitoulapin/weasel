@@ -82,7 +82,8 @@ TEST(ResponseParity, ExistingClientParsesRealArchives) {
   weasel::ipc_status status;
   weasel::ipc_config config;
   weasel::ui_style received;
-  weasel::ResponseParser parser(&commit, &context, &status, &config, &received);
+  weasel::response_parser parser(&commit, &context, &status, &config,
+                                 &received);
   ASSERT_TRUE(parser(response.data(), static_cast<UINT>(response.size())));
   EXPECT_EQ(commit, text);
   EXPECT_EQ(context.preedit.str, text);
@@ -104,7 +105,7 @@ TEST(ResponseParity, MalformedArchiveFailsWithoutReplacingDestination) {
   context.cinfo.candies.emplace_back(L"previous");
   weasel::ui_style style;
   style.font_face = L"previous";
-  weasel::ResponseParser parser(nullptr, &context, nullptr, nullptr, &style);
+  weasel::response_parser parser(nullptr, &context, nullptr, nullptr, &style);
   std::wstring invalid_candidates = L"action=ctx\nctx.cand=invalid\n.\n";
   EXPECT_FALSE(parser(invalid_candidates.data(),
                       static_cast<UINT>(invalid_candidates.size())));
@@ -150,8 +151,8 @@ TEST(ResponseParity, DISABLED_FullResponseParsing) {
       weasel::ipc_status status;
       weasel::ipc_config config;
       weasel::ui_style received;
-      weasel::ResponseParser parser(&commit, &context, &status, &config,
-                                    &received);
+      weasel::response_parser parser(&commit, &context, &status, &config,
+                                     &received);
       ok &= parser(payload.data(), static_cast<UINT>(payload.size()));
       checksum +=
           context.cinfo.candies.size() + context.preedit.attributes.size();

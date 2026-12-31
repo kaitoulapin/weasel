@@ -10,41 +10,30 @@ import weasel.text;
 
 using namespace weasel;
 
-// ContextUpdater
-
-Deserializer::Ptr ContextUpdater::Create(ResponseParser* pTarget) {
-  return Deserializer::Ptr(new ContextUpdater(pTarget));
-}
-
-ContextUpdater::ContextUpdater(ResponseParser* pTarget)
-    : Deserializer(pTarget) {}
-
-ContextUpdater::~ContextUpdater() {}
-
-void ContextUpdater::Store(Deserializer::KeyType const& k,
-                           std::wstring const& value) {
-  if (!m_pTarget->p_context || k.size() < 2)
+void response_parser::store_context(const key_parts& k,
+                                    std::wstring const& value) {
+  if (!context_ || k.size() < 2)
     return;
 
-  if (k[1] == L"preedit") {
-    _StoreText(m_pTarget->p_context->preedit, k, value);
+  if (k.at(1) == L"preedit") {
+    store_text(context_->preedit, k, value);
     return;
   }
 
-  if (k[1] == L"aux") {
-    _StoreText(m_pTarget->p_context->aux, k, value);
+  if (k.at(1) == L"aux") {
+    store_text(context_->aux, k, value);
     return;
   }
 
-  if (k[1] == L"cand") {
-    _StoreCand(k, value);
+  if (k.at(1) == L"cand") {
+    store_candidates(value);
     return;
   }
 }
 
-void ContextUpdater::_StoreText(ipc_text& target,
-                                Deserializer::KeyType k,
-                                std::wstring const& value) {
+void response_parser::store_text(ipc_text& target,
+                                 const key_parts& k,
+                                 std::wstring const& value) {
   if (k.size() == 2) {
     target.clear();
     target.str = unescape_string(value);
@@ -52,7 +41,7 @@ void ContextUpdater::_StoreText(ipc_text& target,
   }
   if (k.size() == 3) {
     // ctx.preedit.cursor
-    if (k[2] == L"cursor") {
+    if (k.at(2) == L"cursor") {
       std::vector<std::wstring> vec;
       split(vec, value, L",");
       if (vec.size() < 2)
@@ -60,10 +49,10 @@ void ContextUpdater::_StoreText(ipc_text& target,
 
       weasel::text_attribute attr;
       attr.type = text_attribute_type::highlighted;
-      attr.range.start = _wtoi(vec[0].c_str());
-      attr.range.end = _wtoi(vec[1].c_str());
+      attr.range.start = _wtoi(vec.front().c_str());
+      attr.range.end = _wtoi(vec.at(1).c_str());
       if (vec.size() > 2)
-        attr.range.cursor = _wtoi(vec[2].c_str());
+        attr.range.cursor = _wtoi(vec.at(2).c_str());
 
       target.attributes.push_back(attr);
       return;
@@ -71,11 +60,10 @@ void ContextUpdater::_StoreText(ipc_text& target,
   }
 }
 
-void ContextUpdater::_StoreCand(Deserializer::KeyType k,
-                                std::wstring const& value) {
-  candidate_info& cinfo = m_pTarget->p_context->cinfo;
+void response_parser::store_candidates(std::wstring const& value) {
+  candidate_info& cinfo = context_->cinfo;
   if (!archive::decode_candidates(value, cinfo)) {
-    m_pTarget->RejectArchive();
+    archive_valid_ = false;
     return;
   }
 
@@ -87,45 +75,35 @@ void ContextUpdater::_StoreCand(Deserializer::KeyType k,
     comment.str = unescape_string(comment.str);
 }
 
-// StatusUpdater
-
-Deserializer::Ptr StatusUpdater::Create(ResponseParser* pTarget) {
-  return Deserializer::Ptr(new StatusUpdater(pTarget));
-}
-
-StatusUpdater::StatusUpdater(ResponseParser* pTarget) : Deserializer(pTarget) {}
-
-StatusUpdater::~StatusUpdater() {}
-
-void StatusUpdater::Store(Deserializer::KeyType const& k,
-                          std::wstring const& value) {
-  if (!m_pTarget->p_status || k.size() < 2)
+void response_parser::store_status(const key_parts& k,
+                                   std::wstring const& value) {
+  if (!status_ || k.size() < 2)
     return;
 
-  bool bool_value = (!value.empty() && value != L"0");
+  const bool bool_value = (!value.empty() && value != L"0");
 
-  if (k[1] == L"schema_id") {
-    m_pTarget->p_status->schema_id = value;
+  if (k.at(1) == L"schema_id") {
+    status_->schema_id = value;
     return;
   }
 
-  if (k[1] == L"ascii_mode") {
-    m_pTarget->p_status->ascii_mode = bool_value;
+  if (k.at(1) == L"ascii_mode") {
+    status_->ascii_mode = bool_value;
     return;
   }
 
-  if (k[1] == L"composing") {
-    m_pTarget->p_status->composing = bool_value;
+  if (k.at(1) == L"composing") {
+    status_->composing = bool_value;
     return;
   }
 
-  if (k[1] == L"disabled") {
-    m_pTarget->p_status->disabled = bool_value;
+  if (k.at(1) == L"disabled") {
+    status_->disabled = bool_value;
     return;
   }
 
-  if (k[1] == L"full_shape") {
-    m_pTarget->p_status->full_shape = bool_value;
+  if (k.at(1) == L"full_shape") {
+    status_->full_shape = bool_value;
     return;
   }
 }

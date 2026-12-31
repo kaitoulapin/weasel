@@ -183,7 +183,8 @@ STDMETHODIMP WeaselTSF::OnSetThreadFocus() {
   _isToOpenClose = (_ToggleImeOnOpenClose == L"yes");
   if (_EnsureServerConnected() && IsActive()) {
     client_.process_key_event(weasel::key_event{});
-    weasel::ResponseParser parser(NULL, NULL, &_status, NULL, &_cand->style());
+    weasel::response_parser parser(nullptr, nullptr, &_status, nullptr,
+                                   &_cand->style());
     bool ok = client_.get_response_data(std::ref(parser));
     if (ok)
       _UpdateLanguageBar(_status);

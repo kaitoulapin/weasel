@@ -3,6 +3,10 @@
 #include "../boost_archive_oracle.h"
 #include <gtest/gtest.h>
 #include <PipeChannel.h>
+#include <atomic>
+#include <barrier>
+#include <thread>
+#include <vector>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -15,7 +19,7 @@ TEST(ResponseParser, Noop) {
   std::wstring commit;
   weasel::ipc_context ctx;
   weasel::ipc_status status;
-  weasel::ResponseParser parser(&commit, &ctx, &status);
+  weasel::response_parser parser(&commit, &ctx, &status);
   EXPECT_TRUE(parser(resp, len));
   EXPECT_TRUE(commit.empty());
   EXPECT_TRUE(ctx.empty());
@@ -30,7 +34,7 @@ TEST(ResponseParser, CommitPreservesAuxiliaryText) {
   weasel::ipc_context ctx;
   weasel::ipc_status status;
   ctx.aux.str = L"從前的值";
-  weasel::ResponseParser parser(&commit, &ctx, &status);
+  weasel::response_parser parser(&commit, &ctx, &status);
   EXPECT_TRUE(parser(resp, len));
   EXPECT_EQ(commit, L"教這句話上屏=3.14");
   EXPECT_TRUE(ctx.preedit.empty());
@@ -47,7 +51,7 @@ TEST(ResponseParser, PreeditAndAuxiliaryText) {
   std::wstring commit;
   weasel::ipc_context ctx;
   weasel::ipc_status status;
-  weasel::ResponseParser parser(&commit, &ctx, &status);
+  weasel::response_parser parser(&commit, &ctx, &status);
   EXPECT_TRUE(parser(resp, len));
   EXPECT_TRUE(commit.empty());
   EXPECT_EQ(ctx.preedit.str, L"寫作串=3.14");
@@ -75,7 +79,7 @@ TEST(ResponseParser, SerializedCandidatesAndCursor) {
   std::wstring commit;
   weasel::ipc_context ctx;
   weasel::ipc_status status;
-  weasel::ResponseParser parser(&commit, &ctx, &status);
+  weasel::response_parser parser(&commit, &ctx, &status);
   EXPECT_TRUE(parser(resp.data(), static_cast<UINT>(resp.size())));
   EXPECT_TRUE(commit.empty());
   EXPECT_EQ(ctx.preedit.str, L"候選乙=3.14");
@@ -100,7 +104,7 @@ TEST(ResponseParser, ProtocolTerminator) {
   std::wstring commit;
   weasel::ipc_context ctx;
   weasel::ipc_status status;
-  weasel::ResponseParser parser(&commit, &ctx, &status);
+  weasel::response_parser parser(&commit, &ctx, &status);
   EXPECT_TRUE(parser(resp, static_cast<UINT>(wcslen(resp))));
   // An incomplete terminator must not be accepted.
   EXPECT_TRUE(!parser(resp, static_cast<UINT>(wcslen(L"action=noop\n."))));
@@ -110,7 +114,7 @@ TEST(ResponseParser, ActionActivationIsAdditiveAndInstanceLocal) {
   std::wstring commit = L"prior";
   weasel::ipc_context context;
   weasel::ipc_status status;
-  weasel::ResponseParser parser(&commit, &context, &status);
+  weasel::response_parser parser(&commit, &context, &status);
   const auto parse = [&](std::wstring payload) {
     return parser(payload.data(), static_cast<UINT>(payload.size()));
   };
@@ -126,7 +130,7 @@ TEST(ResponseParser, ActionActivationIsAdditiveAndInstanceLocal) {
   EXPECT_EQ(commit, L"second");
   EXPECT_EQ(context.aux.str, L"next");
   std::wstring isolated = L"untouched";
-  weasel::ResponseParser another(&isolated);
+  weasel::response_parser another(&isolated);
   std::wstring no_action = L"commit=ignored\n.\n";
   ASSERT_TRUE(another(no_action.data(), static_cast<UINT>(no_action.size())));
   EXPECT_EQ(isolated, L"untouched");
@@ -134,13 +138,13 @@ TEST(ResponseParser, ActionActivationIsAdditiveAndInstanceLocal) {
 
 TEST(ResponseParser, OptionalDestinationsAndConfigExtensions) {
   // Without matching destinations, even malformed archives are ignored.
-  weasel::ResponseParser ignored(nullptr);
+  weasel::response_parser ignored(nullptr);
   std::wstring missing = L"action=ctx,style\nctx.cand=bad\nstyle=bad\n.\n";
   EXPECT_TRUE(ignored(missing.data(), static_cast<UINT>(missing.size())));
   weasel::ipc_context context;
   weasel::ipc_config config;
   weasel::ui_style style;
-  weasel::ResponseParser parser(nullptr, &context, nullptr, &config, &style);
+  weasel::response_parser parser(nullptr, &context, nullptr, &config, &style);
   const auto parse = [&](std::wstring payload) {
     return parser(payload.data(), static_cast<UINT>(payload.size()));
   };
@@ -163,6 +167,35 @@ TEST(ResponseParser, OptionalDestinationsAndConfigExtensions) {
   EXPECT_EQ(style.independent_render_mode, 0u);
   EXPECT_FALSE(config.inline_preedit);
   EXPECT_FALSE(config.discard_preedit_on_external_termination);
+}
+
+TEST(ResponseParser, ConcurrentIndependentParsers) {
+  constexpr int thread_count = 12;
+  constexpr int iterations = 200;
+  std::barrier start(thread_count);
+  std::atomic_bool ok{true};
+  {
+    std::vector<std::jthread> workers;
+    for (int i = 0; i < thread_count; ++i) {
+      workers.emplace_back([&, i] {
+        start.arrive_and_wait();
+        const auto expected = std::to_wstring(i);
+        auto payload = L"action=status,ctx\nstatus.schema_id=" + expected +
+                       L"\nctx.preedit=working\ncommit=ignored\n.\n";
+        for (int n = 0; n < iterations; ++n) {
+          weasel::ipc_context context;
+          weasel::ipc_status status;
+          std::wstring commit = L"unchanged";
+          weasel::response_parser parser(&commit, &context, &status);
+          if (!parser(payload.data(), static_cast<UINT>(payload.size())) ||
+              status.schema_id != expected ||
+              context.preedit.str != L"working" || commit != L"unchanged")
+            ok.store(false);
+        }
+      });
+    }
+  }
+  EXPECT_TRUE(ok.load());
 }
 
 TEST(PipeBuffer, CapacityAndOverflow) {

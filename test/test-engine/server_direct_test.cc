@@ -223,8 +223,8 @@ struct client_response {
 };
 
 bool read_response(PipeChannel<PipeMessage>& channel, client_response& value) {
-  ResponseParser parser(&value.commit, &value.context, &value.status,
-                        &value.config, &value.style);
+  response_parser parser(&value.commit, &value.context, &value.status,
+                         &value.config, &value.style);
   const response_handler read = [&](LPWSTR text, DWORD length) {
     return parser(text, length);
   };

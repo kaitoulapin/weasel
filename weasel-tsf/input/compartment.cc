@@ -277,8 +277,8 @@ HRESULT WeaselTSF::_HandleCompartment(REFGUID guidCompartment) {
                          GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION)) {
     BOOL isOpen = _IsKeyboardOpen();
     if (isOpen) {
-      weasel::ResponseParser parser(NULL, NULL, &_status, NULL,
-                                    &_cand->style());
+      weasel::response_parser parser(nullptr, nullptr, &_status, nullptr,
+                                     &_cand->style());
       bool ok = client_.get_response_data(std::ref(parser));
       _UpdateLanguageBar(_status);
     }

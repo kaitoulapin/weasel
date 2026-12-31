@@ -30,8 +30,8 @@ HRESULT WeaselTSF::HandleResponse(TfEditCookie ec,
   std::wstring commit;
   weasel::ipc_config config;
   auto context = std::make_shared<weasel::ipc_context>();
-  weasel::ResponseParser parser(&commit, context.get(), &_status, &config,
-                                &candidate->style());
+  weasel::response_parser parser(&commit, context.get(), &_status, &config,
+                                 &candidate->style());
 
   bool ok = client_.get_response_data(std::ref(parser));
   TSF_TRACE(
