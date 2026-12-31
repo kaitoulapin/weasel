@@ -4,7 +4,8 @@
 #include <functional>
 #include <msctf.h>
 #include "../com/globals.h"
-#include "tsf_sink_subscription.h"
+
+import weasel.tsf.sink_subscription;
 
 class CCompartmentEventSink : public ITfCompartmentEventSink {
  public:

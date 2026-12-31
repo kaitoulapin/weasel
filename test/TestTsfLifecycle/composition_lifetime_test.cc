@@ -1,5 +1,6 @@
-#include "../../weasel-tsf/composition/tsf_composition_lifetime.h"
 #include <gtest/gtest.h>
+
+import weasel.tsf.composition_lifetime;
 
 using Lifetime = TsfCompositionLifetime;
 using Purpose = Lifetime::Purpose;

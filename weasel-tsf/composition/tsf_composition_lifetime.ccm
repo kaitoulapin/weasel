@@ -1,40 +1,40 @@
-#pragma once
+export module weasel.tsf.composition_lifetime;
 
 // One state per TSF composition, also retained by queued edit sessions.
-class TsfCompositionLifetime {
+export class TsfCompositionLifetime {
  public:
   enum class Purpose { InlinePreedit, NonInlinePlaceholder, Commit };
   enum class Termination { Ignore, RetainEngine, AbortEngine, AbortAndDiscard };
 
-  explicit TsfCompositionLifetime(Purpose purpose,
-                                  bool discard_external = false) noexcept
+  explicit inline TsfCompositionLifetime(Purpose purpose,
+                                         bool discard_external = false) noexcept
       : purpose_(purpose), discard_external_(discard_external) {}
 
-  bool active() const noexcept { return phase_ == Phase::Active; }
-  bool ended() const noexcept { return phase_ == Phase::Ended; }
+  inline bool active() const noexcept { return phase_ == Phase::Active; }
+  inline bool ended() const noexcept { return phase_ == Phase::Ended; }
 
-  bool begin_inline_write() noexcept {
+  inline bool begin_inline_write() noexcept {
     if (!active())
       return false;
     purpose_ = Purpose::InlinePreedit;
     return true;
   }
 
-  bool begin_commit() noexcept {
+  inline bool begin_commit() noexcept {
     if (!active())
       return false;
     purpose_ = Purpose::Commit;
     return true;
   }
 
-  bool begin_end() noexcept {
+  inline bool begin_end() noexcept {
     if (!active())
       return false;
     phase_ = Phase::Ending;
     return true;
   }
 
-  void finish_end() noexcept { phase_ = Phase::Ended; }
+  inline void finish_end() noexcept { phase_ = Phase::Ended; }
 
   Termination host_terminated(bool engine_composing) noexcept {
     if (ended())

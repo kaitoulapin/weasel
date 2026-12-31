@@ -4,15 +4,16 @@
 #include <msctf.h>
 #include <wil/com.h>
 #include "com/globals.h"
-#include "input/tsf_sink_subscription.h"
-#include "candidate/tsf_candidate_presentation.h"
-#include "composition/tsf_composition_lifetime.h"
 #include <memory>
 #include <optional>
 #include <cstdint>
 #include "diagnostics/composition_trace.h"
 #include <WeaselIPC.h>
 #include <WeaselIPCData.h>
+
+import weasel.tsf.candidate_presentation;
+import weasel.tsf.composition_lifetime;
+import weasel.tsf.sink_subscription;
 
 class CCandidateList;
 class CLangBarItemButton;

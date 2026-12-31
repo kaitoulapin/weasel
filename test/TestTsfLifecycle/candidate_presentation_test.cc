@@ -1,5 +1,6 @@
-#include "../../weasel-tsf/candidate/tsf_candidate_presentation.h"
 #include <gtest/gtest.h>
+
+import weasel.tsf.candidate_presentation;
 
 TEST(TsfCandidatePresentation, InlineMustFinishBeforeCurrentExtent) {
   TsfCandidatePresentation state;

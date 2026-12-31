@@ -1,20 +1,22 @@
-#pragma once
+module;
 
 #include <windows.h>
 #include <msctf.h>
 #include <wil/com.h>
 #include <utility>
 
+export module weasel.tsf.sink_subscription;
+
 // An advice cookie is valid only on the exact source that issued it. Reset
 // state before calling into TSF, since UnadviseSink may re-enter the service.
-class TsfSinkSubscription {
+export class TsfSinkSubscription {
  public:
   TsfSinkSubscription() = default;
   TsfSinkSubscription(const TsfSinkSubscription&) = delete;
   TsfSinkSubscription& operator=(const TsfSinkSubscription&) = delete;
-  ~TsfSinkSubscription() { reset(); }
+  inline ~TsfSinkSubscription() { reset(); }
 
-  HRESULT advise(IUnknown* object, REFIID iid, IUnknown* sink) {
+  inline HRESULT advise(IUnknown* object, REFIID iid, IUnknown* sink) {
     reset();
     if (!object || !sink)
       return E_INVALIDARG;
@@ -38,7 +40,7 @@ class TsfSinkSubscription {
     return S_OK;
   }
 
-  HRESULT reset() noexcept {
+  inline HRESULT reset() noexcept {
     ++_generation;
     auto source = std::move(_source);
     const auto cookie = std::exchange(_cookie, TF_INVALID_COOKIE);

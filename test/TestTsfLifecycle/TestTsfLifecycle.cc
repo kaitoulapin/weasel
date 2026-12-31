@@ -1,13 +1,14 @@
 #include <windows.h>
 #include <wil/com.h>
 #include <msctf.h>
-#include "../../weasel-tsf/input/tsf_sink_subscription.h"
 #include <functional>
 #include <map>
 #include <gtest/gtest.h>
 #include <filesystem>
 #include <iostream>
 #include <wil/resource.h>
+
+import weasel.tsf.sink_subscription;
 
 namespace {
 constexpr CLSID kTextService{0xa3f4cded,
