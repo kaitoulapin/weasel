@@ -63,7 +63,7 @@ void tsf_service::process_key_event(WPARAM w_param,
     *eaten = FALSE;
   } else {
     // cheet key code when vertical auto reverse happened, swap up and down
-    if (candidate_list_->GetIsReposition()) {
+    if (candidate_list_->is_reposition()) {
       if (ke.keycode == weasel::keysym_code(weasel::keysym::up))
         ke.keycode = weasel::keysym_code(weasel::keysym::down);
       else if (ke.keycode == weasel::keysym_code(weasel::keysym::down))

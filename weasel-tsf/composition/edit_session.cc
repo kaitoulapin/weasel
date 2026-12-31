@@ -102,7 +102,7 @@ HRESULT tsf_service::handle_response(
       } else {
         // StartUI is idempotent after a document focus change. Reuse this
         // response's write cookie instead of scheduling another write session.
-        candidate->StartUI();
+        candidate->start_ui();
         if (is_current_focus_generation(focus))
           prepare_pending_ui(ec, document, revision);
       }

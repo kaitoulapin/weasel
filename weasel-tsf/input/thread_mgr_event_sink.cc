@@ -38,7 +38,7 @@ STDMETHODIMP tsf_service::OnSetFocus(ITfDocumentMgr* focused_document,
   if (changed) {
     auto candidate = candidate_list_;
     if (candidate)
-      candidate->EndUI();
+      candidate->end_ui();
     return S_OK;
   }
 

@@ -6,59 +6,59 @@ export module weasel.tsf.candidate_presentation;
 // Pure UI publication policy. A queued read or write is tied to the response
 // it was scheduled for, never to whatever response happens to be pending
 // when TSF finally grants the edit session.
-export class TsfCandidatePresentation {
+export class tsf_candidate_presentation {
  public:
-  using Revision = std::uint64_t;
+  using revision_type = std::uint64_t;
 
   inline void begin(bool inline_preedit) noexcept {
     ++revision_;
-    phase_ = inline_preedit ? Phase::AwaitingInline : Phase::AwaitingStart;
+    phase_ = inline_preedit ? phase::awaiting_inline : phase::awaiting_start;
   }
 
   inline void reset() noexcept {
     ++revision_;
-    phase_ = Phase::Idle;
+    phase_ = phase::idle;
   }
 
-  inline Revision revision() const noexcept { return revision_; }
-  inline bool pending() const noexcept { return phase_ != Phase::Idle; }
-  inline bool matches(Revision revision) const noexcept {
+  inline revision_type revision() const noexcept { return revision_; }
+  inline bool pending() const noexcept { return phase_ != phase::idle; }
+  inline bool matches(revision_type revision) const noexcept {
     return pending() && revision == revision_;
   }
-  inline bool needs_inline(Revision revision) const noexcept {
-    return matches(revision) && phase_ == Phase::AwaitingInline;
+  inline bool needs_inline(revision_type revision) const noexcept {
+    return matches(revision) && phase_ == phase::awaiting_inline;
   }
-  inline bool needs_prepare(Revision revision) const noexcept {
-    return matches(revision) &&
-           (phase_ == Phase::AwaitingInline || phase_ == Phase::AwaitingStart);
+  inline bool needs_prepare(revision_type revision) const noexcept {
+    return matches(revision) && (phase_ == phase::awaiting_inline ||
+                                 phase_ == phase::awaiting_start);
   }
-  inline bool finish_prepare(Revision revision) noexcept {
+  inline bool finish_prepare(revision_type revision) noexcept {
     if (!needs_prepare(revision))
       return false;
-    phase_ = needs_inline(revision) ? Phase::AwaitingInlineExtent
-                                    : Phase::AwaitingExtent;
+    phase_ = needs_inline(revision) ? phase::awaiting_inline_extent
+                                    : phase::awaiting_extent;
     return true;
   }
-  inline bool requires_async_extent(Revision revision) const noexcept {
-    return matches(revision) && phase_ == Phase::AwaitingInlineExtent;
+  inline bool requires_async_extent(revision_type revision) const noexcept {
+    return matches(revision) && phase_ == phase::awaiting_inline_extent;
   }
-  inline bool may_position(Revision revision) const noexcept {
+  inline bool may_position(revision_type revision) const noexcept {
     return revision == revision_ &&
-           (phase_ == Phase::Idle || phase_ == Phase::AwaitingExtent ||
-            phase_ == Phase::AwaitingInlineExtent);
+           (phase_ == phase::idle || phase_ == phase::awaiting_extent ||
+            phase_ == phase::awaiting_inline_extent);
   }
-  inline bool may_publish(Revision revision) const noexcept {
+  inline bool may_publish(revision_type revision) const noexcept {
     return matches(revision) && may_position(revision);
   }
 
  private:
-  enum class Phase {
-    Idle,
-    AwaitingStart,
-    AwaitingInline,
-    AwaitingExtent,
-    AwaitingInlineExtent
+  enum class phase {
+    idle,
+    awaiting_start,
+    awaiting_inline,
+    awaiting_extent,
+    awaiting_inline_extent
   };
-  Revision revision_{};
-  Phase phase_{Phase::Idle};
+  revision_type revision_{};
+  phase phase_{phase::idle};
 };

@@ -13,96 +13,100 @@ import weasel.tsf.ui;
 
 import :service;
 
-export class tsf_candidate_list : public ITfIntegratableCandidateListUIElement,
-                                  public ITfCandidateListUIElementBehavior {
+export class tsf_candidate_list final
+    : public ITfIntegratableCandidateListUIElement,
+      public ITfCandidateListUIElementBehavior {
  public:
-  explicit tsf_candidate_list(tsf_service* pTextService);
-  ~tsf_candidate_list();
+  explicit tsf_candidate_list(tsf_service* text_service);
+  tsf_candidate_list(const tsf_candidate_list&) = delete;
+  tsf_candidate_list& operator=(const tsf_candidate_list&) = delete;
+  tsf_candidate_list(tsf_candidate_list&&) = delete;
+  tsf_candidate_list& operator=(tsf_candidate_list&&) = delete;
 
   // IUnknown
-  STDMETHODIMP QueryInterface(REFIID riid, _Outptr_ void** ppvObj);
-  STDMETHODIMP_(ULONG) AddRef(void);
-  STDMETHODIMP_(ULONG) Release(void);
+  STDMETHODIMP QueryInterface(REFIID riid, _Outptr_ void** ppv_obj) override;
+  STDMETHODIMP_(ULONG) AddRef(void) override;
+  STDMETHODIMP_(ULONG) Release(void) override;
 
   // ITfUIElement
-  STDMETHODIMP GetDescription(BSTR* pbstr);
-  STDMETHODIMP GetGUID(GUID* pguid);
-  STDMETHODIMP Show(BOOL showCandidateWindow);
-  STDMETHODIMP IsShown(BOOL* pIsShow);
+  STDMETHODIMP GetDescription(BSTR* pbstr) override;
+  STDMETHODIMP GetGUID(GUID* pguid) override;
+  STDMETHODIMP Show(BOOL show_candidate_window) override;
+  STDMETHODIMP IsShown(BOOL* is_shown) override;
 
   // ITfCandidateListUIElement
-  STDMETHODIMP GetUpdatedFlags(DWORD* pdwFlags);
-  STDMETHODIMP GetDocumentMgr(ITfDocumentMgr** ppdim);
-  STDMETHODIMP GetCount(UINT* pCandidateCount);
-  STDMETHODIMP GetSelection(UINT* pSelectedCandidateIndex);
-  STDMETHODIMP GetString(UINT uIndex, BSTR* pbstr);
-  STDMETHODIMP GetPageIndex(UINT* pIndex, UINT uSize, UINT* puPageCnt);
-  STDMETHODIMP SetPageIndex(UINT* pIndex, UINT uPageCnt);
-  STDMETHODIMP GetCurrentPage(UINT* puPage);
+  STDMETHODIMP GetUpdatedFlags(DWORD* flags) override;
+  STDMETHODIMP GetDocumentMgr(ITfDocumentMgr** ppdim) override;
+  STDMETHODIMP GetCount(UINT* candidate_count) override;
+  STDMETHODIMP GetSelection(UINT* selected_candidate_index) override;
+  STDMETHODIMP GetString(UINT index, BSTR* pbstr) override;
+  STDMETHODIMP GetPageIndex(UINT* page_index,
+                            UINT size,
+                            UINT* page_count) override;
+  STDMETHODIMP SetPageIndex(UINT* page_index, UINT page_count) override;
+  STDMETHODIMP GetCurrentPage(UINT* page) override;
 
   // ITfCandidateListUIElementBehavior methods
-  STDMETHODIMP SetSelection(UINT nIndex);
-  STDMETHODIMP Finalize(void);
-  STDMETHODIMP Abort(void);
+  STDMETHODIMP SetSelection(UINT index) override;
+  STDMETHODIMP Finalize(void) override;
+  STDMETHODIMP Abort(void) override;
 
   // ITfIntegratableCandidateListUIElement methods
-  STDMETHODIMP SetIntegrationStyle(GUID guidIntegrationStyle);
+  STDMETHODIMP SetIntegrationStyle(GUID guid_integration_style) override;
   STDMETHODIMP GetSelectionStyle(
-      _Out_ TfIntegratableCandidateListSelectionStyle* ptfSelectionStyle);
-  STDMETHODIMP OnKeyDown(_In_ WPARAM wParam,
-                         _In_ LPARAM lParam,
-                         _Out_ BOOL* pIsEaten);
-  STDMETHODIMP ShowCandidateNumbers(_Out_ BOOL* pIsShow);
-  STDMETHODIMP FinalizeExactCompositionString();
+      _Out_ TfIntegratableCandidateListSelectionStyle* selection_style)
+      override;
+  STDMETHODIMP OnKeyDown(_In_ WPARAM w_param,
+                         _In_ LPARAM l_param,
+                         _Out_ BOOL* is_eaten) override;
+  STDMETHODIMP ShowCandidateNumbers(_Out_ BOOL* is_shown) override;
+  STDMETHODIMP FinalizeExactCompositionString() override;
 
   /* Update */
-  void UpdateUI(const weasel::ipc_context& ctx,
-                const weasel::ipc_status& status);
-  void UpdateInputPosition(RECT const& rc);
-  void Destroy();
-  void DestroyAll();
-  void StartUI();
-  void EndUI();
-  void DetachOwner();
+  void update_ui(const weasel::ipc_context& ctx,
+                 const weasel::ipc_status& status);
+  void update_input_position(RECT const& rc);
+  void destroy();
+  void destroy_all();
+  void start_ui();
+  void end_ui();
+  void detach_owner();
 
-  wil::com_ptr_nothrow<ITfContext> GetContextDocument();
-  inline bool GetIsReposition() {
-    if (_ui)
-      return _ui->GetIsReposition();
-    else
-      return false;
-  }
+  wil::com_ptr_nothrow<ITfContext> get_context_document();
+  inline bool is_reposition() { return ui_ && ui_->GetIsReposition(); }
 
   weasel::ui_style& style();
 
+ protected:
+  ~tsf_candidate_list();
+
  private:
-  // void _UpdateOwner();
-  HWND _GetActiveWnd();
-  HRESULT _UpdateUIElement();
+  HWND get_active_window();
+  HRESULT update_ui_element();
 
   // Dispose the window after composition ends.
-  void _DisposeUIWindow();
-  // for CCandidateList::Destroy(), when inputing app exit
-  void _DisposeUIWindowAll();
-  void _MakeUIWindow();
+  void dispose_ui_window();
+  // Dispose all resources when the owner exits.
+  void dispose_ui_window_all();
+  void make_ui_window();
 
   tsf_module_reference module_;
-  std::unique_ptr<weasel::candidate_ui> _ui;
-  DWORD ref_count_;
+  std::unique_ptr<weasel::candidate_ui> ui_;
+  ULONG ref_count_ = 1;
   tsf_service*
-      _tsf;  // Non-owning STA observer; invalidated before owner teardown.
-  wil::com_ptr_nothrow<ITfUIElementMgr> _uiElementMgr;
-  DWORD uiid{};
-  TfIntegratableCandidateListSelectionStyle _selectionStyle =
+      owner_;  // Non-owning STA observer; invalidated before owner teardown.
+  wil::com_ptr_nothrow<ITfUIElementMgr> ui_element_manager_;
+  DWORD ui_element_id_{};
+  TfIntegratableCandidateListSelectionStyle selection_style_ =
       STYLE_ACTIVE_SELECTION;
 
-  BOOL _pbShow;
-  const wchar_t* _localized_description;
-  bool _uiStarted = false;
-  bool _uiStarting = false;
-  std::uint64_t _uiGeneration = 0;
-  weasel::ui_style _style;
-  bool _ui_warmed_up = false;
+  BOOL show_candidate_ = TRUE;
+  const wchar_t* localized_description_;
+  bool ui_started_ = false;
+  bool ui_starting_ = false;
+  std::uint64_t ui_generation_ = 0;
+  weasel::ui_style style_;
+  bool ui_warmed_up_ = false;
 
-  wil::com_ptr_nothrow<ITfContext> _pContextDocument;
+  wil::com_ptr_nothrow<ITfContext> context_document_;
 };

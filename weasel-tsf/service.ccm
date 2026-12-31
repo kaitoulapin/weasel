@@ -132,29 +132,30 @@ export class tsf_service final : public ITfTextInputProcessorEx,
   HRESULT set_compartment_dword(const DWORD& value, const GUID guid);
 
   /* Composition */
-  bool start_composition(wil::com_ptr_nothrow<ITfContext> p_context,
-                         BOOL f_cuas_workaround_enabled,
-                         TsfCompositionLifetime::Purpose purpose,
-                         std::optional<TsfCandidatePresentation::Revision>
-                             pending_revision = std::nullopt,
-                         bool discard_external = false);
+  bool start_composition(
+      wil::com_ptr_nothrow<ITfContext> p_context,
+      BOOL f_cuas_workaround_enabled,
+      TsfCompositionLifetime::Purpose purpose,
+      std::optional<tsf_candidate_presentation::revision_type>
+          pending_revision = std::nullopt,
+      bool discard_external = false);
   void end_composition(wil::com_ptr_nothrow<ITfContext> p_context,
                        BOOL clear,
                        BOOL end_ui = TRUE TSF_TRACE_CALLER_DECL);
   // Both response and start callbacks already hold a writable edit cookie.
   void prepare_pending_ui(TfEditCookie ec,
                           wil::com_ptr_nothrow<ITfContext> document,
-                          TsfCandidatePresentation::Revision revision,
+                          tsf_candidate_presentation::revision_type revision,
                           bool allow_inline_write = true);
   bool is_pending_ui_revision(
       ITfContext* document,
-      TsfCandidatePresentation::Revision revision) const;
-  inline TsfCandidatePresentation::Revision candidate_position_revision()
+      tsf_candidate_presentation::revision_type revision) const;
+  inline tsf_candidate_presentation::revision_type candidate_position_revision()
       const {
     return pending_candidate_.presentation().revision();
   }
   inline bool can_update_composition_position(
-      TsfCandidatePresentation::Revision revision) const {
+      tsf_candidate_presentation::revision_type revision) const {
     return pending_candidate_.presentation().may_position(revision);
   }
   void update_composition(wil::com_ptr_nothrow<ITfContext> p_context);
@@ -162,13 +163,14 @@ export class tsf_service final : public ITfTextInputProcessorEx,
   BOOL is_current_composition(ITfComposition* p_composition);
   void set_composition(wil::com_ptr_nothrow<ITfComposition> p_composition,
                        std::shared_ptr<TsfCompositionLifetime> lifetime);
-  void set_composition_position(const RECT& rc,
-                                ITfContext* document,
-                                TsfCandidatePresentation::Revision revision);
+  void set_composition_position(
+      const RECT& rc,
+      ITfContext* document,
+      tsf_candidate_presentation::revision_type revision);
   BOOL update_composition_window(wil::com_ptr_nothrow<ITfContext> p_context);
   // Publish UI data after the matching preedit and position have been updated.
   void flush_pending_ui(ITfContext* document,
-                        TsfCandidatePresentation::Revision revision);
+                        tsf_candidate_presentation::revision_type revision);
   void finalize_composition();
   void abort_composition(bool clear = true,
                          bool notify_engine = true TSF_TRACE_CALLER_DECL);

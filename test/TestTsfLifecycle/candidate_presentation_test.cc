@@ -3,7 +3,7 @@
 import weasel.tsf.candidate_presentation;
 
 TEST(TsfCandidatePresentation, InlineMustFinishBeforeCurrentExtent) {
-  TsfCandidatePresentation state;
+  tsf_candidate_presentation state;
   state.begin(true);
   const auto revision = state.revision();
   EXPECT_TRUE(state.needs_inline(revision));
@@ -17,7 +17,7 @@ TEST(TsfCandidatePresentation, InlineMustFinishBeforeCurrentExtent) {
 }
 
 TEST(TsfCandidatePresentation, SupersededEditCannotReleaseOrPositionNewFrame) {
-  TsfCandidatePresentation state;
+  tsf_candidate_presentation state;
   state.begin(true);
   const auto old_revision = state.revision();
   state.begin(true);
@@ -35,7 +35,7 @@ TEST(TsfCandidatePresentation, SupersededEditCannotReleaseOrPositionNewFrame) {
 }
 
 TEST(TsfCandidatePresentation, NonInlineNeedsOnlyFreshExtent) {
-  TsfCandidatePresentation state;
+  tsf_candidate_presentation state;
   const auto old_revision = state.revision();
   state.begin(false);
   EXPECT_FALSE(state.needs_inline(state.revision()));

@@ -24,7 +24,7 @@ class CStartCompositionEditSession : public CEditSession {
       wil::com_ptr_nothrow<ITfContext> pContext,
       BOOL fCUASWorkaroundEnabled,
       TsfCompositionLifetime::Purpose purpose,
-      std::optional<TsfCandidatePresentation::Revision> pending_revision,
+      std::optional<tsf_candidate_presentation::revision_type> pending_revision,
       bool discard_external)
       : CEditSession(pTextService, pContext),
         lifetime_(std::make_shared<TsfCompositionLifetime>(purpose,
@@ -39,7 +39,8 @@ class CStartCompositionEditSession : public CEditSession {
  private:
   BOOL cuas_workaround_enabled_;
   const std::shared_ptr<TsfCompositionLifetime> lifetime_;
-  const std::optional<TsfCandidatePresentation::Revision> pending_revision_;
+  const std::optional<tsf_candidate_presentation::revision_type>
+      pending_revision_;
 };
 
 STDMETHODIMP CStartCompositionEditSession::DoEditSession(TfEditCookie ec) {
@@ -104,7 +105,7 @@ bool tsf_service::start_composition(
     wil::com_ptr_nothrow<ITfContext> pContext,
     BOOL fCUASWorkaroundEnabled,
     TsfCompositionLifetime::Purpose purpose,
-    std::optional<TsfCandidatePresentation::Revision> pending_revision,
+    std::optional<tsf_candidate_presentation::revision_type> pending_revision,
     bool discard_external) {
   if (!is_active() || !pContext || !candidate_list_)
     return false;
@@ -115,7 +116,7 @@ bool tsf_service::start_composition(
   session.attach(new CStartCompositionEditSession(
       this, pContext, fCUASWorkaroundEnabled, purpose, pending_revision,
       discard_external));
-  candidate->StartUI();
+  candidate->start_ui();
   if (!session || !is_active_generation(generation) ||
       !is_current_focus_generation(focus))
     return false;
@@ -214,7 +215,7 @@ void tsf_service::end_composition(wil::com_ptr_nothrow<ITfContext> pContext,
   const auto client = client_id_;
   const bool teardown = deactivating_;
   if (endUI && candidate)
-    candidate->EndUI();
+    candidate->end_ui();
   if (!pContext || !composition || !lifetime || !lifetime->active() ||
       client == TF_CLIENTID_NULL ||
       (!teardown && !is_active_generation(generation)))
@@ -240,7 +241,7 @@ class CGetTextExtentEditSession : public CEditSession {
                             wil::com_ptr_nothrow<ITfContextView> pContextView,
                             wil::com_ptr_nothrow<ITfComposition> pComposition,
                             bool enhancedPosition,
-                            TsfCandidatePresentation::Revision revision)
+                            tsf_candidate_presentation::revision_type revision)
       : CEditSession(pTextService, pContext), revision_(revision) {
     _pContextView = pContextView;
     _pComposition = pComposition;
@@ -254,7 +255,7 @@ class CGetTextExtentEditSession : public CEditSession {
   wil::com_ptr_nothrow<ITfContextView> _pContextView;
   wil::com_ptr_nothrow<ITfComposition> _pComposition;
   bool _enhancedPosition;
-  const TsfCandidatePresentation::Revision revision_;
+  const tsf_candidate_presentation::revision_type revision_;
 };
 
 STDMETHODIMP CGetTextExtentEditSession::DoEditSession(TfEditCookie ec) {
@@ -399,7 +400,7 @@ BOOL tsf_service::update_composition_window(
 void tsf_service::set_composition_position(
     const RECT& rc,
     ITfContext* document,
-    TsfCandidatePresentation::Revision revision) {
+    tsf_candidate_presentation::revision_type revision) {
   if (!is_active() || !candidate_list_ || !document ||
       !can_update_composition_position(revision) ||
       (pending_candidate_.document() &&
@@ -424,7 +425,7 @@ void tsf_service::set_composition_position(
   if (!is_current_focus_generation(focus) ||
       !can_update_composition_position(revision))
     return;
-  candidate->UpdateInputPosition(rc);
+  candidate->update_input_position(rc);
   if (is_current_focus_generation(focus))
     flush_pending_ui(document, revision);
 }
@@ -443,13 +444,13 @@ void tsf_service::reset_pending_ui(bool invalidate_focus) {
 
 bool tsf_service::is_pending_ui_revision(
     ITfContext* document,
-    TsfCandidatePresentation::Revision revision) const {
+    tsf_candidate_presentation::revision_type revision) const {
   return is_active() && pending_candidate_.matches(document, revision);
 }
 
 void tsf_service::flush_pending_ui(
     ITfContext* document,
-    TsfCandidatePresentation::Revision revision) {
+    tsf_candidate_presentation::revision_type revision) {
   if (!is_pending_ui_revision(document, revision) ||
       !pending_candidate_.presentation().may_publish(revision))
     return;
@@ -466,7 +467,7 @@ void tsf_service::flush_pending_ui(
 void tsf_service::prepare_pending_ui(
     TfEditCookie ec,
     wil::com_ptr_nothrow<ITfContext> document,
-    TsfCandidatePresentation::Revision revision,
+    tsf_candidate_presentation::revision_type revision,
     bool allow_inline_write) {
   if (!is_pending_ui_revision(document.get(), revision) ||
       !pending_candidate_.presentation().needs_prepare(revision))
@@ -756,10 +757,10 @@ void tsf_service::abort_composition(bool clear,
   } else {
     // The host may terminate the TSF composition before focus-loss cleanup.
     // End the candidate UI even when the composition pointer is already gone.
-    candidate->EndUI();
+    candidate->end_ui();
   }
   committed_ = TRUE;
-  candidate->Destroy();
+  candidate->destroy();
 }
 
 void tsf_service::finalize_composition() {

@@ -34,7 +34,7 @@ tsf_service::~tsf_service() {
   // Active sinks or outstanding edit sessions own references to this service.
   // A never-activated or fully deactivated service has no live owner callbacks.
   if (candidate_list_)
-    candidate_list_->DetachOwner();
+    candidate_list_->detach_owner();
 }
 
 STDMETHODIMP tsf_service::QueryInterface(REFIID riid, void** ppv_object) {
@@ -111,7 +111,7 @@ STDMETHODIMP tsf_service::Deactivate() {
     end_composition(edit_session_context_, TRUE);
   finalize_composition();
   if (candidate_list_) {
-    candidate_list_->DetachOwner();
+    candidate_list_->detach_owner();
     candidate_list_.reset();
   }
   client_.disconnect();

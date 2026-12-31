@@ -13,7 +13,7 @@ export class tsf_pending_candidate {
  public:
   using context_ptr = std::shared_ptr<weasel::ipc_context>;
   using document_ptr = wil::com_ptr_nothrow<ITfContext>;
-  using revision_type = TsfCandidatePresentation::Revision;
+  using revision_type = tsf_candidate_presentation::revision_type;
 
   inline void begin(const context_ptr& context,
                     const document_ptr& document,
@@ -40,10 +40,10 @@ export class tsf_pending_candidate {
   inline const weasel::ipc_status& status() const noexcept { return status_; }
   inline void clear_status() { status_ = {}; }
   inline void mark_not_composing() noexcept { status_.composing = false; }
-  inline TsfCandidatePresentation& presentation() noexcept {
+  inline tsf_candidate_presentation& presentation() noexcept {
     return presentation_;
   }
-  inline const TsfCandidatePresentation& presentation() const noexcept {
+  inline const tsf_candidate_presentation& presentation() const noexcept {
     return presentation_;
   }
 
@@ -51,5 +51,5 @@ export class tsf_pending_candidate {
   context_ptr context_;
   document_ptr document_;
   weasel::ipc_status status_;
-  TsfCandidatePresentation presentation_;
+  tsf_candidate_presentation presentation_;
 };
