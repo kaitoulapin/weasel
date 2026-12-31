@@ -146,7 +146,7 @@ TEST(IpcDataContract, StatusAndConfigReset) {
 
 TEST(IpcDataContract, KeyWirePacking) {
   static_assert(sizeof(KeyInfo) == sizeof(std::uint32_t));
-  static_assert(sizeof(KeyEvent) == sizeof(std::uint32_t));
+  static_assert(sizeof(key_event) == sizeof(std::uint32_t));
   for (const auto packed : {0u, 0xffffffffu, 0x81ab1234u, 0x4000ff00u}) {
     KeyInfo info(static_cast<LPARAM>(packed));
     EXPECT_EQ(info.repeatCount, packed & 0xffffu);
@@ -157,21 +157,20 @@ TEST(IpcDataContract, KeyWirePacking) {
     EXPECT_EQ(info.prevKeyState, (packed >> 30) & 1u);
     EXPECT_EQ(info.isKeyUp, (packed >> 31) & 1u);
     EXPECT_EQ(static_cast<UINT32>(info), packed);
-    const KeyEvent event(packed);
+    const key_event event(packed);
     EXPECT_EQ(event.keycode, packed & 0xffffu);
     EXPECT_EQ(event.mask, packed >> 16);
-    EXPECT_EQ(static_cast<UINT32>(event), packed);
+    EXPECT_EQ(event.packed(), packed);
   }
   // Exercise every 16-bit keycode and modifier word without depending on
   // the current keyboard layout or the host's key state.
   for (std::uint32_t value = 0; value <= 0xffffu; ++value) {
     const auto packed = (value << 16) | (0xffffu - value);
-    const KeyEvent event(packed);
+    const key_event event(packed);
     EXPECT_EQ(event.mask, value);
     EXPECT_EQ(event.keycode, 0xffffu - value);
-    EXPECT_EQ(static_cast<UINT32>(event), packed);
+    EXPECT_EQ(event.packed(), packed);
   }
-  EXPECT_EQ(static_cast<UINT32>(KeyEvent(0x12345678u, 0xabcd9876u)),
-            0x98765678u);
+  EXPECT_EQ(key_event(0x12345678u, 0xabcd9876u).packed(), 0x98765678u);
 }
 }  // namespace

@@ -61,8 +61,8 @@ void ClientImpl::AbandonInput() noexcept {
 DWORD ClientImpl::last_transport_error() const noexcept {
   return client_->last_transport_error();
 }
-bool ClientImpl::ProcessKeyEvent(KeyEvent const& key) {
-  return client_->process_key(static_cast<DWORD>(key));
+bool ClientImpl::ProcessKeyEvent(key_event const& key) {
+  return client_->process_key(key.packed());
 }
 bool ClientImpl::CommitComposition() {
   return client_->commit_composition();
@@ -120,7 +120,7 @@ void Client::ShutdownServer() {
   m_pImpl->ShutdownServer();
 }
 
-bool Client::ProcessKeyEvent(KeyEvent const& key_event) {
+bool Client::ProcessKeyEvent(key_event const& key_event) {
   return m_pImpl->ProcessKeyEvent(key_event);
 }
 

@@ -2,6 +2,7 @@
 
 // Historical C++ server adapter used solely by native IPC tests.
 #include <ipc/client.h>
+#include "../legacy_protocol.h"
 #include <weasel_engine_binding.h>
 
 #define WEASEL_IPC_WINDOW L"WeaselIPCWindow_1.0"

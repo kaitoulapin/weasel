@@ -1,5 +1,6 @@
 #pragma once
 #include <ipc/client.h>
+#include "legacy_protocol.h"
 #include <PipeChannel.h>
 #include <optional>
 
@@ -22,7 +23,7 @@ class LegacyClient {
   bool has_session() const noexcept { return _Active(); }
   void AbandonInput() noexcept;
   DWORD last_transport_error() const noexcept { return last_error_; }
-  bool ProcessKeyEvent(KeyEvent const& keyEvent);
+  bool ProcessKeyEvent(key_event const& keyEvent);
   bool CommitComposition();
   bool ClearComposition();
   bool SelectCandidateOnCurrentPage(size_t index);

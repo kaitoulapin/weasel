@@ -23,7 +23,7 @@ class ClientImpl {
   bool has_session() const noexcept;
   void AbandonInput() noexcept;
   DWORD last_transport_error() const noexcept;
-  bool ProcessKeyEvent(KeyEvent const& key_event);
+  bool ProcessKeyEvent(key_event const& key_event);
   bool CommitComposition();
   bool ClearComposition();
   bool SelectCandidateOnCurrentPage(size_t index);

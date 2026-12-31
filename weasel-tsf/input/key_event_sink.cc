@@ -5,7 +5,6 @@ module;
 #include <windows.h>
 #include <msctf.h>
 #include <wil/com.h>
-#include <ipc/client.h>
 #include "../diagnostics/composition_trace.h"
 #include <input/key_event.h>
 
@@ -15,7 +14,7 @@ import :candidate;
 
 import std;
 
-static weasel::KeyEvent prevKeyEvent;
+static weasel::key_event prevKeyEvent;
 static BOOL prevfEaten = FALSE;
 static int keyCountToSimulate = 0;
 
@@ -54,7 +53,7 @@ void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
     abandon_preedit();
     return;
   }
-  weasel::KeyEvent ke;
+  weasel::key_event ke;
   GetKeyboardState(key_dispatch_.keyboard_state());
   if (!ConvertKeyEvent(static_cast<UINT>(wParam), lParam,
                        key_dispatch_.keyboard_state(), ke)) {

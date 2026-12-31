@@ -181,7 +181,7 @@ STDMETHODIMP WeaselTSF::OnSetThreadFocus() {
                                L"ToggleImeOnOpenClose", _ToggleImeOnOpenClose);
   _isToOpenClose = (_ToggleImeOnOpenClose == L"yes");
   if (_EnsureServerConnected() && IsActive()) {
-    m_client.ProcessKeyEvent(0);
+    m_client.ProcessKeyEvent(weasel::key_event{});
     weasel::ResponseParser parser(NULL, NULL, &_status, NULL, &_cand->style());
     bool ok = m_client.GetResponseData(std::ref(parser));
     if (ok)

@@ -474,7 +474,7 @@ void WeaselTSF::_HandleMousePageEvent(bool* const nextPage,
       if (index >= 0 && index < (int)cand_count)
         m_client.HighlightCandidateOnCurrentPage((size_t)index);
       else {
-        KeyEvent ke{0, 0};
+        key_event ke{0, 0};
         ke.keycode = (index < 0) ? ibus::Up : ibus::Down;
         m_client.ProcessKeyEvent(ke);
       }

@@ -1,4 +1,5 @@
 #include <weasel_ipc_server.h>
+#include "legacy_protocol.h"
 #include "mock_server.h"
 
 import weasel.log;

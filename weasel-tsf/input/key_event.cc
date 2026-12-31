@@ -5,7 +5,7 @@
 bool ConvertKeyEvent(UINT vkey,
                      KeyInfo kinfo,
                      const LPBYTE keyState,
-                     weasel::KeyEvent& result) {
+                     weasel::key_event& result) {
   const BYTE KEY_DOWN = 0x80;
   const BYTE TOGGLED = 0x01;
   ibus::Keycode TranslateKeycode(UINT vkey, KeyInfo kinfo);

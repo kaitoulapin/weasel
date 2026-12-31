@@ -9,7 +9,7 @@ std::wstring GetPipeName() {
   pipe_name += L"\\\\.\\pipe\\";
   pipe_name += get_username();
   pipe_name += L"\\";
-  pipe_name += WEASEL_IPC_PIPE_NAME;
+  pipe_name += L"WeaselNamedPipe";
   return pipe_name;
 }
 }  // namespace weasel

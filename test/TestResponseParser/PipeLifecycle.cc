@@ -1,4 +1,5 @@
 #include <windows.h>
+#include "../test-common/ipc/legacy_protocol.h"
 #include <wil/resource.h>
 #include <gtest/gtest.h>
 #include "pipe_fixture.h"
@@ -460,7 +461,7 @@ TEST(PipeLifecycle,
   ASSERT_TRUE(client.Connect());
   client.StartSession();
   ASSERT_TRUE(client.Echo());
-  EXPECT_TRUE(client.ProcessKeyEvent(weasel::KeyEvent(L'a', 0)));
+  EXPECT_TRUE(client.ProcessKeyEvent(weasel::key_event(L'a', 0)));
   EXPECT_EQ(1u, starts.load());
   EXPECT_EQ(1u, clears.load());
   EXPECT_EQ(1u, keys.load());
@@ -500,7 +501,7 @@ TEST(PipeLifecycle, AmbiguousInputIsNeverReplayedAndOldSessionIsRetired) {
   ASSERT_TRUE(client.Connect());
   client.StartSession();
   ASSERT_TRUE(client.Echo());
-  EXPECT_FALSE(client.ProcessKeyEvent(weasel::KeyEvent(L'a', 0)));
+  EXPECT_FALSE(client.ProcessKeyEvent(weasel::key_event(L'a', 0)));
   EXPECT_FALSE(client.has_session());
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
   ASSERT_TRUE(client.Connect());
@@ -596,7 +597,7 @@ std::vector<long long> measure_client(const std::wstring& name,
   EXPECT_TRUE(client.has_session());
   for (int i = 0; i < keys; ++i) {
     const auto start = Clock::now();
-    EXPECT_TRUE(client.ProcessKeyEvent(weasel::KeyEvent(L'a', 0)));
+    EXPECT_TRUE(client.ProcessKeyEvent(weasel::key_event(L'a', 0)));
     EXPECT_TRUE(client.GetResponseData([](LPWSTR text, DWORD length) {
       return std::wstring_view(text, length)
           .starts_with(L"action=status\nstatus.ascii_mode=0\n.\n");
@@ -651,7 +652,7 @@ TEST(ClientMigration, BothClientsPreserveSessionProtocolAndReplyBody) {
     EXPECT_TRUE(client.Echo());
     client.FocusIn();
     client.UpdateInputPosition(RECT{-2500, -30, -2499, 110});
-    EXPECT_TRUE(client.ProcessKeyEvent(weasel::KeyEvent(L'a', 0)));
+    EXPECT_TRUE(client.ProcessKeyEvent(weasel::key_event(L'a', 0)));
     EXPECT_TRUE(client.GetResponseData([](LPWSTR text, DWORD count) {
       return std::wstring_view(text, count)
           .starts_with(L"action=status\nstatus.ascii_mode=0\n.\n");

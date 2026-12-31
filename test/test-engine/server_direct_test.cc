@@ -1,6 +1,8 @@
 #include <windows.h>
+#include "../test-common/ipc/legacy_protocol.h"
 #include <gtest/gtest.h>
 #include <ipc/client.h>
+#include <ipc/model.h>
 #include <PipeChannel.h>
 #include <weasel_engine_abi.h>
 #include <weasel_ipc_server.h>

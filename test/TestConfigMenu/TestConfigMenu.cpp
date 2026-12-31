@@ -1,4 +1,5 @@
 #include <windows.h>
+#include "../test-common/ipc/legacy_protocol.h"
 #include <resource.h>
 #include <gtest/gtest.h>
 #include <wil/resource.h>

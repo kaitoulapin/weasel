@@ -1,4 +1,5 @@
 #include <windows.h>
+#include "legacy_protocol.h"
 #include "legacy_client.h"
 
 import std;
@@ -56,12 +57,12 @@ void LegacyClient::ShutdownServer() {
   _SendMessage(WEASEL_IPC_SHUTDOWN_SERVER, 0, 0);
 }
 
-bool LegacyClient::ProcessKeyEvent(KeyEvent const& keyEvent) {
+bool LegacyClient::ProcessKeyEvent(key_event const& keyEvent) {
   if (!_Active())
     return false;
 
   LRESULT ret =
-      _SendMessage(WEASEL_IPC_PROCESS_KEY_EVENT, keyEvent, session_id);
+      _SendMessage(WEASEL_IPC_PROCESS_KEY_EVENT, keyEvent.packed(), session_id);
   // A real key dispatch includes its state snapshot even when not eaten.
   // Header-only zero indicates the session became unavailable after Echo.
   if (ret == 0 && session_id != 0 && !channel.has_response_data()) {

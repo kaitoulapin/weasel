@@ -1,5 +1,6 @@
 #pragma once
 
+#include <ipc/key_event.h>
 #include <windows.h>
 
 struct KeyInfo {
@@ -30,23 +31,10 @@ struct KeyInfo {
   }
 };
 
-namespace weasel {
-struct KeyEvent {
-  UINT keycode : 16;
-  UINT mask : 16;
-  KeyEvent() : keycode(0), mask(0) {}
-  KeyEvent(UINT _keycode, UINT _mask) : keycode(_keycode), mask(_mask) {}
-  KeyEvent(UINT x) : keycode(x & 0xffffu), mask(x >> 16) {}
-  operator UINT32() const {
-    return (static_cast<UINT32>(mask) << 16) | keycode;
-  }
-};
-}  // namespace weasel
-
 bool ConvertKeyEvent(UINT vkey,
                      KeyInfo kinfo,
                      const LPBYTE keyState,
-                     weasel::KeyEvent& result);
+                     weasel::key_event& result);
 
 namespace ibus {
 // keycodes

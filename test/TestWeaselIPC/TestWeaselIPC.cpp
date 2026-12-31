@@ -2,6 +2,7 @@
 //
 
 #include <windows.h>
+#include "../test-common/ipc/legacy_protocol.h"
 #include <tchar.h>
 #include <shellapi.h>
 #include <cstdio>
@@ -51,7 +52,7 @@ bool launch_server() {
 
 bool read_buffer(LPWSTR buffer, UINT length, LPWSTR dest) {
   std::wispanstream bs(std::span{buffer, length});
-  bs.read(dest, WEASEL_IPC_BUFFER_LENGTH);
+  bs.read(dest, legacy_ipc_buffer_length);
   return bs.good();
 }
 
@@ -78,10 +79,10 @@ int console_main() {
     int ch = std::cin.get();
     if (!std::cin.good())
       break;
-    bool eaten = client.ProcessKeyEvent(weasel::KeyEvent(ch, 0));
+    bool eaten = client.ProcessKeyEvent(weasel::key_event(ch, 0));
     std::cout << "server replies: " << eaten << std::endl;
     if (eaten) {
-      WCHAR response[WEASEL_IPC_BUFFER_LENGTH];
+      WCHAR response[legacy_ipc_buffer_length];
       bool ret = client.GetResponseData(
           std::bind<bool>(read_buffer, std::placeholders::_1,
                           std::placeholders::_2, std::ref(response)));
@@ -109,10 +110,10 @@ int client_main() {
     std::cerr << "failed to login." << std::endl;
     return -3;
   }
-  bool eaten = client.ProcessKeyEvent(weasel::KeyEvent(L'a', 0));
+  bool eaten = client.ProcessKeyEvent(weasel::key_event(L'a', 0));
   std::cout << "server replies: " << eaten << std::endl;
   if (eaten) {
-    WCHAR response[WEASEL_IPC_BUFFER_LENGTH];
+    WCHAR response[legacy_ipc_buffer_length];
     bool ret = client.GetResponseData(
         std::bind<bool>(read_buffer, std::placeholders::_1,
                         std::placeholders::_2, std::ref(response)));

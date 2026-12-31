@@ -1,4 +1,5 @@
 #include <windows.h>
+#include "../test-common/ipc/legacy_protocol.h"
 #include "pipe_fixture.h"
 #include <weasel_ipc_server.h>
 
