@@ -62,7 +62,7 @@ static LPCWSTR GetWeaselRegName() {
 }
 
 static HMENU LoadLanguageBarMenu() {
-  HMENU menu = LoadMenuW(g_hInst, MAKEINTRESOURCE(IDR_MENU_POPUP));
+  HMENU menu = LoadMenuW(module_instance(), MAKEINTRESOURCE(IDR_MENU_POPUP));
   if (!menu)
     return nullptr;
   std::wstring dir;
@@ -134,7 +134,7 @@ STDMETHODIMP_(ULONG) tsf_lang_bar_item_button::Release() {
 }
 
 STDMETHODIMP tsf_lang_bar_item_button::GetInfo(TF_LANGBARITEMINFO* pInfo) {
-  pInfo->clsidService = c_clsidTextService;
+  pInfo->clsidService = text_service_clsid;
   pInfo->guidItem = _guid;
   pInfo->dwStyle = TF_LBI_STYLE_BTN_BUTTON | TF_LBI_STYLE_BTN_MENU |
                    TF_LBI_STYLE_SHOWNINTRAY;
@@ -213,8 +213,8 @@ STDMETHODIMP tsf_lang_bar_item_button::OnMenuSelect(UINT wID) {
 STDMETHODIMP tsf_lang_bar_item_button::GetIcon(HICON* phIcon) {
   if (ascii_mode) {
     if (_style.current_ascii_icon.empty())
-      *phIcon = (HICON)LoadImageW(g_hInst, MAKEINTRESOURCEW(IDI_EN), IMAGE_ICON,
-                                  GetSystemMetrics(SM_CXSMICON),
+      *phIcon = (HICON)LoadImageW(module_instance(), MAKEINTRESOURCEW(IDI_EN),
+                                  IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
                                   GetSystemMetrics(SM_CYSMICON), LR_SHARED);
     else
       *phIcon =
@@ -223,8 +223,8 @@ STDMETHODIMP tsf_lang_bar_item_button::GetIcon(HICON* phIcon) {
                             GetSystemMetrics(SM_CYSMICON), LR_LOADFROMFILE);
   } else {
     if (_style.current_zhung_icon.empty())
-      *phIcon = (HICON)LoadImageW(g_hInst, MAKEINTRESOURCEW(IDI_ZH), IMAGE_ICON,
-                                  GetSystemMetrics(SM_CXSMICON),
+      *phIcon = (HICON)LoadImageW(module_instance(), MAKEINTRESOURCEW(IDI_ZH),
+                                  IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
                                   GetSystemMetrics(SM_CYSMICON), LR_SHARED);
     else
       *phIcon =
@@ -393,7 +393,7 @@ BOOL tsf_service::init_language_bar() {
   if (thread_mgr_->QueryInterface(manager.put()) != S_OK)
     return FALSE;
   wil::com_ptr_nothrow<tsf_lang_bar_item_button> button;
-  button.attach(new tsf_lang_bar_item_button(this, c_guidInputMode,
+  button.attach(new tsf_lang_bar_item_button(this, input_mode_guid,
                                              candidate_list_.get()));
   // TSF may query and advise the button during AddItem.
   if (manager->AddItem(button.get()) != S_OK) {

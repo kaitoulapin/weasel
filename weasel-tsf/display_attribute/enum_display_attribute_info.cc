@@ -9,14 +9,14 @@ module weasel.tsf.display_attribute;
 import std;
 
 CEnumDisplayAttributeInfo::CEnumDisplayAttributeInfo() {
-  DllAddRef();
+  dll_add_ref();
 
   _index = 0;
   _refCount = 1;
 }
 
 CEnumDisplayAttributeInfo::~CEnumDisplayAttributeInfo() {
-  DllRelease();
+  dll_release();
 }
 
 STDMETHODIMP CEnumDisplayAttributeInfo::QueryInterface(REFIID riid,

@@ -4,10 +4,10 @@ module;
 export module weasel.tsf.registration;
 
 export {
-  BOOL RegisterProfiles();
-  void UnregisterProfiles();
-  BOOL RegisterCategories();
-  void UnregisterCategories();
-  BOOL RegisterServer();
-  void UnregisterServer();
+  BOOL register_profiles();
+  void unregister_profiles();
+  BOOL register_categories();
+  void unregister_categories();
+  BOOL register_server();
+  void unregister_server();
 }

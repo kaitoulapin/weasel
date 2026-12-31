@@ -58,7 +58,7 @@ BOOL tsf_service::init_display_attribute_guid_atom() {
     return FALSE;
   }
 
-  hr = pCategoryMgr->RegisterGUID(c_guidDisplayAttributeInput,
+  hr = pCategoryMgr->RegisterGUID(display_attribute_input_guid,
                                   &display_attribute_input_atom_);
   if (FAILED(hr)) {
     goto Exit;

@@ -49,6 +49,47 @@ TEST(System, ReadsRegistryStringsWithoutTruncation) {
   EXPECT_EQ(unchanged, L"unchanged");
 }
 
+TEST(System, COMRegistrationIsUnicodeAndScopedToSuppliedRoot) {
+  GUID id{};
+  ASSERT_EQ(CoCreateGuid(&id), S_OK);
+  wchar_t guid[40]{};
+  ASSERT_NE(StringFromGUID2(id, guid, std::size(guid)), 0);
+  const auto path = std::wstring(L"Software\\WeaselRegistrationTest-") + guid;
+  wil::unique_hkey root;
+  ASSERT_EQ(RegCreateKeyExW(HKEY_CURRENT_USER, path.c_str(), 0, nullptr,
+                            REG_OPTION_NON_VOLATILE, KEY_ALL_ACCESS, nullptr,
+                            root.put(), nullptr),
+            ERROR_SUCCESS);
+  const auto cleanup = wil::scope_exit([&] {
+    root.reset();
+    RegDeleteTreeW(HKEY_CURRENT_USER, path.c_str());
+  });
+  const std::filesystem::path dll = L"C:\\输入法\\小狼毫\\weasel.dll";
+  ASSERT_EQ(weasel::register_inproc_com_class(root.get(), id, dll, L"Weasel",
+                                              L"Apartment"),
+            ERROR_SUCCESS);
+  const auto key = std::wstring(L"CLSID\\") + guid;
+  const auto inproc = key + L"\\InprocServer32";
+  std::wstring actual;
+  EXPECT_EQ(
+      weasel::read_registry_string(root.get(), key.c_str(), nullptr, actual),
+      ERROR_SUCCESS);
+  EXPECT_EQ(actual, L"Weasel");
+  EXPECT_EQ(
+      weasel::read_registry_string(root.get(), inproc.c_str(), nullptr, actual),
+      ERROR_SUCCESS);
+  EXPECT_EQ(actual, dll.native());
+  EXPECT_EQ(weasel::read_registry_string(root.get(), inproc.c_str(),
+                                         L"ThreadingModel", actual),
+            ERROR_SUCCESS);
+  EXPECT_EQ(actual, L"Apartment");
+  EXPECT_EQ(weasel::unregister_inproc_com_class(root.get(), id), ERROR_SUCCESS);
+  EXPECT_EQ(
+      weasel::read_registry_string(root.get(), inproc.c_str(), nullptr, actual),
+      ERROR_FILE_NOT_FOUND);
+  EXPECT_EQ(weasel::unregister_inproc_com_class(root.get(), id), ERROR_SUCCESS);
+}
+
 TEST(System, SharedDataIsAdjacentToExecutable) {
   wchar_t executable[32768]{};
   const DWORD count =

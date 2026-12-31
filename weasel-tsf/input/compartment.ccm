@@ -30,7 +30,7 @@ export class tsf_compartment_event_sink : public ITfCompartmentEventSink {
   HRESULT _Unadvise();
 
  private:
-  TsfModuleReference module_;
+  tsf_module_reference module_;
   TsfSinkSubscription _subscription;
   Callback _callback;
 

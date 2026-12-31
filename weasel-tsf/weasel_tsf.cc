@@ -211,7 +211,7 @@ void tsf_service::uninit_thread_focus_sink() {
 STDMETHODIMP tsf_service::OnActivated(REFCLSID clsid,
                                       REFGUID guidProfile,
                                       BOOL isActivated) {
-  if (!is_active() || !IsEqualCLSID(clsid, c_clsidTextService)) {
+  if (!is_active() || !IsEqualCLSID(clsid, text_service_clsid)) {
     return S_OK;
   }
 

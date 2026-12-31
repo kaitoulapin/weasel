@@ -266,7 +266,7 @@ export class tsf_service final : public ITfTextInputProcessorEx,
 
   // Declared before other owned objects so the DLL remains pinned during
   // cleanup.
-  TsfModuleReference module_;
+  tsf_module_reference module_;
   wil::com_ptr_nothrow<ITfThreadMgr> thread_mgr_;
   TfClientId client_id_ = TF_CLIENTID_NULL;
   TsfSinkSubscription thread_mgr_sink_, thread_focus_sink_;

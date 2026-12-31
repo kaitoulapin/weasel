@@ -5,6 +5,6 @@
 
 BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
   if (reason == DLL_PROCESS_ATTACH)
-    g_hInst = instance;
+    set_module_instance(instance);
   return TRUE;
 }

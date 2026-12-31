@@ -48,7 +48,7 @@ export class tsf_lang_bar_item_button : public ITfLangBarItemButton,
   inline void ClearSink() { _pLangBarItemSink.reset(); }
 
  private:
-  TsfModuleReference module_;
+  tsf_module_reference module_;
   GUID _guid;
   tsf_service* _pTextService;  // Non-owning STA observer.
   wil::com_ptr_nothrow<tsf_candidate_list>

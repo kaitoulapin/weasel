@@ -86,7 +86,7 @@ export class tsf_candidate_list : public ITfIntegratableCandidateListUIElement,
   void _DisposeUIWindowAll();
   void _MakeUIWindow();
 
-  TsfModuleReference module_;
+  tsf_module_reference module_;
   std::unique_ptr<weasel::candidate_ui> _ui;
   DWORD ref_count_;
   tsf_service*

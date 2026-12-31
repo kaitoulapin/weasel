@@ -22,16 +22,16 @@ const TF_DISPLAYATTRIBUTE _daiDisplayAttribute = {
 };
 
 CDisplayAttributeInfoInput::CDisplayAttributeInfoInput() {
-  DllAddRef();
+  dll_add_ref();
   _refCount = 1;
 
-  _pguid = &c_guidDisplayAttributeInput;
+  _pguid = &display_attribute_input_guid;
   _pDisplayAttribute = &_daiDisplayAttribute;
   _pValueName = _daiInputName;
 }
 
 CDisplayAttributeInfoInput::~CDisplayAttributeInfoInput() {
-  DllRelease();
+  dll_release();
 }
 
 STDMETHODIMP CDisplayAttributeInfoInput::QueryInterface(

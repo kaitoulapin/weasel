@@ -42,7 +42,7 @@ STDMETHODIMP tsf_service::GetDisplayAttributeInfo(
 
   *ppInfo = nullptr;
 
-  if (IsEqualGUID(guidInfo, c_guidDisplayAttributeInput)) {
+  if (IsEqualGUID(guidInfo, display_attribute_input_guid)) {
     *ppInfo = new (std::nothrow) CDisplayAttributeInfoInput();
     if ((*ppInfo) == nullptr) {
       return E_OUTOFMEMORY;
