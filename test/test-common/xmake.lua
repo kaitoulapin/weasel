@@ -1,7 +1,7 @@
 target("test-common")
   set_kind("binary")
   set_default(false)
-  add_files("*.cc", "../gtest_main.cc")
+  add_files("*.cc", "../support/gtest_main.cc")
   add_deps("weasel-tsf-common", "weasel-tsf-input")
   add_packages("gtest")
   add_rules("subcmd")

@@ -4,7 +4,7 @@
 #include <gtest/gtest.h>
 #include "pipe_fixture.h"
 #include <ipc/key_event.h>
-#include <PipeChannel.h>
+#include <pipe_channel.h>
 #include "../test-common/ipc/legacy_client.h"
 #include <algorithm>
 #include <iostream>

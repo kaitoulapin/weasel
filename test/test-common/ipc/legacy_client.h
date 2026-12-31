@@ -3,7 +3,7 @@
 #include <functional>
 #include <string>
 #include "legacy_protocol.h"
-#include <PipeChannel.h>
+#include <pipe_channel.h>
 #include <optional>
 
 namespace weasel {

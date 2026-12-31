@@ -1,8 +1,8 @@
 #include <windows.h>
 #include <boost/archive/text_woarchive.hpp>
-#include "../boost_archive_oracle.h"
+#include "../support/boost_archive_oracle.h"
 #include <gtest/gtest.h>
-#include <PipeChannel.h>
+#include <pipe_channel.h>
 #include <atomic>
 #include <barrier>
 #include <thread>

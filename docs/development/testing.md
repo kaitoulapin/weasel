@@ -56,6 +56,8 @@ xmake build weasel-ipc-test
 
 原生测试使用 GoogleTest。可以只构建并运行特定目标。
 
+`test/` 下的 C++ 测试按功能归入 `test-*` 目录，目录使用 kebab-case，源码使用 snake_case 与 `.cc`（模块接口 `.ccm`、头文件 `.h`）。共用入口和 Boost 档案对照头放在 `test/support/`；交互式 IPC 工具位于 `test/test-ipc-manual/`。旧版 A/B 实现仍保留原行为，已有 Xmake target 和 GoogleTest 用例名不因文件重命名而改变。
+
 ```powershell
 xmake test test-engine/native
 xmake run test-render

@@ -18,7 +18,7 @@ constexpr auto COLOR_ABGR = color_format::abgr;
 constexpr auto COLOR_ARGB = color_format::argb;
 constexpr auto COLOR_RGBA = color_format::rgba;
 static RimeApi* rime_api;
-#include "WeaselStyleLegacy.inl"
+#include "weasel_style_legacy.inl"
 }  // namespace legacy
 
 namespace {

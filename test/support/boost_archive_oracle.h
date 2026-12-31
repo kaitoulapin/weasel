@@ -10,7 +10,7 @@ namespace serialization {
 template <typename Archive>
 void serialize(Archive& ar, weasel::ui_style& s, const unsigned int version) {
 #define ARCHIVE_FIELD(name) ar & s.name;
-#include "../weasel-rs/weasel-core/archive-fields.inc"
+#include "../../weasel-rs/weasel-core/archive-fields.inc"
 #undef ARCHIVE_FIELD
 }
 

@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 #include <boost/archive/text_woarchive.hpp>
-#include "../boost_archive_oracle.h"
+#include "../support/boost_archive_oracle.h"
 #include "archive_encoder.h"
 #include <chrono>
 #include <iostream>

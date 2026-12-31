@@ -59,7 +59,7 @@ add_links("shell32", "advapi32", "gdi32", "user32", "uuid", "ole32")
 
 includes("weasel-tsf")
 if has_config("tests") then
-  includes("test/test-common", "test/TestTsfLifecycle", "test/test-render", "test/test-server-runtime")
+  includes("test/test-common", "test/test-tsf-lifecycle", "test/test-render", "test/test-server-runtime")
 end
 if is_arch("arm64") then
   includes("xmake/windows/arm64x.lua")
@@ -68,7 +68,7 @@ end
 if is_arch("x64", "x86", "arm64") then
   includes("xmake/rust/rust-style.lua", "xmake/rust/engine.lua", "xmake/rust/config-cli.lua", "xmake/rust/ipc.lua", "xmake/rust/server.lua", "xmake/rust/clippy.lua", "xmake/rust/cxx.lua")
   if has_config("tests") then
-    includes("test/TestRustStyle", "test/TestSystemTheme", "test/TestConfigMenu", "test/test-engine")
+    includes("test/test-rust-style", "test/test-system-theme", "test/test-config-menu", "test/test-engine")
   end
   if has_config("tests") then
     includes("test/test-common/engine-fixture")
@@ -83,10 +83,10 @@ if is_arch("x64", "arm64") then
 end
 
 if is_mode("debug") then
-  includes("test/TestWeaselIPC")
+  includes("test/test-ipc-manual")
 end
 if has_config("tests") then
-  includes("test/TestResponseParser")
+  includes("test/test-response-parser")
 end
 
 rule("subcmd")

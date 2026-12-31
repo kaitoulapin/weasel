@@ -2,7 +2,7 @@
 #include "../test-common/ipc/legacy_protocol.h"
 #include <wil/resource.h>
 #include <gtest/gtest.h>
-#include <PipeChannel.h>
+#include <pipe_channel.h>
 #include <weasel_server_startup.h>
 #include <atomic>
 #include <chrono>
