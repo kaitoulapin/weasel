@@ -27,11 +27,12 @@ xmake format
 
 ```powershell
 xmake tidy
+xmake tidy --strict
 xmake tidy weasel-tsf-ui
 xmake tidy -f weasel-tsf/common/geometry.ccm weasel-tsf-common
 ```
 
-静态分析使用独立的 clang-cl 配置与模块文件，存放在 `build\clang-tidy\` 下，不直接复用 MSVC 的 IFC 文件。默认覆盖完整 TSF C++ 生产源码，包括 common、state、IPC、UI、COM 主模块与 opt-in ETW 诊断路径；仅编译分析用原生静态库，不生成部署用 DLL，也不会覆盖 `output/`。可指定单个目标或 `-f` 缩小分析范围，测试夹具需要显式选择。生成的 CXX 代码和第三方头不计入项目分析范围。告警暂不作为 CI 强制门禁。
+静态分析使用独立的 clang-cl 配置与模块文件，存放在 `build\clang-tidy\` 下，不直接复用 MSVC 的 IFC 文件。默认覆盖完整 TSF C++ 生产源码，包括 common、state、IPC、UI、COM 主模块与 opt-in ETW 诊断路径；仅编译分析用原生静态库，不生成部署用 DLL，也不会覆盖 `output/`。可指定单个目标或 `-f` 缩小分析范围，测试夹具需要显式选择。生成的 CXX 代码和第三方头不计入项目分析范围。默认本地分析仍报告告警；CI 的独立 Windows x64 `tidy-x64` 任务使用 `xmake tidy --strict`，将项目告警提升为错误，并要求完整、非空的分析范围。告警、分析失败或意外跳过均阻止必需检查与发布。LLVM 工具链独立缓存，不随 librime 版本变化失效。
 
 ## 自动化回归
 

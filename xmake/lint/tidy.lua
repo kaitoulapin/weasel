@@ -20,6 +20,16 @@ task("tidy")
     local artifacts = path.join(analysis, "artifacts")
     local databases = path.join(analysis, "database-targets")
     os.mkdir(analysis)
+    local strict_config
+    if option.get("strict") then
+      -- Xmake's checker accepts a config file, not --warnings-as-errors.
+      -- Preserve the project checks and options; promote diagnostics only.
+      local config, replacements = io.readfile(path.join(root, ".clang-tidy")):gsub(
+          "\nWarningsAsErrors:[^\r\n]*", "\nWarningsAsErrors: '*'")
+      assert(replacements == 1, "Expected one WarningsAsErrors setting in .clang-tidy")
+      strict_config = path.join(analysis, "strict.clang-tidy")
+      io.writefile(strict_config, config)
+    end
     local envs = {
       XMAKE_CONFIGDIR = path.join(analysis, "config"),
       PATH = bindir .. path.envsep() .. (os.getenv("PATH") or "")
@@ -81,6 +91,7 @@ task("tidy")
       table.sort(files)
       if #files > 0 then
         local args = {"check", "clang.tidy", "--compdb=" .. database}
+        if strict_config then table.insert(args, "--configfile=" .. strict_config) end
         if not option.get("statistics") then table.insert(args, "--quiet") end
         if jobs then table.insert(args, "--jobs=" .. jobs) end
         table.insert(args, "--files=" .. path.joinenv(files))
@@ -90,6 +101,7 @@ task("tidy")
       end
     end
     if total == 0 then
+      assert(not strict_config, "Strict Clang-Tidy requires at least one source file")
       print("No project source files match the analysis selection.")
     else
       print("Total unique native source files analyzed: " .. total)
@@ -113,6 +125,7 @@ task("tidy")
         values = {"weasel-tsf", "weasel-tsf-common", "weasel-tsf-state", "weasel-tsf-input", "weasel-engine-fixture", "weasel-tsf-ipc", "weasel-ipc-fixture", "weasel-tsf-ui"}},
       {"f", "files", "kv", nil, "Restrict analysis to source file patterns in the target."},
       {"j", "jobs", "kv", nil, "Number of parallel Clang-Tidy jobs."},
+      {nil, "strict", "k", nil, "Treat Clang-Tidy warnings as errors and require a nonempty analysis."},
       {nil, "statistics", "k", nil, "Show suppressed-warning statistics."}
     }
   }

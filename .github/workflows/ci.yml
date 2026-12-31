@@ -90,6 +90,28 @@ jobs:
           xmake clippy
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
+  tidy-x64:
+    name: TSF Clang-Tidy (x64)
+    needs: lint
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      WEASEL_LIBRIME_REVISION: ${{ needs.lint.outputs.librime_revision }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-build-cache
+        with:
+          sdk-lane: tidy-x64
+          librime-revision: ${{ needs.lint.outputs.librime_revision }}
+          cache-llvm-toolchain: 'true'
+      - name: Check TSF with strict Clang-Tidy
+        shell: pwsh
+        run: |
+          xmake tidy --strict -j 4 -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
   test-x64:
     name: Windows x64 code tests
     needs: lint
@@ -486,7 +508,7 @@ jobs:
 
   required-checks:
     name: Required CI checks
-    needs: [lint, clippy-x64, test-x64, test-tsf-diagnostics, build, build-x86, build-arm64, build-x64-experimental]
+    needs: [lint, clippy-x64, tidy-x64, test-x64, test-tsf-diagnostics, build, build-x86, build-arm64, build-x64-experimental]
     if: always() && !cancelled()
     runs-on: ubuntu-latest
     steps:

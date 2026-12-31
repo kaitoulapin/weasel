@@ -5,7 +5,7 @@ import os
 import sys
 
 REQUIRED = frozenset({
-    "lint", "clippy-x64", "test-x64", "test-tsf-diagnostics",
+    "lint", "clippy-x64", "tidy-x64", "test-x64", "test-tsf-diagnostics",
     "build", "build-x86", "build-arm64", "build-x64-experimental",
 })
 EXPERIMENTAL_JOB = "build-x64-experimental"

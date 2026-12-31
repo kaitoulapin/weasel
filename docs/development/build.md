@@ -221,6 +221,7 @@ xmake sync-version
 | --- | --- |
 | lint（Linux） | 格式检查、解析完整 librime SHA 与构建版本、验证 CI 门禁及 Appcast 生成 |
 | Rust workspace Clippy (x64) | Rust 工作区静态检查 |
+| TSF Clang-Tidy (x64) | 全量 TSF C++ 静态分析，告警即错误，必需发布门禁 |
 | Windows x64 code tests | 原生与 Rust 回归、配置及主题测试 |
 | Windows TSF diagnostics | 显式启用 ETW 的 TSF 测试 |
 | Windows x64 packages | 普通安装/便携包、签名、实际 WinSparkle 和安装升级验证 |
@@ -240,6 +241,8 @@ Windows 构建共享 `.github/actions/setup-build-cache/action.yml`，使用三�
 - Xmake SDK：缓存 Xmake 实际的全局包安装目录，按宿主架构、Xmake 版本、工作负载、完整 librime 提交 SHA、MSVC/Windows SDK 指纹和 SDK 依赖定义摘要区分。采用 GitHub 官方缓存 Action，仅在整个任务成功时保存，不从旧键回退。安装器与 IPC 性能测试独立使用缓存键；ARM64 多架构任务必须完成全部构建与测试，失败任务不会占用不可覆盖的缓存键。修改业务源码、静态分析配置或内置方案配方不会使 SDK 缓存失效；若任务新增架构或包配置，应更新对应的工作负载键。
 - Cargo 下载：按 Cargo.lock 摘要缓存 registry 索引、归档及 Git 数据库；允许复用部分旧下载，不缓存凭据和已解压的构建结果。
 - sccache：通过 GitHub Actions 缓存受支持的 Rust 编译请求结果，使用绝对路径作为 Cargo 编译器包装器；PR 只读，缓存不可用时可回退到正常编译。
+
+Tidy 任务额外独立缓存 Xmake 管理的 LLVM，按宿主平台和固定 LLVM 版本定义区分；不随 librime SHA 变化重复下载。其 SDK 缓存仅包含 Weasel SDK 包目录。
 
 不会整体上传 `.objs`、Cargo `target` 目录、签名二进制或安装包作为构建缓存。发行产物仍独立组装与验证。缓存命中不替代任何测试或签名校验。
 

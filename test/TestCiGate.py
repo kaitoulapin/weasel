@@ -54,6 +54,23 @@ class CiGateTest(unittest.TestCase):
         self.assertEqual(len(lanes), len(set(lanes)), "Distinct workloads must not compete for one SDK cache")
 
 
+    def test_tidy_job_is_required_and_strict(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        job = re.search(r"(?m)^  tidy-x64:\n(.*?)(?=^  [a-z][\w-]*:)", workflow, re.S)
+        self.assertIsNotNone(job)
+        self.assertIn("tidy-x64", GATE.REQUIRED)
+        self.assertIn("xmake tidy --strict -j 4 -y", job[1])
+        self.assertIn("if ($LASTEXITCODE) { exit $LASTEXITCODE }", job[1])
+        self.assertNotRegex(job[1], r"(?m)^\s+(?:if|continue-on-error):")
+        self.assertNotIn("--files", job[1])
+        self.assertIn("cache-llvm-toolchain: 'true'", job[1])
+        action = (ROOT / ".github/actions/setup-build-cache/action.yml").read_text(encoding="utf-8")
+        llvm = re.search(r"(?m)^    - name: Cache Xmake-managed LLVM\n(.*?)(?=^    - name:)", action, re.S)
+        self.assertIsNotNone(llvm)
+        self.assertIn("steps.sdk-dir.outputs.path }}/l/llvm", llvm[1])
+        self.assertIn("xmake/lint/llvm.lua", llvm[1])
+        self.assertNotIn("librime-revision", llvm[1])
+
     def test_sdk_cache_is_success_only_and_dependency_scoped(self):
         action = (ROOT / ".github/actions/setup-build-cache/action.yml").read_text(encoding="utf-8")
         # The setup-xmake package-cache post action runs even on failure.

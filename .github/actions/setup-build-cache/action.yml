@@ -7,6 +7,10 @@ inputs:
   librime-revision:
     description: Exact immutable Rabbit librime source revision selected by lint.
     required: true
+  cache-llvm-toolchain:
+    description: Cache LLVM separately from native SDKs for Clang-Tidy.
+    required: false
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -53,12 +57,19 @@ runs:
       id: sdk-cache
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ${{ steps.sdk-dir.outputs.path }}
+        # Analysis uses a separate LLVM cache; other SDK lanes remain unchanged.
+        path: ${{ inputs.cache-llvm-toolchain == 'true' && format('{0}/w', steps.sdk-dir.outputs.path) || steps.sdk-dir.outputs.path }}
         # The official cache action saves only after job success. A failed partial
         # ARM64 multi-architecture build must never claim an immutable cache key.
         # Bump v2/rename the lane when its required package configurations change.
         # Unrelated TSF/build/lint edits and embedded scheme recipes do not invalidate SDKs.
         key: weasel-sdk-v2-${{ runner.os }}-${{ runner.arch }}-xmake3.1.3-${{ inputs.sdk-lane }}-${{ inputs.librime-revision }}-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('xmake/packages.lua', 'xmake/packages/librime-sdk.lua', 'xmake/packages/librime_head.lua', 'xmake/packages/wil.lua', 'xmake/packages/winsparkle-sdk.lua') }}
+    - name: Cache Xmake-managed LLVM
+      if: inputs.cache-llvm-toolchain == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.sdk-dir.outputs.path }}/l/llvm
+        key: weasel-tidy-llvm-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('xmake/lint/llvm.lua') }}
     - name: Cache Cargo downloads
       id: cargo-cache
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
