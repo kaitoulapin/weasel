@@ -82,7 +82,7 @@ Echo 仅用于探测当前逻辑会话身份，直接在现有 IPC 工作线程�
 
 `weasel-engine/src/response.rs` 组合完整的旧协议 UTF-16 回复。它负责状态、组合文本、候选序号和注释、内联预编辑配置等内容。
 
-候选列表和 `UIStyle` 使用兼容原 Boost 宽文本档案的专用编解码。Rust 编解码位于 `weasel-core/src/archive/`，生成的样式字段顺序仍来自同一字段清单。旧 TSF 当前继续使用 `weasel-tsf/ipc/archive_reader.cc`：Rust 解码再转换为 C++ 类型有额外分配和拷贝，Release A/B 未达到现有 C++ reader 性能，故不启用这条生产路径。保留 C++ TSF 时直接消费 C++ 类型，以避免跨语言投影开销。它不是通用 Boost.Serialization 实现。
+候选列表和 `UIStyle` 使用兼容原 Boost 宽文本档案的专用编解码。Rust 编解码位于 `weasel-core/src/archive/`，生成的样式字段顺序仍来自同一字段清单。C++ TSF 的 `weasel.tsf.response_parser` 模块继续使用 `weasel-tsf/ipc/archive_reader.cc`：Rust 解码再转换为 C++ 类型有额外分配和拷贝，Release A/B 未达到现有 C++ reader 性能，故不启用这条生产路径。保留 C++ TSF 时直接消费 C++ 类型，以避免跨语言投影开销。它不是通用 Boost.Serialization 实现。
 
 协议字段顺序及版本仍须保持与旧客户端兼容。不应因内部结构重命名，就随意改变线上字段或用另一种序列化格式替代旧档案。Boost 只在独立兼容性测试中作为参照，正式程序不依赖 Boost.Serialization。
 

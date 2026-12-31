@@ -1,0 +1,54 @@
+module;
+#include <windows.h>
+#include <msctf.h>
+#include <wil/com.h>
+#include <WeaselIPCData.h>
+#include <memory>
+#include <utility>
+
+export module weasel.tsf.pending_candidate;
+import weasel.tsf.candidate_presentation;
+
+export class TsfPendingCandidate {
+ public:
+  using Context = std::shared_ptr<weasel::Context>;
+  using Document = wil::com_ptr_nothrow<ITfContext>;
+  using Revision = TsfCandidatePresentation::Revision;
+
+  inline void begin(const Context& context,
+                    const Document& document,
+                    const weasel::Status& status,
+                    bool inline_preedit) {
+    context_ = context;
+    document_ = document;
+    status_ = status;
+    presentation_.begin(inline_preedit);
+  }
+  inline void reset() noexcept {
+    context_.reset();
+    document_.reset();
+    presentation_.reset();
+  }
+  inline bool matches(ITfContext* document, Revision revision) const noexcept {
+    return context_ && document && document_.get() == document &&
+           presentation_.matches(revision);
+  }
+  inline const Context& context() const noexcept { return context_; }
+  inline Context take_context() noexcept { return std::move(context_); }
+  inline ITfContext* document() const noexcept { return document_.get(); }
+  inline const weasel::Status& status() const noexcept { return status_; }
+  inline void clear_status() { status_ = {}; }
+  inline void mark_not_composing() noexcept { status_.composing = false; }
+  inline TsfCandidatePresentation& presentation() noexcept {
+    return presentation_;
+  }
+  inline const TsfCandidatePresentation& presentation() const noexcept {
+    return presentation_;
+  }
+
+ private:
+  Context context_;
+  Document document_;
+  weasel::Status status_;
+  TsfCandidatePresentation presentation_;
+};

@@ -1,8 +1,17 @@
 includes("common", "ipc", "ui")
 
+target("weasel-tsf-state")
+  set_kind("static")
+  set_policy("build.optimization.lto", is_mode("release"))
+  add_files("candidate/tsf_candidate_presentation.ccm", "candidate/pending_candidate.ccm",
+            "composition/tsf_composition_lifetime.ccm", "composition/active_composition.ccm",
+            "input/tsf_sink_subscription.ccm", "input/key_dispatch.ccm",
+            "ipc/reconnect_state.ccm", {public = true})
+target_end()
+
 target("weasel-tsf")
   add_defines("WIN32_LEAN_AND_MEAN")
-  add_deps("weasel-tsf-common")
+  add_deps("weasel-tsf-common", "weasel-tsf-state")
   set_kind("shared")
   add_files("*.cc", "com/*.cc", "composition/*.cc", "input/*.cc",
             "candidate/*.cc", "display_attribute/*.cc", "language_bar/*.cc",

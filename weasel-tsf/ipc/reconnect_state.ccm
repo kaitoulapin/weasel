@@ -1,0 +1,29 @@
+module;
+#include <cstdint>
+
+export module weasel.tsf.reconnect_state;
+
+// No clock or transport access here: the caller supplies the current tick.
+export class TsfReconnectState {
+ public:
+  inline bool waiting(std::uint64_t now) const noexcept {
+    return now < retry_at_;
+  }
+  inline bool attempt_requires_probe() noexcept {
+    return ++attempts_ >= launch_after_attempts;
+  }
+  inline void reset_attempts() noexcept { attempts_ = 0; }
+  inline void defer(std::uint64_t now) noexcept {
+    retry_at_ = now + retry_delay_ms;
+  }
+  inline void reset() noexcept {
+    reset_attempts();
+    retry_at_ = 0;
+  }
+
+ private:
+  static constexpr unsigned launch_after_attempts = 6;
+  static constexpr std::uint64_t retry_delay_ms = 250;
+  unsigned attempts_{};
+  std::uint64_t retry_at_{};
+};

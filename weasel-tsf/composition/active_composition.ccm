@@ -1,0 +1,38 @@
+module;
+#include <windows.h>
+#include <msctf.h>
+#include <wil/com.h>
+#include <memory>
+#include <utility>
+
+export module weasel.tsf.active_composition;
+import weasel.tsf.composition_lifetime;
+
+export class TsfActiveComposition {
+ public:
+  using Composition = wil::com_ptr_nothrow<ITfComposition>;
+  using Lifetime = std::shared_ptr<TsfCompositionLifetime>;
+
+  inline const Composition& current() const noexcept { return composition_; }
+  inline const Lifetime& lifetime() const noexcept { return lifetime_; }
+
+  // Return the old reference to the caller. Release may re-enter TSF, so it
+  // must remain alive until the new lifetime/pointer and diagnostics are set.
+  [[nodiscard]] inline Composition replace(Composition composition,
+                                           Lifetime lifetime) noexcept {
+    auto previous = std::move(composition_);
+    lifetime_ = std::move(lifetime);
+    composition_ = std::move(composition);
+    return previous;
+  }
+
+  inline void reset() noexcept {
+    lifetime_.reset();
+    composition_ = nullptr;
+  }
+
+ private:
+  Composition composition_;
+  // Queued writes/end sessions retain their captured lifetime independently.
+  Lifetime lifetime_;
+};

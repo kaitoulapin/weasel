@@ -16,6 +16,10 @@ export module weasel.tsf:service;
 export import weasel.tsf.candidate_presentation;
 export import weasel.tsf.composition_lifetime;
 export import weasel.tsf.sink_subscription;
+import weasel.tsf.key_dispatch;
+import weasel.tsf.reconnect_state;
+import weasel.tsf.active_composition;
+import weasel.tsf.pending_candidate;
 
 export class CCandidateList;
 export class CLangBarItemButton;
@@ -140,11 +144,11 @@ export class WeaselTSF : public ITfTextInputProcessorEx,
   bool _IsPendingUIRevision(ITfContext* document,
                             TsfCandidatePresentation::Revision revision) const;
   inline TsfCandidatePresentation::Revision _CandidatePositionRevision() const {
-    return _candidatePresentation.revision();
+    return pending_candidate_.presentation().revision();
   }
   inline bool _CanUpdateCompositionPosition(
       TsfCandidatePresentation::Revision revision) const {
-    return _candidatePresentation.may_position(revision);
+    return pending_candidate_.presentation().may_position(revision);
   }
   void _UpdateComposition(wil::com_ptr_nothrow<ITfContext> pContext);
   BOOL _IsComposing();
@@ -258,8 +262,7 @@ export class WeaselTSF : public ITfTextInputProcessorEx,
 
   wil::com_ptr_nothrow<ITfContext> _pTextEditSinkContext;
   TsfSinkSubscription _textEditSink, _textLayoutSink;
-  BYTE _lpbKeyState[256]{};
-  BOOL _fTestKeyDownPending = FALSE, _fTestKeyUpPending = FALSE;
+  TsfKeyDispatch key_dispatch_;
 
   wil::com_ptr_nothrow<ITfContext> _pEditSessionContext;
   std::wstring _editSessionText;
@@ -267,9 +270,7 @@ export class WeaselTSF : public ITfTextInputProcessorEx,
   wil::com_ptr_nothrow<CCompartmentEventSink> _pKeyboardCompartmentSink;
   wil::com_ptr_nothrow<CCompartmentEventSink> _pConvertionCompartmentSink;
 
-  wil::com_ptr_nothrow<ITfComposition> _pComposition;
-  // Every queued write/end retains the state of the composition it captured.
-  std::shared_ptr<TsfCompositionLifetime> _compositionLifetime;
+  TsfActiveComposition active_composition_;
 
   wil::com_ptr_nothrow<ITfLangBarItemMgr> _langBarManager;
   wil::com_ptr_nothrow<CLangBarItemButton> _pLangBarButton;
@@ -283,8 +284,7 @@ export class WeaselTSF : public ITfTextInputProcessorEx,
 #ifdef WEASEL_TSF_DIAGNOSTICS
   std::uint64_t _compositionGeneration = 0;
 #endif
-  unsigned int _reconnectRetries = 0;
-  ULONGLONG retry_reconnect_at_ = 0;
+  TsfReconnectState reconnect_state_;
 
   /* CUAS Candidate Window Position Workaround */
   BOOL _fCUASWorkaroundTested = FALSE, _fCUASWorkaroundEnabled = FALSE;
@@ -300,8 +300,5 @@ export class WeaselTSF : public ITfTextInputProcessorEx,
   BOOL _async_edit = false;
   BOOL _committed = false;
   BOOL _isToOpenClose = false;
-  std::shared_ptr<weasel::Context> _pendingUIContext;
-  wil::com_ptr_nothrow<ITfContext> _pendingUIDocument;
-  weasel::Status _pendingUIStatus;
-  TsfCandidatePresentation _candidatePresentation;
+  TsfPendingCandidate pending_candidate_;
 };

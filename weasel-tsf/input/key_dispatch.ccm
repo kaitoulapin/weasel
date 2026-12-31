@@ -1,0 +1,36 @@
+module;
+#include <array>
+#include <utility>
+
+export module weasel.tsf.key_dispatch;
+
+// TSF may test an event more than once before delivering it. Keep the
+// acknowledgement state per service and preserve the opposite-key reset.
+export class TsfKeyDispatch {
+ public:
+  inline unsigned char* keyboard_state() noexcept { return keys_.data(); }
+  inline bool skip_test_down() noexcept {
+    up_pending_ = false;
+    return down_pending_;
+  }
+  inline bool consume_down() noexcept {
+    up_pending_ = false;
+    return std::exchange(down_pending_, false);
+  }
+  inline bool skip_test_up() noexcept {
+    down_pending_ = false;
+    return up_pending_;
+  }
+  inline bool consume_up() noexcept {
+    down_pending_ = false;
+    return std::exchange(up_pending_, false);
+  }
+  inline void acknowledge_down() noexcept { down_pending_ = true; }
+  inline void acknowledge_up() noexcept { up_pending_ = true; }
+  inline void reset() noexcept { down_pending_ = up_pending_ = false; }
+
+ private:
+  std::array<unsigned char, 256> keys_{};
+  bool down_pending_{};
+  bool up_pending_{};
+};

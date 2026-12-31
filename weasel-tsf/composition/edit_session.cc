@@ -34,16 +34,17 @@ HRESULT WeaselTSF::HandleResponse(TfEditCookie ec,
                                 &candidate->style());
 
   bool ok = m_client.GetResponseData(std::ref(parser));
-  TSF_TRACE("EngineResponse", TSF_OBJECT(this),
-            TSF_VALUE(CompositionGeneration(), "generation"),
-            TraceLoggingPointer(document.get(), "context"),
-            TraceLoggingPointer(_pComposition.get(), "composition"),
-            TSF_VALUE(focus, "focus"), TSF_VALUE(ok, "ok"),
-            TSF_VALUE(_status.composing, "composing"),
-            TSF_VALUE(!commit.empty(), "has_commit"),
-            TSF_VALUE(commit.size(), "commit_utf16_units"),
-            TSF_VALUE(context->preedit.str.size(), "preedit_utf16_units"),
-            TSF_VALUE(config.inline_preedit, "inline_preedit"));
+  TSF_TRACE(
+      "EngineResponse", TSF_OBJECT(this),
+      TSF_VALUE(CompositionGeneration(), "generation"),
+      TraceLoggingPointer(document.get(), "context"),
+      TraceLoggingPointer(active_composition_.current().get(), "composition"),
+      TSF_VALUE(focus, "focus"), TSF_VALUE(ok, "ok"),
+      TSF_VALUE(_status.composing, "composing"),
+      TSF_VALUE(!commit.empty(), "has_commit"),
+      TSF_VALUE(commit.size(), "commit_utf16_units"),
+      TSF_VALUE(context->preedit.str.size(), "preedit_utf16_units"),
+      TSF_VALUE(config.inline_preedit, "inline_preedit"));
 
   _UpdateLanguageBar(_status);
   if (!IsActiveGeneration(generation) || !IsCurrentFocusGeneration(focus))
@@ -51,10 +52,7 @@ HRESULT WeaselTSF::HandleResponse(TfEditCookie ec,
 
   bool compositionEnded = false;
   if (ok && _status.composing) {
-    _pendingUIContext = context;
-    _pendingUIDocument = document;
-    _pendingUIStatus = _status;
-    _candidatePresentation.begin(config.inline_preedit);
+    pending_candidate_.begin(context, document, _status, config.inline_preedit);
   } else if (ok) {
     _ResetPendingUI();
   }
@@ -88,7 +86,7 @@ HRESULT WeaselTSF::HandleResponse(TfEditCookie ec,
       _committed = FALSE;
     }
     if (_status.composing && IsCurrentFocusGeneration(focus) &&
-        _pendingUIContext == context) {
+        pending_candidate_.context() == context) {
       const auto revision = _CandidatePositionRevision();
       if (compositionEnded || !_IsComposing()) {
         // The new composition writes inline preedit under its own write lock,

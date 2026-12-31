@@ -55,8 +55,9 @@ void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
     return;
   }
   weasel::KeyEvent ke;
-  GetKeyboardState(_lpbKeyState);
-  if (!ConvertKeyEvent(static_cast<UINT>(wParam), lParam, _lpbKeyState, ke)) {
+  GetKeyboardState(key_dispatch_.keyboard_state());
+  if (!ConvertKeyEvent(static_cast<UINT>(wParam), lParam,
+                       key_dispatch_.keyboard_state(), ke)) {
     /* Unknown key event */
     *pfEaten = FALSE;
   } else {
@@ -127,8 +128,9 @@ STDMETHODIMP WeaselTSF::OnSetFocus(BOOL fForeground) {
  * x64)
  *
  * We assume every key event will eventually cause a OnKeyDown() call.
- * We use _fTestKeyDownPending to omit multiple OnTestKeyDown() calls,
- *  and for OnKeyDown() to check if the key has already been sent to the server.
+ * We use the key dispatch acknowledgement to omit multiple OnTestKeyDown()
+ * calls, and for OnKeyDown() to check if the key has already been sent to the
+ * server.
  */
 
 STDMETHODIMP WeaselTSF::OnTestKeyDown(ITfContext* pContext,
@@ -139,15 +141,14 @@ STDMETHODIMP WeaselTSF::OnTestKeyDown(ITfContext* pContext,
     *pfEaten = FALSE;
     return S_OK;
   }
-  _fTestKeyUpPending = FALSE;
-  if (_fTestKeyDownPending) {
+  if (key_dispatch_.skip_test_down()) {
     *pfEaten = TRUE;
     return S_OK;
   }
   _ProcessKeyEvent(wParam, lParam, pfEaten);
   _UpdateComposition(pContext);
   if (*pfEaten)
-    _fTestKeyDownPending = TRUE;
+    key_dispatch_.acknowledge_down();
   return S_OK;
 }
 
@@ -159,9 +160,7 @@ STDMETHODIMP WeaselTSF::OnKeyDown(ITfContext* pContext,
     *pfEaten = FALSE;
     return S_OK;
   }
-  _fTestKeyUpPending = FALSE;
-  if (_fTestKeyDownPending) {
-    _fTestKeyDownPending = FALSE;
+  if (key_dispatch_.consume_down()) {
     *pfEaten = TRUE;
   } else {
     _ProcessKeyEvent(wParam, lParam, pfEaten);
@@ -178,15 +177,14 @@ STDMETHODIMP WeaselTSF::OnTestKeyUp(ITfContext* pContext,
     *pfEaten = FALSE;
     return S_OK;
   }
-  _fTestKeyDownPending = FALSE;
-  if (_fTestKeyUpPending) {
+  if (key_dispatch_.skip_test_up()) {
     *pfEaten = TRUE;
     return S_OK;
   }
   _ProcessKeyEvent(wParam, lParam, pfEaten);
   _UpdateComposition(pContext);
   if (*pfEaten)
-    _fTestKeyUpPending = TRUE;
+    key_dispatch_.acknowledge_up();
   return S_OK;
 }
 
@@ -198,9 +196,7 @@ STDMETHODIMP WeaselTSF::OnKeyUp(ITfContext* pContext,
     *pfEaten = FALSE;
     return S_OK;
   }
-  _fTestKeyDownPending = FALSE;
-  if (_fTestKeyUpPending) {
-    _fTestKeyUpPending = FALSE;
+  if (key_dispatch_.consume_up()) {
     *pfEaten = TRUE;
   } else {
     _ProcessKeyEvent(wParam, lParam, pfEaten);

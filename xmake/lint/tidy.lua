@@ -8,7 +8,7 @@ task("tidy")
     local target = option.get("target") or "weasel-tsf-common"
     -- These targets build native archives, not deployable executables.
     local supported = {
-      ["weasel-tsf-common"] = "weasel-tsf/common", ["weasel-engine-fixture"] = "test/test-common/engine-fixture",
+      ["weasel-tsf-common"] = "weasel-tsf/common", ["weasel-tsf-state"] = "weasel-tsf", ["weasel-engine-fixture"] = "test/test-common/engine-fixture",
       ["weasel-tsf-ipc"] = "weasel-tsf/ipc", ["weasel-ipc-fixture"] = "test/test-common/ipc/legacy-server", ["weasel-tsf-ui"] = "weasel-tsf/ui",
     }
     assert(supported[target], "choose a native target (see xmake tidy --help)")
@@ -82,7 +82,7 @@ task("tidy")
     description = "Analyze native C++ with Core Guidelines using an isolated LLVM build.",
     options = {
       {nil, "target", "v", "weasel-tsf-common", "Native static target to analyze.",
-        values = {"weasel-tsf-common", "weasel-engine-fixture", "weasel-tsf-ipc", "weasel-ipc-fixture", "weasel-tsf-ui"}},
+        values = {"weasel-tsf-common", "weasel-tsf-state", "weasel-engine-fixture", "weasel-tsf-ipc", "weasel-ipc-fixture", "weasel-tsf-ui"}},
       {"f", "files", "kv", nil, "Restrict analysis to source file patterns in the target."},
       {"j", "jobs", "kv", nil, "Number of parallel Clang-Tidy jobs."},
       {nil, "statistics", "k", nil, "Show suppressed-warning statistics."}

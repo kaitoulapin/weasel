@@ -1,9 +1,7 @@
 target("weasel-tsf-common")
   set_kind("static")
   set_policy("build.optimization.lto", is_mode("release"))
-  add_files("*.ccm", "../candidate/tsf_candidate_presentation.ccm",
-            "../composition/tsf_composition_lifetime.ccm",
-            "../input/tsf_sink_subscription.ccm", {public = true})
+  add_files("*.ccm", {public = true})
   add_files("*.cc")
   add_rules("weasel.cxx", {bridge = "style"})
   on_load(function(target)

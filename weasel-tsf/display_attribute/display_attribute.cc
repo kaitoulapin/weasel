@@ -31,7 +31,8 @@ BOOL WeaselTSF::_SetCompositionDisplayAttributes(TfEditCookie ec,
   if (!pContext)
     return FALSE;
   if (!pRangeComposition) {
-    if (!_pComposition || FAILED(_pComposition->GetRange(ownedRange.put())))
+    if (!active_composition_.current() ||
+        FAILED(active_composition_.current()->GetRange(ownedRange.put())))
       return FALSE;
     pRangeComposition = ownedRange.get();
   }

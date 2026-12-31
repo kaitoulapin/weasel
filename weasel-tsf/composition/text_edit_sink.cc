@@ -44,7 +44,7 @@ STDMETHODIMP WeaselTSF::OnEndEdit(ITfContext* pContext,
       pEditRecord->GetSelectionStatus(&fSelectionChanged);
   TSF_TRACE(
       "OnEndEdit", TSF_OBJECT(this), TraceLoggingPointer(pContext, "context"),
-      TraceLoggingPointer(_pComposition.get(), "composition"),
+      TraceLoggingPointer(active_composition_.current().get(), "composition"),
       TSF_VALUE(CompositionGeneration(), "generation"),
       TSF_VALUE(FocusGeneration(), "focus"), TSF_VALUE(selection_status, "hr"),
       TSF_VALUE(fSelectionChanged, "selection_changed"),
@@ -62,7 +62,7 @@ STDMETHODIMP WeaselTSF::OnEndEdit(ITfContext* pContext,
       if (selection_hr == S_OK && cFetched == 1) {
         wil::com_ptr_nothrow<ITfRange> selectionRange;
         selectionRange.attach(tfSelection.range);
-        auto composition = _pComposition;
+        auto composition = active_composition_.current();
         wil::com_ptr_nothrow<ITfRange> range;
         if (composition && selectionRange) {
           const auto range_hr = composition->GetRange(range.put());
@@ -98,7 +98,8 @@ STDMETHODIMP WeaselTSF::OnLayoutChange(ITfContext* pContext,
             TraceLoggingPointer(pContextView, "view"),
             TSF_VALUE(static_cast<int>(lcode), "code"),
             TSF_VALUE(_CandidatePositionRevision(), "revision"));
-  if (!IsActive() || (!_IsComposing() && !_candidatePresentation.pending()))
+  if (!IsActive() ||
+      (!_IsComposing() && !pending_candidate_.presentation().pending()))
     return S_OK;
 
   if (pContext != _pTextEditSinkContext)
