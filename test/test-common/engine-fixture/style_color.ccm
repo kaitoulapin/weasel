@@ -1,6 +1,6 @@
 module;
-#include <WeaselIPCData.h>
-#include <WeaselStyleRust.h>
+#include <ipc/model.h>
+#include <common/style_config_reader.h>
 
 export module weasel.style.color;
 import std;
@@ -38,7 +38,7 @@ inline bool resolve_theme_color(std::string_view text,
 inline const auto& get_color_keys() {
   static constexpr auto keys = std::to_array<const char*>({
 #define THEME_COLOR(name) #name,
-#include "../../include/WeaselThemeColorKeys.inc"
+#include "../../../weasel-rs/weasel-core/theme-color-keys.inc"
 #undef THEME_COLOR
   });
   return keys;

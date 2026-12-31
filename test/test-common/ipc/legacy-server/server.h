@@ -1,7 +1,7 @@
 #pragma once
 
 // Historical C++ server adapter used solely by native IPC tests.
-#include <WeaselIPC.h>
+#include <ipc/client.h>
 #include <weasel_engine_binding.h>
 
 #define WEASEL_IPC_WINDOW L"WeaselIPCWindow_1.0"

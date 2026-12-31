@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include <WeaselUI.h>
+#include <ui/weasel_ui.h>
 #include <rime_api.h>
 
 import weasel.engine.native;

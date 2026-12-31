@@ -1,4 +1,4 @@
-#include <weasel_archive.h>
+#include <ipc/archive_reader.h>
 
 #include <cstdint>
 #include <limits>
@@ -235,7 +235,7 @@ bool weasel::archive::DecodeStyle(std::wstring_view input, ui_style& result) {
 #define ARCHIVE_FIELD(name)     \
   if (!reader.Read(value.name)) \
     return false;
-#include <weasel_style_archive_fields.inc>
+#include "../../weasel-rs/weasel-core/archive-fields.inc"
 #undef ARCHIVE_FIELD
   if (!reader.Done())
     return false;

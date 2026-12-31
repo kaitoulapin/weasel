@@ -268,7 +268,7 @@ mod tests {
 
     #[test]
     fn legacy_commands_and_missing_settings_are_preserved() {
-        let source = include_str!("../../../../include/resource.h");
+        let source = include_str!("../../../../resource/resource.h");
         assert!(source.contains(&format!(
             "#define ID_WEASELTRAY_ENABLE_ASCII {ENABLE_ASCII}"
         )));

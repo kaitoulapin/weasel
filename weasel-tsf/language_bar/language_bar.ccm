@@ -2,7 +2,7 @@ module;
 #include <windows.h>
 #include <wil/com.h>
 #include <msctf.h>
-#include <WeaselUI.h>
+#include <ui/weasel_ui.h>
 #include "../com/globals.h"
 
 export module weasel.tsf:language_bar;

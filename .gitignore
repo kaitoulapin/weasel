@@ -62,8 +62,6 @@ rustc-ice-*.txt
 # Downloaded or locally staged dependencies
 vcpkg_installed/
 deps/
-/include/glog
-/include/rime*.h
 
 # Architecture-specific staged runtime files
 /output/Win32/

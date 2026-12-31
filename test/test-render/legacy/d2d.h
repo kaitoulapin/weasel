@@ -4,7 +4,7 @@
 
 #include "layout_types.h"
 #include "weasel_graphics_bridge.h"
-#include <WeaselIPCData.h>
+#include <ipc/model.h>
 #include <cstdint>
 #include <d2d1.h>
 #include <d2d1_2.h>

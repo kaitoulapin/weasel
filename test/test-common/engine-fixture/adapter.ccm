@@ -1,6 +1,6 @@
 module;
 #include <weasel_engine_abi.h>
-#include <WeaselStyleRust.h>
+#include <common/style_config_reader.h>
 
 export module weasel.engine.adapter;
 import std;

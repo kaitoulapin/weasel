@@ -134,7 +134,7 @@ mod tests {
 
     #[test]
     fn exposed_keys_cover_legacy_style_settings_and_fonts_but_not_theme_selection() {
-        let old = include_str!("../../../include/WeaselStyleKeys.h");
+        let old = include_str!("../../../test/test-common/abi/legacy_style_keys.h");
         let expected = old
             .lines()
             .filter_map(|line| {

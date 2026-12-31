@@ -1,5 +1,5 @@
 #pragma once
-#include <WeaselIPCData.h>
+#include <ipc/model.h>
 #include <string>
 #include <weasel_style_bridge.h>
 

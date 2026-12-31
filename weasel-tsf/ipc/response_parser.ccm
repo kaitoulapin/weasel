@@ -1,5 +1,5 @@
 ﻿module;
-#include <WeaselIPCData.h>
+#include <ipc/model.h>
 #include <windows.h>
 #include <map>
 #include <memory>

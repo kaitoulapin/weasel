@@ -4,7 +4,7 @@
 #include "weasel_layout_bridge.h"
 #include "weasel_style_bridge.h"
 #include <windows.h>
-#include <WeaselIPCData.h>
+#include <ipc/model.h>
 #include <string>
 
 namespace weasel {

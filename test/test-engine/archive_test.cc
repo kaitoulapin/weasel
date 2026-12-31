@@ -1,5 +1,5 @@
 #include <gtest/gtest.h>
-#include <weasel_archive.h>
+#include <ipc/archive_reader.h>
 #include "archive_encoder.h"
 #include "archive_rust_adapter.h"
 #include <weasel_style_bridge.h>
@@ -91,7 +91,7 @@ TEST(ArchiveParity, EveryStyleFieldAndSignedColors) {
     weasel::ui_style value;
     int index = 0;
 #define ARCHIVE_FIELD(name) Assign(value.name, index++, sample);
-#include <weasel_style_archive_fields.inc>
+#include "../../weasel-rs/weasel-core/archive-fields.inc"
 #undef ARCHIVE_FIELD
     value.antialias_mode =
         sample % 5 == 4
@@ -117,7 +117,7 @@ TEST(ArchiveParity, EveryStyleFieldAndSignedColors) {
     EXPECT_EQ(snapshot_archive, legacy);
     const auto projected = weasel::style_data::render_style(snapshot);
 #define ARCHIVE_FIELD(name) EXPECT_EQ(projected.name, value.name) << #name;
-#include <weasel_style_archive_fields.inc>
+#include "../../weasel-rs/weasel-core/archive-fields.inc"
 #undef ARCHIVE_FIELD
     EXPECT_EQ(projected.reserve_mark_space, value.reserve_mark_space);
     auto copy = weasel::style_data::clone_style(snapshot);
@@ -127,20 +127,20 @@ TEST(ArchiveParity, EveryStyleFieldAndSignedColors) {
     weasel::ui_style native_oracle;
     ASSERT_TRUE(weasel::archive::DecodeStyle(legacy, native_oracle));
 #define ARCHIVE_FIELD(name) EXPECT_EQ(native_oracle.name, value.name) << #name;
-#include <weasel_style_archive_fields.inc>
+#include "../../weasel-rs/weasel-core/archive-fields.inc"
 #undef ARCHIVE_FIELD
     decoded.reserve_mark_space = true;
     ASSERT_TRUE(
         weasel::test::archive_rust_adapter::DecodeStyle(legacy, decoded));
 #define ARCHIVE_FIELD(name) EXPECT_EQ(decoded.name, value.name) << #name;
-#include <weasel_style_archive_fields.inc>
+#include "../../weasel-rs/weasel-core/archive-fields.inc"
 #undef ARCHIVE_FIELD
     EXPECT_TRUE(decoded.reserve_mark_space);
     decoded.reserve_mark_space = false;
     ASSERT_TRUE(
         weasel::test::archive_rust_adapter::DecodeStyle(actual, decoded));
 #define ARCHIVE_FIELD(name) EXPECT_EQ(decoded.name, value.name) << #name;
-#include <weasel_style_archive_fields.inc>
+#include "../../weasel-rs/weasel-core/archive-fields.inc"
 #undef ARCHIVE_FIELD
     EXPECT_FALSE(decoded.reserve_mark_space);
   }

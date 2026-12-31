@@ -1,5 +1,5 @@
 #pragma once
-#include <WeaselIPC.h>
+#include <ipc/client.h>
 #include <weasel_ipc_client_bridge.h>
 
 namespace weasel {

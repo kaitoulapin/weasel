@@ -1,11 +1,11 @@
 module;
 #include "com/globals.h"
-#include <WeaselIPC.h>
+#include <ipc/client.h>
 #include <windows.h>
 #include <msctf.h>
 #include <wil/com.h>
 #include <cassert>
-#include <WeaselIPCData.h>
+#include <ipc/model.h>
 #include <wil/resource.h>
 #include "diagnostics/composition_trace.h"
 

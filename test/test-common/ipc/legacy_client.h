@@ -1,5 +1,5 @@
 #pragma once
-#include <WeaselIPC.h>
+#include <ipc/client.h>
 #include <PipeChannel.h>
 #include <optional>
 

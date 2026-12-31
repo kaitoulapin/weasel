@@ -1,4 +1,4 @@
-#include <WeaselIPC.h>
+#include <ipc/client.h>
 #include <gtest/gtest.h>
 
 import std;

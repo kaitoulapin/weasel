@@ -1,6 +1,6 @@
 #pragma once
 
-#include <WeaselIPC.h>
+#include <ipc/client.h>
 #include <cstdint>
 #include <functional>
 #include <span>

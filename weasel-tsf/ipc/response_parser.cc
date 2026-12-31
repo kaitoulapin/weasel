@@ -1,6 +1,6 @@
 module;
 #include <windows.h>
-#include <WeaselIPC.h>
+#include <ipc/client.h>
 
 module weasel.tsf.response_parser;
 

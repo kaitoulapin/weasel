@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
-#include <WeaselIPCData.h>
-#include <KeyEvent.h>
+#include <ipc/model.h>
+#include <input/key_event.h>
 #include <cstdint>
 #include <type_traits>
 
@@ -100,7 +100,7 @@ TEST(IpcDataContract, StyleDefaultsAndEachFieldComparison) {
   changed = original;                                   \
   change_field(changed.name);                           \
   EXPECT_NE(changed, original) << #name;
-#include <weasel_style_archive_fields.inc>
+#include "../../weasel-rs/weasel-core/archive-fields.inc"
 #undef ARCHIVE_FIELD
   EXPECT_EQ(original.label_text_format, L"%s.");
   EXPECT_FALSE(original.reserve_mark_space);

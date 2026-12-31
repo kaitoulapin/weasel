@@ -7,7 +7,7 @@ mod version;
 fn main() {
     version::check();
     let field_path = "fields.inc";
-    let archive_path = "../../include/weasel_style_archive_fields.inc";
+    let archive_path = "archive-fields.inc";
     println!("cargo:rerun-if-changed={field_path}");
     println!("cargo:rerun-if-changed={archive_path}");
     let source = fs::read_to_string(field_path).expect("read shared style field list");

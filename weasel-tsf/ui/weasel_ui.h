@@ -1,5 +1,5 @@
 #pragma once
-#include <WeaselIPCData.h>
+#include <ipc/model.h>
 #include <functional>
 #include <memory>
 #include <string>

@@ -1,5 +1,5 @@
 #include <windows.h>
-#include <WeaselIPC.h>
+#include <ipc/client.h>
 #include <weasel_ipc_test_client_bridge.h>
 #include <algorithm>
 #include <chrono>

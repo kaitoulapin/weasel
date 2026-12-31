@@ -1,6 +1,6 @@
 module;
 #include "weasel_layout_bridge.h"
-#include <WeaselIPCData.h>
+#include <ipc/model.h>
 
 module weasel.tsf.ui_projection;
 

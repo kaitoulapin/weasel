@@ -1,9 +1,9 @@
 #pragma once
-#include <WeaselIPCData.h>
+#include <ipc/model.h>
 #include <windows.h>
 #include <functional>
 #include <memory>
-#include <KeyEvent.h>
+#include <input/key_event.h>
 
 #define WEASEL_IPC_PIPE_NAME L"WeaselNamedPipe"
 

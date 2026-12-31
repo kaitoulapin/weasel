@@ -2,7 +2,7 @@ module;
 #include <windows.h>
 #include <msctf.h>
 #include <wil/com.h>
-#include <WeaselIPCData.h>
+#include <ipc/model.h>
 #include <memory>
 #include <utility>
 

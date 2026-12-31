@@ -8,7 +8,7 @@ pub const MAX_FRAME_BYTES: usize = 64 * 1024;
 /// The legacy reader accepts a header followed by up to one full buffer.
 pub const MAX_BODY_BYTES: usize = MAX_FRAME_BYTES;
 
-/// Stable WeaselIPC.h values, not the engine's internal command IDs.
+/// Stable native IPC protocol values, not the engine's internal command IDs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Command {

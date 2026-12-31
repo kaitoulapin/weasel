@@ -1,8 +1,8 @@
 module;
 #include "../com/globals.h"
-#include <WeaselIPC.h>
-#include <WeaselIPCData.h>
-#include <WeaselUI.h>
+#include <ipc/client.h>
+#include <ipc/model.h>
+#include <ui/weasel_ui.h>
 #include <windows.h>
 #include <msctf.h>
 #include <ctffunc.h>
@@ -10,7 +10,7 @@ module;
 #include <cassert>
 #include <oleauto.h>
 #include "../diagnostics/composition_trace.h"
-#include <KeyEvent.h>
+#include <input/key_event.h>
 #include <math.h>
 #include <wil/resource.h>
 

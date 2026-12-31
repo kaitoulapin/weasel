@@ -1,6 +1,6 @@
 #pragma once
 
-#include <WeaselUI.h>
+#include <ui/weasel_ui.h>
 
 namespace weasel {
 // The UI facade and each active panel share the source model. Window message

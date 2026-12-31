@@ -9,8 +9,8 @@ module;
 #include <optional>
 #include <cstdint>
 #include "diagnostics/composition_trace.h"
-#include <WeaselIPC.h>
-#include <WeaselIPCData.h>
+#include <ipc/client.h>
+#include <ipc/model.h>
 
 export module weasel.tsf:service;
 

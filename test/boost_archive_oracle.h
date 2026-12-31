@@ -1,7 +1,7 @@
 #pragma once
 
 // Test-only reference implementation of the historical wire format.
-#include <WeaselIPCData.h>
+#include <ipc/model.h>
 #include <boost/serialization/vector.hpp>
 #include <boost/serialization/string.hpp>
 
@@ -10,7 +10,7 @@ namespace serialization {
 template <typename Archive>
 void serialize(Archive& ar, weasel::ui_style& s, const unsigned int version) {
 #define ARCHIVE_FIELD(name) ar & s.name;
-#include <weasel_style_archive_fields.inc>
+#include "../weasel-rs/weasel-core/archive-fields.inc"
 #undef ARCHIVE_FIELD
 }
 

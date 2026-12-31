@@ -1,7 +1,7 @@
 #include <windows.h>
 #include <msctf.h>
 #include <wil/com.h>
-#include <WeaselIPCData.h>
+#include <ipc/model.h>
 #include <gtest/gtest.h>
 #include <functional>
 #include <memory>

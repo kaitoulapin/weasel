@@ -5,7 +5,7 @@
 #include <tchar.h>
 #include <shellapi.h>
 #include <cstdio>
-#include <WeaselIPC.h>
+#include <ipc/client.h>
 #include <wil/resource.h>
 #include "../test-common/ipc/mock_server.h"
 

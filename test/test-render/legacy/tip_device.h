@@ -2,7 +2,7 @@
 #include <windows.h>
 #include "weasel_graphics_bridge.h"
 #include "loader_lock.h"
-#include <WeaselIPCData.h>
+#include <ipc/model.h>
 
 namespace weasel {
 class TipDevice {

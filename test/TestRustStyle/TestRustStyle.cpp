@@ -1,7 +1,7 @@
 #include <windows.h>
 #include <gtest/gtest.h>
 #include <rime_api.h>
-#include <WeaselIPCData.h>
+#include <ipc/model.h>
 
 #include <regex>
 #include <stdexcept>

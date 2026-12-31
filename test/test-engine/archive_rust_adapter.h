@@ -1,5 +1,5 @@
 #pragma once
-#include <WeaselIPCData.h>
+#include <ipc/model.h>
 #include <string_view>
 
 namespace weasel::test::archive_rust_adapter {

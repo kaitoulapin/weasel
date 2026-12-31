@@ -1,8 +1,8 @@
 module;
 #include <windows.h>
 #include <rime_api.h>
-#include <WeaselIPCData.h>
-#include <WeaselStyleRust.h>
+#include <ipc/model.h>
+#include <common/style_config_reader.h>
 
 module weasel.engine.native;
 import std;

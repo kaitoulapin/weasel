@@ -1,5 +1,5 @@
 module;
-#include <weasel_archive.h>
+#include <ipc/archive_reader.h>
 
 module weasel.tsf.response_parser;
 

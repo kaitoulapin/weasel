@@ -1,9 +1,9 @@
 module;
-#include <WeaselIPC.h>
+#include <ipc/client.h>
 #include <windows.h>
 #include <msctf.h>
 #include <wil/com.h>
-#include <WeaselIPCData.h>
+#include <ipc/model.h>
 #include <wil/resource.h>
 #include <tlhelp32.h>
 #include "../diagnostics/composition_trace.h"

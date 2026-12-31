@@ -2,8 +2,8 @@
 #include <resource.h>
 #include <gtest/gtest.h>
 #include <wil/resource.h>
-#include <WeaselIPC.h>
-#include <WeaselIPCData.h>
+#include <ipc/client.h>
+#include <ipc/model.h>
 
 import std;
 import weasel.process;

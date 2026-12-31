@@ -3,7 +3,7 @@
 #include "layout_types.h"
 #include "weasel_layout_bridge.h"
 #include <windows.h>
-#include <WeaselIPCData.h>
+#include <ipc/model.h>
 
 #include <array>
 #include <cstdint>

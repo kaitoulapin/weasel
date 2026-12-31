@@ -3,7 +3,7 @@ module;
 #include <msctf.h>
 #include <wil/com.h>
 #include "../com/globals.h"
-#include <WeaselUI.h>
+#include <ui/weasel_ui.h>
 #include <ctffunc.h>
 #include <cstdint>
 

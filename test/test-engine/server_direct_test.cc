@@ -1,6 +1,6 @@
 #include <windows.h>
 #include <gtest/gtest.h>
-#include <WeaselIPC.h>
+#include <ipc/client.h>
 #include <PipeChannel.h>
 #include <weasel_engine_abi.h>
 #include <weasel_ipc_server.h>

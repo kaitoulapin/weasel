@@ -1,7 +1,7 @@
 module;
 #include <windows.h>
-#include <WeaselIPCData.h>
-#include <WeaselStyleRust.h>
+#include <ipc/model.h>
+#include <common/style_config_reader.h>
 #include <weasel_style_bridge.h>
 #include <cstring>
 #include <type_traits>

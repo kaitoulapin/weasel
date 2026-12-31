@@ -14,7 +14,7 @@ pub struct StyleField {
 }
 
 pub fn style_fields() -> impl Iterator<Item = StyleField> {
-    include_str!("../../../include/WeaselGlobalStyleFields.inc")
+    include_str!("../global-style-fields.inc")
         .lines()
         .filter_map(|line| {
             let definition = line.strip_prefix("STYLE_FIELD(\"")?.strip_suffix(')')?;
@@ -110,7 +110,7 @@ pub const SYSTEM_COLORS: [&str; 9] = [
 ];
 
 pub fn color_keys() -> impl Iterator<Item = &'static str> {
-    include_str!("../../../include/WeaselThemeColorKeys.inc")
+    include_str!("../theme-color-keys.inc")
         .lines()
         .filter_map(|line| line.strip_prefix("THEME_COLOR(")?.strip_suffix(')'))
 }
