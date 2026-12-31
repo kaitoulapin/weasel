@@ -1,13 +1,13 @@
 #include <gtest/gtest.h>
 #include <boost/archive/text_woarchive.hpp>
 #include "../boost_archive_oracle.h"
-#include <ipc/archive_reader.h>
 #include "archive_encoder.h"
 #include <sstream>
 #include <string>
 #include <string_view>
 
 import weasel.tsf.response_parser;
+import weasel.tsf.archive;
 
 namespace {
 std::wstring Escape(std::wstring_view input) {

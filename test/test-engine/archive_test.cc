@@ -1,5 +1,4 @@
 #include <gtest/gtest.h>
-#include <ipc/archive_reader.h>
 #include "archive_encoder.h"
 #include "archive_rust_adapter.h"
 #include <weasel_style_bridge.h>
@@ -13,6 +12,7 @@
 #include <type_traits>
 
 import weasel.style.snapshot;
+import weasel.tsf.archive;
 
 namespace {
 template <typename T>

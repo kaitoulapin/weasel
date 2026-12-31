@@ -1,9 +1,13 @@
-#include <ipc/archive_reader.h>
+module;
+#include <ipc/model.h>
+#include <string_view>
 
 #include <cstdint>
 #include <limits>
 #include <type_traits>
 #include <utility>
+
+module weasel.tsf.archive;
 
 namespace {
 using namespace weasel;

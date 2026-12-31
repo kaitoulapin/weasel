@@ -1,9 +1,7 @@
-module;
-#include <ipc/archive_reader.h>
-
 module weasel.tsf.response_parser;
 
 import std;
+import weasel.tsf.archive;
 
 using namespace weasel;
 

@@ -1,6 +1,6 @@
 module;
 #include <ipc/model.h>
-#include <common/style_config_reader.h>
+#include <style_color_abi.h>
 
 export module weasel.style.color;
 import std;

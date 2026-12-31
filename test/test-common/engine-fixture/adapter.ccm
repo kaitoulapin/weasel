@@ -1,9 +1,9 @@
 module;
 #include <weasel_engine_abi.h>
-#include <common/style_config_reader.h>
 
 export module weasel.engine.adapter;
 import std;
+import weasel.style.snapshot;
 
 namespace weasel::engine::detail {
 // The callback lives on the stack for a synchronous borrowed call. A C++
