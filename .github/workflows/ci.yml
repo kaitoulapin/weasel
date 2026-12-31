@@ -37,6 +37,8 @@ jobs:
       - uses: xmake-io/github-action-setup-xmake@v1
         with:
           xmake-version: '3.1.3'
+          actions-cache-folder: '.cache/xmake-lint'
+          actions-cache-key: 'weasel-lint-v1'
       - name: Cache the lint LLVM toolchain
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
