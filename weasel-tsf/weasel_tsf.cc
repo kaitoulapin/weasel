@@ -10,7 +10,8 @@
 #include "candidate/candidate_list.h"
 #include "language_bar/language_bar.h"
 #include "input/compartment.h"
-#include "ResponseParser.h"
+
+import weasel.tsf.response_parser;
 
 import std;
 import weasel.process;

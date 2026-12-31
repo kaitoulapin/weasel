@@ -1,7 +1,7 @@
+module;
 #include <weasel_archive.h>
 
-#include "deserializer.h"
-#include "context_updater.h"
+module weasel.tsf.response_parser;
 
 import std;
 import weasel.text;

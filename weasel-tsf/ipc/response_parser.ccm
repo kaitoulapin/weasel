@@ -1,0 +1,137 @@
+﻿module;
+#include <WeaselIPCData.h>
+#include <windows.h>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+#include <functional>
+
+export module weasel.tsf.response_parser;
+
+namespace weasel {
+class Deserializer;
+
+// 解析server回應文本
+export struct ResponseParser {
+  std::map<std::wstring, std::shared_ptr<Deserializer> > deserializers;
+
+  std::wstring* p_commit;
+  Context* p_context;
+  Status* p_status;
+  Config* p_config;
+  UIStyle* p_style;
+
+  ResponseParser(std::wstring* commit,
+                 Context* context = 0,
+                 Status* status = 0,
+                 Config* config = 0,
+                 UIStyle* style = 0);
+
+  // 重載函數調用運算符, 以扮做ResponseHandler
+  bool operator()(LPWSTR buffer, UINT length);
+
+  // 處理一行回應文本
+  void Feed(const std::wstring& line);
+
+  inline void RejectArchive() noexcept { archive_valid_ = false; }
+
+ private:
+  bool archive_valid_ = true;
+};
+
+}  // namespace weasel
+
+namespace weasel {
+
+class Deserializer {
+ public:
+  typedef std::vector<std::wstring> KeyType;
+  typedef std::shared_ptr<Deserializer> Ptr;
+  typedef std::function<Ptr(ResponseParser* pTarget)> Factory;
+
+  explicit inline Deserializer(ResponseParser* pTarget) : m_pTarget(pTarget) {}
+  virtual inline ~Deserializer() {}
+  virtual inline void Store(KeyType const& key, std::wstring const& value) {}
+
+  static void Initialize(ResponseParser* pTarget);
+  static void Define(std::wstring const& action, Factory factory);
+  static bool Require(std::wstring const& action, ResponseParser* pTarget);
+
+ protected:
+  ResponseParser* m_pTarget;
+
+ private:
+  static std::map<std::wstring, Factory> s_factories;
+};
+
+}  // namespace weasel
+
+class ActionLoader : public weasel::Deserializer {
+ public:
+  ActionLoader(weasel::ResponseParser* pTarget);
+  virtual ~ActionLoader();
+  // store data
+  virtual void Store(weasel::Deserializer::KeyType const& key,
+                     std::wstring const& value);
+  // factory method
+  static weasel::Deserializer::Ptr Create(weasel::ResponseParser* pTarget);
+};
+
+class Committer : public weasel::Deserializer {
+ public:
+  Committer(weasel::ResponseParser* pTarget);
+  virtual ~Committer();
+  // store data
+  virtual void Store(weasel::Deserializer::KeyType const& key,
+                     std::wstring const& value);
+  // factory method
+  static weasel::Deserializer::Ptr Create(weasel::ResponseParser* pTarget);
+};
+
+class ContextUpdater : public weasel::Deserializer {
+ public:
+  ContextUpdater(weasel::ResponseParser* pTarget);
+  virtual ~ContextUpdater();
+  virtual void Store(weasel::Deserializer::KeyType const& key,
+                     std::wstring const& value);
+
+  void _StoreText(weasel::Text& target,
+                  Deserializer::KeyType k,
+                  std::wstring const& value);
+  void _StoreCand(Deserializer::KeyType k, std::wstring const& value);
+
+  static weasel::Deserializer::Ptr Create(weasel::ResponseParser* pTarget);
+};
+
+class StatusUpdater : public weasel::Deserializer {
+ public:
+  StatusUpdater(weasel::ResponseParser* pTarget);
+  virtual ~StatusUpdater();
+  virtual void Store(weasel::Deserializer::KeyType const& key,
+                     std::wstring const& value);
+
+  static weasel::Deserializer::Ptr Create(weasel::ResponseParser* pTarget);
+};
+
+class Configurator : public weasel::Deserializer {
+ public:
+  Configurator(weasel::ResponseParser* pTarget);
+  virtual ~Configurator();
+  // store data
+  virtual void Store(weasel::Deserializer::KeyType const& key,
+                     std::wstring const& value);
+  // factory method
+  static weasel::Deserializer::Ptr Create(weasel::ResponseParser* pTarget);
+};
+
+class Styler : public weasel::Deserializer {
+ public:
+  Styler(weasel::ResponseParser* pTarget);
+  virtual ~Styler();
+  // store data
+  virtual void Store(weasel::Deserializer::KeyType const& key,
+                     std::wstring const& value);
+  // factory method
+  static weasel::Deserializer::Ptr Create(weasel::ResponseParser* pTarget);
+};

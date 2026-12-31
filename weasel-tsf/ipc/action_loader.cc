@@ -1,5 +1,4 @@
-#include "deserializer.h"
-#include "action_loader.h"
+module weasel.tsf.response_parser;
 
 import std;
 import weasel.text;

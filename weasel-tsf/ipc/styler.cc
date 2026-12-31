@@ -1,6 +1,7 @@
-#include "deserializer.h"
-#include "styler.h"
+module;
 #include <weasel_archive.h>
+
+module weasel.tsf.response_parser;
 
 import std;
 

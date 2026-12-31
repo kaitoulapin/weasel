@@ -1,5 +1,4 @@
-#include "deserializer.h"
-#include "configurator.h"
+module weasel.tsf.response_parser;
 
 import std;
 

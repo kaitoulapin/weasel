@@ -7,5 +7,6 @@ target("weasel-tsf-ui")
   add_links('windowscodecs', 'ole32')
   add_includedirs("$(projectdir)/weasel-tsf/ui")
   add_files("*.cc")
+  add_files("model_bridge.ccm", {public = true})
   add_defines('INITGUID')
 

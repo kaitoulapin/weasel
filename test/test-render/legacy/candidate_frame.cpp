@@ -2,11 +2,12 @@
 
 #include "layout_metrics.h"
 #include "tip_device.h"
-#include "model_bridge.h"
 
 #include <algorithm>
 #include <memory>
 #include <utility>
+
+import weasel.tsf.ui_projection;
 
 import weasel.style.snapshot;
 

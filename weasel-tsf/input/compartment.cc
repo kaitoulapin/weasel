@@ -6,9 +6,10 @@
 #include "../weasel_tsf.h"
 #include "compartment.h"
 #include <resource.h>
-#include "ResponseParser.h"
 #include "../candidate/candidate_list.h"
 #include "../language_bar/language_bar.h"
+
+import weasel.tsf.response_parser;
 
 import std;
 

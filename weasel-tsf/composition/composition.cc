@@ -4,8 +4,9 @@
 #include "../weasel_tsf.h"
 #include "../diagnostics/composition_trace.h"
 #include "edit_session.h"
-#include "ResponseParser.h"
 #include "../candidate/candidate_list.h"
+
+import weasel.tsf.response_parser;
 
 import std;
 

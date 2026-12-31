@@ -1,6 +1,7 @@
 #include "weasel_panel.h"
-#include "model_bridge.h"
 #include "panel_dispatch.h"
+
+import weasel.tsf.ui_projection;
 
 import weasel.style.snapshot;
 

@@ -1,9 +1,4 @@
-#include "deserializer.h"
-#include "action_loader.h"
-#include "committer.h"
-#include "context_updater.h"
-#include "configurator.h"
-#include "styler.h"
+module weasel.tsf.response_parser;
 
 import std;
 

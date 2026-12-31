@@ -3,10 +3,11 @@
 #include "../boost_archive_oracle.h"
 #include <gtest/gtest.h>
 #include <PipeChannel.h>
-#include <ResponseParser.h>
 #include <sstream>
 #include <string>
 #include <string_view>
+
+import weasel.tsf.response_parser;
 
 TEST(ResponseParser, Noop) {
   WCHAR resp[] = L"action=noop\n.\n";

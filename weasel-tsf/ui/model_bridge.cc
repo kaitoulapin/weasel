@@ -1,4 +1,8 @@
-#include "model_bridge.h"
+module;
+#include "weasel_layout_bridge.h"
+#include <WeaselIPCData.h>
+
+module weasel.tsf.ui_projection;
 
 import weasel.style.snapshot;
 

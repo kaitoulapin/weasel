@@ -2,7 +2,6 @@
 #include <gtest/gtest.h>
 #include <WeaselIPC.h>
 #include <PipeChannel.h>
-#include <ResponseParser.h>
 #include <weasel_engine_abi.h>
 #include <weasel_ipc_server.h>
 #include <weasel_server_runtime.h>
@@ -17,6 +16,8 @@
 #include <thread>
 #include <vector>
 #include "fixture.h"
+
+import weasel.tsf.response_parser;
 
 import weasel.engine.adapter;
 import weasel.style.snapshot;

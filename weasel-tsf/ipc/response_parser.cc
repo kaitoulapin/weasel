@@ -1,6 +1,8 @@
+module;
 #include <windows.h>
 #include <WeaselIPC.h>
-#include "deserializer.h"
+
+module weasel.tsf.response_parser;
 
 import std;
 import weasel.text;
