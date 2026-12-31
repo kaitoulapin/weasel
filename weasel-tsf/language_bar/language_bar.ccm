@@ -11,55 +11,63 @@ export module weasel.tsf:language_bar;
 import :service;
 import :candidate;
 
-export class tsf_lang_bar_item_button : public ITfLangBarItemButton,
-                                        public ITfSource {
+export class tsf_lang_bar_item_button final : public ITfLangBarItemButton,
+                                              public ITfSource {
  public:
-  tsf_lang_bar_item_button(tsf_service* pTextService,
+  tsf_lang_bar_item_button(tsf_service* text_service,
                            REFGUID guid,
                            tsf_candidate_list* candidate);
-  ~tsf_lang_bar_item_button();
+  tsf_lang_bar_item_button(const tsf_lang_bar_item_button&) = delete;
+  tsf_lang_bar_item_button& operator=(const tsf_lang_bar_item_button&) = delete;
+  tsf_lang_bar_item_button(tsf_lang_bar_item_button&&) = delete;
+  tsf_lang_bar_item_button& operator=(tsf_lang_bar_item_button&&) = delete;
 
   /* IUnknown */
-  STDMETHODIMP QueryInterface(REFIID riid, void** ppvObject);
-  STDMETHODIMP_(ULONG) AddRef();
-  STDMETHODIMP_(ULONG) Release();
+  STDMETHODIMP QueryInterface(REFIID riid, void** ppv_object) override;
+  STDMETHODIMP_(ULONG) AddRef() override;
+  STDMETHODIMP_(ULONG) Release() override;
 
   /* ITfLangBarItem */
-  STDMETHODIMP GetInfo(TF_LANGBARITEMINFO* pInfo);
-  STDMETHODIMP GetStatus(DWORD* pdwStatus);
-  STDMETHODIMP Show(BOOL fShow);
-  STDMETHODIMP GetTooltipString(BSTR* pbstrToolTip);
+  STDMETHODIMP GetInfo(TF_LANGBARITEMINFO* info) override;
+  STDMETHODIMP GetStatus(DWORD* status) override;
+  STDMETHODIMP Show(BOOL show) override;
+  STDMETHODIMP GetTooltipString(BSTR* tooltip) override;
 
   /* ITfLangBarItemButton */
-  STDMETHODIMP OnClick(TfLBIClick click, POINT pt, const RECT* prcArea);
-  STDMETHODIMP InitMenu(ITfMenu* pMenu);
-  STDMETHODIMP OnMenuSelect(UINT wID);
-  STDMETHODIMP GetIcon(HICON* phIcon);
-  STDMETHODIMP GetText(BSTR* pbstrText);
+  STDMETHODIMP OnClick(TfLBIClick click, POINT pt, const RECT* area) override;
+  STDMETHODIMP InitMenu(ITfMenu* menu) override;
+  STDMETHODIMP OnMenuSelect(UINT command_id) override;
+  STDMETHODIMP GetIcon(HICON* icon) override;
+  STDMETHODIMP GetText(BSTR* text) override;
 
   /* ITfSource */
-  STDMETHODIMP AdviseSink(REFIID riid, IUnknown* punk, DWORD* pdwCookie);
-  STDMETHODIMP UnadviseSink(DWORD dwCookie);
-  inline BOOL IsLangBarDisabled() { return (status_ & TF_LBI_STATUS_DISABLED); }
+  STDMETHODIMP AdviseSink(REFIID riid, IUnknown* punk, DWORD* cookie) override;
+  STDMETHODIMP UnadviseSink(DWORD cookie) override;
+  inline bool is_lang_bar_disabled() const {
+    return (status_ & TF_LBI_STATUS_DISABLED) != 0;
+  }
 
-  void UpdateWeaselStatus(weasel::ipc_status stat);
-  void SetLangbarStatus(DWORD dwStatus, BOOL fSet);
-  inline void DetachOwner() { _pTextService = nullptr; }
-  inline void ClearSink() { _pLangBarItemSink.reset(); }
+  void update_weasel_status(const weasel::ipc_status& stat);
+  void set_lang_bar_status(DWORD flags, BOOL set);
+  inline void detach_owner() { owner_ = nullptr; }
+  inline void clear_sink() { sink_.reset(); }
+
+ protected:
+  ~tsf_lang_bar_item_button();
 
  private:
   tsf_module_reference module_;
-  GUID _guid;
-  tsf_service* _pTextService;  // Non-owning STA observer.
+  GUID guid_;
+  tsf_service* owner_;  // Non-owning STA observer.
   wil::com_ptr_nothrow<tsf_candidate_list>
-      _candidate;  // Keeps the referenced style alive.
-  wil::com_ptr_nothrow<ITfLangBarItemSink> _pLangBarItemSink;
-  LONG ref_count_; /* COM Reference count */
-  DWORD status_;
-  bool ascii_mode;
-  const wchar_t* _localized_label;
-  const wchar_t* _localized_tooltip;
-  weasel::ui_style& _style;
-  std::wstring _current_schema_zhung_icon;
-  std::wstring _current_schema_ascii_icon;
+      candidate_;  // Keeps the referenced style alive.
+  wil::com_ptr_nothrow<ITfLangBarItemSink> sink_;
+  LONG ref_count_ = 1; /* COM Reference count */
+  DWORD status_ = 0;
+  bool ascii_mode_ = false;
+  const wchar_t* localized_label_;
+  const wchar_t* localized_tooltip_;
+  weasel::ui_style& style_;
+  std::wstring current_schema_zhung_icon_;
+  std::wstring current_schema_ascii_icon_;
 };

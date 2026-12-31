@@ -256,7 +256,7 @@ HRESULT tsf_service::handle_compartment(REFGUID guid_compartment) {
     } else {
       status_.ascii_mode = !status_.ascii_mode;
       set_keyboard_open(true);
-      if (lang_bar_button_ && lang_bar_button_->IsLangBarDisabled())
+      if (lang_bar_button_ && lang_bar_button_->is_lang_bar_disabled())
         enable_language_bar(true);
       handle_lang_bar_menu_select(status_.ascii_mode
                                       ? ID_WEASELTRAY_ENABLE_ASCII

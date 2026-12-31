@@ -24,97 +24,93 @@ import weasel.system;
 import weasel.config_menu;
 import weasel.localization;
 
-static const DWORD LANGBARITEMSINK_COOKIE = 0x42424242;
+namespace {
+constexpr DWORD lang_bar_item_sink_cookie = 0x42424242;
 
-static void HMENU2ITfMenu(HMENU hMenu, ITfMenu* pTfMenu) {
-  /* NOTE: Only limited functions are supported */
-  int N = GetMenuItemCount(hMenu);
-  for (int i = 0; i < N; i++) {
-    MENUITEMINFO mii;
-    mii.cbSize = sizeof(MENUITEMINFO);
-    mii.fMask = MIIM_FTYPE | MIIM_ID | MIIM_STRING;
-    mii.dwTypeData = NULL;
-    if (GetMenuItemInfo(hMenu, i, TRUE, &mii)) {
-      UINT id = mii.wID;
-      if (mii.fType == MFT_SEPARATOR)
-        pTfMenu->AddMenuItem(id, TF_LBMENUF_SEPARATOR, NULL, NULL, NULL, 0,
-                             NULL);
-      else if (mii.fType == MFT_STRING) {
-        mii.dwTypeData = (LPWSTR)malloc(sizeof(WCHAR) * (mii.cch + 1));
-        mii.cch++;
-        if (GetMenuItemInfo(hMenu, i, TRUE, &mii))
-          pTfMenu->AddMenuItem(id, 0, NULL, NULL, mii.dwTypeData, mii.cch,
-                               NULL);
-        free(mii.dwTypeData);
-      }
+void copy_native_menu(HMENU native_menu, ITfMenu* tf_menu) {
+  // Copy the subset of the native tray menu supported by ITfMenu.
+  const int item_count = GetMenuItemCount(native_menu);
+  for (int i = 0; i < item_count; ++i) {
+    MENUITEMINFOW info{};
+    info.cbSize = sizeof(info);
+    info.fMask = MIIM_FTYPE | MIIM_ID | MIIM_STRING;
+    if (!GetMenuItemInfoW(native_menu, i, TRUE, &info))
+      continue;
+    const auto id = info.wID;
+    if (info.fType == MFT_SEPARATOR) {
+      tf_menu->AddMenuItem(id, TF_LBMENUF_SEPARATOR, nullptr, nullptr, nullptr,
+                           0, nullptr);
+    } else if (info.fType == MFT_STRING) {
+      std::wstring text(static_cast<size_t>(info.cch) + 1, L'\0');
+      info.dwTypeData = text.data();
+      info.cch = static_cast<UINT>(text.size());
+      if (GetMenuItemInfoW(native_menu, i, TRUE, &info))
+        tf_menu->AddMenuItem(id, 0, nullptr, nullptr, text.data(), info.cch,
+                             nullptr);
     }
   }
 }
 
-static LPCWSTR GetWeaselRegName() {
-  LPCWSTR WEASEL_REG_NAME_;
-  if (weasel::is_wow64())
-    WEASEL_REG_NAME_ = L"Software\\WOW6432Node\\Rime\\Weasel";
-  else
-    WEASEL_REG_NAME_ = L"Software\\Rime\\Weasel";
-
-  return WEASEL_REG_NAME_;
+LPCWSTR weasel_registry_name() {
+  return weasel::is_wow64() ? L"Software\\WOW6432Node\\Rime\\Weasel"
+                            : L"Software\\Rime\\Weasel";
 }
 
-static HMENU LoadLanguageBarMenu() {
-  HMENU menu = LoadMenuW(module_instance(), MAKEINTRESOURCE(IDR_MENU_POPUP));
+wil::unique_hmenu load_language_bar_menu() {
+  wil::unique_hmenu menu(
+      LoadMenuW(module_instance(), MAKEINTRESOURCE(IDR_MENU_POPUP)));
   if (!menu)
-    return nullptr;
+    return {};
   std::wstring dir;
-  weasel::read_registry_string(HKEY_LOCAL_MACHINE, GetWeaselRegName(),
+  weasel::read_registry_string(HKEY_LOCAL_MACHINE, weasel_registry_name(),
                                L"WeaselRoot", dir);
-  weasel::localize_native_menu(GetSubMenu(menu, 0),
+  weasel::localize_native_menu(GetSubMenu(menu.get(), 0),
                                weasel::native_ui_language(), true);
-  weasel::prune_config_menu(GetSubMenu(menu, 0), dir);
+  weasel::prune_config_menu(GetSubMenu(menu.get(), 0), dir);
   return menu;
 }
 
-static bool open(const std::wstring& path) {
-  return (uintptr_t)ShellExecuteW(NULL, L"open", path.c_str(), NULL, NULL,
-                                  SW_SHOWNORMAL) > 32;
+bool open(const std::wstring& path) {
+  // ShellExecute returns a pseudo-handle; values <= 32 are error codes.
+  constexpr std::uintptr_t maximum_shell_error = 32;
+  // ShellExecute documents an integer pseudo-handle, not an HINSTANCE.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  return reinterpret_cast<std::uintptr_t>(ShellExecuteW(
+             nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) >
+         maximum_shell_error;
 }
+}  // namespace
 
 tsf_lang_bar_item_button::tsf_lang_bar_item_button(
-    tsf_service* pTextService,
+    tsf_service* text_service,
     REFGUID guid,
     tsf_candidate_list* candidate)
-    : _pTextService(pTextService),
-      _candidate(candidate),
-      status_(0),
-      _style(candidate->style()),
-      _current_schema_zhung_icon(),
-      _current_schema_ascii_icon() {
-  _pLangBarItemSink = nullptr;
-  ref_count_ = 1;
-  _guid = guid;
-  ascii_mode = false;
-  const auto language = weasel::native_ui_language();
-  _localized_label =
-      weasel::native_text(language, weasel::native_message::lang_bar_label);
-  _localized_tooltip =
-      weasel::native_text(language, weasel::native_message::lang_bar_tooltip);
-}
+    : guid_(guid),
+      owner_(text_service),
+      candidate_(candidate),
+      localized_label_(
+          weasel::native_text(weasel::native_ui_language(),
+                              weasel::native_message::lang_bar_label)),
+      localized_tooltip_(
+          weasel::native_text(weasel::native_ui_language(),
+                              weasel::native_message::lang_bar_tooltip)),
+      style_(candidate->style()) {}
 
 tsf_lang_bar_item_button::~tsf_lang_bar_item_button() = default;
 
 STDMETHODIMP tsf_lang_bar_item_button::QueryInterface(REFIID riid,
-                                                      void** ppvObject) {
-  if (ppvObject == NULL)
+                                                      void** ppv_object) {
+  if (ppv_object == nullptr)
     return E_INVALIDARG;
 
-  *ppvObject = NULL;
+  *ppv_object = nullptr;
   if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_ITfLangBarItem) ||
       IsEqualIID(riid, IID_ITfLangBarItemButton))
-    *ppvObject = (ITfLangBarItemButton*)this;
+    *ppv_object = static_cast<ITfLangBarItemButton*>(this);
   else if (IsEqualIID(riid, IID_ITfSource))
-    *ppvObject = (ITfSource*)this;
+    *ppv_object = static_cast<ITfSource*>(this);
 
-  if (*ppvObject) {
+  if (*ppv_object) {
     AddRef();
     return S_OK;
   }
@@ -133,170 +129,178 @@ STDMETHODIMP_(ULONG) tsf_lang_bar_item_button::Release() {
   return cr;
 }
 
-STDMETHODIMP tsf_lang_bar_item_button::GetInfo(TF_LANGBARITEMINFO* pInfo) {
-  pInfo->clsidService = text_service_clsid;
-  pInfo->guidItem = _guid;
-  pInfo->dwStyle = TF_LBI_STYLE_BTN_BUTTON | TF_LBI_STYLE_BTN_MENU |
-                   TF_LBI_STYLE_SHOWNINTRAY;
-  pInfo->ulSort = 1;
-  wcsncpy_s(pInfo->szDescription, _countof(pInfo->szDescription),
-            _localized_label, _TRUNCATE);
+STDMETHODIMP tsf_lang_bar_item_button::GetInfo(TF_LANGBARITEMINFO* info) {
+  info->clsidService = text_service_clsid;
+  info->guidItem = guid_;
+  info->dwStyle = TF_LBI_STYLE_BTN_BUTTON | TF_LBI_STYLE_BTN_MENU |
+                  TF_LBI_STYLE_SHOWNINTRAY;
+  info->ulSort = 1;
+  wcsncpy_s(std::data(info->szDescription), std::size(info->szDescription),
+            localized_label_, _TRUNCATE);
   return S_OK;
 }
 
-STDMETHODIMP tsf_lang_bar_item_button::GetStatus(DWORD* pdwStatus) {
-  *pdwStatus = status_;
+STDMETHODIMP tsf_lang_bar_item_button::GetStatus(DWORD* status) {
+  *status = status_;
   return S_OK;
 }
 
-STDMETHODIMP tsf_lang_bar_item_button::Show(BOOL fShow) {
-  SetLangbarStatus(TF_LBI_STATUS_HIDDEN, fShow ? FALSE : TRUE);
+STDMETHODIMP tsf_lang_bar_item_button::Show(BOOL show) {
+  set_lang_bar_status(TF_LBI_STATUS_HIDDEN, show ? FALSE : TRUE);
   return S_OK;
 }
 
-STDMETHODIMP tsf_lang_bar_item_button::GetTooltipString(BSTR* pbstrToolTip) {
-  *pbstrToolTip = SysAllocString(_localized_tooltip);
+STDMETHODIMP tsf_lang_bar_item_button::GetTooltipString(BSTR* tooltip) {
+  *tooltip = SysAllocString(localized_tooltip_);
 
-  return (*pbstrToolTip == NULL) ? E_OUTOFMEMORY : S_OK;
+  return (*tooltip == nullptr) ? E_OUTOFMEMORY : S_OK;
 }
 
 STDMETHODIMP tsf_lang_bar_item_button::OnClick(TfLBIClick click,
                                                POINT pt,
-                                               const RECT* prcArea) {
-  if (!_pTextService || !_pTextService->is_active())
+                                               const RECT* area) {
+  if (!owner_ || !owner_->is_active())
     return S_OK;
-  const wil::com_ptr_nothrow<tsf_service> owner(_pTextService);
+  const wil::com_ptr_nothrow<tsf_service> owner(owner_);
   if (click == TF_LBI_CLK_LEFT) {
-    owner->handle_lang_bar_menu_select(ascii_mode ? ID_WEASELTRAY_DISABLE_ASCII
-                                                  : ID_WEASELTRAY_ENABLE_ASCII);
-    ascii_mode = !ascii_mode;
-    if (auto sink = _pLangBarItemSink) {
+    owner->handle_lang_bar_menu_select(
+        ascii_mode_ ? ID_WEASELTRAY_DISABLE_ASCII : ID_WEASELTRAY_ENABLE_ASCII);
+    ascii_mode_ = !ascii_mode_;
+    if (auto sink = sink_) {
       sink->OnUpdate(TF_LBI_STATUS | TF_LBI_ICON);
     }
   } else if (click == TF_LBI_CLK_RIGHT) {
     /* Open menu */
     HWND hwnd = owner->get_focused_context_window();
-    if (hwnd != NULL) {
-      HMENU menu = LoadLanguageBarMenu();
+    if (hwnd != nullptr) {
+      auto menu = load_language_bar_menu();
       if (!menu)
         return E_FAIL;
-      HMENU popupMenu = GetSubMenu(menu, 0);
-      UINT wID = TrackPopupMenuEx(
-          popupMenu, TPM_NONOTIFY | TPM_RETURNCMD | TPM_HORPOSANIMATION, pt.x,
-          pt.y, hwnd, NULL);
-      DestroyMenu(menu);
-      if (_pTextService && owner->is_active())
-        owner->handle_lang_bar_menu_select(wID);
+      HMENU popup_menu = GetSubMenu(menu.get(), 0);
+      UINT command_id = TrackPopupMenuEx(
+          popup_menu, TPM_NONOTIFY | TPM_RETURNCMD | TPM_HORPOSANIMATION, pt.x,
+          pt.y, hwnd, nullptr);
+      menu.reset();
+      if (owner_ && owner->is_active())
+        owner->handle_lang_bar_menu_select(command_id);
     }
   }
   return S_OK;
 }
 
-STDMETHODIMP tsf_lang_bar_item_button::InitMenu(ITfMenu* pMenu) {
-  HMENU menu = LoadLanguageBarMenu();
+STDMETHODIMP tsf_lang_bar_item_button::InitMenu(ITfMenu* menu) {
   if (!menu)
+    return E_INVALIDARG;
+  try {
+    auto native_menu = load_language_bar_menu();
+    if (!native_menu)
+      return E_FAIL;
+    copy_native_menu(GetSubMenu(native_menu.get(), 0), menu);
+    return S_OK;
+  } catch (const std::bad_alloc&) {
+    return E_OUTOFMEMORY;
+  } catch (...) {
     return E_FAIL;
-  HMENU popupMenu = GetSubMenu(menu, 0);
-  HMENU2ITfMenu(popupMenu, pMenu);
-  DestroyMenu(menu);
-  return S_OK;
+  }
 }
 
-STDMETHODIMP tsf_lang_bar_item_button::OnMenuSelect(UINT wID) {
-  if (_pTextService && _pTextService->is_active()) {
-    const wil::com_ptr_nothrow<tsf_service> owner(_pTextService);
-    owner->handle_lang_bar_menu_select(wID);
+STDMETHODIMP tsf_lang_bar_item_button::OnMenuSelect(UINT command_id) {
+  if (owner_ && owner_->is_active()) {
+    const wil::com_ptr_nothrow<tsf_service> owner(owner_);
+    owner->handle_lang_bar_menu_select(command_id);
   }
   return S_OK;
 }
 
-STDMETHODIMP tsf_lang_bar_item_button::GetIcon(HICON* phIcon) {
-  if (ascii_mode) {
-    if (_style.current_ascii_icon.empty())
-      *phIcon = (HICON)LoadImageW(module_instance(), MAKEINTRESOURCEW(IDI_EN),
-                                  IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
-                                  GetSystemMetrics(SM_CYSMICON), LR_SHARED);
+STDMETHODIMP tsf_lang_bar_item_button::GetIcon(HICON* icon) {
+  if (ascii_mode_) {
+    if (style_.current_ascii_icon.empty())
+      *icon = static_cast<HICON>(
+          LoadImageW(module_instance(), MAKEINTRESOURCEW(IDI_EN), IMAGE_ICON,
+                     GetSystemMetrics(SM_CXSMICON),
+                     GetSystemMetrics(SM_CYSMICON), LR_SHARED));
     else
-      *phIcon =
-          (HICON)LoadImageW(NULL, _style.current_ascii_icon.c_str(), IMAGE_ICON,
-                            GetSystemMetrics(SM_CXSMICON),
-                            GetSystemMetrics(SM_CYSMICON), LR_LOADFROMFILE);
+      *icon = static_cast<HICON>(
+          LoadImageW(nullptr, style_.current_ascii_icon.c_str(), IMAGE_ICON,
+                     GetSystemMetrics(SM_CXSMICON),
+                     GetSystemMetrics(SM_CYSMICON), LR_LOADFROMFILE));
   } else {
-    if (_style.current_zhung_icon.empty())
-      *phIcon = (HICON)LoadImageW(module_instance(), MAKEINTRESOURCEW(IDI_ZH),
-                                  IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
-                                  GetSystemMetrics(SM_CYSMICON), LR_SHARED);
+    if (style_.current_zhung_icon.empty())
+      *icon = static_cast<HICON>(
+          LoadImageW(module_instance(), MAKEINTRESOURCEW(IDI_ZH), IMAGE_ICON,
+                     GetSystemMetrics(SM_CXSMICON),
+                     GetSystemMetrics(SM_CYSMICON), LR_SHARED));
     else
-      *phIcon =
-          (HICON)LoadImageW(NULL, _style.current_zhung_icon.c_str(), IMAGE_ICON,
-                            GetSystemMetrics(SM_CXSMICON),
-                            GetSystemMetrics(SM_CYSMICON), LR_LOADFROMFILE);
+      *icon = static_cast<HICON>(
+          LoadImageW(nullptr, style_.current_zhung_icon.c_str(), IMAGE_ICON,
+                     GetSystemMetrics(SM_CXSMICON),
+                     GetSystemMetrics(SM_CYSMICON), LR_LOADFROMFILE));
   }
-  return (*phIcon == NULL) ? E_FAIL : S_OK;
+  return (*icon == nullptr) ? E_FAIL : S_OK;
 }
 
-STDMETHODIMP tsf_lang_bar_item_button::GetText(BSTR* pbstrText) {
-  *pbstrText = SysAllocString(_localized_label);
-  return (*pbstrText == NULL) ? E_OUTOFMEMORY : S_OK;
+STDMETHODIMP tsf_lang_bar_item_button::GetText(BSTR* text) {
+  *text = SysAllocString(localized_label_);
+  return (*text == nullptr) ? E_OUTOFMEMORY : S_OK;
 }
 
 STDMETHODIMP tsf_lang_bar_item_button::AdviseSink(REFIID riid,
                                                   IUnknown* punk,
-                                                  DWORD* pdwCookie) {
-  if (!_pTextService)
+                                                  DWORD* cookie) {
+  if (!owner_)
     return CONNECT_E_NOCONNECTION;
   if (!IsEqualIID(riid, IID_ITfLangBarItemSink))
     return CONNECT_E_CANNOTCONNECT;
-  if (_pLangBarItemSink != nullptr)
+  if (sink_ != nullptr)
     return CONNECT_E_ADVISELIMIT;
 
-  if (punk->QueryInterface(IID_ITfLangBarItemSink,
-                           _pLangBarItemSink.put_void()) != S_OK) {
-    _pLangBarItemSink = nullptr;
+  if (punk->QueryInterface(IID_ITfLangBarItemSink, sink_.put_void()) != S_OK) {
+    sink_ = nullptr;
     return E_NOINTERFACE;
   }
-  *pdwCookie = LANGBARITEMSINK_COOKIE;
+  *cookie = lang_bar_item_sink_cookie;
   return S_OK;
 }
 
-STDMETHODIMP tsf_lang_bar_item_button::UnadviseSink(DWORD dwCookie) {
-  if (dwCookie != LANGBARITEMSINK_COOKIE || _pLangBarItemSink == nullptr)
+STDMETHODIMP tsf_lang_bar_item_button::UnadviseSink(DWORD cookie) {
+  if (cookie != lang_bar_item_sink_cookie || sink_ == nullptr)
     return CONNECT_E_NOCONNECTION;
-  _pLangBarItemSink = nullptr;
+  sink_ = nullptr;
   return S_OK;
 }
 
-void tsf_lang_bar_item_button::UpdateWeaselStatus(weasel::ipc_status stat) {
-  if (stat.ascii_mode != ascii_mode) {
-    ascii_mode = stat.ascii_mode;
+void tsf_lang_bar_item_button::update_weasel_status(
+    const weasel::ipc_status& stat) {
+  if (stat.ascii_mode != ascii_mode_) {
+    ascii_mode_ = stat.ascii_mode;
   }
-  if (_current_schema_zhung_icon != _style.current_zhung_icon) {
-    _current_schema_zhung_icon = _style.current_zhung_icon;
+  if (current_schema_zhung_icon_ != style_.current_zhung_icon) {
+    current_schema_zhung_icon_ = style_.current_zhung_icon;
   }
-  if (_current_schema_ascii_icon != _style.current_ascii_icon) {
-    _current_schema_ascii_icon = _style.current_ascii_icon;
+  if (current_schema_ascii_icon_ != style_.current_ascii_icon) {
+    current_schema_ascii_icon_ = style_.current_ascii_icon;
   }
-  if (auto sink = _pLangBarItemSink) {
+  if (auto sink = sink_) {
     sink->OnUpdate(TF_LBI_STATUS | TF_LBI_ICON);
   }
 }
 
-void tsf_lang_bar_item_button::SetLangbarStatus(DWORD dwStatus, BOOL fSet) {
-  BOOL isChange = FALSE;
+void tsf_lang_bar_item_button::set_lang_bar_status(DWORD flags, BOOL set) {
+  BOOL changed = FALSE;
 
-  if (fSet) {
-    if (!(status_ & dwStatus)) {
-      status_ |= dwStatus;
-      isChange = TRUE;
+  if (set) {
+    if (!(status_ & flags)) {
+      status_ |= flags;
+      changed = TRUE;
     }
   } else {
-    if (status_ & dwStatus) {
-      status_ &= ~dwStatus;
-      isChange = TRUE;
+    if (status_ & flags) {
+      status_ &= ~flags;
+      changed = TRUE;
     }
   }
 
-  if (auto sink = _pLangBarItemSink; isChange && sink) {
+  if (auto sink = sink_; changed && sink) {
     sink->OnUpdate(TF_LBI_STATUS | TF_LBI_ICON);
   }
 
@@ -305,39 +309,33 @@ void tsf_lang_bar_item_button::SetLangbarStatus(DWORD dwStatus, BOOL fSet) {
 
 std::wstring tsf_service::get_root_dir() {
   std::wstring dir{};
-  weasel::read_registry_string(HKEY_LOCAL_MACHINE, GetWeaselRegName(),
+  weasel::read_registry_string(HKEY_LOCAL_MACHINE, weasel_registry_name(),
                                L"WeaselRoot", dir);
   return dir;
 }
 
-void tsf_service::handle_lang_bar_menu_select(UINT wID) {
+void tsf_service::handle_lang_bar_menu_select(UINT command_id) {
   if (!is_active())
     return;
   std::wstring dir{};
-  switch (wID) {
+  switch (command_id) {
     case ID_WEASELTRAY_RERUN_SERVICE:
     case ID_WEASELTRAY_INSTALLDIR:
-      if (weasel::read_registry_string(HKEY_LOCAL_MACHINE, GetWeaselRegName(),
-                                       L"WeaselRoot", dir) == ERROR_SUCCESS) {
-        if (wID == ID_WEASELTRAY_RERUN_SERVICE) {
+      if (weasel::read_registry_string(HKEY_LOCAL_MACHINE,
+                                       weasel_registry_name(), L"WeaselRoot",
+                                       dir) == ERROR_SUCCESS) {
+        if (command_id == ID_WEASELTRAY_RERUN_SERVICE) {
           weasel::launch_local_program(dir, L"WeaselServer.exe");
         } else
           open(dir);
       }
       break;
     case ID_WEASELTRAY_USERCONFIG:
-      if (FAILED(weasel::read_registry_string(HKEY_CURRENT_USER,
-                                              L"Software\\Rime\\Weasel",
-                                              L"RimeUserDir", dir)) ||
-          dir.empty()) {
-        WCHAR _path[MAX_PATH] = {0};
-        ExpandEnvironmentStringsW(L"%AppData%\\Rime", _path, _countof(_path));
-        dir = std::wstring(_path);
-      }
+      dir = weasel::user_data_path().wstring();
       if (!dir.empty() && std::filesystem::exists(dir))
         open(dir);
       else
-        MessageBoxW(NULL,
+        MessageBoxW(nullptr,
                     (std::wstring(weasel::native_text(
                          weasel::native_ui_language(),
                          weasel::native_message::not_found)) +
@@ -355,7 +353,7 @@ void tsf_service::handle_lang_bar_menu_select(UINT wID) {
       open(L"https://rime.im/discuss/");
       break;
     default:
-      client_.tray_command(wID);
+      client_.tray_command(command_id);
       break;
   }
 }
@@ -363,26 +361,21 @@ void tsf_service::handle_lang_bar_menu_select(UINT wID) {
 HWND tsf_service::get_focused_context_window() {
   if (!is_active())
     return nullptr;
-  HWND hwnd = NULL;
-  ITfDocumentMgr* pDocMgr;
-  if (thread_mgr_->GetFocus(&pDocMgr) == S_OK && pDocMgr != NULL) {
-    ITfContext* pContext;
-    if (pDocMgr->GetTop(&pContext) == S_OK && pContext != NULL) {
-      ITfContextView* pContextView;
-      if (pContext->GetActiveView(&pContextView) == S_OK &&
-          pContextView != NULL) {
-        pContextView->GetWnd(&hwnd);
-        pContextView->Release();
-      }
-      pContext->Release();
+  HWND hwnd = nullptr;
+  wil::com_ptr_nothrow<ITfDocumentMgr> document;
+  if (thread_mgr_->GetFocus(document.put()) == S_OK && document) {
+    wil::com_ptr_nothrow<ITfContext> context;
+    if (document->GetTop(context.put()) == S_OK && context) {
+      wil::com_ptr_nothrow<ITfContextView> view;
+      if (context->GetActiveView(view.put()) == S_OK && view)
+        view->GetWnd(&hwnd);
     }
-    pDocMgr->Release();
   }
 
-  if (hwnd == NULL) {
-    HWND hwndForeground = GetForegroundWindow();
-    if (GetWindowThreadProcessId(hwndForeground, NULL) == GetCurrentThreadId())
-      hwnd = hwndForeground;
+  if (hwnd == nullptr) {
+    HWND foreground = GetForegroundWindow();
+    if (GetWindowThreadProcessId(foreground, nullptr) == GetCurrentThreadId())
+      hwnd = foreground;
   }
 
   return hwnd;
@@ -393,18 +386,20 @@ BOOL tsf_service::init_language_bar() {
   if (thread_mgr_->QueryInterface(manager.put()) != S_OK)
     return FALSE;
   wil::com_ptr_nothrow<tsf_lang_bar_item_button> button;
+  // Adopt the COM object's initial reference.
+  // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
   button.attach(new tsf_lang_bar_item_button(this, input_mode_guid,
                                              candidate_list_.get()));
   // TSF may query and advise the button during AddItem.
   if (manager->AddItem(button.get()) != S_OK) {
-    button->DetachOwner();
-    button->ClearSink();
+    button->detach_owner();
+    button->clear_sink();
     return FALSE;
   }
   if (!is_active()) {
-    button->DetachOwner();
+    button->detach_owner();
     manager->RemoveItem(button.get());
-    button->ClearSink();
+    button->clear_sink();
     return FALSE;
   }
   lang_bar_manager_ = std::move(manager);
@@ -418,10 +413,10 @@ void tsf_service::uninit_language_bar() {
   auto manager = std::move(lang_bar_manager_);
   if (!button)
     return;
-  button->DetachOwner();
+  button->detach_owner();
   if (manager)
     manager->RemoveItem(button.get());
-  button->ClearSink();
+  button->clear_sink();
 }
 
 void tsf_service::update_language_bar(weasel::ipc_status stat) {
@@ -441,7 +436,7 @@ void tsf_service::update_language_bar(weasel::ipc_status stat) {
   set_compartment_dword(flags, GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION);
 
   if (is_active() && lang_bar_button_ == button)
-    button->UpdateWeaselStatus(stat);
+    button->update_weasel_status(stat);
 }
 
 void tsf_service::show_language_bar(BOOL show) {
@@ -453,5 +448,5 @@ void tsf_service::show_language_bar(BOOL show) {
 void tsf_service::enable_language_bar(BOOL enable) {
   if (!lang_bar_button_)
     return;
-  lang_bar_button_->SetLangbarStatus(TF_LBI_STATUS_DISABLED, !enable);
+  lang_bar_button_->set_lang_bar_status(TF_LBI_STATUS_DISABLED, !enable);
 }

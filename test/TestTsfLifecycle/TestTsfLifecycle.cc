@@ -237,6 +237,48 @@ class FakeThreadManager final : public ITfThreadMgr,
   std::function<void()> onAdvise, onUnadvise;
 };
 
+// Capture the real DLL's language-bar menu projection without opening UI.
+class CapturedTsfMenu final : public ITfMenu {
+ public:
+  STDMETHODIMP QueryInterface(REFIID iid, void** object) override {
+    if (!object)
+      return E_POINTER;
+    *object = nullptr;
+    if (iid != IID_IUnknown && iid != IID_ITfMenu)
+      return E_NOINTERFACE;
+    *object = static_cast<ITfMenu*>(this);
+    AddRef();
+    return S_OK;
+  }
+  STDMETHODIMP_(ULONG) AddRef() override { return ++refs; }
+  STDMETHODIMP_(ULONG) Release() override { return --refs; }
+  STDMETHODIMP AddMenuItem(UINT id,
+                           DWORD flags,
+                           HBITMAP,
+                           HBITMAP,
+                           const WCHAR* text,
+                           ULONG length,
+                           ITfMenu**) override {
+    if (flags & TF_LBMENUF_SEPARATOR) {
+      EXPECT_EQ(text, nullptr);
+      EXPECT_EQ(length, 0u);
+      ++separators;
+    } else {
+      EXPECT_NE(text, nullptr);
+      EXPECT_GT(length, 0u);
+      if (text && length) {
+        const std::wstring label(text, length);
+        EXPECT_EQ(label.find(L'\0'), std::wstring::npos);
+        EXPECT_TRUE(labels.emplace(id, label).second);
+      }
+    }
+    return S_OK;
+  }
+  ULONG refs = 1;
+  unsigned separators = 0;
+  std::map<UINT, std::wstring> labels;
+};
+
 TEST(TsfLifecycle, Subscriptions) {
   auto apartment = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
   FakeThreadManager manager;
@@ -469,6 +511,12 @@ TEST(TsfLifecycle, FactoryAndActivation) {
     EXPECT_EQ(manager.retainedLangBar->QueryInterface(button.put()), S_OK);
     if (button) {
       EXPECT_EQ(button->OnMenuSelect(0), S_OK);
+      CapturedTsfMenu menu;
+      EXPECT_EQ(button->InitMenu(&menu), S_OK);
+      EXPECT_GT(menu.separators, 0u);
+      EXPECT_GT(menu.labels.size(), 3u);
+      EXPECT_EQ(menu.refs, 1u);
+      EXPECT_EQ(button->InitMenu(nullptr), E_INVALIDARG);
       BSTR text = nullptr;
       EXPECT_EQ(button->GetText(&text), S_OK);
       EXPECT_TRUE(text != nullptr);
