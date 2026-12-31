@@ -34,9 +34,9 @@ class WeaselPanel : public std::enable_shared_from_this<WeaselPanel> {
   const std::shared_ptr<ui_model> model_;
   std::shared_ptr<panel::PanelDispatch> callback_;
   rust::Box<panel::TipPanel> native_;
-  std::optional<Context> content_;
-  std::optional<Status> status_;
-  std::optional<UIStyle> style_;
+  std::optional<ipc_context> content_;
+  std::optional<ipc_status> status_;
+  std::optional<ui_style> style_;
   bool in_server_{};
 };
 }  // namespace weasel

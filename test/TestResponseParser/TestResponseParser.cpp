@@ -13,8 +13,8 @@ TEST(ResponseParser, Noop) {
   WCHAR resp[] = L"action=noop\n.\n";
   DWORD len = wcslen(resp);
   std::wstring commit;
-  weasel::Context ctx;
-  weasel::Status status;
+  weasel::ipc_context ctx;
+  weasel::ipc_status status;
   weasel::ResponseParser parser(&commit, &ctx, &status);
   EXPECT_TRUE(parser(resp, len));
   EXPECT_TRUE(commit.empty());
@@ -27,8 +27,8 @@ TEST(ResponseParser, CommitPreservesAuxiliaryText) {
       L"commit=教這句話上屏=3.14\n.\n";
   DWORD len = wcslen(resp);
   std::wstring commit;
-  weasel::Context ctx;
-  weasel::Status status;
+  weasel::ipc_context ctx;
+  weasel::ipc_status status;
   ctx.aux.str = L"從前的值";
   weasel::ResponseParser parser(&commit, &ctx, &status);
   EXPECT_TRUE(parser(resp, len));
@@ -45,8 +45,8 @@ TEST(ResponseParser, PreeditAndAuxiliaryText) {
       L"ctx.aux=sie'zuoh'chuan=3.14\n.\n";
   DWORD len = wcslen(resp);
   std::wstring commit;
-  weasel::Context ctx;
-  weasel::Status status;
+  weasel::ipc_context ctx;
+  weasel::ipc_status status;
   weasel::ResponseParser parser(&commit, &ctx, &status);
   EXPECT_TRUE(parser(resp, len));
   EXPECT_TRUE(commit.empty());
@@ -56,12 +56,12 @@ TEST(ResponseParser, PreeditAndAuxiliaryText) {
 }
 
 TEST(ResponseParser, SerializedCandidatesAndCursor) {
-  // The server emits one serialized CandidateInfo, not per-candidate keys.
-  weasel::CandidateInfo sent;
-  sent.candies = {weasel::Text(L"候選甲"), weasel::Text(L"候選乙")};
+  // The server emits one serialized candidate_info, not per-candidate keys.
+  weasel::candidate_info sent;
+  sent.candies = {weasel::ipc_text(L"候選甲"), weasel::ipc_text(L"候選乙")};
   sent.highlighted = 1;
-  sent.currentPage = 0;
-  sent.totalPages = 1;
+  sent.current_page = 0;
+  sent.total_pages = 1;
   std::wstringstream payload;
   boost::archive::text_woarchive archive(payload);
   archive << sent;
@@ -73,33 +73,33 @@ TEST(ResponseParser, SerializedCandidatesAndCursor) {
       L"ctx.cand=";
   resp.append(payload.str()).append(L"\n.\n");
   std::wstring commit;
-  weasel::Context ctx;
-  weasel::Status status;
+  weasel::ipc_context ctx;
+  weasel::ipc_status status;
   weasel::ResponseParser parser(&commit, &ctx, &status);
   EXPECT_TRUE(parser(resp.data(), static_cast<UINT>(resp.size())));
   EXPECT_TRUE(commit.empty());
   EXPECT_EQ(ctx.preedit.str, L"候選乙=3.14");
   ASSERT_EQ(1u, ctx.preedit.attributes.size());
-  weasel::TextAttribute attr0 = ctx.preedit.attributes[0];
-  EXPECT_EQ(weasel::HIGHLIGHTED, attr0.type);
+  weasel::text_attribute attr0 = ctx.preedit.attributes[0];
+  EXPECT_EQ(weasel::text_attribute_type::highlighted, attr0.type);
   EXPECT_EQ(0, attr0.range.start);
   EXPECT_EQ(3, attr0.range.end);
   EXPECT_TRUE(ctx.aux.empty());
-  weasel::CandidateInfo& c = ctx.cinfo;
+  weasel::candidate_info& c = ctx.cinfo;
   ASSERT_EQ(2u, c.candies.size());
   EXPECT_EQ(c.candies[0].str, L"候選甲");
   EXPECT_EQ(c.candies[1].str, L"候選乙");
   EXPECT_EQ(1, c.highlighted);
-  EXPECT_EQ(0, c.currentPage);
-  EXPECT_EQ(1, c.totalPages);
+  EXPECT_EQ(0, c.current_page);
+  EXPECT_EQ(1, c.total_pages);
 }
 
 TEST(ResponseParser, ProtocolTerminator) {
   // Stop at the protocol terminator, even if the fixed buffer contains padding.
   WCHAR resp[] = L"action=noop\n.\nignored";
   std::wstring commit;
-  weasel::Context ctx;
-  weasel::Status status;
+  weasel::ipc_context ctx;
+  weasel::ipc_status status;
   weasel::ResponseParser parser(&commit, &ctx, &status);
   EXPECT_TRUE(parser(resp, static_cast<UINT>(wcslen(resp))));
   // An incomplete terminator must not be accepted.

@@ -70,7 +70,7 @@ class DeviceResources {
 
 struct D2D {
   // Construct without window; call AttachWindow when HWND is ready.
-  explicit D2D(const UIStyle& style);
+  explicit D2D(const ui_style& style);
   // No allocation or cross-thread locking while parking under the loader lock.
   static void DeferRelease(std::shared_ptr<D2D> d2d);
   static void ReleaseDeferred();
@@ -175,7 +175,7 @@ struct D2D {
   // shared devices if keepResourcesOnHide is true, ReleaseWindowResources will
   // be a no-op
   void ReleaseWindowResources();
-  UIStyle m_style;
+  ui_style m_style;
   HWND m_hWnd;
   float m_dpiX;
   float m_dpiY;

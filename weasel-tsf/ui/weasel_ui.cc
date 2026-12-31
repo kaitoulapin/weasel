@@ -11,16 +11,16 @@ UI::~UI() {
   Destroy(true);
 }
 
-Context& UI::ctx() {
+ipc_context& UI::ctx() {
   return model_->context;
 }
-Status& UI::status() {
+ipc_status& UI::status() {
   return model_->status;
 }
-UIStyle& UI::style() {
+ui_style& UI::style() {
   return model_->style;
 }
-UIStyle& UI::ostyle() {
+ui_style& UI::ostyle() {
   return model_->previous_style;
 }
 UICallbackFunc& UI::uiCallback() {
@@ -47,7 +47,7 @@ void UI::UpdateInputPosition(const RECT& rc) {
     panel->MoveTo(rc);
 }
 
-void UI::Update(const Context& ctx, const Status& status) {
+void UI::Update(const ipc_context& ctx, const ipc_status& status) {
   const auto panel = panel_;
   auto& model = *model_;
   if (model.context == ctx && model.status == status) {

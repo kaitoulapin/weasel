@@ -54,7 +54,8 @@ export class CCandidateList : public ITfIntegratableCandidateListUIElement,
   STDMETHODIMP FinalizeExactCompositionString();
 
   /* Update */
-  void UpdateUI(const weasel::Context& ctx, const weasel::Status& status);
+  void UpdateUI(const weasel::ipc_context& ctx,
+                const weasel::ipc_status& status);
   void UpdateInputPosition(RECT const& rc);
   void Destroy();
   void DestroyAll();
@@ -70,7 +71,7 @@ export class CCandidateList : public ITfIntegratableCandidateListUIElement,
       return false;
   }
 
-  weasel::UIStyle& style();
+  weasel::ui_style& style();
 
  private:
   // void _UpdateOwner();
@@ -98,7 +99,7 @@ export class CCandidateList : public ITfIntegratableCandidateListUIElement,
   bool _uiStarted = false;
   bool _uiStarting = false;
   std::uint64_t _uiGeneration = 0;
-  weasel::UIStyle _style;
+  weasel::ui_style _style;
   bool _ui_warmed_up = false;
 
   wil::com_ptr_nothrow<ITfContext> _pContextDocument;

@@ -511,7 +511,7 @@ void WeaselTSF::_PreparePendingUI(TfEditCookie ec,
         return;
       int sel_cursor = -1;
       for (const auto& attribute : context->preedit.attributes) {
-        if (attribute.type == weasel::HIGHLIGHTED) {
+        if (attribute.type == weasel::text_attribute_type::highlighted) {
           sel_cursor = attribute.range.cursor;
           break;
         }

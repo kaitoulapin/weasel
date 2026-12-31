@@ -243,12 +243,13 @@ STDMETHODIMP CCandidateList::FinalizeExactCompositionString() {
   return E_NOTIMPL;
 }
 
-void CCandidateList::UpdateUI(const Context& ctx, const Status& status) {
+void CCandidateList::UpdateUI(const ipc_context& ctx,
+                              const ipc_status& status) {
   _ui->style().independent_render_mode = _style.independent_render_mode;
   if (_ui->style().inline_preedit) {
-    _ui->style().client_caps |= weasel::INLINE_PREEDIT_CAPABLE;
+    _ui->style().client_caps |= weasel::inline_preedit_capable;
   } else {
-    _ui->style().client_caps &= ~weasel::INLINE_PREEDIT_CAPABLE;
+    _ui->style().client_caps &= ~weasel::inline_preedit_capable;
   }
 
   /// In UWP, candidate window will only be shown
@@ -282,7 +283,7 @@ void CCandidateList::DestroyAll() {
   Show(FALSE);
   _DisposeUIWindowAll();
 }
-UIStyle& CCandidateList::style() {
+ui_style& CCandidateList::style() {
   // return _ui->style();
   return _style;
 }
@@ -416,7 +417,7 @@ void CCandidateList::_MakeUIWindow() {
   _ui->Create(p);
 }
 
-void WeaselTSF::_UpdateUI(const Context& ctx, const Status& status) {
+void WeaselTSF::_UpdateUI(const ipc_context& ctx, const ipc_status& status) {
   auto candidate = _cand;
   if (candidate)
     candidate->UpdateUI(ctx, status);

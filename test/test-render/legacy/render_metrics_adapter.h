@@ -6,7 +6,7 @@ namespace weasel::render {
 // Stack-scoped bridge only; no raw ownership or native callback escapes.
 class MetricsAdapter final {
  public:
-  MetricsAdapter(layout_metrics& metrics, const UIStyle& style)
+  MetricsAdapter(layout_metrics& metrics, const ui_style& style)
       : metrics_(metrics), style_(style) {}
   float dpi_scale() const noexcept { return metrics_.dpi_scale(); }
   std::int32_t status_icon_size() const noexcept {
@@ -25,6 +25,6 @@ class MetricsAdapter final {
 
  private:
   layout_metrics& metrics_;
-  const UIStyle& style_;
+  const ui_style& style_;
 };
 }  // namespace weasel::render

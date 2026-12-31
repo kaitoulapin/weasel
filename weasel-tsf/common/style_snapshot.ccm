@@ -7,16 +7,16 @@ export module weasel.style.snapshot;
 import std;
 
 export namespace weasel::style_data {
-// UIStyle is the native renderer/TSF projection, never the wire schema owner.
-Style capture_style(const UIStyle&);
-UIStyle render_style(const Style&);
-bool resolve_snapshot(const StyleConfigReader&,
+// ui_style is the native renderer/TSF projection, never the wire schema owner.
+Style capture_style(const ui_style&);
+ui_style render_style(const Style&);
+bool resolve_snapshot(const style_config_reader&,
                       Style&,
                       bool initialize,
                       std::string_view theme,
                       bool colors_only);
-bool resolve_ui_style(const StyleConfigReader&,
-                      UIStyle&,
+bool resolve_ui_style(const style_config_reader&,
+                      ui_style&,
                       bool initialize,
                       std::string_view theme,
                       bool colors_only);

@@ -34,12 +34,12 @@ std::wstring Escape(std::wstring_view input) {
 TEST(ResponseParity, ExistingClientParsesRealArchives) {
   const std::wstring text = L"\u4e00\U0001f600\\\t\n";
   const std::wstring schema = L"fixture";
-  weasel::CandidateInfo sent;
-  sent.candies = {weasel::Text(Escape(text)), weasel::Text(L"\u4f60")};
-  sent.comments = {weasel::Text(L"comment"), weasel::Text(L"")};
-  sent.labels = {weasel::Text(L"1"), weasel::Text(L"2")};
+  weasel::candidate_info sent;
+  sent.candies = {weasel::ipc_text(Escape(text)), weasel::ipc_text(L"\u4f60")};
+  sent.comments = {weasel::ipc_text(L"comment"), weasel::ipc_text(L"")};
+  sent.labels = {weasel::ipc_text(L"1"), weasel::ipc_text(L"2")};
   sent.highlighted = 1;
-  sent.currentPage = 2;
+  sent.current_page = 2;
   sent.is_last_page = true;
   std::wstringstream candidates_stream;
   boost::archive::text_woarchive candidates_archive(candidates_stream);
@@ -48,7 +48,7 @@ TEST(ResponseParity, ExistingClientParsesRealArchives) {
   ASSERT_TRUE(weasel::test::encode_candidates(sent, candidates));
   EXPECT_EQ(candidates, candidates_stream.str());
 
-  weasel::UIStyle sent_style;
+  weasel::ui_style sent_style;
   sent_style.font_face = L"Segoe UI";
   sent_style.font_point = 17;
   sent_style.hilited_mark_color = 0x123456;
@@ -76,10 +76,10 @@ TEST(ResponseParity, ExistingClientParsesRealArchives) {
       .append(L"\n.\n");
 
   std::wstring commit;
-  weasel::Context context;
-  weasel::Status status;
-  weasel::Config config;
-  weasel::UIStyle received;
+  weasel::ipc_context context;
+  weasel::ipc_status status;
+  weasel::ipc_config config;
+  weasel::ui_style received;
   weasel::ResponseParser parser(&commit, &context, &status, &config, &received);
   ASSERT_TRUE(parser(response.data(), static_cast<UINT>(response.size())));
   EXPECT_EQ(commit, text);
@@ -98,9 +98,9 @@ TEST(ResponseParity, ExistingClientParsesRealArchives) {
 }
 
 TEST(ResponseParity, MalformedArchiveFailsWithoutReplacingDestination) {
-  weasel::Context context;
+  weasel::ipc_context context;
   context.cinfo.candies.emplace_back(L"previous");
-  weasel::UIStyle style;
+  weasel::ui_style style;
   style.font_face = L"previous";
   weasel::ResponseParser parser(nullptr, &context, nullptr, nullptr, &style);
   std::wstring invalid_candidates = L"action=ctx\nctx.cand=invalid\n.\n";

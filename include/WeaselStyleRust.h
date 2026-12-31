@@ -13,7 +13,7 @@ extern "C" std::uint8_t weasel_style_parse_color(const std::uint8_t* data,
 namespace weasel {
 // Read-only settings access, shared by the native preview and the server's
 // safe Rust-owned configuration. Adapters retain their handles for the call.
-struct StyleConfigReader {
+struct style_config_reader {
   const void* context;
   std::optional<std::string> (*string)(const void*, const char*);
   bool (*integer)(const void*, const char*, int*);

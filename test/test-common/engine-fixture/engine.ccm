@@ -11,7 +11,7 @@ import std;
 export enum class style_load_scope { full, colors_only };
 
 export bool load_ui_style(RimeConfig* config,
-                          weasel::UIStyle& style,
+                          weasel::ui_style& style,
                           bool initialize = true,
                           const std::string& theme = {},
                           style_load_scope scope = style_load_scope::full);

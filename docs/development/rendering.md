@@ -19,7 +19,7 @@
 
 ```mermaid
 flowchart TD
-    A["Context、Status、UIStyle"] --> B["候选内容与样式快照"]
+    A["ipc_context、ipc_status、ui_style"] --> B["候选内容与样式快照"]
     M["DirectWrite 测量 / 字体及形状查询"] --> L["weasel-render 布局编排"]
     B --> L
     L --> G["weasel-core 布局算法"]

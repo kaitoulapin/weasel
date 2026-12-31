@@ -23,12 +23,13 @@ std::wstring Legacy(const T& value) {
   return stream.str();
 }
 
-weasel::Text Item(int i, int attributes) {
+weasel::ipc_text Item(int i, int attributes) {
   const std::wstring strings[] = {L"", L" ", L"\u4e00\U0001f600\\\t\n",
                                   std::wstring(L"A\0B", 3), L"123 0 0 456"};
-  weasel::Text text(strings[i % 5]);
+  weasel::ipc_text text(strings[i % 5]);
   for (int n = 0; n < attributes; ++n) {
-    weasel::TextAttribute attr(n, n + 1, weasel::HIGHLIGHTED);
+    weasel::text_attribute attr(n, n + 1,
+                                weasel::text_attribute_type::highlighted);
     attr.range.cursor = n - 1;
     text.attributes.push_back(attr);
   }
@@ -40,9 +41,9 @@ TEST(ArchiveParity, AllVectorAndClassRegistrationCombinations) {
     for (int m = 0; m < 4; ++m) {
       for (int k = 0; k < 4; ++k) {
         for (int flags = 0; flags < 8; ++flags) {
-          weasel::CandidateInfo value;
-          value.currentPage = n;
-          value.totalPages = -m;
+          weasel::candidate_info value;
+          value.current_page = n;
+          value.total_pages = -m;
           value.highlighted = k - 1;
           value.is_last_page = flags & 1;
           for (int i = 0; i < n; ++i)
@@ -54,8 +55,8 @@ TEST(ArchiveParity, AllVectorAndClassRegistrationCombinations) {
           std::wstring actual;
           ASSERT_TRUE(weasel::test::encode_candidates(value, actual));
           const auto legacy = Legacy(value);
-          weasel::CandidateInfo decoded;
-          weasel::CandidateInfo native_oracle;
+          weasel::candidate_info decoded;
+          weasel::candidate_info native_oracle;
           ASSERT_TRUE(weasel::archive::DecodeCandidates(legacy, native_oracle));
           EXPECT_EQ(native_oracle, value);
           ASSERT_TRUE(weasel::test::archive_rust_adapter::DecodeCandidates(
@@ -87,20 +88,21 @@ void Assign(T& value, int i, int sample) {
 
 TEST(ArchiveParity, EveryStyleFieldAndSignedColors) {
   for (int sample = 0; sample < 32; ++sample) {
-    weasel::UIStyle value;
+    weasel::ui_style value;
     int index = 0;
 #define ARCHIVE_FIELD(name) Assign(value.name, index++, sample);
 #include <weasel_style_archive_fields.inc>
 #undef ARCHIVE_FIELD
     value.antialias_mode =
         sample % 5 == 4
-            ? weasel::UIStyle::FORCE_DWORD
-            : static_cast<weasel::UIStyle::AntiAliasMode>(sample % 5);
-    value.hover_type = static_cast<weasel::UIStyle::HoverType>(sample % 3);
-    value.preedit_type = static_cast<weasel::UIStyle::PreeditType>(sample % 3);
+            ? weasel::ui_style::anti_alias_mode::force_dword
+            : static_cast<weasel::ui_style::anti_alias_mode>(sample % 5);
+    value.hover_type = static_cast<weasel::ui_style::hover_mode>(sample % 3);
+    value.preedit_type =
+        static_cast<weasel::ui_style::preedit_mode>(sample % 3);
     value.align_type =
-        static_cast<weasel::UIStyle::LayoutAlignType>(sample % 3);
-    value.layout_type = static_cast<weasel::UIStyle::LayoutType>(sample % 6);
+        static_cast<weasel::ui_style::layout_alignment>(sample % 3);
+    value.layout_type = static_cast<weasel::ui_style::layout_kind>(sample % 6);
     value.text_color = std::numeric_limits<int>::min();
     value.back_color = std::numeric_limits<int>::max();
     value.reserve_mark_space = sample % 2;  // not part of the archive
@@ -121,8 +123,8 @@ TEST(ArchiveParity, EveryStyleFieldAndSignedColors) {
     auto copy = weasel::style_data::clone_style(snapshot);
     copy.values.font_point += 1;
     EXPECT_NE(copy.values.font_point, snapshot.values.font_point);
-    weasel::UIStyle decoded;
-    weasel::UIStyle native_oracle;
+    weasel::ui_style decoded;
+    weasel::ui_style native_oracle;
     ASSERT_TRUE(weasel::archive::DecodeStyle(legacy, native_oracle));
 #define ARCHIVE_FIELD(name) EXPECT_EQ(native_oracle.name, value.name) << #name;
 #include <weasel_style_archive_fields.inc>
@@ -145,13 +147,13 @@ TEST(ArchiveParity, EveryStyleFieldAndSignedColors) {
 }
 
 TEST(ArchiveParity, CandidateAndStyleBenchmarks) {
-  weasel::CandidateInfo candidates;
+  weasel::candidate_info candidates;
   for (int i = 0; i < 9; ++i) {
     candidates.candies.emplace_back(L"\u5019\u9009\u8bcd" + std::to_wstring(i));
     candidates.comments.emplace_back(L"comment");
     candidates.labels.emplace_back(std::to_wstring(i + 1));
   }
-  weasel::UIStyle style;
+  weasel::ui_style style;
   style.font_face = L"Segoe UI";
   style.label_font_face = L"Segoe UI";
   style.comment_font_face = L"Segoe UI";
@@ -192,7 +194,7 @@ TEST(ArchiveParity, CandidateAndStyleBenchmarks) {
 TEST(ArchiveParity, CompatibleArchiveVersions) {
   // The version field does not affect metadata for these fixed schemas.
   // Verify the supported headers with Boost's own backward-compatible reader.
-  weasel::CandidateInfo original;
+  weasel::candidate_info original;
   original.candies.push_back(Item(2, 2));
   original.comments.push_back(Item(3, 0));
   auto payload = Legacy(original);
@@ -203,7 +205,7 @@ TEST(ArchiveParity, CompatibleArchiveVersions) {
     payload.replace(version_pos, 2, std::to_wstring(version));
     std::wstringstream stream(payload);
     boost::archive::text_wiarchive archive(stream);
-    weasel::CandidateInfo legacy, decoded;
+    weasel::candidate_info legacy, decoded;
     archive >> legacy;
     ASSERT_TRUE(
         weasel::test::archive_rust_adapter::DecodeCandidates(payload, decoded));
@@ -213,7 +215,7 @@ TEST(ArchiveParity, CompatibleArchiveVersions) {
 }
 
 TEST(ArchiveParity, InvalidPayloadsLeaveDestinationUnchanged) {
-  weasel::CandidateInfo original;
+  weasel::candidate_info original;
   original.candies.push_back(Item(2, 2));
   original.highlighted = 1;
   auto decoded = original;
@@ -242,10 +244,10 @@ TEST(ArchiveParity, InvalidPayloadsLeaveDestinationUnchanged) {
       good + L" junk", decoded));
   EXPECT_EQ(decoded, original);
 
-  weasel::UIStyle style;
+  weasel::ui_style style;
   style.font_face = L"Existing font";
   style.reserve_mark_space = true;
-  weasel::UIStyle sent;
+  weasel::ui_style sent;
   sent.font_face = L"New font";
   const auto style_payload = Legacy(sent);
   for (size_t i = 0; i < style_payload.size(); ++i) {
@@ -262,13 +264,13 @@ TEST(ArchiveParity, InvalidPayloadsLeaveDestinationUnchanged) {
 }
 
 TEST(ArchiveParity, CandidateAndStyleDecodeBenchmarks) {
-  weasel::CandidateInfo candidates;
+  weasel::candidate_info candidates;
   for (int i = 0; i < 9; ++i) {
     candidates.candies.emplace_back(L"\u5019\u9009\u8bcd" + std::to_wstring(i));
     candidates.comments.emplace_back(L"comment");
     candidates.labels.emplace_back(std::to_wstring(i + 1));
   }
-  weasel::UIStyle style;
+  weasel::ui_style style;
   style.font_face = style.label_font_face = style.comment_font_face =
       L"Segoe UI";
   style.font_point = 18;
@@ -321,7 +323,7 @@ TEST(ArchiveParity, CandidateAndStyleDecodeBenchmarks) {
 }
 
 TEST(ArchiveParity, InvalidAndUnpairedUtf16Differential) {
-  weasel::CandidateInfo value{};
+  weasel::candidate_info value{};
   value.candies.emplace_back(
       std::wstring{wchar_t(0xd800), L'\0', L' ', wchar_t(0xdc00)});
   value.comments.emplace_back(L"\ttrail  ");

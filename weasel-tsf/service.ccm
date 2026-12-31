@@ -174,7 +174,8 @@ export class WeaselTSF : public ITfTextInputProcessorEx,
   bool _EnsureServerConnected();
 
   /* UI */
-  void _UpdateUI(const weasel::Context& ctx, const weasel::Status& status);
+  void _UpdateUI(const weasel::ipc_context& ctx,
+                 const weasel::ipc_status& status);
   void _ShowUI();
   void _HideUI();
   wil::com_ptr_nothrow<ITfContext> _GetUIContextDocument();
@@ -234,7 +235,7 @@ export class WeaselTSF : public ITfTextInputProcessorEx,
 
   BOOL _InitLanguageBar();
   void _UninitLanguageBar();
-  void _UpdateLanguageBar(weasel::Status stat);
+  void _UpdateLanguageBar(weasel::ipc_status stat);
   void _ShowLanguageBar(BOOL show);
   void _EnableLanguageBar(BOOL enable);
 
@@ -293,7 +294,7 @@ export class WeaselTSF : public ITfTextInputProcessorEx,
   weasel::Client m_client;
 
   /* IME status */
-  weasel::Status _status;
+  weasel::ipc_status _status;
 
   // guidatom for the display attibute.
   TfGuidAtom _gaDisplayAttributeInput{};

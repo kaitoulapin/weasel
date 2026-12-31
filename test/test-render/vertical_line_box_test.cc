@@ -11,8 +11,9 @@ import weasel.geometry;
 namespace {
 using namespace weasel;
 
-UIStyle vertical_style(UIStyle::LayoutType type = UIStyle::LAYOUT_VERTICAL) {
-  UIStyle style;
+ui_style vertical_style(
+    ui_style::layout_kind type = ui_style::layout_kind::layout_vertical) {
+  ui_style style;
   style.layout_type = type;
   style.font_face = L"Segoe UI,Microsoft YaHei UI,Segoe UI Emoji";
   style.label_font_face = L"Segoe UI";
@@ -28,15 +29,15 @@ UIStyle vertical_style(UIStyle::LayoutType type = UIStyle::LAYOUT_VERTICAL) {
   style.hilite_padding_x = 3;
   style.hilite_padding_y = 3;
   style.comment_text_color = style.hilited_comment_text_color = 0xff112233;
-  style.align_type = UIStyle::ALIGN_BOTTOM;
+  style.align_type = ui_style::layout_alignment::align_bottom;
   return style;
 }
 
-Context mixed_candidates() {
-  Context context;
-  context.cinfo.candies = {Text(L"abc"), Text(L"\u4f60\u597d"),
-                           Text(L"\U0001f600"),
-                           Text(L"A\U0001f469\u200d\U0001f4bb")};
+ipc_context mixed_candidates() {
+  ipc_context context;
+  context.cinfo.candies = {ipc_text(L"abc"), ipc_text(L"\u4f60\u597d"),
+                           ipc_text(L"\U0001f600"),
+                           ipc_text(L"A\U0001f469\u200d\U0001f4bb")};
   for (int i = 0; i < 4; ++i) {
     context.cinfo.labels.emplace_back(std::to_wstring(i + 1));
     context.cinfo.comments.emplace_back(i == 1 ? L"\U0001f680" : L"");
@@ -45,8 +46,8 @@ Context mixed_candidates() {
   return context;
 }
 
-Status composing_status() {
-  Status status;
+ipc_status composing_status() {
+  ipc_status status;
   status.composing = true;
   status.schema_id = L"fixture";
   return status;
@@ -169,7 +170,8 @@ TEST(VerticalLineBox, FullscreenUsesSameBaselineAfterFontFit) {
     D2D::ReleaseDeferred();
     DeviceResources::Get().Reset();
   });
-  auto style = vertical_style(UIStyle::LAYOUT_VERTICAL_FULLSCREEN);
+  auto style =
+      vertical_style(ui_style::layout_kind::layout_vertical_fullscreen);
   D2D device(style);
   device.InitDirectWriteResources();
   ASSERT_TRUE(device.pTextFormat);
@@ -283,7 +285,7 @@ TEST(VerticalLineBox, VerticalWritingRetainsNaturalSpacing) {
     D2D::ReleaseDeferred();
     DeviceResources::Get().Reset();
   });
-  auto style = vertical_style(UIStyle::LAYOUT_VERTICAL_TEXT);
+  auto style = vertical_style(ui_style::layout_kind::layout_vertical_text);
   D2D device(style);
   device.InitDirectWriteResources();
   ASSERT_TRUE(device.pTextFormat);

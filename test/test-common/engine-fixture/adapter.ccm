@@ -145,7 +145,7 @@ inline WeaselServiceState service_state(const WeaselEngine* engine) noexcept {
 }
 
 // Adapt the borrowed typed config to the common native style resolver.
-inline StyleConfigReader style_reader(const WeaselConfig* config) noexcept {
+inline style_config_reader style_reader(const WeaselConfig* config) noexcept {
   return {
       config,
       [](const void* context, const char* key) -> std::optional<std::string> {

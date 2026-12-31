@@ -44,9 +44,9 @@ inline const auto& get_color_keys() {
   return keys;
 }
 
-// Maps a color key to the corresponding UIStyle field, or nullptr when the key
+// Maps a color key to the corresponding ui_style field, or nullptr when the key
 // is unknown. This is the single source of truth for key-to-field resolution.
-inline const int* get_style_color_field(const UIStyle& style,
+inline const int* get_style_color_field(const ui_style& style,
                                         std::string_view key) {
   if (key == "back_color")
     return &style.back_color;

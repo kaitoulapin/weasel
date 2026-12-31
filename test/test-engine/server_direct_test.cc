@@ -47,7 +47,7 @@ struct effect_context {
   unsigned probes = 0;
   std::uint32_t active_at_finish = 0;
   std::string normalized_app;
-  UIStyle style{};
+  ui_style style{};
   failure_phase failure = failure_phase::none;
   std::uint32_t last_attempt{};
   HANDLE finish_ready = nullptr;
@@ -214,10 +214,10 @@ bool wait_for_pipe(const std::wstring& name) {
 
 struct client_response {
   std::wstring commit;
-  Context context;
-  Status status;
-  Config config;
-  UIStyle style;
+  ipc_context context;
+  ipc_status status;
+  ipc_config config;
+  ui_style style;
 };
 
 bool read_response(PipeChannel<PipeMessage>& channel, client_response& value) {
@@ -330,7 +330,7 @@ preset_color_schemes:
     system_theme::palette colors{};
     colors[2] = first_accent;
     system_theme::scoped_palette_override override_palette(colors);
-    UIStyle style{};
+    ui_style style{};
     const auto reload = [&] {
       const auto config = open_frontend_config(*view.engine);
       ASSERT_TRUE(config->exists());
@@ -356,7 +356,7 @@ preset_color_schemes:
   }
 
   effect_context context{view.engine, view.registry, {}};
-  context.style.preedit_type = UIStyle::COMPOSITION;
+  context.style.preedit_type = ui_style::preedit_mode::composition;
   context.style.font_point = 19;
   context.style.inline_preedit = true;
   weasel_server_callbacks callbacks{};

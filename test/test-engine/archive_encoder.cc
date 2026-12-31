@@ -57,7 +57,7 @@ struct candidate_views {
   std::vector<text_view> text;
   std::vector<attribute> attributes;
 
-  explicit candidate_views(const weasel::CandidateInfo& value) {
+  explicit candidate_views(const weasel::candidate_info& value) {
     size_t count = 0, attr_count = 0;
     for (const auto* group : {&value.candies, &value.comments, &value.labels}) {
       count += group->size();
@@ -67,7 +67,7 @@ struct candidate_views {
     text.reserve(count);
     attributes.reserve(attr_count);
   }
-  group add(const std::vector<weasel::Text>& items) {
+  group add(const std::vector<weasel::ipc_text>& items) {
     const auto start = text.size();
     for (const auto& item : items) {
       const auto attr_start = attributes.size();
@@ -86,18 +86,18 @@ struct candidate_views {
 };
 }  // namespace
 
-bool weasel::test::encode_candidates(const CandidateInfo& value,
+bool weasel::test::encode_candidates(const candidate_info& value,
                                      std::wstring& result) {
   candidate_views views(value);
   const candidates_view input{
-      value.currentPage,        value.totalPages,
+      value.current_page,       value.total_pages,
       value.highlighted,        value.is_last_page,
       views.add(value.candies), views.add(value.comments),
       views.add(value.labels)};
   return weasel_archive_encode_candidates(&input, &result, copy_output);
 }
 
-bool weasel::test::encode_style(const UIStyle& style, std::wstring& result) {
+bool weasel::test::encode_style(const ui_style& style, std::wstring& result) {
   return encode_style_snapshot(style_data::capture_style(style), result);
 }
 

@@ -51,9 +51,9 @@ TEST(LayoutRenderParity, MixedScriptsAndComments) {
         SCOPED_TRACE(variant);
         SCOPED_TRACE(mode);
         SCOPED_TRACE(dark);
-        UIStyle style;
+        ui_style style;
         style.layout_type =
-            static_cast<UIStyle::LayoutType>(mode == 6 ? 2 : mode);
+            static_cast<ui_style::layout_kind>(mode == 6 ? 2 : mode);
         style.vertical_text_with_wrap = mode == 6;
         style.vertical_text_left_to_right = dark;
         style.font_face =
@@ -91,9 +91,10 @@ TEST(LayoutRenderParity, MixedScriptsAndComments) {
         style.prevpage_color = style.nextpage_color = style.text_color;
         if (mode == 6)
           style.max_height = 150;
-        Context context;
+        ipc_context context;
         context.preedit.str = L"zhong wen";
-        context.preedit.attributes.emplace_back(0, 5, HIGHLIGHTED);
+        context.preedit.attributes.emplace_back(
+            0, 5, text_attribute_type::highlighted);
         for (const auto* word :
              {L"\u4e2d\u6587", L"\U0001f4da", L"\u304b\u3099", L"\ud55c",
               L"WWW", L"\U0001f469\u200d\U0001f4bb"}) {
@@ -125,7 +126,7 @@ TEST(LayoutRenderParity, MixedScriptsAndComments) {
           style.hilited_candidate_border_color = 0xff4488aa;
           style.mark_text = L"\u25cf";
           context.aux.str = L"aux text";
-          context.cinfo.currentPage = 1;
+          context.cinfo.current_page = 1;
           context.cinfo.is_last_page = true;
         } else if (variant == 2) {
           style.inline_preedit = true;
@@ -140,7 +141,7 @@ TEST(LayoutRenderParity, MixedScriptsAndComments) {
           context.aux.str = L"aux";
           context.cinfo.highlighted = 3;
         }
-        Status status;
+        ipc_status status;
         status.composing = true;
         D2D device(style);
         device.AttachWindow(host.get());

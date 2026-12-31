@@ -41,7 +41,7 @@ export class CLangBarItemButton : public ITfLangBarItemButton,
   STDMETHODIMP UnadviseSink(DWORD dwCookie);
   inline BOOL IsLangBarDisabled() { return (_status & TF_LBI_STATUS_DISABLED); }
 
-  void UpdateWeaselStatus(weasel::Status stat);
+  void UpdateWeaselStatus(weasel::ipc_status stat);
   void SetLangbarStatus(DWORD dwStatus, BOOL fSet);
   inline void DetachOwner() { _pTextService = nullptr; }
   inline void ClearSink() { _pLangBarItemSink.reset(); }
@@ -58,7 +58,7 @@ export class CLangBarItemButton : public ITfLangBarItemButton,
   bool ascii_mode;
   const wchar_t* _localized_label;
   const wchar_t* _localized_tooltip;
-  weasel::UIStyle& _style;
+  weasel::ui_style& _style;
   std::wstring _current_schema_zhung_icon;
   std::wstring _current_schema_ascii_icon;
 };

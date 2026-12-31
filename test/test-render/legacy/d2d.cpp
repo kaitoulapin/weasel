@@ -92,7 +92,7 @@ void D2D::ReleaseWindowResources() {
   m_hWnd = nullptr;
 }
 
-D2D::D2D(const UIStyle& style)
+D2D::D2D(const ui_style& style)
     : m_style(style),
       m_hWnd(nullptr),
       m_dpiX(96.0f),
@@ -183,10 +183,11 @@ void D2D::InitDirect2D() {
   // HWND is borrowed only during creation on its owning UI thread.
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
   const auto window = reinterpret_cast<std::intptr_t>(hwnd);
-  const auto hr = static_cast<HRESULT>(native_window_->rebuild(
-      shared.native_graphics(), window,
-      static_cast<UINT>(rect.right - rect.left),
-      static_cast<UINT>(rect.bottom - rect.top), m_style.antialias_mode));
+  const auto hr = static_cast<HRESULT>(
+      native_window_->rebuild(shared.native_graphics(), window,
+                              static_cast<UINT>(rect.right - rect.left),
+                              static_cast<UINT>(rect.bottom - rect.top),
+                              static_cast<UINT32>(m_style.antialias_mode)));
   if (FAILED(hr)) {
     weasel::debug_stream() << "Create graphics window failed: "
                            << weasel::hresult_to_string(hr);
@@ -382,11 +383,13 @@ void D2D::GetTextSize(const std::wstring& text,
   if (!size)
     return;
   const bool horizontal =
-      m_style.layout_type == UIStyle::LAYOUT_HORIZONTAL ||
-      m_style.layout_type == UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN;
+      m_style.layout_type == ui_style::layout_kind::layout_horizontal ||
+      m_style.layout_type ==
+          ui_style::layout_kind::layout_horizontal_fullscreen;
   const bool vertical =
-      m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
-      m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN;
+      m_style.layout_type == ui_style::layout_kind::layout_vertical_text ||
+      m_style.layout_type ==
+          ui_style::layout_kind::layout_vertical_text_fullscreen;
   const graphics::TextMeasureSettings settings{
       m_style.max_width,
       m_style.max_height,
@@ -404,11 +407,13 @@ void D2D::GetTextSize(const std::wstring& text,
 
 int D2D::GetMinimumColumnWidth(PtTextFormat& format) {
   const bool horizontal =
-      m_style.layout_type == UIStyle::LAYOUT_HORIZONTAL ||
-      m_style.layout_type == UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN;
+      m_style.layout_type == ui_style::layout_kind::layout_horizontal ||
+      m_style.layout_type ==
+          ui_style::layout_kind::layout_horizontal_fullscreen;
   const bool vertical =
-      m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT ||
-      m_style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN;
+      m_style.layout_type == ui_style::layout_kind::layout_vertical_text ||
+      m_style.layout_type ==
+          ui_style::layout_kind::layout_vertical_text_fullscreen;
   const graphics::TextMeasureSettings settings{
       m_style.max_width,
       m_style.max_height,

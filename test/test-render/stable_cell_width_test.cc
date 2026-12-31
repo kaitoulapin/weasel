@@ -11,8 +11,8 @@ import weasel.geometry;
 namespace {
 using namespace weasel;
 
-UIStyle cell_style(UIStyle::LayoutType layout) {
-  UIStyle style;
+ui_style cell_style(ui_style::layout_kind layout) {
+  ui_style style;
   style.layout_type = layout;
   style.font_face =
       L"Segoe UI,Microsoft YaHei UI,Yu Gothic UI,Malgun Gothic,Segoe UI Emoji";
@@ -31,7 +31,7 @@ UIStyle cell_style(UIStyle::LayoutType layout) {
   return style;
 }
 
-class StableCellWidth : public testing::TestWithParam<UIStyle::LayoutType> {
+class StableCellWidth : public testing::TestWithParam<ui_style::layout_kind> {
  protected:
   const wil::unique_couninitialize_call com_ =
       wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
@@ -110,15 +110,15 @@ TEST_P(StableCellWidth, ProportionalAndWrappedTextKeepNaturalLayout) {
   EXPECT_EQ(metrics.measure(preedit, text_role::preedit).cy, natural.cy);
 }
 
-Context cells(bool emoji) {
-  Context context;
+ipc_context cells(bool emoji) {
+  ipc_context context;
   context.preedit.str = L"shu";
-  context.cinfo.candies = {Text(L"\u6570"),
-                           Text(L"\u4e66"),
-                           Text(emoji ? L"\U0001f4d6" : L"\u4fde"),
-                           Text(emoji ? L"\U0001f4da" : L"\u65a9"),
-                           Text(L"\u6728"),
-                           Text(L"\u5c5e")};
+  context.cinfo.candies = {ipc_text(L"\u6570"),
+                           ipc_text(L"\u4e66"),
+                           ipc_text(emoji ? L"\U0001f4d6" : L"\u4fde"),
+                           ipc_text(emoji ? L"\U0001f4da" : L"\u65a9"),
+                           ipc_text(L"\u6728"),
+                           ipc_text(L"\u5c5e")};
   for (int i = 0; i < 6; ++i) {
     context.cinfo.labels.emplace_back(std::to_wstring(i + 1));
     context.cinfo.comments.emplace_back(L"");
@@ -131,7 +131,7 @@ TEST_P(StableCellWidth, ReplacementKeepsWindowAndCandidateHitGeometry) {
   D2D device(style);
   device.InitDirectWriteResources();
   d2d_layout_metrics metrics(device);
-  Status status;
+  ipc_status status;
   status.composing = true;
   const auto before = build_candidate_frame(cells(false), status, style, false,
                                             {0, 0, 900, 600}, metrics, 1);
@@ -163,11 +163,11 @@ TEST(StableCellWidthCompatibility, LongVerticalCandidateGrowsNaturally) {
     D2D::ReleaseDeferred();
     DeviceResources::Get().Reset();
   });
-  const auto style = cell_style(UIStyle::LAYOUT_VERTICAL);
+  const auto style = cell_style(ui_style::layout_kind::layout_vertical);
   D2D device(style);
   device.InitDirectWriteResources();
   d2d_layout_metrics metrics(device);
-  Status status;
+  ipc_status status;
   status.composing = true;
   auto context = cells(false);
   const auto short_frame =
@@ -226,10 +226,12 @@ TEST_P(StableCellWidth, DefaultFontFallbackAndDpi) {
       DWRITE_OVERHANG_METRICS ink{};
       ASSERT_TRUE(SUCCEEDED(rendered->GetOverhangMetrics(&ink)));
       const float actual_right =
-          ink.right + (GetParam() == UIStyle::LAYOUT_VERTICAL ||
-                               GetParam() == UIStyle::LAYOUT_VERTICAL_FULLSCREEN
-                           ? (std::max)(0.0f, ink.left)
-                           : 0.0f);
+          ink.right +
+          (GetParam() == ui_style::layout_kind::layout_vertical ||
+                   GetParam() ==
+                       ui_style::layout_kind::layout_vertical_fullscreen
+               ? (std::max)(0.0f, ink.left)
+               : 0.0f);
       // Allow at most one raster-rounding pixel beyond the reserved box.
       EXPECT_LE(actual_right, 1.0f);
     }
@@ -263,7 +265,7 @@ TEST_P(StableCellWidth, PreservesExplicitWidthLimitAndNonCandidateRoles) {
   }
 }
 
-void expect_candidate_window_and_comments_stable(UIStyle::LayoutType type) {
+void expect_candidate_window_and_comments_stable(ui_style::layout_kind type) {
   auto model = std::make_shared<ui_model>();
   model->style = cell_style(type);
   model->context = cells(false);
@@ -310,7 +312,8 @@ void expect_candidate_window_and_comments_stable(UIStyle::LayoutType type) {
 
 TEST(StableCellWidthCompatibility, CandidateWindowAndCommentsStayStable) {
   const auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
-  expect_candidate_window_and_comments_stable(UIStyle::LAYOUT_VERTICAL);
+  expect_candidate_window_and_comments_stable(
+      ui_style::layout_kind::layout_vertical);
 }
 
 TEST_P(StableCellWidth, ItalicAndMixedScriptsNeverLoseNaturalExtent) {
@@ -333,7 +336,7 @@ TEST_P(StableCellWidth, ItalicAndMixedScriptsNeverLoseNaturalExtent) {
     EXPECT_GE(actual.cx, natural.cx);
     EXPECT_EQ(actual.cy, natural.cy);
   }
-  Status status;
+  ipc_status status;
   status.composing = true;
   const auto frame = build_candidate_frame(cells(true), status, style, false,
                                            {0, 0, 900, 600}, metrics, 1);
@@ -354,17 +357,18 @@ TEST(StableCellWidthBenchmark, DISABLED_MixedCandidateMeasurement) {
                                           L"\U0001f469\u200d\U0001f4bb",
                                           L"A\u6570z"};
   constexpr int iterations = 500;
-  for (const auto type :
-       {UIStyle::LAYOUT_VERTICAL, UIStyle::LAYOUT_HORIZONTAL}) {
+  for (const auto type : {ui_style::layout_kind::layout_vertical,
+                          ui_style::layout_kind::layout_horizontal}) {
     D2D device(cell_style(type));
     device.InitDirectWriteResources();
     const auto measure = [&](bool stable) {
       LONG checksum = 0;
       const auto start = std::chrono::steady_clock::now();
       for (int i = 0; i < iterations; ++i) {
-        const int floor = stable && type == UIStyle::LAYOUT_VERTICAL
-                              ? device.GetMinimumColumnWidth(device.pTextFormat)
-                              : 0;
+        const int floor =
+            stable && type == ui_style::layout_kind::layout_vertical
+                ? device.GetMinimumColumnWidth(device.pTextFormat)
+                : 0;
         for (const auto& text : texts) {
           SIZE size{};
           device.GetTextSize(text, text.length(), device.pTextFormat, &size);
@@ -392,12 +396,13 @@ TEST(StableCellWidthCompatibility,
     D2D::ReleaseDeferred();
     DeviceResources::Get().Reset();
   });
-  for (auto type : {UIStyle::LAYOUT_HORIZONTAL, UIStyle::LAYOUT_VERTICAL,
-                    UIStyle::LAYOUT_VERTICAL_TEXT,
-                    UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN}) {
+  for (auto type : {ui_style::layout_kind::layout_horizontal,
+                    ui_style::layout_kind::layout_vertical,
+                    ui_style::layout_kind::layout_vertical_text,
+                    ui_style::layout_kind::layout_vertical_text_fullscreen}) {
     auto style = cell_style(type);
-    if (type == UIStyle::LAYOUT_HORIZONTAL ||
-        type == UIStyle::LAYOUT_VERTICAL) {
+    if (type == ui_style::layout_kind::layout_horizontal ||
+        type == ui_style::layout_kind::layout_vertical) {
       style.linespacing = 150;
       style.baseline = 105;
     }
@@ -416,10 +421,11 @@ TEST(StableCellWidthCompatibility,
   }
 }
 
-INSTANTIATE_TEST_SUITE_P(VerticalList,
-                         StableCellWidth,
-                         testing::Values(UIStyle::LAYOUT_VERTICAL,
-                                         UIStyle::LAYOUT_VERTICAL_FULLSCREEN));
+INSTANTIATE_TEST_SUITE_P(
+    VerticalList,
+    StableCellWidth,
+    testing::Values(ui_style::layout_kind::layout_vertical,
+                    ui_style::layout_kind::layout_vertical_fullscreen));
 
 TEST(StableCellWidthCompatibility, HorizontalTextUsesNaturalAdvance) {
   const auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
@@ -428,8 +434,9 @@ TEST(StableCellWidthCompatibility, HorizontalTextUsesNaturalAdvance) {
     DeviceResources::Get().Reset();
   });
   for (const auto type :
-       {UIStyle::LAYOUT_HORIZONTAL, UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN}) {
-    SCOPED_TRACE(type);
+       {ui_style::layout_kind::layout_horizontal,
+        ui_style::layout_kind::layout_horizontal_fullscreen}) {
+    SCOPED_TRACE(static_cast<int>(type));
     for (const auto dpi : {96.0f, 120.0f, 144.0f, 192.0f}) {
       SCOPED_TRACE(dpi);
       D2D device(cell_style(type));

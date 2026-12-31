@@ -20,7 +20,7 @@ TEST(GraphicsResources, ResizeReleaseReattachAndReset) {
       CreateWindowExW(0, L"STATIC", L"resource parity", WS_POPUP, 0, 0, 160, 90,
                       nullptr, nullptr, GetModuleHandleW(nullptr), nullptr));
   ASSERT_TRUE(host);
-  UIStyle style;
+  ui_style style;
   style.font_face = L"Segoe UI";
   style.font_point = 14;
   D2D device(style);
@@ -71,15 +71,15 @@ TEST(GraphicsResources, FactoryRecoveryRetainsActiveFontMeasurements) {
       0, L"STATIC", L"font recovery fixture", WS_POPUP, 0, 0, 160, 90, nullptr,
       nullptr, GetModuleHandleW(nullptr), nullptr));
   ASSERT_TRUE(host);
-  UIStyle style;
+  ui_style style;
   style.font_face = L"Segoe UI";
   style.font_point = 14;
   style.margin_x = style.margin_y = 8;
-  Context context;
+  ipc_context context;
   context.cinfo.candies.emplace_back(L"candidate");
   context.cinfo.labels.emplace_back(L"1");
   context.cinfo.comments.emplace_back();
-  Status status;
+  ipc_status status;
   status.composing = true;
   D2D device(style);
   device.AttachWindow(host.get());
@@ -111,14 +111,14 @@ TEST(GraphicsResources, RustTipRecoveryAndReattach) {
       0, L"STATIC", L"Rust resource fixture", WS_POPUP, 0, 0, 160, 90, nullptr,
       nullptr, GetModuleHandleW(nullptr), nullptr));
   ASSERT_TRUE(host);
-  UIStyle style;
+  ui_style style;
   style.font_face = L"Segoe UI";
   style.font_point = 14;
-  Context context;
+  ipc_context context;
   context.cinfo.candies.emplace_back(L"candidate");
   context.cinfo.labels.emplace_back(L"1");
   context.cinfo.comments.emplace_back();
-  Status status;
+  ipc_status status;
   status.composing = true;
   TipDevice device(style);
   ASSERT_TRUE(device.AttachWindow(host.get()));

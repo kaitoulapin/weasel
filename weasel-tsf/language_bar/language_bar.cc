@@ -264,7 +264,7 @@ STDMETHODIMP CLangBarItemButton::UnadviseSink(DWORD dwCookie) {
   return S_OK;
 }
 
-void CLangBarItemButton::UpdateWeaselStatus(weasel::Status stat) {
+void CLangBarItemButton::UpdateWeaselStatus(weasel::ipc_status stat) {
   if (stat.ascii_mode != ascii_mode) {
     ascii_mode = stat.ascii_mode;
   }
@@ -421,7 +421,7 @@ void WeaselTSF::_UninitLanguageBar() {
   button->ClearSink();
 }
 
-void WeaselTSF::_UpdateLanguageBar(weasel::Status stat) {
+void WeaselTSF::_UpdateLanguageBar(weasel::ipc_status stat) {
   if (!_pLangBarButton)
     return;
   auto button = _pLangBarButton;

@@ -23,7 +23,7 @@ layout_data::Corners frame_corners(corner_rounding value) {
           value.bottom_right, value.hemispherical};
 }
 
-layout_data::FrameRange frame_range(const TextRange& range) {
+layout_data::FrameRange frame_range(const text_range& range) {
   return {range.start, range.end, range.cursor};
 }
 
@@ -144,17 +144,17 @@ RECT candidate_hit_rect(const layout_data::FramePresentation& presentation,
 
 namespace {
 template <typename Measure>
-std::optional<candidate_frame> build_frame(Context context,
-                                           Status status,
-                                           UIStyle style,
+std::optional<candidate_frame> build_frame(ipc_context context,
+                                           ipc_status status,
+                                           ui_style style,
                                            bool in_server,
                                            const RECT& work_area,
                                            float scale,
                                            Measure measure,
                                            std::uint64_t revision,
                                            const candidate_frame* previous) {
-  if (style.layout_type < UIStyle::LAYOUT_VERTICAL ||
-      style.layout_type >= UIStyle::LAYOUT_TYPE_LAST)
+  if (style.layout_type < ui_style::layout_kind::layout_vertical ||
+      style.layout_type >= ui_style::layout_kind::layout_type_last)
     return std::nullopt;
   auto content = project_frame_content(context);
   auto native_status = project_frame_status(status);
@@ -184,9 +184,9 @@ std::optional<candidate_frame> build_frame(Context context,
 }  // namespace
 
 std::optional<candidate_frame> build_candidate_frame(
-    Context context,
-    Status status,
-    UIStyle style,
+    ipc_context context,
+    ipc_status status,
+    ui_style style,
     bool in_server,
     const RECT& work_area,
     layout_metrics& metrics,
@@ -203,9 +203,9 @@ std::optional<candidate_frame> build_candidate_frame(
 }
 
 std::optional<candidate_frame> build_tip_frame(
-    Context context,
-    Status status,
-    UIStyle style,
+    ipc_context context,
+    ipc_status status,
+    ui_style style,
     bool in_server,
     const RECT& work_area,
     TipDevice& device,

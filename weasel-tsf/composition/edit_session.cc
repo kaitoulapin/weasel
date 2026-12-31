@@ -28,8 +28,8 @@ HRESULT WeaselTSF::HandleResponse(TfEditCookie ec,
   auto candidate = _cand;
   // get commit string from server
   std::wstring commit;
-  weasel::Config config;
-  auto context = std::make_shared<weasel::Context>();
+  weasel::ipc_config config;
+  auto context = std::make_shared<weasel::ipc_context>();
   weasel::ResponseParser parser(&commit, context.get(), &_status, &config,
                                 &candidate->style());
 

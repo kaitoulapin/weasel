@@ -6,44 +6,48 @@
 
 namespace weasel {
 
-enum TextAttributeType { NONE = 0, HIGHLIGHTED, LAST_TYPE };
+enum class text_attribute_type : int {
+  none = 0,
+  highlighted = 1,
+  last_type = 2
+};
 
-struct TextRange {
-  TextRange() = default;
-  TextRange(int start, int end, int cursor)
+struct text_range {
+  text_range() = default;
+  text_range(int start, int end, int cursor)
       : start(start), end(end), cursor(cursor) {}
-  bool operator==(const TextRange&) const = default;
+  bool operator==(const text_range&) const = default;
   int start = 0;
   int end = 0;
   int cursor = -1;
 };
 
-struct TextAttribute {
-  TextAttribute() = default;
-  TextAttribute(int start, int end, TextAttributeType type)
+struct text_attribute {
+  text_attribute() = default;
+  text_attribute(int start, int end, text_attribute_type type)
       : range(start, end, -1), type(type) {}
-  bool operator==(const TextAttribute&) const = default;
-  TextRange range;
-  TextAttributeType type = NONE;
+  bool operator==(const text_attribute&) const = default;
+  text_range range;
+  text_attribute_type type = text_attribute_type::none;
 };
 
-struct Text {
-  Text() = default;
-  explicit Text(const std::wstring& str) : str(str) {}
+struct ipc_text {
+  ipc_text() = default;
+  explicit ipc_text(const std::wstring& str) : str(str) {}
   void clear() {
     str.clear();
     attributes.clear();
   }
   bool empty() const { return str.empty(); }
-  bool operator==(const Text&) const = default;
+  bool operator==(const ipc_text&) const = default;
   std::wstring str;
-  std::vector<TextAttribute> attributes;
+  std::vector<text_attribute> attributes;
 };
 
-struct CandidateInfo {
+struct candidate_info {
   void clear() {
-    currentPage = 0;
-    totalPages = 0;
+    current_page = 0;
+    total_pages = 0;
     highlighted = 0;
     is_last_page = false;
     candies.clear();
@@ -51,42 +55,42 @@ struct CandidateInfo {
     labels.clear();
   }
   bool empty() const { return candies.empty(); }
-  bool operator==(const CandidateInfo& ci) const {
-    return currentPage == ci.currentPage && totalPages == ci.totalPages &&
+  bool operator==(const candidate_info& ci) const {
+    return current_page == ci.current_page && total_pages == ci.total_pages &&
            highlighted == ci.highlighted && is_last_page == ci.is_last_page &&
            candies == ci.candies && comments == ci.comments &&
            labels == ci.labels;
   }
-  int currentPage = 0;
+  int current_page = 0;
   bool is_last_page = false;
-  int totalPages = 0;
+  int total_pages = 0;
   int highlighted = 0;
-  std::vector<Text> candies;
-  std::vector<Text> comments;
-  std::vector<Text> labels;
+  std::vector<ipc_text> candies;
+  std::vector<ipc_text> comments;
+  std::vector<ipc_text> labels;
 };
 
-struct Context {
+struct ipc_context {
   void clear() {
     preedit.clear();
     aux.clear();
     cinfo.clear();
   }
   bool empty() const { return preedit.empty() && aux.empty() && cinfo.empty(); }
-  bool operator==(const Context&) const = default;
+  bool operator==(const ipc_context&) const = default;
 
   // Unlike empty(), this also considers candidate labels and comments.
   bool operator!() const {
     return empty() && cinfo.labels.empty() && cinfo.comments.empty();
   }
-  Text preedit;
-  Text aux;
-  CandidateInfo cinfo;
+  ipc_text preedit;
+  ipc_text aux;
+  candidate_info cinfo;
 };
 // for icon type in tip
-enum IconType { SCHEMA, FULL_SHAPE };
+enum class icon_type : int { schema = 0, full_shape = 1 };
 // 由ime管理
-struct Status {
+struct ipc_status {
   void reset() {
     schema_name.clear();
     schema_id.clear();
@@ -94,9 +98,9 @@ struct Status {
     composing = false;
     disabled = false;
     full_shape = false;
-    type = SCHEMA;
+    type = icon_type::schema;
   }
-  bool operator==(const Status&) const = default;
+  bool operator==(const ipc_status&) const = default;
   // 輸入方案
   std::wstring schema_name;
   // 輸入方案 id
@@ -110,43 +114,45 @@ struct Status {
   // 全角状态
   bool full_shape = false;
   // 图标类型, schema/full_shape
-  IconType type = SCHEMA;
+  icon_type type = icon_type::schema;
 };
 
 // 用於向前端告知設置信息
-struct Config {
-  Config() = default;
-  void reset() { *this = Config{}; }
+struct ipc_config {
+  ipc_config() = default;
+  void reset() { *this = ipc_config{}; }
   bool inline_preedit = false;
   bool discard_preedit_on_external_termination = false;
 };
 
-enum ClientCapabilities {
-  INLINE_PREEDIT_CAPABLE = 1,
-};
+inline constexpr int inline_preedit_capable = 1;
 
-struct UIStyle {
-  enum AntiAliasMode : std::uint32_t {
-    DEFAULT = 0,
-    CLEARTYPE = 1,
-    GRAYSCALE = 2,
-    ALIASED = 3,
-    FORCE_DWORD = 0xffffffffu
+struct ui_style {
+  enum class anti_alias_mode : std::uint32_t {
+    automatic = 0,
+    cleartype = 1,
+    grayscale = 2,
+    aliased = 3,
+    force_dword = 0xffffffffu
   };
 
-  enum PreeditType { COMPOSITION, PREVIEW, PREVIEW_ALL };
-  enum HoverType { NONE, SEMI_HILITE, HILITE };
-  enum LayoutType {
-    LAYOUT_VERTICAL = 0,
-    LAYOUT_HORIZONTAL,
-    LAYOUT_VERTICAL_TEXT,
-    LAYOUT_VERTICAL_FULLSCREEN,
-    LAYOUT_HORIZONTAL_FULLSCREEN,
-    LAYOUT_VERTICAL_TEXT_FULLSCREEN,
-    LAYOUT_TYPE_LAST
+  enum class preedit_mode : int { composition, preview, preview_all };
+  enum class hover_mode : int { none, semi_hilite, hilite };
+  enum class layout_kind : int {
+    layout_vertical = 0,
+    layout_horizontal,
+    layout_vertical_text,
+    layout_vertical_fullscreen,
+    layout_horizontal_fullscreen,
+    layout_vertical_text_fullscreen,
+    layout_type_last
   };
 
-  enum LayoutAlignType { ALIGN_BOTTOM = 0, ALIGN_CENTER, ALIGN_TOP };
+  enum class layout_alignment : int {
+    align_bottom = 0,
+    align_center,
+    align_top
+  };
 
   // font face and font point settings
   std::wstring font_face;
@@ -163,9 +169,9 @@ struct UIStyle {
   bool paging_on_scroll = false;
   bool enhanced_position = false;
   bool click_to_capture = false;
-  HoverType hover_type = NONE;
-  AntiAliasMode antialias_mode = DEFAULT;
-  PreeditType preedit_type = COMPOSITION;
+  hover_mode hover_type = hover_mode::none;
+  anti_alias_mode antialias_mode = anti_alias_mode::automatic;
+  preedit_mode preedit_type = preedit_mode::composition;
   // custom icon settings
   std::wstring current_zhung_icon;
   std::wstring current_ascii_icon;
@@ -175,8 +181,8 @@ struct UIStyle {
   std::wstring label_text_format = L"%s.";
   std::wstring mark_text;
   // layout relative parameters
-  LayoutType layout_type = LAYOUT_VERTICAL;
-  LayoutAlignType align_type = ALIGN_BOTTOM;
+  layout_kind layout_type = layout_kind::layout_vertical;
+  layout_alignment align_type = layout_alignment::align_bottom;
   bool vertical_text_left_to_right = false;
   bool vertical_text_with_wrap = false;
   bool vertical_right_to_left = false;
@@ -227,12 +233,12 @@ struct UIStyle {
   int baseline = 0;
   int linespacing = 0;
   // Sent separately through config.reserve_mark_space to preserve the existing
-  // serialized UIStyle format.
+  // serialized ui_style format.
   bool reserve_mark_space = false;
   // Optional config response extension, never part of the legacy archive.
   unsigned char independent_render_mode = 0;
 
-  bool operator!=(const UIStyle& st) const {
+  bool operator!=(const ui_style& st) const {
     return (
         reserve_mark_space != st.reserve_mark_space ||
         independent_render_mode != st.independent_render_mode ||

@@ -51,15 +51,15 @@ TEST(TsfReconnectState, ExactRetryThresholdAndDeadline) {
 
 TEST(TsfPendingCandidate, RevisionAndOwnershipRemainIndependent) {
   tsf_pending_candidate pending;
-  auto first = std::make_shared<weasel::Context>();
-  weasel::Status status{};
+  auto first = std::make_shared<weasel::ipc_context>();
+  weasel::ipc_status status{};
   status.composing = true;
   pending.begin(first, {}, status, true);
   const auto revision = pending.presentation().revision();
   EXPECT_TRUE(pending.presentation().needs_inline(revision));
   EXPECT_EQ(pending.context(), first);
   EXPECT_TRUE(pending.status().composing);
-  auto replacement = std::make_shared<weasel::Context>();
+  auto replacement = std::make_shared<weasel::ipc_context>();
   pending.begin(replacement, {}, status, false);
   EXPECT_FALSE(pending.presentation().matches(revision));
   EXPECT_EQ(pending.take_context(), replacement);

@@ -44,11 +44,11 @@ class UI {
   // 置输入焦点位置（光标跟随时移动候选窗）但不重绘
   void UpdateInputPosition(RECT const& rc);
   // 更新界面显示内容
-  void Update(Context const& ctx, Status const& status);
-  Context& ctx();
-  Status& status();
-  UIStyle& style();
-  UIStyle& ostyle();
+  void Update(ipc_context const& ctx, ipc_status const& status);
+  ipc_context& ctx();
+  ipc_status& status();
+  ui_style& style();
+  ui_style& ostyle();
   bool GetIsReposition();
   UICallbackFunc& uiCallback();
   void SetUICallBack(const UICallbackFunc& func);

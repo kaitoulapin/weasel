@@ -8,19 +8,19 @@ namespace {
 using namespace weasel;
 
 TEST(IpcDataContract, TextAndContextEmptySemantics) {
-  TextRange range;
+  text_range range;
   EXPECT_EQ(range.start, 0);
   EXPECT_EQ(range.end, 0);
   EXPECT_EQ(range.cursor, -1);
-  TextAttribute attr;
-  EXPECT_EQ(attr.type, NONE);
-  Text text;
+  text_attribute attr;
+  EXPECT_EQ(attr.type, text_attribute_type::none);
+  ipc_text text;
   text.attributes.push_back(attr);
   EXPECT_TRUE(text.empty());
-  EXPECT_NE(text, Text{});
+  EXPECT_NE(text, ipc_text{});
   text.clear();
-  EXPECT_EQ(text, Text{});
-  Context context;
+  EXPECT_EQ(text, ipc_text{});
+  ipc_context context;
   context.cinfo.labels.emplace_back(L"1");
   // empty() means no candidate or composition; operator! also considers labels
   // and comments. Preserve this historical distinction.
@@ -32,19 +32,20 @@ TEST(IpcDataContract, TextAndContextEmptySemantics) {
   EXPECT_TRUE(context.empty());
   EXPECT_FALSE(!context);
   context.clear();
-  EXPECT_EQ(context, Context{});
+  EXPECT_EQ(context, ipc_context{});
 }
 
 TEST(IpcDataContract, CandidateEqualityAndReset) {
-  CandidateInfo original;
-  EXPECT_EQ(original.currentPage, 0);
-  EXPECT_EQ(original.totalPages, 0);
+  candidate_info original;
+  EXPECT_EQ(original.current_page, 0);
+  EXPECT_EQ(original.total_pages, 0);
   EXPECT_EQ(original.highlighted, 0);
   EXPECT_FALSE(original.is_last_page);
   original.candies.emplace_back(L"candidate");
   original.comments.emplace_back(L"comment");
   original.labels.emplace_back(L"1");
-  original.candies.front().attributes.emplace_back(0, 1, HIGHLIGHTED);
+  original.candies.front().attributes.emplace_back(
+      0, 1, text_attribute_type::highlighted);
   const auto check = [&](auto change) {
     auto changed = original;
     change(changed);
@@ -52,10 +53,10 @@ TEST(IpcDataContract, CandidateEqualityAndReset) {
     EXPECT_TRUE(changed != original);
     EXPECT_EQ(changed == original, original == changed);
     changed.clear();
-    EXPECT_EQ(changed, CandidateInfo{});
+    EXPECT_EQ(changed, candidate_info{});
   };
-  check([](auto& v) { ++v.currentPage; });
-  check([](auto& v) { ++v.totalPages; });
+  check([](auto& v) { ++v.current_page; });
+  check([](auto& v) { ++v.total_pages; });
   check([](auto& v) { ++v.highlighted; });
   check([](auto& v) { v.is_last_page = true; });
   check([](auto& v) { v.candies.clear(); });
@@ -63,7 +64,9 @@ TEST(IpcDataContract, CandidateEqualityAndReset) {
   check([](auto& v) { v.labels.clear(); });
   check([](auto& v) { v.candies.front().str += L"x"; });
   check([](auto& v) { ++v.candies.front().attributes.front().range.cursor; });
-  check([](auto& v) { v.candies.front().attributes.front().type = NONE; });
+  check([](auto& v) {
+    v.candies.front().attributes.front().type = text_attribute_type::none;
+  });
 }
 
 template <typename T>
@@ -87,7 +90,7 @@ void change_field(T& value) {
 }
 
 TEST(IpcDataContract, StyleDefaultsAndEachFieldComparison) {
-  const UIStyle original;
+  const ui_style original;
   auto changed = original;
 #define ARCHIVE_FIELD(name)                             \
   if (std::string_view(#name) == "label_text_format") { \
@@ -109,28 +112,30 @@ TEST(IpcDataContract, StyleDefaultsAndEachFieldComparison) {
   changed.independent_render_mode = 1;
   EXPECT_NE(changed, original);
   EXPECT_FALSE(original != original);
-  EXPECT_EQ(static_cast<std::uint32_t>(UIStyle::FORCE_DWORD), 0xffffffffu);
-  EXPECT_EQ(static_cast<std::int32_t>(UIStyle::FORCE_DWORD), -1);
+  EXPECT_EQ(static_cast<std::uint32_t>(ui_style::anti_alias_mode::force_dword),
+            0xffffffffu);
+  EXPECT_EQ(static_cast<std::int32_t>(ui_style::anti_alias_mode::force_dword),
+            -1);
 }
 
 TEST(IpcDataContract, StatusAndConfigReset) {
-  Status status;
+  ipc_status status;
   EXPECT_TRUE(status.schema_name.empty());
   EXPECT_TRUE(status.schema_id.empty());
   EXPECT_FALSE(status.ascii_mode);
   EXPECT_FALSE(status.composing);
   EXPECT_FALSE(status.disabled);
   EXPECT_FALSE(status.full_shape);
-  EXPECT_EQ(status.type, SCHEMA);
+  EXPECT_EQ(status.type, icon_type::schema);
   status.schema_name = L"schema";
   status.schema_id = L"id";
   status.ascii_mode = status.composing = status.disabled = status.full_shape =
       true;
-  status.type = FULL_SHAPE;
-  EXPECT_FALSE(status == Status{});
+  status.type = icon_type::full_shape;
+  EXPECT_FALSE(status == ipc_status{});
   status.reset();
-  EXPECT_EQ(status, Status{});
-  Config config;
+  EXPECT_EQ(status, ipc_status{});
+  ipc_config config;
   EXPECT_FALSE(config.inline_preedit);
   EXPECT_FALSE(config.discard_preedit_on_external_termination);
   config.inline_preedit = config.discard_preedit_on_external_termination = true;

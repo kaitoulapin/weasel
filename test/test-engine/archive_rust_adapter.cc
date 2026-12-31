@@ -12,16 +12,17 @@ std::vector<std::uint16_t> raw_units(std::wstring_view input) {
   return {input.begin(), input.end()};
 }
 
-std::vector<Text> native_texts(const rust::Vec<layout_data::FrameText>& group) {
-  std::vector<Text> result;
+std::vector<ipc_text> native_texts(
+    const rust::Vec<layout_data::FrameText>& group) {
+  std::vector<ipc_text> result;
   result.reserve(group.size());
   for (const auto& item : group) {
-    Text text(style_data::wide_text(item.text));
+    ipc_text text(style_data::wide_text(item.text));
     text.attributes.reserve(item.attributes.size());
     for (const auto& value : item.attributes) {
       // The Rust decoder has validated the closed legacy attribute enum.
-      TextAttribute attr(value.range.start, value.range.end,
-                         static_cast<TextAttributeType>(value.kind));
+      text_attribute attr(value.range.start, value.range.end,
+                          static_cast<text_attribute_type>(value.kind));
       attr.range.cursor = value.range.cursor;
       text.attributes.push_back(attr);
     }
@@ -33,14 +34,14 @@ std::vector<Text> native_texts(const rust::Vec<layout_data::FrameText>& group) {
 
 bool weasel::test::archive_rust_adapter::DecodeCandidates(
     std::wstring_view input,
-    CandidateInfo& result) {
+    candidate_info& result) {
   try {
     const auto units = raw_units(input);
     auto decoded = layout_data::decode_candidate_archive(
         rust::Slice<const std::uint16_t>(units.data(), units.size()));
-    CandidateInfo value;
-    value.currentPage = decoded.current_page;
-    value.totalPages = decoded.total_pages;
+    candidate_info value;
+    value.current_page = decoded.current_page;
+    value.total_pages = decoded.total_pages;
     value.highlighted = decoded.highlighted;
     value.is_last_page = decoded.last_page;
     value.candies = native_texts(decoded.candidates);
@@ -54,7 +55,7 @@ bool weasel::test::archive_rust_adapter::DecodeCandidates(
 }
 
 bool weasel::test::archive_rust_adapter::DecodeStyle(std::wstring_view input,
-                                                     UIStyle& result) {
+                                                     ui_style& result) {
   try {
     const auto units = raw_units(input);
     auto decoded = style_data::decode_style_archive(

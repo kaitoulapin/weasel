@@ -15,8 +15,8 @@
 namespace weasel {
 // Native solver adapter: geometry policies are supplied by the Rust core.
 class layout_metrics;
-layout_data::FrameContent project_frame_content(const Context& context);
-layout_data::FrameStatus project_frame_status(const Status& status);
+layout_data::FrameContent project_frame_content(const ipc_context& context);
+layout_data::FrameStatus project_frame_status(const ipc_status& status);
 
 // Value-only geometry. Neither the window nor the painter retains a layout
 // algorithm, its borrowed input, or its mutable measurement resources.
@@ -44,7 +44,7 @@ struct layout_result {
   RECT next_page{};
   text_geometry preedit{};
   text_geometry auxiliary{};
-  TextRange preedit_range{};
+  text_range preedit_range{};
   corner_rounding text_rounding{};
   std::vector<candidate_geometry> candidates;
   int offset_x{};
@@ -62,9 +62,9 @@ struct layout_result {
 // The native adapter publishes one coherent revision, shared by drawing and
 // hit testing. No HWND, COM object or callback is part of the frame.
 struct frame_projection {
-  Context context;
-  Status status;
-  UIStyle style;
+  ipc_context context;
+  ipc_status status;
+  ui_style style;
   layout_result layout;
   std::uint64_t revision{};
   bool hidden{};
@@ -99,9 +99,9 @@ class candidate_frame final {
 };
 
 [[nodiscard]] std::optional<candidate_frame> build_candidate_frame(
-    Context context,
-    Status status,
-    UIStyle style,
+    ipc_context context,
+    ipc_status status,
+    ui_style style,
     bool in_server,
     const RECT& work_area,
     layout_metrics& metrics,
@@ -110,9 +110,9 @@ class candidate_frame final {
 
 class TipDevice;
 [[nodiscard]] std::optional<candidate_frame> build_tip_frame(
-    Context context,
-    Status status,
-    UIStyle style,
+    ipc_context context,
+    ipc_status status,
+    ui_style style,
     bool in_server,
     const RECT& work_area,
     TipDevice& device,

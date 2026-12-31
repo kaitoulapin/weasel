@@ -56,9 +56,10 @@ std::uint64_t Fingerprint(const layout_result& layout) {
   return hash;
 }
 void RunGeometryFixture(int variant) {
-  Context context;
+  ipc_context context;
   context.preedit.str = L"ni hao";
-  context.preedit.attributes.emplace_back(1, 3, HIGHLIGHTED);
+  context.preedit.attributes.emplace_back(1, 3,
+                                          text_attribute_type::highlighted);
   context.aux.str = L"aux text";
   for (int i = 0; i < 5; ++i) {
     context.cinfo.candies.emplace_back(i % 2 ? L"longer candidate"
@@ -67,12 +68,12 @@ void RunGeometryFixture(int variant) {
     context.cinfo.comments.emplace_back(i % 2 ? L"comment" : L"");
   }
   context.cinfo.highlighted = 2;
-  Status status;
+  ipc_status status;
   status.composing = true;
   // All normal, wrapped, and fullscreen layouts share the same fixture.
-  UIStyle style;
+  ui_style style;
   style.layout_type =
-      static_cast<UIStyle::LayoutType>(variant == 6 ? 2 : variant);
+      static_cast<ui_style::layout_kind>(variant == 6 ? 2 : variant);
   style.vertical_text_with_wrap = variant == 6;
   style.vertical_text_left_to_right = true;
   style.font_face = style.label_font_face = style.comment_font_face =
@@ -155,7 +156,7 @@ class matrix_metrics final : public layout_metrics {
                                         : text_line_metrics{23, 17};
   }
   font_points current_font_points() const override { return {10, 14, 12}; }
-  void resize_fonts(const UIStyle&, font_points) override {}
+  void resize_fonts(const ui_style&, font_points) override {}
   bool highlight_overflow(const RECT& background,
                           const RECT& highlight,
                           int,
@@ -179,15 +180,17 @@ TEST(LayoutGeometryMigration, OriginalCandidateGeometry) {
     std::uint64_t digest = 14695981039346656037ULL;
     size_t cases = 0;
     for (const float scale : {1.0f, 1.25f, 1.5f, 2.0f})
-      for (const auto alignment :
-           {UIStyle::ALIGN_TOP, UIStyle::ALIGN_CENTER, UIStyle::ALIGN_BOTTOM})
+      for (const auto alignment : {ui_style::layout_alignment::align_top,
+                                   ui_style::layout_alignment::align_center,
+                                   ui_style::layout_alignment::align_bottom})
         for (const bool automatic : {false, true})
           for (const int count : {0, 1, 6, 100})
             for (const int variant : {0, 1, 2, 3, 4, 5}) {
-              UIStyle style;
-              style.layout_type = mode >= 2  ? UIStyle::LAYOUT_VERTICAL_TEXT
-                                  : vertical ? UIStyle::LAYOUT_VERTICAL
-                                             : UIStyle::LAYOUT_HORIZONTAL;
+              ui_style style;
+              style.layout_type =
+                  mode >= 2  ? ui_style::layout_kind::layout_vertical_text
+                  : vertical ? ui_style::layout_kind::layout_vertical
+                             : ui_style::layout_kind::layout_horizontal;
               style.vertical_text_with_wrap = mode == 3;
               style.vertical_text_left_to_right = variant % 2 == 0;
               style.max_height = mode >= 2 && variant % 2 ? 120 : 0;
@@ -212,19 +215,20 @@ TEST(LayoutGeometryMigration, OriginalCandidateGeometry) {
               style.max_width = variant % 2 ? 125 : 0;
               style.min_height = variant == 2 ? 90 : 0;
               style.inline_preedit = variant == 3;
-              style.client_caps = INLINE_PREEDIT_CAPABLE;
+              style.client_caps = inline_preedit_capable;
               style.reserve_mark_space = variant % 2 == 0;
               style.vertical_right_to_left = variant == 2;
               style.comment_text_color = variant == 1 ? 0 : 0xff112233;
               style.hilited_comment_text_color = variant == 2 ? 0 : 0xff123456;
               style.hilited_mark_color = variant == 4 ? 0 : 0xff112233;
               style.prevpage_color = style.nextpage_color = 0xff112233;
-              Context context;
+              ipc_context context;
               if (variant != 0)
                 context.preedit.str = L"ni hao";
               if (variant == 4)
                 context.aux.str = L"aux";
-              context.preedit.attributes.emplace_back(1, 3, HIGHLIGHTED);
+              context.preedit.attributes.emplace_back(
+                  1, 3, text_attribute_type::highlighted);
               for (int i = 0; i < count; ++i) {
                 context.cinfo.candies.emplace_back(
                     i % 3 == 0 ? L"longer candidate" : L"\u4f60");
@@ -232,7 +236,7 @@ TEST(LayoutGeometryMigration, OriginalCandidateGeometry) {
                 context.cinfo.comments.emplace_back(i % 2 ? L"comment" : L"");
               }
               context.cinfo.highlighted = count == 0 ? 0 : count / 2;
-              Status status;
+              ipc_status status;
               status.composing = variant != 4;
               status.ascii_mode = variant == 5;
               matrix_metrics metrics(scale);

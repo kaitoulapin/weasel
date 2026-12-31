@@ -57,7 +57,7 @@ layout_data::FrameLayout layout_metrics::build_layout(
     const layout_data::FrameContent& content,
     const layout_data::FrameStatus& status,
     const style_data::Style& style,
-    const UIStyle& native_style,
+    const ui_style& native_style,
     layout_data::Rect work_area) {
   const render::MetricsAdapter adapter(*this, native_style);
   return render::build_layout(content, status, style, work_area, adapter);

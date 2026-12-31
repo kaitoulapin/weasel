@@ -18,9 +18,9 @@ frame_projection fixture() {
   frame.context.preedit.str = L"abc";
   frame.status.schema_id = L"fixture";
   frame.status.composing = true;
-  frame.context.cinfo.candies = {Text(L"one"), Text(L"two")};
-  frame.context.cinfo.labels = {Text(L"1"), Text(L"2")};
-  frame.context.cinfo.comments = {Text(), Text()};
+  frame.context.cinfo.candies = {ipc_text(L"one"), ipc_text(L"two")};
+  frame.context.cinfo.labels = {ipc_text(L"1"), ipc_text(L"2")};
+  frame.context.cinfo.comments = {ipc_text(), ipc_text()};
   frame.style.spacing = 4;
   frame.style.candidate_spacing = 3;
   frame.style.hilite_padding_x = 2;
@@ -61,7 +61,7 @@ TEST(CandidateFrame, RevisionAndPageValidation) {
   EXPECT_FALSE(
       first.model().same_candidate_page(candidate_frame(next).model()));
   next = source;
-  next.context.cinfo.currentPage++;
+  next.context.cinfo.current_page++;
   EXPECT_FALSE(
       first.model().same_candidate_page(candidate_frame(next).model()));
   next = source;
@@ -102,7 +102,8 @@ TEST(CandidateFrame, ReversePlacementAndHitTestUseSameGeometry) {
 TEST(CandidateFrame, NativeProjectionAndRustSnapshotPreserveUtf16AndStyle) {
   auto input = fixture();
   input.context.preedit.str = L"\U0001f4da\u4e2d";
-  input.context.preedit.attributes.emplace_back(0, 2, HIGHLIGHTED);
+  input.context.preedit.attributes.emplace_back(
+      0, 2, text_attribute_type::highlighted);
   input.status.schema_name = L"\u4e2d\u6587";
   input.style.label_text_format = L"%s.";
   input.style.reserve_mark_space = true;
@@ -140,18 +141,18 @@ TEST(CandidateFrame, UnchangedStyleSharesRustOwnerAndNewStyleInvalidatesIt) {
 TEST(CandidateFrame, UnhighlightedCandidateCommitsOnSingleClick) {
   const auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
   auto model = std::make_shared<ui_model>();
-  model->style.layout_type = UIStyle::LAYOUT_VERTICAL;
+  model->style.layout_type = ui_style::layout_kind::layout_vertical;
   model->style.font_face = L"Segoe UI";
   model->style.font_point = 14;
   model->style.margin_x = model->style.margin_y = 8;
-  model->style.hover_type = UIStyle::NONE;
+  model->style.hover_type = ui_style::hover_mode::none;
   model->style.inline_preedit = true;
-  model->style.client_caps = INLINE_PREEDIT_CAPABLE;
+  model->style.client_caps = inline_preedit_capable;
   model->style.reserve_mark_space = true;
   model->context.preedit.str = L"abc";
-  model->context.cinfo.candies = {Text(L"first"), Text(L"second")};
-  model->context.cinfo.labels = {Text(L"1"), Text(L"2")};
-  model->context.cinfo.comments = {Text(), Text()};
+  model->context.cinfo.candies = {ipc_text(L"first"), ipc_text(L"second")};
+  model->context.cinfo.labels = {ipc_text(L"1"), ipc_text(L"2")};
+  model->context.cinfo.comments = {ipc_text(), ipc_text()};
   model->context.cinfo.highlighted = 0;
   model->status.composing = true;
   model->in_server = true;
@@ -215,18 +216,18 @@ TEST(CandidateFrame, WindowRejectsReleaseAfterCandidateReplacement) {
   const auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
   UI ui;
   auto& style = ui.style();
-  style.layout_type = UIStyle::LAYOUT_VERTICAL;
+  style.layout_type = ui_style::layout_kind::layout_vertical;
   style.font_face = L"Segoe UI";
   style.font_point = 14;
   style.margin_x = style.margin_y = 8;
   style.hilite_padding_x = style.hilite_padding_y = 3;
   style.hilited_candidate_back_color = 0xff225599;
-  style.hover_type = UIStyle::NONE;
-  Context input;
+  style.hover_type = ui_style::hover_mode::none;
+  ipc_context input;
   input.cinfo.candies.emplace_back(L"candidate");
   input.cinfo.labels.emplace_back(L"1");
   input.cinfo.comments.emplace_back();
-  Status status;
+  ipc_status status;
   status.composing = true;
   status.schema_id = L"fixture";
   int selections = 0;
@@ -536,12 +537,12 @@ TEST(CandidateFrame, WindowRoutesPageHoverAndWheelThroughRust) {
   model->style.margin_x = model->style.margin_y = 8;
   model->style.hilite_padding_x = model->style.hilite_padding_y = 2;
   model->style.prevpage_color = model->style.nextpage_color = 0xff112233;
-  model->style.hover_type = UIStyle::HILITE;
+  model->style.hover_type = ui_style::hover_mode::hilite;
   model->context.preedit.str = L"abc";
-  model->context.cinfo.candies = {Text(L"one"), Text(L"two")};
-  model->context.cinfo.labels = {Text(L"1"), Text(L"2")};
-  model->context.cinfo.comments = {Text(), Text()};
-  model->context.cinfo.currentPage = 1;
+  model->context.cinfo.candies = {ipc_text(L"one"), ipc_text(L"two")};
+  model->context.cinfo.labels = {ipc_text(L"1"), ipc_text(L"2")};
+  model->context.cinfo.comments = {ipc_text(), ipc_text()};
+  model->context.cinfo.current_page = 1;
   model->status.composing = true;
   model->in_server = true;  // hidden synthetic hit-testing fixture
   auto panel = std::make_shared<WeaselPanel>(model);
@@ -597,7 +598,7 @@ class fake_metrics final : public layout_metrics {
   int minimum_column_width(text_role) override { return 8; }
   text_line_metrics line_metrics(text_role) const override { return {16, 12}; }
   font_points current_font_points() const override { return {10, 14, 12}; }
-  void resize_fonts(const UIStyle&, font_points) override {}
+  void resize_fonts(const ui_style&, font_points) override {}
   bool highlight_overflow(const RECT&, const RECT&, int, int) override {
     return false;
   }
@@ -610,8 +611,9 @@ TEST(CandidateFrame, LayoutFactoryNeedsOnlyMeasuredValues) {
   style.margin_x = 6;
   style.margin_y = 6;
   fake_metrics metrics;
-  for (const auto type : {UIStyle::LAYOUT_VERTICAL, UIStyle::LAYOUT_HORIZONTAL,
-                          UIStyle::LAYOUT_VERTICAL_TEXT}) {
+  for (const auto type : {ui_style::layout_kind::layout_vertical,
+                          ui_style::layout_kind::layout_horizontal,
+                          ui_style::layout_kind::layout_vertical_text}) {
     style.layout_type = type;
     const auto result = build_candidate_frame(input.context, input.status,
                                               style, false, {}, metrics, 9);

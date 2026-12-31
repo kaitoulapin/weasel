@@ -21,7 +21,7 @@ class snapshot_metrics final : public layout_metrics {
   int minimum_column_width(text_role) override { return 18; }
   text_line_metrics line_metrics(text_role) const override { return {18, 12}; }
   font_points current_font_points() const override { return {10, 14, 12}; }
-  void resize_fonts(const UIStyle&, font_points) override {}
+  void resize_fonts(const ui_style&, font_points) override {}
   bool highlight_overflow(const RECT&, const RECT&, int, int) override {
     return false;
   }
@@ -30,18 +30,18 @@ class snapshot_metrics final : public layout_metrics {
 template <class Build>
 void run_snapshot_benchmark_impl(const char* kind,
                                  int count,
-                                 UIStyle style,
+                                 ui_style style,
                                  Build build,
                                  int repeats) {
-  Context input;
+  ipc_context input;
   input.preedit.str = L"shu";
-  input.preedit.attributes.emplace_back(0, 2, HIGHLIGHTED);
+  input.preedit.attributes.emplace_back(0, 2, text_attribute_type::highlighted);
   for (int i = 0; i < count; ++i) {
     input.cinfo.candies.emplace_back(i % 2 ? L"\U0001f4da" : L"\u6570\u4e66");
     input.cinfo.labels.emplace_back(std::to_wstring(i + 1));
     input.cinfo.comments.emplace_back(i % 3 ? L"" : L"note");
   }
-  Status status;
+  ipc_status status;
   status.schema_id = L"fixture";
   status.composing = true;
   auto previous = build(input, status, style, 0,
@@ -67,7 +67,7 @@ void run_snapshot_benchmark_impl(const char* kind,
 
 void run_snapshot_benchmark(const char* kind,
                             int count,
-                            const UIStyle& style,
+                            const ui_style& style,
                             layout_metrics& metrics,
                             int repeats) {
   run_snapshot_benchmark_impl(
@@ -80,7 +80,7 @@ void run_snapshot_benchmark(const char* kind,
       repeats);
 }
 void run_tip_benchmark(int count,
-                       const UIStyle& style,
+                       const ui_style& style,
                        TipDevice& tip,
                        int repeats) {
   run_snapshot_benchmark_impl(
@@ -100,9 +100,9 @@ TEST(FrameSnapshotBenchmark, DISABLED_FullFrameConstruction) {
     D2D::ReleaseDeferred();
     DeviceResources::Get().Reset();
   });
-  for (const auto layout :
-       {UIStyle::LAYOUT_VERTICAL, UIStyle::LAYOUT_HORIZONTAL}) {
-    UIStyle style;
+  for (const auto layout : {ui_style::layout_kind::layout_vertical,
+                            ui_style::layout_kind::layout_horizontal}) {
+    ui_style style;
     style.layout_type = layout;
     style.font_face = L"Microsoft YaHei UI,Segoe UI Emoji";
     style.label_font_face = L"Segoe UI";

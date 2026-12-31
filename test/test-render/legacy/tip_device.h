@@ -7,7 +7,7 @@
 namespace weasel {
 class TipDevice {
  public:
-  explicit TipDevice(const UIStyle& style);
+  explicit TipDevice(const ui_style& style);
 
   bool AttachWindow(HWND hwnd) {
     return native_->attach(reinterpret_cast<std::intptr_t>(hwnd));

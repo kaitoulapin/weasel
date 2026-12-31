@@ -6,7 +6,7 @@ layout_data::FrameLayout d2d_layout_metrics::build_layout(
     const layout_data::FrameContent& content,
     const layout_data::FrameStatus& status,
     const style_data::Style& style,
-    const UIStyle&,
+    const ui_style&,
     layout_data::Rect work_area) {
   return device_.BuildLayout(content, status, style, work_area,
                              status_icon_size());
@@ -61,7 +61,7 @@ font_points d2d_layout_metrics::current_font_points() const {
           points(text_role::comment)};
 }
 
-void d2d_layout_metrics::resize_fonts(const UIStyle& style,
+void d2d_layout_metrics::resize_fonts(const ui_style& style,
                                       font_points points) {
   device_.InitFontFormats(style.label_font_face, points.label, style.font_face,
                           points.candidate, style.comment_font_face,

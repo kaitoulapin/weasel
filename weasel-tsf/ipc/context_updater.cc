@@ -40,7 +40,7 @@ void ContextUpdater::Store(Deserializer::KeyType const& k,
   }
 }
 
-void ContextUpdater::_StoreText(Text& target,
+void ContextUpdater::_StoreText(ipc_text& target,
                                 Deserializer::KeyType k,
                                 std::wstring const& value) {
   if (k.size() == 2) {
@@ -56,8 +56,8 @@ void ContextUpdater::_StoreText(Text& target,
       if (vec.size() < 2)
         return;
 
-      weasel::TextAttribute attr;
-      attr.type = HIGHLIGHTED;
+      weasel::text_attribute attr;
+      attr.type = text_attribute_type::highlighted;
       attr.range.start = _wtoi(vec[0].c_str());
       attr.range.end = _wtoi(vec[1].c_str());
       if (vec.size() > 2)
@@ -71,7 +71,7 @@ void ContextUpdater::_StoreText(Text& target,
 
 void ContextUpdater::_StoreCand(Deserializer::KeyType k,
                                 std::wstring const& value) {
-  CandidateInfo& cinfo = m_pTarget->p_context->cinfo;
+  candidate_info& cinfo = m_pTarget->p_context->cinfo;
   if (!archive::DecodeCandidates(value, cinfo)) {
     m_pTarget->RejectArchive();
     return;

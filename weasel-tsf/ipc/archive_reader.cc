@@ -19,7 +19,7 @@ class Reader {
     int version;
     // The fixed object/vector metadata is unchanged in archive versions
     // 18 through 20. Unknown future layouts must not be guessed.
-    return Text(signature) && signature == L"serialization::archive" &&
+    return read_text(signature) && signature == L"serialization::archive" &&
            Read(version) && version >= 18 && version <= 20 && Metadata();
   }
 
@@ -49,7 +49,7 @@ class Reader {
 
   bool Read(std::wstring& value) {
     std::wstring_view text;
-    if (!Text(text))
+    if (!read_text(text))
       return false;
     value.assign(text);
     return true;
@@ -63,26 +63,27 @@ class Reader {
       return false;
     // The legacy archive stores enum values as signed integers. In
     // particular FORCE_DWORD is serialized as -1, not 4294967295.
-    if constexpr (std::is_same_v<E, UIStyle::AntiAliasMode>) {
+    if constexpr (std::is_same_v<E, ui_style::anti_alias_mode>) {
       if (number == -1) {
-        value = UIStyle::FORCE_DWORD;
+        value = ui_style::anti_alias_mode::force_dword;
         return true;
       }
-      if (number < 0 || number > UIStyle::ALIASED)
+      if (number < 0 ||
+          number > static_cast<int>(ui_style::anti_alias_mode::aliased))
         return false;
     } else {
       constexpr int max = [] {
-        if constexpr (std::is_same_v<E, TextAttributeType>)
-          return int(LAST_TYPE);
-        else if constexpr (std::is_same_v<E, UIStyle::PreeditType>)
-          return int(UIStyle::PREVIEW_ALL);
-        else if constexpr (std::is_same_v<E, UIStyle::HoverType>)
-          return int(UIStyle::HILITE);
-        else if constexpr (std::is_same_v<E, UIStyle::LayoutType>)
-          return int(UIStyle::LAYOUT_TYPE_LAST);
+        if constexpr (std::is_same_v<E, text_attribute_type>)
+          return int(text_attribute_type::last_type);
+        else if constexpr (std::is_same_v<E, ui_style::preedit_mode>)
+          return int(ui_style::preedit_mode::preview_all);
+        else if constexpr (std::is_same_v<E, ui_style::hover_mode>)
+          return int(ui_style::hover_mode::hilite);
+        else if constexpr (std::is_same_v<E, ui_style::layout_kind>)
+          return int(ui_style::layout_kind::layout_type_last);
         else {
-          static_assert(std::is_same_v<E, UIStyle::LayoutAlignType>);
-          return int(UIStyle::ALIGN_TOP);
+          static_assert(std::is_same_v<E, ui_style::layout_alignment>);
+          return int(ui_style::layout_alignment::align_top);
         }
       }();
       if (number < 0 || number > max)
@@ -97,7 +98,7 @@ class Reader {
     SkipSpace();
     if (!Unsigned(number, input_.size()) || !Zero())
       return false;
-    // Even an empty Text or a minimal TextAttribute needs at least four
+    // Even an empty ipc_text or a minimal text_attribute needs at least four
     // code units. Reject impossible counts before allocating a vector.
     if (number > input_.size() / 4)
       return false;
@@ -143,7 +144,7 @@ class Reader {
     return Read(value) && value == 0;
   }
 
-  bool Text(std::wstring_view& text) {
+  bool read_text(std::wstring_view& text) {
     uint64_t length;
     SkipSpace();
     if (!Unsigned(length, input_.size()) || input_.empty())
@@ -167,7 +168,7 @@ class CandidateReader {
  public:
   explicit CandidateReader(Reader& reader) : reader_(reader) {}
 
-  bool Read(std::vector<Text>& group) {
+  bool Read(std::vector<ipc_text>& group) {
     size_t count;
     if (!Register(texts_) || !reader_.Count(count))
       return false;
@@ -188,7 +189,7 @@ class CandidateReader {
     return reader_.Metadata();
   }
 
-  bool ReadAttributes(std::vector<TextAttribute>& attributes) {
+  bool ReadAttributes(std::vector<text_attribute>& attributes) {
     size_t count;
     if (!Register(attributes_) || !reader_.Count(count))
       return false;
@@ -212,12 +213,12 @@ class CandidateReader {
 }  // namespace
 
 bool weasel::archive::DecodeCandidates(std::wstring_view input,
-                                       CandidateInfo& result) {
+                                       candidate_info& result) {
   Reader reader(input);
   CandidateReader candidates(reader);
-  CandidateInfo value;
-  if (!reader.Header() || !reader.Read(value.currentPage) ||
-      !reader.Read(value.totalPages) || !reader.Read(value.highlighted) ||
+  candidate_info value;
+  if (!reader.Header() || !reader.Read(value.current_page) ||
+      !reader.Read(value.total_pages) || !reader.Read(value.highlighted) ||
       !reader.Read(value.is_last_page) || !candidates.Read(value.candies) ||
       !candidates.Read(value.comments) || !candidates.Read(value.labels) ||
       !reader.Done())
@@ -226,11 +227,11 @@ bool weasel::archive::DecodeCandidates(std::wstring_view input,
   return true;
 }
 
-bool weasel::archive::DecodeStyle(std::wstring_view input, UIStyle& result) {
+bool weasel::archive::DecodeStyle(std::wstring_view input, ui_style& result) {
   Reader reader(input);
   if (!reader.Header())
     return false;
-  UIStyle value;
+  ui_style value;
 #define ARCHIVE_FIELD(name)     \
   if (!reader.Read(value.name)) \
     return false;

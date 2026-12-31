@@ -82,8 +82,8 @@ style:
 )yaml";
 
 void Compare(const char* stage,
-             const weasel::UIStyle& a,
-             const weasel::UIStyle& b) {
+             const weasel::ui_style& a,
+             const weasel::ui_style& b) {
   SCOPED_TRACE(stage);
 #define CHECK(field) EXPECT_EQ(a.field, b.field) << #field;
 #define STYLE_INT(field) CHECK(field)
@@ -133,7 +133,7 @@ TEST(RustStyle, MatchesLegacyFieldByField) {
   ASSERT_TRUE(base.ok);
   ASSERT_TRUE(overlay.ok);
 
-  weasel::UIStyle legacy_style, rust_style;
+  weasel::ui_style legacy_style, rust_style;
   legacy_style.client_caps = rust_style.client_caps = 37;
   legacy_style.current_ascii_icon = rust_style.current_ascii_icon = L"keep.ico";
   legacy::LoadWeaselUIStyle(&base.config, legacy_style, true, "");
@@ -171,7 +171,7 @@ TEST(RustStyle, CompleteFontAndThemeScalars) {
                     ":\n    back_color: '0x123456'\n";
   ScopeConfig config(api, yaml.c_str());
   ASSERT_TRUE(config.ok);
-  weasel::UIStyle style;
+  weasel::ui_style style;
   ASSERT_TRUE(load_ui_style(&config.config, style, true, ""));
   EXPECT_EQ(style.font_face, std::wstring(fonts.begin(), fonts.end()));
   EXPECT_EQ(style.comment_font_face, style.font_face);

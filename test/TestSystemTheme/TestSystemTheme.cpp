@@ -102,7 +102,7 @@ void TestResolution(const system_theme::palette& real_palette) {
 
   Config config(kThemeYaml);
   system_theme::scoped_palette_override cache(fixture);
-  UIStyle light;
+  ui_style light;
   load_ui_style(&config.config, light, true, "light");
   ASSERT_TRUE(static_cast<unsigned int>(light.back_color) == 0xfff9f9f9 &&
               static_cast<unsigned int>(light.hilited_mark_color) ==
@@ -119,7 +119,7 @@ void TestResolution(const system_theme::palette& real_palette) {
   ASSERT_TRUE(static_cast<unsigned int>(light.hilited_mark_color) == changed[0])
       << "palette change requires reloading YAML";
 
-  UIStyle fixed;
+  ui_style fixed;
   load_ui_style(&config.config, fixed, true, "static");
   ASSERT_TRUE(static_cast<unsigned int>(fixed.hilited_mark_color) ==
                   0xff275ec4 &&
@@ -202,17 +202,18 @@ void ShowAndCapture(const fs::path& directory,
   // Weasel server, user profile, theme settings or clipboard are modified.
   system_theme::scoped_palette_override cache(palette);
   Config config(kThemeYaml);
-  Context context;
-  context.preedit = Text(L"mo fa shao nv");
-  context.cinfo.totalPages = 1;
+  ipc_context context;
+  context.preedit = ipc_text(L"mo fa shao nv");
+  context.cinfo.total_pages = 1;
   context.cinfo.is_last_page = true;
-  context.cinfo.candies = {Text(L"魔法少女"), Text(L"魔法"), Text(L"少女"),
-                           Text(L"魔法使"), Text(L"魔法少女们")};
+  context.cinfo.candies = {ipc_text(L"魔法少女"), ipc_text(L"魔法"),
+                           ipc_text(L"少女"), ipc_text(L"魔法使"),
+                           ipc_text(L"魔法少女们")};
   for (size_t i = 0; i < context.cinfo.candies.size(); ++i) {
     context.cinfo.labels.emplace_back(std::to_wstring(i + 1));
     context.cinfo.comments.emplace_back(L"");
   }
-  Status status;
+  ipc_status status;
   status.composing = true;
   status.schema_name = L"System accent smoke test";
   status.schema_id = L"fixture";

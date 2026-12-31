@@ -16,7 +16,7 @@ struct native_reader {
   RimeConfig* config;
 };
 
-weasel::StyleConfigReader read_native(const native_reader& context) {
+weasel::style_config_reader read_native(const native_reader& context) {
   return {&context,
           [](const void* ptr, const char* key) -> std::optional<std::string> {
             const auto& ctx = *static_cast<const native_reader*>(ptr);
@@ -37,7 +37,7 @@ weasel::StyleConfigReader read_native(const native_reader& context) {
 }  // namespace
 
 bool load_ui_style(RimeConfig* config,
-                   weasel::UIStyle& style,
+                   weasel::ui_style& style,
                    bool initialize,
                    const std::string& theme,
                    style_load_scope scope) {

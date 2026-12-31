@@ -8,11 +8,11 @@ import weasel.style.snapshot;
 
 namespace weasel {
 namespace {
-layout_data::FrameRange frame_range(const TextRange& range) {
+layout_data::FrameRange frame_range(const text_range& range) {
   return {range.start, range.end, range.cursor};
 }
 
-layout_data::FrameText frame_text(const Text& text) {
+layout_data::FrameText frame_text(const ipc_text& text) {
   layout_data::FrameText owned{.text = style_data::utf16_text(text.str)};
   owned.attributes.reserve(text.attributes.size());
   for (const auto& attribute : text.attributes)
@@ -21,7 +21,8 @@ layout_data::FrameText frame_text(const Text& text) {
   return owned;
 }
 
-rust::Vec<layout_data::FrameText> frame_texts(const std::vector<Text>& texts) {
+rust::Vec<layout_data::FrameText> frame_texts(
+    const std::vector<ipc_text>& texts) {
   rust::Vec<layout_data::FrameText> owned;
   owned.reserve(texts.size());
   for (const auto& text : texts)
@@ -31,13 +32,13 @@ rust::Vec<layout_data::FrameText> frame_texts(const std::vector<Text>& texts) {
 
 }  // namespace
 
-layout_data::FrameContent project_frame_content(const Context& context) {
+layout_data::FrameContent project_frame_content(const ipc_context& context) {
   const auto& page = context.cinfo;
   return {
       .preedit = frame_text(context.preedit),
       .auxiliary = frame_text(context.aux),
-      .current_page = page.currentPage,
-      .total_pages = page.totalPages,
+      .current_page = page.current_page,
+      .total_pages = page.total_pages,
       .highlighted = page.highlighted,
       .last_page = page.is_last_page,
       .candidates = frame_texts(page.candies),
@@ -46,7 +47,7 @@ layout_data::FrameContent project_frame_content(const Context& context) {
   };
 }
 
-layout_data::FrameStatus project_frame_status(const Status& status) {
+layout_data::FrameStatus project_frame_status(const ipc_status& status) {
   return {
       .schema_id = style_data::utf16_text(status.schema_id),
       .schema_name = style_data::utf16_text(status.schema_name),

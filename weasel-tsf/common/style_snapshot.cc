@@ -14,25 +14,37 @@ static_assert(sizeof(wchar_t) == sizeof(std::uint16_t));
 static_assert(sizeof(int) == sizeof(std::int32_t));
 // Exact legacy wire discriminants, not configurable numeric literals.
 // NOLINTBEGIN(cppcoreguidelines-avoid-magic-numbers)
-static_assert(weasel::UIStyle::LAYOUT_VERTICAL == 0 &&
-              weasel::UIStyle::LAYOUT_HORIZONTAL == 1 &&
-              weasel::UIStyle::LAYOUT_VERTICAL_TEXT == 2 &&
-              weasel::UIStyle::LAYOUT_VERTICAL_FULLSCREEN == 3 &&
-              weasel::UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN == 4 &&
-              weasel::UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN == 5);
-static_assert(weasel::UIStyle::ALIGN_BOTTOM == 0 &&
-              weasel::UIStyle::ALIGN_CENTER == 1 &&
-              weasel::UIStyle::ALIGN_TOP == 2);
-static_assert(weasel::UIStyle::COMPOSITION == 0 &&
-              weasel::UIStyle::PREVIEW == 1 &&
-              weasel::UIStyle::PREVIEW_ALL == 2);
-static_assert(weasel::UIStyle::NONE == 0 && weasel::UIStyle::SEMI_HILITE == 1 &&
-              weasel::UIStyle::HILITE == 2);
-static_assert(weasel::UIStyle::DEFAULT == 0 &&
-              weasel::UIStyle::CLEARTYPE == 1 &&
-              weasel::UIStyle::GRAYSCALE == 2 &&
-              weasel::UIStyle::ALIASED == 3 &&
-              weasel::UIStyle::FORCE_DWORD == 0xffffffff);
+static_assert(
+    static_cast<int>(weasel::ui_style::layout_kind::layout_vertical) == 0 &&
+    static_cast<int>(weasel::ui_style::layout_kind::layout_horizontal) == 1 &&
+    static_cast<int>(weasel::ui_style::layout_kind::layout_vertical_text) ==
+        2 &&
+    static_cast<int>(
+        weasel::ui_style::layout_kind::layout_vertical_fullscreen) == 3 &&
+    static_cast<int>(
+        weasel::ui_style::layout_kind::layout_horizontal_fullscreen) == 4 &&
+    static_cast<int>(
+        weasel::ui_style::layout_kind::layout_vertical_text_fullscreen) == 5);
+static_assert(
+    static_cast<int>(weasel::ui_style::layout_alignment::align_bottom) == 0 &&
+    static_cast<int>(weasel::ui_style::layout_alignment::align_center) == 1 &&
+    static_cast<int>(weasel::ui_style::layout_alignment::align_top) == 2);
+static_assert(static_cast<int>(weasel::ui_style::preedit_mode::composition) ==
+                  0 &&
+              static_cast<int>(weasel::ui_style::preedit_mode::preview) == 1 &&
+              static_cast<int>(weasel::ui_style::preedit_mode::preview_all) ==
+                  2);
+static_assert(static_cast<int>(weasel::ui_style::hover_mode::none) == 0 &&
+              static_cast<int>(weasel::ui_style::hover_mode::semi_hilite) ==
+                  1 &&
+              static_cast<int>(weasel::ui_style::hover_mode::hilite) == 2);
+static_assert(
+    static_cast<int>(weasel::ui_style::anti_alias_mode::automatic) == 0 &&
+    static_cast<int>(weasel::ui_style::anti_alias_mode::cleartype) == 1 &&
+    static_cast<int>(weasel::ui_style::anti_alias_mode::grayscale) == 2 &&
+    static_cast<int>(weasel::ui_style::anti_alias_mode::aliased) == 3 &&
+    static_cast<std::uint32_t>(
+        weasel::ui_style::anti_alias_mode::force_dword) == 0xffffffff);
 // NOLINTEND(cppcoreguidelines-avoid-magic-numbers)
 
 namespace {
@@ -44,7 +56,7 @@ struct raw_config {
 };
 
 struct config_context {
-  weasel::StyleConfigReader reader{};
+  weasel::style_config_reader reader{};
   std::optional<weasel::system_theme::palette> palette;
   std::string text;
 };
@@ -134,7 +146,7 @@ std::wstring wide_text(const rust::Vec<uint16_t>& input) {
   return {input.begin(), input.end()};
 }
 
-Style capture_style(const UIStyle& style) {
+Style capture_style(const ui_style& style) {
   auto result = default_style();
 // Shared field manifest drives both projections; avoid hand-maintained field
 // lists. NOLINTBEGIN(cppcoreguidelines-macro-usage)
@@ -162,8 +174,8 @@ Style capture_style(const UIStyle& style) {
   return result;
 }
 
-UIStyle render_style(const Style& style) {
-  UIStyle result;
+ui_style render_style(const Style& style) {
+  ui_style result;
 // Shared field manifest drives both projections; avoid hand-maintained field
 // lists. NOLINTBEGIN(cppcoreguidelines-macro-usage)
 #define STYLE_INT(name) result.name = style.values.name;
@@ -193,7 +205,7 @@ UIStyle render_style(const Style& style) {
   return result;
 }
 
-bool resolve_snapshot(const StyleConfigReader& config,
+bool resolve_snapshot(const style_config_reader& config,
                       Style& style,
                       bool initialize,
                       std::string_view theme,
@@ -209,8 +221,8 @@ bool resolve_snapshot(const StyleConfigReader& config,
                               colors_only) != 0;
 }
 
-bool resolve_ui_style(const StyleConfigReader& config,
-                      UIStyle& style,
+bool resolve_ui_style(const style_config_reader& config,
+                      ui_style& style,
                       bool initialize,
                       std::string_view theme,
                       bool colors_only) {

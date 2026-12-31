@@ -5,6 +5,6 @@ module;
 export module weasel.tsf.ui_projection;
 
 export namespace weasel {
-layout_data::FrameContent project_frame_content(const Context& context);
-layout_data::FrameStatus project_frame_status(const Status& status);
+layout_data::FrameContent project_frame_content(const ipc_context& context);
+layout_data::FrameStatus project_frame_status(const ipc_status& status);
 }  // namespace weasel

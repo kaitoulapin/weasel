@@ -10,10 +10,10 @@ import weasel.text;
 using namespace weasel;
 
 ResponseParser::ResponseParser(std::wstring* commit,
-                               Context* context,
-                               Status* status,
-                               Config* config,
-                               UIStyle* style)
+                               ipc_context* context,
+                               ipc_status* status,
+                               ipc_config* config,
+                               ui_style* style)
     : p_commit(commit),
       p_context(context),
       p_status(status),

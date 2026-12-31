@@ -96,7 +96,7 @@ inline bool LegacyParseColorValue(const std::string& text,
   return true;
 }
 
-static bool _UpdateUIStyleColor(RimeConfig* config, UIStyle& style, const std::string& color);
+static bool _UpdateUIStyleColor(RimeConfig* config, ui_style& style, const std::string& color);
 
 // Blend foreground and background ARGB colors taking alpha into account.
 // Returns an ABGR COLORREF with premultiplied alpha blended result.
@@ -212,7 +212,7 @@ void _RimeGetIntStr(RimeConfig* config,
 // unset values are replaced with defaults; otherwise existing values are kept.
 // A non-empty `color_scheme` selects that scheme instead of the active one.
 void LoadWeaselUIStyle(RimeConfig* config,
-                       UIStyle& style,
+                       ui_style& style,
                        bool initialize,
                        const std::string& color_scheme) {
   if (!rime_api)
@@ -249,32 +249,32 @@ void LoadWeaselUIStyle(RimeConfig* config,
                style.inline_preedit);
   _RimeGetBool(config, "style/vertical_auto_reverse", initialize,
                style.vertical_auto_reverse);
-  static constexpr Array<UIStyle::PreeditType, 3> _preeditArr = {
-      {{"composition", UIStyle::COMPOSITION},
-       {"preview", UIStyle::PREVIEW},
-       {"preview_all", UIStyle::PREVIEW_ALL}}};
+  static constexpr Array<ui_style::preedit_mode, 3> _preeditArr = {
+      {{"composition", ui_style::preedit_mode::composition},
+       {"preview", ui_style::preedit_mode::preview},
+       {"preview_all", ui_style::preedit_mode::preview_all}}};
   _RimeParseStringOptWithFallback(config, "style/preedit_type",
                                   style.preedit_type, _preeditArr,
                                   style.preedit_type);
-  static constexpr Array<UIStyle::AntiAliasMode, 5> _aliasModeArr = {
-      {{"force_dword", UIStyle::FORCE_DWORD},
-       {"cleartype", UIStyle::CLEARTYPE},
-       {"grayscale", UIStyle::GRAYSCALE},
-       {"aliased", UIStyle::ALIASED},
-       {"default", UIStyle::DEFAULT}}};
+  static constexpr Array<ui_style::anti_alias_mode, 5> _aliasModeArr = {
+      {{"force_dword", ui_style::anti_alias_mode::force_dword},
+       {"cleartype", ui_style::anti_alias_mode::cleartype},
+       {"grayscale", ui_style::anti_alias_mode::grayscale},
+       {"aliased", ui_style::anti_alias_mode::aliased},
+       {"default", ui_style::anti_alias_mode::automatic}}};
   _RimeParseStringOptWithFallback(config, "style/antialias_mode",
                                   style.antialias_mode, _aliasModeArr,
                                   style.antialias_mode);
-  static constexpr Array<UIStyle::HoverType, 3> _hoverTypeArr = {
-      {{"none", UIStyle::HoverType::NONE},
-       {"semi_hilite", UIStyle::HoverType::SEMI_HILITE},
-       {"hilite", UIStyle::HoverType::HILITE}}};
+  static constexpr Array<ui_style::hover_mode, 3> _hoverTypeArr = {
+      {{"none", ui_style::hover_mode::none},
+       {"semi_hilite", ui_style::hover_mode::semi_hilite},
+       {"hilite", ui_style::hover_mode::hilite}}};
   _RimeParseStringOptWithFallback(config, "style/hover_type", style.hover_type,
                                   _hoverTypeArr, style.hover_type);
-  static constexpr Array<UIStyle::LayoutAlignType, 3> _alignType = {
-      {{"top", UIStyle::ALIGN_TOP},
-       {"center", UIStyle::ALIGN_CENTER},
-       {"bottom", UIStyle::ALIGN_BOTTOM}}};
+  static constexpr Array<ui_style::layout_alignment, 3> _alignType = {
+      {{"top", ui_style::layout_alignment::align_top},
+       {"center", ui_style::layout_alignment::align_center},
+       {"bottom", ui_style::layout_alignment::align_bottom}}};
   _RimeParseStringOptWithFallback(config, "style/layout/align_type",
                                   style.align_type, _alignType,
                                   style.align_type);
@@ -283,7 +283,7 @@ void LoadWeaselUIStyle(RimeConfig* config,
   _RimeGetBool(config, "style/ascii_tip_follow_cursor", initialize,
                style.ascii_tip_follow_cursor);
   _RimeGetBool(config, "style/horizontal", initialize, style.layout_type,
-               UIStyle::LAYOUT_HORIZONTAL, UIStyle::LAYOUT_VERTICAL);
+               ui_style::layout_kind::layout_horizontal, ui_style::layout_kind::layout_vertical);
   _RimeGetBool(config, "style/paging_on_scroll", initialize,
                style.paging_on_scroll);
   _RimeGetBool(config, "style/click_to_capture", initialize,
@@ -294,15 +294,15 @@ void LoadWeaselUIStyle(RimeConfig* config,
   _RimeGetBool(config, "style/vertical_text", false, vertical_text);
   if (vertical_text) {
     if (fullscreen) {
-      style.layout_type = UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN;
+      style.layout_type = ui_style::layout_kind::layout_vertical_text_fullscreen;
     } else {
-      style.layout_type = UIStyle::LAYOUT_VERTICAL_TEXT;
+      style.layout_type = ui_style::layout_kind::layout_vertical_text;
     }
   } else {
     if (fullscreen) {
-      style.layout_type = (style.layout_type == UIStyle::LAYOUT_HORIZONTAL)
-                              ? UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN
-                              : UIStyle::LAYOUT_VERTICAL_FULLSCREEN;
+      style.layout_type = (style.layout_type == ui_style::layout_kind::layout_horizontal)
+                              ? ui_style::layout_kind::layout_horizontal_fullscreen
+                              : ui_style::layout_kind::layout_vertical_fullscreen;
     }
   }
   _RimeGetBool(config, "style/vertical_text_left_to_right", false,
@@ -319,9 +319,9 @@ void LoadWeaselUIStyle(RimeConfig* config,
                                   _text_orientation_bool);
   if (_text_orientation_bool) {
     if (fullscreen) {
-      style.layout_type = UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN;
+      style.layout_type = ui_style::layout_kind::layout_vertical_text_fullscreen;
     } else {
-      style.layout_type = UIStyle::LAYOUT_VERTICAL_TEXT;
+      style.layout_type = ui_style::layout_kind::layout_vertical_text;
     }
   }
   _RimeGetIntStr(config, "style/label_format", style.label_text_format);
@@ -338,13 +338,13 @@ void LoadWeaselUIStyle(RimeConfig* config,
   _RimeGetIntStr(config, "style/layout/max_height", style.max_height, 0, 0,
                  _abs);
   // layout (alternative to style/horizontal)
-  static constexpr Array<UIStyle::LayoutType, 6> _layoutArr = {
-      {{"vertical", UIStyle::LAYOUT_VERTICAL},
-       {"horizontal", UIStyle::LAYOUT_HORIZONTAL},
-       {"vertical_text", UIStyle::LAYOUT_VERTICAL_TEXT},
-       {"vertical+fullscreen", UIStyle::LAYOUT_VERTICAL_FULLSCREEN},
-       {"horizontal+fullscreen", UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN},
-       {"vertical_text+fullscreen", UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN}}};
+  static constexpr Array<ui_style::layout_kind, 6> _layoutArr = {
+      {{"vertical", ui_style::layout_kind::layout_vertical},
+       {"horizontal", ui_style::layout_kind::layout_horizontal},
+       {"vertical_text", ui_style::layout_kind::layout_vertical_text},
+       {"vertical+fullscreen", ui_style::layout_kind::layout_vertical_fullscreen},
+       {"horizontal+fullscreen", ui_style::layout_kind::layout_horizontal_fullscreen},
+       {"vertical_text+fullscreen", ui_style::layout_kind::layout_vertical_text_fullscreen}}};
   _RimeParseStringOptWithFallback(config, "style/layout/type",
                                   style.layout_type, _layoutArr,
                                   style.layout_type);
@@ -353,11 +353,11 @@ void LoadWeaselUIStyle(RimeConfig* config,
   // fullscreen+vertical_text combination and cause unintended column wrapping
   // behavior.
   if (fullscreen && (vertical_text || _text_orientation_bool)) {
-    style.layout_type = UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN;
+    style.layout_type = ui_style::layout_kind::layout_vertical_text_fullscreen;
   }
   // disable max_width when full screen
-  if (style.layout_type == UIStyle::LAYOUT_HORIZONTAL_FULLSCREEN ||
-      style.layout_type == UIStyle::LAYOUT_VERTICAL_FULLSCREEN) {
+  if (style.layout_type == ui_style::layout_kind::layout_horizontal_fullscreen ||
+      style.layout_type == ui_style::layout_kind::layout_vertical_fullscreen) {
     style.max_width = 0;
     style.inline_preedit = false;
   }
@@ -387,13 +387,13 @@ void LoadWeaselUIStyle(RimeConfig* config,
   _RimeGetIntStr(config, "style/layout/corner_radius", style.round_corner_ex,
                  "style/layout/round_corner", 0, _abs);
   // fix padding and spacing settings
-  if (style.layout_type != UIStyle::LAYOUT_VERTICAL_TEXT) {
+  if (style.layout_type != ui_style::layout_kind::layout_vertical_text) {
     // hilite_padding vs spacing
     // if hilite_padding over spacing, increase spacing
     style.spacing = max(style.spacing, style.hilite_padding_y * 2);
     // hilite_padding vs candidate_spacing
-    if (style.layout_type == UIStyle::LAYOUT_VERTICAL_FULLSCREEN ||
-        style.layout_type == UIStyle::LAYOUT_VERTICAL) {
+    if (style.layout_type == ui_style::layout_kind::layout_vertical_fullscreen ||
+        style.layout_type == ui_style::layout_kind::layout_vertical) {
       // vertical, if hilite_padding_y over candidate spacing,
       // increase candidate spacing
       style.candidate_spacing =
@@ -425,7 +425,7 @@ void LoadWeaselUIStyle(RimeConfig* config,
     if (!style.inline_preedit)
       style.hilite_spacing = max(style.hilite_spacing, style.hilite_padding_y);
   }
-  if (style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN) {
+  if (style.layout_type == ui_style::layout_kind::layout_vertical_text_fullscreen) {
     style.max_height = 0;
   }
   // fix padding and margin settings
@@ -449,7 +449,7 @@ void LoadWeaselUIStyle(RimeConfig* config,
 // load color configs to style, by "style/color_scheme" or specific scheme name
 // "color" which is default empty
 static bool _UpdateUIStyleColor(RimeConfig* config,
-                                UIStyle& style,
+                                ui_style& style,
                                 const std::string& color) {
   if (!rime_api)
     rime_api = rime_get_api();
