@@ -570,10 +570,12 @@ fn renderer_window_ab() {
     let mut steady = latencies[1..].to_vec();
     steady.sort_by(f64::total_cmp);
     println!(
-        "WINDOW_AB mode={mode} backend={backend} dpi={dpi} idle_ms={idle_ms} cold_ms={:.3} median_ms={:.3} p95_ms={:.3} before={before:?} after={after:?} rect={},{},{},{} pixels={hash}",
+        "WINDOW_AB mode={mode} backend={backend} dpi={dpi} idle_ms={idle_ms} cold_ms={:.3} median_ms={:.3} p95_ms={:.3} p99_ms={:.3} max_ms={:.3} before={before:?} after={after:?} rect={},{},{},{} pixels={hash}",
         latencies[0],
         steady[steady.len() / 2],
         steady[steady.len() * 95 / 100],
+        steady[steady.len() * 99 / 100],
+        steady[steady.len() - 1],
         r.left,
         r.top,
         r.right,

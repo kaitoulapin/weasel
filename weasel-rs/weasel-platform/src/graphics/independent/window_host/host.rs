@@ -1,5 +1,4 @@
 //! Renderer-owned candidate state, placement, interaction and presentation.
-use super::foreground::foreground_window;
 use super::*;
 
 pub(super) struct Active {
@@ -10,7 +9,7 @@ pub(super) struct Active {
     pub(super) anchor: Rect,
     pub(super) work_area: Rect,
     pub(super) dpi: u32,
-    pub(super) foreground_window: u64,
+    pub(super) target: FocusTarget,
 }
 pub(super) struct Host {
     pub(super) renderer: LocalCandidateRenderer,
@@ -75,17 +74,14 @@ impl Host {
         if self
             .active
             .as_ref()
-            .is_some_and(|a| !a.session.current() || a.foreground_window != foreground_window())
+            .is_some_and(|a| a.session.current_target(a.target.root) != Some(a.target))
         {
             self.hide();
         }
     }
     pub(super) fn update(&mut self, job: Update) -> Result<(), String> {
         let id = job.snapshot.id.ok_or("no frame id")?;
-        if !job.session.current()
-            || job.snapshot.foreground_window == 0
-            || job.snapshot.foreground_window != foreground_window()
-        {
+        let Some(target) = job.session.current_target(job.snapshot.foreground_window) else {
             job.session.emit(Payload::WindowState(WindowState {
                 id: Some(id),
                 visible: false,
@@ -93,7 +89,7 @@ impl Host {
             }));
             self.reap();
             return Ok(());
-        }
+        };
         if self.active.as_ref().is_some_and(|a| {
             a.session.pid == job.session.pid
                 && a.session.stream.connection_epoch > job.session.stream.connection_epoch
@@ -174,7 +170,7 @@ impl Host {
         // only for tiny refinements in the same stream, monitor and DPI.
         let anchor = self.active.as_ref().map_or(anchor, |a| {
             if a.session.stream == job.session.stream
-                && a.foreground_window == job.snapshot.foreground_window
+                && a.target == target
                 && a.work_area == work
                 && a.dpi == job.snapshot.dpi
                 && !frame.content().candidates.is_empty()
@@ -223,8 +219,13 @@ impl Host {
             .present_standalone(pos.reversed, self.interaction.feedback(), gpu, native_hwnd)
             .map_err(|e| e.to_string())?;
         // Recheck after GPU work: a closed connection or lost foreground must never reveal a stale window.
-        if !job.session.current() || job.snapshot.foreground_window != foreground_window() {
+        if job.session.current_target(target.root) != Some(target) {
             self.hide();
+            job.session.emit(Payload::WindowState(WindowState {
+                id: Some(id),
+                visible: false,
+                reversed: false,
+            }));
             return Ok(());
         }
         self.interaction
@@ -237,7 +238,7 @@ impl Host {
             anchor,
             work_area: work,
             dpi: job.snapshot.dpi,
-            foreground_window: job.snapshot.foreground_window,
+            target,
         });
         self.show_current();
         let a = self.active.as_ref().ok_or("no active frame")?;
@@ -324,7 +325,7 @@ impl Host {
                 CandidateAction::ScrollDown => 6,
                 _ => 0,
             };
-            if code != 0 && a.session.current() {
+            if code != 0 && a.session.current_target(a.target.root) == Some(a.target) {
                 a.session.emit(Payload::WindowAction(WindowAction {
                     id: Some(a.id),
                     action: code,
@@ -342,7 +343,10 @@ impl Host {
             {
                 self.hide();
             } else {
-                self.show_current();
+                self.reap();
+                if self.active.is_some() {
+                    self.show_current();
+                }
             }
         }
     }

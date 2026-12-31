@@ -357,6 +357,31 @@ fn multi_host_child() {
                 "ok".into()
             }
             "show" | "recover" | "stale" => {
+                // A foreground STATIC fixture is not itself a text input control.
+                // Give it explicit keyboard focus before simulating input. This also
+                // waits for focus to settle after the other process activates it.
+                // SAFETY: read-only query of the foreground HWND.
+                let foreground = unsafe { GetForegroundWindow() };
+                if op != "stale" && foreground == front.0 {
+                    // SAFETY: this is the fixture's own foreground window and thread.
+                    unsafe {
+                        windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus(front.0);
+                    }
+                    pump();
+                    wait(
+                        || {
+                            let mut info = GUITHREADINFO {
+                                cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+                                ..Default::default()
+                            };
+                            // SAFETY: read-only query, correctly initialized output.
+                            unsafe {
+                                GetGUIThreadInfo(0, &mut info) != 0 && info.hwndFocus == front.0
+                            }
+                        },
+                        "fixture keyboard focus",
+                    );
+                }
                 revision += 1;
                 let mut s = snapshot(revision, 1, dpi);
                 s.content.as_mut().unwrap().highlighted = (revision % 3) as i32;

@@ -191,6 +191,8 @@ cargo test --release -p weasel-platform --features independent-renderer,independ
 
 根据验证目的修改过滤测试名。
 
+实验包 CI 通过 `xmake build weasel-renderer-test` 执行确定性的跨进程 HWND 树和焦点身份回归。该测试不抢占用户的键盘焦点，不依赖实际 GPU 渲染。
+
 | 测试 | 目的 |
 | --- | --- |
 | `actual_tip_copy_presenter` | 真实独立进程及共享像素呈现 |

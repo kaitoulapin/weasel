@@ -58,8 +58,11 @@ struct Session {
     events: Sender<Envelope>,
 }
 impl Session {
-    fn current(&self) -> bool {
-        self.live.load(Ordering::Acquire) && foreground_pid() == self.pid
+    fn current_target(&self, root: u64) -> Option<FocusTarget> {
+        if !self.live.load(Ordering::Acquire) {
+            return None;
+        }
+        focus_target().filter(|target| target.accepts(root, self.pid))
     }
     fn emit(&self, payload: Payload) {
         if self.events.try_send(Envelope::new(payload)).is_err() {
@@ -111,7 +114,7 @@ mod host;
 use host::Host;
 
 mod foreground;
-use foreground::{ForegroundHook, foreground_event, foreground_pid};
+use foreground::{FocusTarget, ForegroundHook, focus_target, foreground_event};
 static HOST: OnceLock<Option<Link>> = OnceLock::new();
 fn start(initial: Option<RendererBackend>) -> Option<Link> {
     let (tx, rx) = mpsc::sync_channel::<Command>(16);
@@ -172,19 +175,23 @@ fn start(initial: Option<RendererBackend>) -> Option<Link> {
                     state.borrow_mut().native_panel = Some(native);
                 }
             }
-            // SAFETY: registered callback is static, out-of-context, and the installing thread pumps messages.
-            let hook = ForegroundHook(unsafe {
-                SetWinEventHook(
-                    EVENT_SYSTEM_FOREGROUND,
-                    EVENT_SYSTEM_FOREGROUND,
-                    std::ptr::null_mut(),
-                    Some(foreground_event),
-                    0,
-                    0,
-                    WINEVENT_OUTOFCONTEXT,
-                )
+            // Focus can move between children of the same foreground frame
+            // without a SYSTEM_FOREGROUND event. Register both exact events.
+            let hooks = [EVENT_SYSTEM_FOREGROUND, EVENT_OBJECT_FOCUS].map(|event| {
+                // SAFETY: callback is static, out-of-context, and this thread pumps messages.
+                ForegroundHook(unsafe {
+                    SetWinEventHook(
+                        event,
+                        event,
+                        std::ptr::null_mut(),
+                        Some(foreground_event),
+                        0,
+                        0,
+                        WINEVENT_OUTOFCONTEXT,
+                    )
+                })
             });
-            if hook.0.is_null() {
+            if hooks.iter().any(|hook| hook.0.is_null()) {
                 return;
             }
             // SAFETY: current thread ID is valid and its message queue exists.

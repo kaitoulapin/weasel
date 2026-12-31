@@ -269,6 +269,13 @@ jobs:
           xmake portable --arch=x64 --flavor=all --independent-rendering=y --vello=y --vello-gpu=y --tsf-diagnostics=n
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./test/TestWeaselPackages.ps1 -Arch x64 -Version ${{ needs.lint.outputs.artifact_version }} -ExperimentalVelloGpu
+      - name: Test renderer cross-process keyboard focus
+        shell: pwsh
+        run: |
+          xmake f -p windows -a x64 -m release --independent-rendering=y --vello=y --vello-gpu=y -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake build weasel-renderer-test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Remove temporary signing certificate
         if: always() && (github.repository == 'kaitoulapin/weasel' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
         shell: pwsh
