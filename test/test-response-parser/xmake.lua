@@ -1,4 +1,4 @@
-target("TestResponseParser")
+target("test-response-parser")
   set_kind("binary")
   set_default(false)
   add_packages("gtest", "boost")

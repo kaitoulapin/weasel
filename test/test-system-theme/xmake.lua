@@ -1,4 +1,4 @@
-target("TestSystemTheme")
+target("test-system-theme")
   set_kind("binary")
   set_policy("build.optimization.lto", is_mode("release"))
   set_default(false)

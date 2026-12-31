@@ -34,7 +34,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           xmake f -a x64 -m release --tests=y --independent-rendering=y --vello=y --tsf-diagnostics=y -y
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          xmake test -v --output-on-failure TestTsfLifecycle/native
+          xmake test -v --output-on-failure test-tsf-lifecycle/native
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./test/TestTsfDiagnostics.ps1 -Dll ./output/weaselx64.dll -Enabled -IndependentPresenter
           xmake f -a x64 -m release --tests=y --independent-rendering=y --vello=y --tsf-diagnostics=n -y

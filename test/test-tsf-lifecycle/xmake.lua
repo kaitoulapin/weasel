@@ -1,4 +1,4 @@
-target("TestTsfLifecycle")
+target("test-tsf-lifecycle")
   set_kind("binary")
   set_default(false)
   add_packages("gtest")

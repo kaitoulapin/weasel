@@ -1,4 +1,4 @@
-target("TestConfigMenu")
+target("test-config-menu")
   add_deps("weasel-tsf-common")
   set_kind("binary")
   set_policy("build.optimization.lto", is_mode("release"))

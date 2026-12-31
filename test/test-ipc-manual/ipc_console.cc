@@ -1,4 +1,4 @@
-﻿// TestWeaselIPC.cpp : Defines the entry point for the console application.
+﻿// ipc_console.cc : Defines the entry point for the console application.
 //
 
 #include <windows.h>
@@ -17,7 +17,7 @@ int console_main();
 int client_main();
 int server_main();
 
-// usage: TestWeaselIPC.exe [/start | /stop | /console]
+// usage: test-ipc-manual.exe [/start | /stop | /console]
 
 int _tmain(int argc, _TCHAR* argv[]) {
   if (argc == 1)  // no args
@@ -43,7 +43,7 @@ int _tmain(int argc, _TCHAR* argv[]) {
 
 bool launch_server() {
   const auto ret = reinterpret_cast<INT_PTR>(ShellExecuteW(
-      NULL, L"open", L"TestWeaselIPC.exe", L"/start", NULL, SW_NORMAL));
+      NULL, L"open", L"test-ipc-manual.exe", L"/start", NULL, SW_NORMAL));
   if (ret <= 32) {
     std::cerr << "failed to launch server." << std::endl;
     return false;

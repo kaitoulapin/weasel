@@ -26,7 +26,7 @@ jobs:
         run: |
           xmake f -a x64 -m debug --tests=y -y
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          xmake test -v --output-on-failure TestResponseParser/native
+          xmake test -v --output-on-failure test-response-parser/native
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Test configuration and theme behavior
         shell: pwsh

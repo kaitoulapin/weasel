@@ -1,4 +1,4 @@
-target("TestWeaselIPC")
+target("test-ipc-manual")
   set_kind("binary")
   add_files("./*.cc", "../test-common/ipc/mock_server.cc")
   add_deps("weasel-tsf-ipc", "weasel-ipc-fixture", "weasel_server_test_native")

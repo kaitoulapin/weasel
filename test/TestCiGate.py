@@ -146,6 +146,33 @@ class CiGateTest(unittest.TestCase):
         self.assertIn("for script in .github/scripts/release/*.sh; do", reusable_workflow("lint"))
         self.assertIn('bash -n "$script"', reusable_workflow("lint"))
 
+    def test_native_test_targets_match_source_directories(self):
+        suites = {
+            "test-common", "test-config-menu", "test-engine", "test-render",
+            "test-response-parser", "test-rust-style", "test-system-theme",
+            "test-tsf-lifecycle",
+        }
+        actual = set()
+        for recipe in (ROOT / "test").glob("*/xmake.lua"):
+            source = recipe.read_text(encoding="utf-8")
+            if "add_tests(" not in source:
+                continue
+            target = recipe.parent.name
+            self.assertIn(f'target("{target}")', source)
+            self.assertRegex(source, r'add_tests\("native", \{group = "native"')
+            actual.add(target)
+        self.assertEqual(suites, actual)
+        native = reusable_workflow("test-x64")
+        diagnostics = reusable_workflow("test-tsf-diagnostics")
+        benchmark = reusable_workflow("ipc-priority-benchmark")
+        self.assertIn("test-response-parser/native", native)
+        self.assertIn("test-tsf-lifecycle/native", diagnostics)
+        self.assertIn("xmake build test-response-parser", benchmark)
+        self.assertIn("xmake run test-response-parser", benchmark)
+        manual = ROOT / "test/test-ipc-manual"
+        self.assertIn('target("test-ipc-manual")', (manual / "xmake.lua").read_text())
+        self.assertIn('L"test-ipc-manual.exe"', (manual / "ipc_console.cc").read_text(encoding="utf-8-sig"))
+
     def test_tidy_job_is_required_and_strict(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         caller = job_body(workflow, "tidy-x64")

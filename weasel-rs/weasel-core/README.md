@@ -14,8 +14,8 @@ Install Cargo and the Rust MSVC target for the selected architecture:
   Boost wire layout remains unchanged; Boost is only a test reference.
 
 Run the Rust unit tests with `cargo test --manifest-path weasel-rs/weasel-core/Cargo.toml --locked`.
-Run the legacy comparison with `xmake build TestRustStyle` and
-`xmake run TestRustStyle`.
+Run the legacy comparison with `xmake build test-rust-style` and
+`xmake run test-rust-style`.
 
 This branch requires the Rust-backed style implementation. Native-only builds
 are maintained on other branches.

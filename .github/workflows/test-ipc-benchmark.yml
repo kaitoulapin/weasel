@@ -48,9 +48,9 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          xmake build TestResponseParser
+          xmake build test-response-parser
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          xmake run TestResponseParser --gtest_filter=ClientMigration.DISABLED_ColdAndWarmAB --gtest_also_run_disabled_tests 2>&1 | Tee-Object -Append 'build/ipc-priority-bench/report.txt'
+          xmake run test-response-parser --gtest_filter=ClientMigration.DISABLED_ColdAndWarmAB --gtest_also_run_disabled_tests 2>&1 | Tee-Object -Append 'build/ipc-priority-bench/report.txt'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Report measured latency without a hard threshold
         if: always()

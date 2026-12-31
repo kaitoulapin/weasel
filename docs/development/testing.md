@@ -56,13 +56,13 @@ xmake build weasel-ipc-test
 
 原生测试使用 GoogleTest。可以只构建并运行特定目标。
 
-`test/` 下的 C++ 测试按功能归入 `test-*` 目录，目录使用 kebab-case，源码使用 snake_case 与 `.cc`（模块接口 `.ccm`、头文件 `.h`）。共用入口和 Boost 档案对照头放在 `test/support/`；交互式 IPC 工具位于 `test/test-ipc-manual/`。旧版 A/B 实现仍保留原行为，已有 Xmake target 和 GoogleTest 用例名不因文件重命名而改变。
+`test/` 下的 C++ 测试按功能归入 `test-*` 目录，目录使用 kebab-case，源码使用 snake_case 与 `.cc`（模块接口 `.ccm`、头文件 `.h`）。共用入口和 Boost 档案对照头放在 `test/support/`；交互式 IPC 工具位于 `test/test-ipc-manual/`。旧版 A/B 实现仍保留原行为。原生测试 Xmake target 与测试目录同名，自动化测试统一注册为 `<target>/native`；GoogleTest 用例名不变。交互式工具及性能基准不注册为普通自动化测试。
 
 ```powershell
 xmake test test-engine/native
 xmake run test-render
-xmake run TestRustStyle
-xmake run TestSystemTheme
+xmake run test-rust-style
+xmake run test-system-theme
 ```
 
 可通过 `--gtest_filter` 筛选 GoogleTest 用例，例如：
@@ -75,10 +75,10 @@ xmake run test-common --gtest_filter=Text.*
 
 ```powershell
 xmake f -p windows -a x64 --toolchain=msvc -m debug --tests=y -y
-xmake test -v --output-on-failure TestResponseParser/native
+xmake test -v --output-on-failure test-response-parser/native
 ```
 
-关停服务、窗口重建和管道重连测试使用独立夹具。交互式 `TestWeaselIPC` 工具不是自动化测试，应根据其参数和测试环境手动使用。
+关停服务、窗口重建和管道重连测试使用独立夹具。交互式 `test-ipc-manual` 工具不是自动化测试，应根据其参数和测试环境手动使用。
 
 自动测试内容主要包括以下边界。
 
@@ -135,12 +135,12 @@ xmake run test-render --gtest_filter=FrameSnapshotBenchmark.DISABLED_FullFrameCo
 
 本地可使用 `xmake build weasel-server-priority-bench`；真实原生客户端目标是 `benchmark-ipc-priority-client`。合成测试资料、环境变量、运行命令和预启动 Worker 的历史 A/B 数据见仓库中的 `test/test-server-runtime/README.md`。
 
-传统客户端迁移的独立 A/B 另在 `TestResponseParser`：`ClientMigration.BothClientsPreserveSessionProtocolAndReplyBody` 常规执行，验证命令、参数、会话与 UTF-16 回复的一致性；以下 Release 测试记录冷连接和暖按键，分别覆盖空闲、12 路与 32 路争用，不对共享 Runner 的延迟作硬性断言。
+传统客户端迁移的独立 A/B 另在 `test-response-parser`：`ClientMigration.BothClientsPreserveSessionProtocolAndReplyBody` 常规执行，验证命令、参数、会话与 UTF-16 回复的一致性；以下 Release 测试记录冷连接和暖按键，分别覆盖空闲、12 路与 32 路争用，不对共享 Runner 的延迟作硬性断言。
 
 ```powershell
 xmake f -m release --tests=y
-xmake build TestResponseParser
-xmake run TestResponseParser --gtest_filter="ClientMigration.DISABLED_*AB" --gtest_also_run_disabled_tests
+xmake build test-response-parser
+xmake run test-response-parser --gtest_filter="ClientMigration.DISABLED_*AB" --gtest_also_run_disabled_tests
 ```
 
 ## 自动更新验证
@@ -173,7 +173,7 @@ cargo test -p weasel-config-ui --features preview-pixel-test --release preview_b
 系统颜色的截图夹具依赖交互式桌面。创建输出目录后可以运行：
 
 ```powershell
-xmake run TestSystemTheme <截图目录>
+xmake run test-system-theme <截图目录>
 ```
 
 ## 独立 Renderer 测试
@@ -281,8 +281,8 @@ TSF 生命周期和候选窗坐标跟踪可以通过编译选项开启，默认�
 
 ```powershell
 xmake f -p windows -a x64 -m release --tsf-diagnostics=y --tests=y -y
-xmake build WeaselTSF
-xmake test -v --output-on-failure TestTsfLifecycle/native
+xmake build weasel-tsf
+xmake test -v --output-on-failure test-tsf-lifecycle/native
 xmake installer --arch=x64 --flavor=origin --tsf-diagnostics=y
 ```
 
