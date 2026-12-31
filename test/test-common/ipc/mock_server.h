@@ -1,5 +1,5 @@
 #pragma once
-#include <WeaselIPC.h>
+#include "legacy-server/server.h"
 #include <weasel_server_runtime.h>
 #include <string_view>
 

@@ -1,4 +1,5 @@
 target("weasel-engine-fixture")
+  add_includedirs("../abi", {public = true})
   add_defines("WIN32_LEAN_AND_MEAN")
   add_packages("weasel-librime-sdk", {includedirs = {}, sysincludedirs = {}, linkpath = true})
   add_rules("weasel.rime-sdk", "weasel.stage-rime-runtime")

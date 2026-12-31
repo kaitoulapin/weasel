@@ -1,4 +1,4 @@
-#include <WeaselIPC.h>
+#include "server.h"
 
 import std;
 import weasel.ipc.server;

@@ -39,6 +39,8 @@ WinAPI 调用与资源 RAII 封装集中在私有 `weasel-ipc/src/win32/` 中：
 
 完整命令定义见 `weasel-ipc/src/frame.rs` 和原生头文件 `include/WeaselIPC.h`。未知命令保留旧行为，应答 0，而不是随意断开连接。
 
+`test/test-common/abi/` 存放仅用于原生 A/B 测试的旧服务 ABI，C++ Server 夹具的声明在 `test/test-common/ipc/legacy-server/server.h`。生产 TSF 只依赖客户端协议，不包含旧服务的引擎绑定。
+
 消息发送缓冲区上限为 64 KiB。历史文本协议保留该限制。回复超出容量时不能发送一个截断的候选档案；应按照既有协议只发送回复头。
 
 ## 输入处理过程

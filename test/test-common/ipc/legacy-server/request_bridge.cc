@@ -1,6 +1,6 @@
 module;
 #include <windows.h>
-#include <WeaselIPC.h>
+#include "server.h"
 #include <weasel_server_runtime.h>
 #include <weasel_ipc_server.h>
 #include <wil/resource.h>

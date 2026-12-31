@@ -1,4 +1,5 @@
 target("weasel-ipc-fixture")
+  add_includedirs("../../abi", {public = true})
   add_defines("WIN32_LEAN_AND_MEAN")
   add_deps("weasel-tsf-common")
   set_kind("static")
