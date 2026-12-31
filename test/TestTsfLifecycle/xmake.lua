@@ -5,11 +5,11 @@ target("TestTsfLifecycle")
   add_tests("native", {group = "native"})
   add_files("../gtest_main.cc")
   add_files("*.cc")
-  add_deps("WeaselTSF", {inherit = false})
+  add_deps("weasel-tsf", {inherit = false})
   add_rules("subcmd")
   add_links("oleaut32")
   after_build(function(target)
-    os.cp(target:dep("WeaselTSF"):targetfile(),
+    os.cp(target:dep("weasel-tsf"):targetfile(),
           path.join(target:targetdir(), "tsf-under-test.dll"))
   end)
 target_end()

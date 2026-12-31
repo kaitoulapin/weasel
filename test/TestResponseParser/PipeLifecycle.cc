@@ -2,7 +2,7 @@
 #include <wil/resource.h>
 #include <gtest/gtest.h>
 #include "pipe_fixture.h"
-#include "../../WeaselIPC/WeaselClientImpl.h"
+#include "../../weasel-tsf/ipc/weasel_client_impl.h"
 #include <PipeChannel.h>
 #include "../test-common/ipc/legacy_client.h"
 #include <algorithm>

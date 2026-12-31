@@ -1,7 +1,7 @@
 #include <windows.h>
 #include <wil/com.h>
 #include <msctf.h>
-#include "../../WeaselTSF/TsfSinkSubscription.h"
+#include "../../weasel-tsf/input/tsf_sink_subscription.h"
 #include <functional>
 #include <map>
 #include <gtest/gtest.h>

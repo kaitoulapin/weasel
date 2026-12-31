@@ -1,6 +1,6 @@
 #include "legacy/candidate_frame.h"
 #include "weasel_graphics_bridge.h"
-#include "../../WeaselUI/WeaselPanel.h"
+#include "../../weasel-tsf/ui/weasel_panel.h"
 #include "legacy/layout_metrics.h"
 #include <WeaselUI.h>
 #include <array>

@@ -50,11 +50,11 @@ function build(root, arch, vello, independent, sparse, diagnostics)
     print("Building Weasel for " .. target_arch)
     xmake(target and {"build", target} or {"build"})
   end
-  configure_and_build("x86", "WeaselTSF")
-  if arch == "arm64" then configure_and_build("x64", "WeaselTSF") end
+  configure_and_build("x86", "weasel-tsf")
+  if arch == "arm64" then configure_and_build("x64", "weasel-tsf") end
   configure_and_build(arch)
   if independent == "y" then xmake({"build", "weasel-renderer"}) end
-  if arch == "arm64" then xmake({"build", "WeaselARM64X"}) end
+  if arch == "arm64" then xmake({"build", "weasel-tsf-arm64x"}) end
 end
 
 function copy(source, dest, relative)

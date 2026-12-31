@@ -5,11 +5,11 @@ task("tidy")
   on_run(function()
     import("core.base.option")
     local root = os.projectdir()
-    local target = option.get("target") or "weasel-common"
+    local target = option.get("target") or "weasel-tsf-common"
     -- These targets build native archives, not deployable executables.
     local supported = {
-      ["weasel-common"] = "weasel-common", ["weasel-engine-fixture"] = "test/test-common/engine-fixture",
-      WeaselIPC = "WeaselIPC", ["weasel-ipc-fixture"] = "test/test-common/ipc/legacy-server", WeaselUI = "WeaselUI",
+      ["weasel-tsf-common"] = "weasel-tsf/common", ["weasel-engine-fixture"] = "test/test-common/engine-fixture",
+      ["weasel-tsf-ipc"] = "weasel-tsf/ipc", ["weasel-ipc-fixture"] = "test/test-common/ipc/legacy-server", ["weasel-tsf-ui"] = "weasel-tsf/ui",
     }
     assert(supported[target], "choose a native target (see xmake tidy --help)")
     local llvm = import("llvm", {rootdir = path.join(root, "xmake", "lint")})
@@ -81,8 +81,8 @@ task("tidy")
     usage = "xmake tidy [options] [target]",
     description = "Analyze native C++ with Core Guidelines using an isolated LLVM build.",
     options = {
-      {nil, "target", "v", "weasel-common", "Native static target to analyze.",
-        values = {"weasel-common", "weasel-engine-fixture", "WeaselIPC", "weasel-ipc-fixture", "WeaselUI"}},
+      {nil, "target", "v", "weasel-tsf-common", "Native static target to analyze.",
+        values = {"weasel-tsf-common", "weasel-engine-fixture", "weasel-tsf-ipc", "weasel-ipc-fixture", "weasel-tsf-ui"}},
       {"f", "files", "kv", nil, "Restrict analysis to source file patterns in the target."},
       {"j", "jobs", "kv", nil, "Number of parallel Clang-Tidy jobs."},
       {nil, "statistics", "k", nil, "Show suppressed-warning statistics."}

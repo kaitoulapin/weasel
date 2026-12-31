@@ -2,7 +2,7 @@
 #include <wil/resource.h>
 #include "legacy/candidate_frame.h"
 #include "legacy/d2d_layout_metrics.h"
-#include "../../WeaselUI/WeaselPanel.h"
+#include "../../weasel-tsf/ui/weasel_panel.h"
 #include <gtest/gtest.h>
 
 import std;

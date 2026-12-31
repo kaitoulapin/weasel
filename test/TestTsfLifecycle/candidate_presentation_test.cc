@@ -1,4 +1,4 @@
-#include "../../WeaselTSF/TsfCandidatePresentation.h"
+#include "../../weasel-tsf/candidate/tsf_candidate_presentation.h"
 #include <gtest/gtest.h>
 
 TEST(TsfCandidatePresentation, InlineMustFinishBeforeCurrentExtent) {

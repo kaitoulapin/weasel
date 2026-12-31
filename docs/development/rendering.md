@@ -8,7 +8,7 @@
 - `weasel-render/src/`：测量接口、布局编排、窗口状态及可选 Vello 后端。
 - `weasel-platform/src/graphics/`：DirectWrite 字形测量、Direct2D 绘制、字体和图标缓存、设备及交换链。
 - `weasel-platform/src/window/panel.rs`：Windows 候选窗宿主（`PanelHost`）。
-- `WeaselUI/`：仍使用 C++ 的 TSF 调用适配器和原生事件协调。
+- `weasel-tsf/ui/`：仍使用 C++ 的 TSF 调用适配器和原生事件协调。
 - `weasel-platform/src/window/notice.rs`：Server 的 Rust 通知窗口。
 - `weasel-platform/src/graphics/local.rs`：本地 Rust 候选渲染所有者，为设置预览、服务通知窗和 Renderer 自有窗口提供共用逻辑。
 - `weasel-platform/src/graphics/independent/window_host.rs`：完全独立候选窗的 STA、前台验证、布局、绘制和交互调度。

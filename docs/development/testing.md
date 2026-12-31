@@ -27,8 +27,8 @@ xmake format
 
 ```powershell
 xmake tidy
-xmake tidy WeaselUI
-xmake tidy -f weasel-common/geometry.ccm weasel-common
+xmake tidy weasel-tsf-ui
+xmake tidy -f weasel-tsf/common/geometry.ccm weasel-tsf-common
 ```
 
 静态分析使用独立的 clang-cl 配置与模块文件，存放在 `build\clang-tidy\` 下，不直接复用 MSVC 的 IFC 文件。默认分析普通构建中的 native 目标；仅测试构建存在的夹具需要在对应配置下验证。

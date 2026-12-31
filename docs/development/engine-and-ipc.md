@@ -21,7 +21,7 @@ WeaselServer 在引擎 Actor 中创建 `weasel-engine::Frontend`。其内部持�
 
 ## 传统 IPC 协议
 
-传统 IPC 使用用户相关的 Windows Named Pipe，采用消息模式。服务端由 `weasel-ipc/src/server.rs` 管理。`weasel-ipc/src/client.rs` 仅声明并导出客户端模块；实现位于 `client/`：`header.rs` 是轻量控制请求入口，`transport.rs` 负责消息传输及缓冲区，`session.rs` 负责非零会话标识、重连退避及恢复策略。所有对外 ABI 集中在 `weasel-ipc/src/ffi/`：`client.rs` 为 TSF 的 CXX 接口，`server.rs` 为服务端 C ABI，`test_client.rs` 和 `test_transport.rs` 仅用于测试。`HeaderClient` 与 TSF 共用同一传输实现；`WeaselIPC/WeaselClientImpl.cpp` 只负责 C++ 值类型投影。
+传统 IPC 使用用户相关的 Windows Named Pipe，采用消息模式。服务端由 `weasel-ipc/src/server.rs` 管理。`weasel-ipc/src/client.rs` 仅声明并导出客户端模块；实现位于 `client/`：`header.rs` 是轻量控制请求入口，`transport.rs` 负责消息传输及缓冲区，`session.rs` 负责非零会话标识、重连退避及恢复策略。所有对外 ABI 集中在 `weasel-ipc/src/ffi/`：`client.rs` 为 TSF 的 CXX 接口，`server.rs` 为服务端 C ABI，`test_client.rs` 和 `test_transport.rs` 仅用于测试。`HeaderClient` 与 TSF 共用同一传输实现；`weasel-tsf/ipc/weasel_client_impl.cc` 只负责 C++ 值类型投影。
 
 WinAPI 调用与资源 RAII 封装集中在私有 `weasel-ipc/src/win32/` 中：包括 pipe 创建、连接、账户查询、访问控制、OVERLAPPED I/O、取消和激活所需系统调用。对外 C/CXX ABI 独立位于 `ffi/`。IPC 客户端、会话、服务端调度、激活协议与编解码模块禁止 unsafe。
 
@@ -82,7 +82,7 @@ Echo 仅用于探测当前逻辑会话身份，直接在现有 IPC 工作线程�
 
 `weasel-engine/src/response.rs` 组合完整的旧协议 UTF-16 回复。它负责状态、组合文本、候选序号和注释、内联预编辑配置等内容。
 
-候选列表和 `UIStyle` 使用兼容原 Boost 宽文本档案的专用编解码。Rust 编解码位于 `weasel-core/src/archive/`，生成的样式字段顺序仍来自同一字段清单。旧 TSF 当前继续使用 `WeaselIPC/archive_reader.cc`：Rust 解码再转换为 C++ 类型有额外分配和拷贝，Release A/B 未达到现有 C++ reader 性能，故不启用这条生产路径。待 Rust TSF 直接消费类型化模型时重新验证。它不是通用 Boost.Serialization 实现。
+候选列表和 `UIStyle` 使用兼容原 Boost 宽文本档案的专用编解码。Rust 编解码位于 `weasel-core/src/archive/`，生成的样式字段顺序仍来自同一字段清单。旧 TSF 当前继续使用 `weasel-tsf/ipc/archive_reader.cc`：Rust 解码再转换为 C++ 类型有额外分配和拷贝，Release A/B 未达到现有 C++ reader 性能，故不启用这条生产路径。保留 C++ TSF 时直接消费 C++ 类型，以避免跨语言投影开销。它不是通用 Boost.Serialization 实现。
 
 协议字段顺序及版本仍须保持与旧客户端兼容。不应因内部结构重命名，就随意改变线上字段或用另一种序列化格式替代旧档案。Boost 只在独立兼容性测试中作为参照，正式程序不依赖 Boost.Serialization。
 

@@ -1,4 +1,4 @@
-#include "../../WeaselUI/WeaselPanel.h"
+#include "../../weasel-tsf/ui/weasel_panel.h"
 #include "legacy/candidate_frame.h"
 
 namespace weasel {

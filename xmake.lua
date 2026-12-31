@@ -60,7 +60,7 @@ add_packages("weasel-wil")
 
 add_links("shell32", "advapi32", "gdi32", "user32", "uuid", "ole32")
 
-includes("weasel-common", "WeaselIPC", "WeaselUI", "WeaselTSF")
+includes("weasel-tsf")
 if has_config("tests") then
   includes("test/test-common", "test/TestTsfLifecycle", "test/test-render", "test/test-server-runtime")
 end

@@ -1,4 +1,4 @@
-#include "../../WeaselTSF/TsfCompositionLifetime.h"
+#include "../../weasel-tsf/composition/tsf_composition_lifetime.h"
 #include <gtest/gtest.h>
 
 using Lifetime = TsfCompositionLifetime;

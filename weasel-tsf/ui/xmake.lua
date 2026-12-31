@@ -1,0 +1,11 @@
+target("weasel-tsf-ui")
+  add_deps("weasel-tsf-common")
+  set_kind("static")
+  add_rules("weasel.cxx", {bridge = {"layout", "graphics", "panel"}})
+  set_policy("build.optimization.lto", is_mode("release"))
+  add_links("user32", "Shlwapi", "dwmapi","shcore", "gdi32", "Shell32", "d2d1", "dwrite", 'dxgi', 'd3d11', 'dcomp')
+  add_links('windowscodecs', 'ole32')
+  add_includedirs("$(projectdir)/weasel-tsf/ui")
+  add_files("*.cc")
+  add_defines('INITGUID')
+

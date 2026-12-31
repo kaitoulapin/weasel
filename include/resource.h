@@ -1,6 +1,6 @@
 ﻿//{{NO_DEPENDENCIES}}
 // Microsoft Visual C++ generated include file.
-// Used by WeaselTSF.rc
+// Used by weasel-tsf/weasel_tsf.rc
 //
 #include <weasel_icon_ids.h>
 

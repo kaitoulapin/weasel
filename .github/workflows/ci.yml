@@ -149,7 +149,7 @@ jobs:
         run: |
           xmake f -a x64 -m release --tests=y --independent-rendering=y --vello=y --tsf-diagnostics=n -y
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          xmake build WeaselTSF
+          xmake build weasel-tsf
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./test/TestTsfDiagnostics.ps1 -Dll ./output/weaselx64.dll -IndependentPresenter
           # Unlike the ordinary code-test lane, exercise the independent presentation feature.
@@ -162,7 +162,7 @@ jobs:
           ./test/TestTsfDiagnostics.ps1 -Dll ./output/weaselx64.dll -Enabled -IndependentPresenter
           xmake f -a x64 -m release --tests=y --independent-rendering=y --vello=y --tsf-diagnostics=n -y
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          xmake build WeaselTSF
+          xmake build weasel-tsf
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./test/TestTsfDiagnostics.ps1 -Dll ./output/weaselx64.dll -IndependentPresenter
 
