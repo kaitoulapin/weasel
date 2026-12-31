@@ -5,9 +5,10 @@ task("tidy")
   on_run(function()
     import("core.base.option")
     local root = os.projectdir()
-    local target = option.get("target") or "weasel-tsf-common"
-    -- These targets build native archives, not deployable executables.
+    local target = option.get("target") or "weasel-tsf"
+    -- Analyze native targets; the main TSF target is compiled as an isolated archive.
     local supported = {
+      ["weasel-tsf"] = "weasel-tsf",
       ["weasel-tsf-common"] = "weasel-tsf/common", ["weasel-tsf-state"] = "weasel-tsf", ["weasel-engine-fixture"] = "test/test-common/engine-fixture",
       ["weasel-tsf-ipc"] = "weasel-tsf/ipc", ["weasel-ipc-fixture"] = "test/test-common/ipc/legacy-server", ["weasel-tsf-ui"] = "weasel-tsf/ui",
     }
@@ -17,7 +18,7 @@ task("tidy")
     print("Using Xmake-managed LLVM " .. llvm.version())
     local analysis = path.join(root, "build", "clang-tidy", llvm.version())
     local artifacts = path.join(analysis, "artifacts")
-    local database = path.join(analysis, "database")
+    local databases = path.join(analysis, "database-targets")
     os.mkdir(analysis)
     local envs = {
       XMAKE_CONFIGDIR = path.join(analysis, "config"),
@@ -29,15 +30,16 @@ task("tidy")
     -- Configure and compile Clang PCMs, needed even by syntax-only analysis.
     -- Do not reuse module artifacts from unbuilt targets: Xmake's compilation
     -- database generator prepares the entire project, even with -t.
+    local fixture = target == "weasel-engine-fixture" or target == "weasel-ipc-fixture"
     run({"f", "-p", "windows", "-a", "x64", "-m", "release",
-         "--toolchain=clang-cl", "--tests=n",
+         "--toolchain=clang-cl", fixture and "--tests=y" or "--tests=n",
+         "--tsf-analysis=y", "--tsf-diagnostics=y",
          "--policies=build.c++.modules.reuse:n", "-o", artifacts, "-y"})
     run({"build", target})
-    run({"project", "-k", "compile_commands", "-t", target, "--lsp=clangd", database})
-    local args = {"check", "clang.tidy", "--compdb=" .. database}
-    if not option.get("statistics") then table.insert(args, "--quiet") end
+    local targets = target == "weasel-tsf" and
+        {"weasel-tsf-common", "weasel-tsf-state", "weasel-tsf-ipc",
+         "weasel-tsf-ui", "weasel-tsf"} or {target}
     local jobs = option.get("jobs")
-    if jobs then table.insert(args, "--jobs=" .. jobs) end
     -- The target's compilation database includes generated CXX translation
     -- units, dependency modules and std. They must compile, but they are
     -- not this target's own sources. Preserve its analysis scope while keeping
@@ -47,7 +49,6 @@ task("tidy")
       return path.absolute(file, directory):gsub("\\", "/")
     end
     local root_prefix = normalized(root):lower() .. "/"
-    local source_prefix = supported[target]:lower() .. "/"
     local requested = option.get("files")
     local selected = {}
     if requested then
@@ -57,32 +58,59 @@ task("tidy")
         end
       end
     end
-    local files, seen = {}, {}
-    for _, entry in ipairs(json.loadfile(path.join(database, "compile_commands.json"))) do
-      local file = normalized(entry.file, entry.directory)
-      local key = file:lower()
-      local relative = key:sub(#root_prefix + 1)
-      if key:startswith(root_prefix) and
-         relative:startswith(source_prefix) and
-         (not requested or selected[key]) and not seen[key] then
-        seen[key] = true
-        table.insert(files, file:sub(#root_prefix + 1))
+    local seen, total = {}, 0
+    -- Each target has its own compilation database and module artifacts.
+    -- Do not analyze dependency module imports twice in the aggregate scan.
+    for _, native in ipairs(targets) do
+      local database = path.join(databases, native)
+      run({"project", "-k", "compile_commands", "-t", native, "--lsp=clangd", database})
+      local source_prefix = supported[native]:lower() .. "/"
+      local files = {}
+      for _, entry in ipairs(json.loadfile(path.join(database, "compile_commands.json"))) do
+        local file = normalized(entry.file, entry.directory)
+        local key = file:lower()
+        local relative = key:sub(#root_prefix + 1)
+        if key:startswith(root_prefix) and
+           relative:startswith(source_prefix) and
+           (relative:endswith(".cc") or relative:endswith(".ccm") or relative:endswith(".cpp")) and
+           (not requested or selected[key]) and not seen[key] then
+          seen[key] = true
+          table.insert(files, file:sub(#root_prefix + 1))
+        end
+      end
+      table.sort(files)
+      if #files > 0 then
+        local args = {"check", "clang.tidy", "--compdb=" .. database}
+        if not option.get("statistics") then table.insert(args, "--quiet") end
+        if jobs then table.insert(args, "--jobs=" .. jobs) end
+        table.insert(args, "--files=" .. path.joinenv(files))
+        print("Analyzing " .. native .. " (" .. #files .. " source files)")
+        run(args)
+        total = total + #files
       end
     end
-    table.sort(files)
-    if #files == 0 then
+    if total == 0 then
       print("No project source files match the analysis selection.")
-      return
+    else
+      print("Total unique native source files analyzed: " .. total)
+      if target == "weasel-tsf" and not requested then
+        local expected = {}
+        for _, suffix in ipairs({".cc", ".ccm", ".cpp"}) do
+          for _, file in ipairs(os.files(path.join(root, "weasel-tsf", "**" .. suffix))) do
+            local key = normalized(file, root):lower()
+            if not seen[key] then table.insert(expected, file) end
+          end
+        end
+        assert(#expected == 0, "Missing TSF analysis units: " .. table.concat(expected, ", "))
+      end
     end
-    table.insert(args, "--files=" .. path.joinenv(files))
-    run(args)
   end)
   set_menu {
     usage = "xmake tidy [options] [target]",
     description = "Analyze native C++ with Core Guidelines using an isolated LLVM build.",
     options = {
-      {nil, "target", "v", "weasel-tsf-common", "Native static target to analyze.",
-        values = {"weasel-tsf-common", "weasel-tsf-state", "weasel-engine-fixture", "weasel-tsf-ipc", "weasel-ipc-fixture", "weasel-tsf-ui"}},
+      {nil, "target", "v", "weasel-tsf", "Native target to analyze (default: entire TSF).",
+        values = {"weasel-tsf", "weasel-tsf-common", "weasel-tsf-state", "weasel-engine-fixture", "weasel-tsf-ipc", "weasel-ipc-fixture", "weasel-tsf-ui"}},
       {"f", "files", "kv", nil, "Restrict analysis to source file patterns in the target."},
       {"j", "jobs", "kv", nil, "Number of parallel Clang-Tidy jobs."},
       {nil, "statistics", "k", nil, "Show suppressed-warning statistics."}

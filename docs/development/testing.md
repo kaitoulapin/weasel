@@ -31,7 +31,7 @@ xmake tidy weasel-tsf-ui
 xmake tidy -f weasel-tsf/common/geometry.ccm weasel-tsf-common
 ```
 
-静态分析使用独立的 clang-cl 配置与模块文件，存放在 `build\clang-tidy\` 下，不直接复用 MSVC 的 IFC 文件。默认分析普通构建中的 native 目标；仅测试构建存在的夹具需要在对应配置下验证。
+静态分析使用独立的 clang-cl 配置与模块文件，存放在 `build\clang-tidy\` 下，不直接复用 MSVC 的 IFC 文件。默认覆盖完整 TSF C++ 生产源码，包括 common、state、IPC、UI、COM 主模块与 opt-in ETW 诊断路径；仅编译分析用原生静态库，不生成部署用 DLL，也不会覆盖 `output/`。可指定单个目标或 `-f` 缩小分析范围，测试夹具需要显式选择。生成的 CXX 代码和第三方头不计入项目分析范围。告警暂不作为 CI 强制门禁。
 
 ## 自动化回归
 
