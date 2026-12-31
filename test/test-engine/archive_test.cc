@@ -57,7 +57,8 @@ TEST(ArchiveParity, AllVectorAndClassRegistrationCombinations) {
           const auto legacy = Legacy(value);
           weasel::candidate_info decoded;
           weasel::candidate_info native_oracle;
-          ASSERT_TRUE(weasel::archive::DecodeCandidates(legacy, native_oracle));
+          ASSERT_TRUE(
+              weasel::archive::decode_candidates(legacy, native_oracle));
           EXPECT_EQ(native_oracle, value);
           ASSERT_TRUE(weasel::test::archive_rust_adapter::DecodeCandidates(
               legacy, decoded));
@@ -125,7 +126,7 @@ TEST(ArchiveParity, EveryStyleFieldAndSignedColors) {
     EXPECT_NE(copy.values.font_point, snapshot.values.font_point);
     weasel::ui_style decoded;
     weasel::ui_style native_oracle;
-    ASSERT_TRUE(weasel::archive::DecodeStyle(legacy, native_oracle));
+    ASSERT_TRUE(weasel::archive::decode_style(legacy, native_oracle));
 #define ARCHIVE_FIELD(name) EXPECT_EQ(native_oracle.name, value.name) << #name;
 #include "../../weasel-rs/weasel-core/archive-fields.inc"
 #undef ARCHIVE_FIELD
@@ -236,6 +237,8 @@ TEST(ArchiveParity, InvalidPayloadsLeaveDestinationUnchanged) {
            L"999999999999999999999 0",
            L"22 serialization::archive 20 0 0 0 0 0 0 0 0 1 0 0 0 9999999999 x",
        }) {
+    EXPECT_FALSE(weasel::archive::decode_candidates(malformed, decoded));
+    EXPECT_EQ(decoded, original);
     EXPECT_FALSE(weasel::test::archive_rust_adapter::DecodeCandidates(malformed,
                                                                       decoded));
     EXPECT_EQ(decoded, original);
@@ -311,10 +314,10 @@ TEST(ArchiveParity, CandidateAndStyleDecodeBenchmarks) {
   const auto s = run(style, weasel::test::archive_rust_adapter::DecodeStyle,
                      [](const auto& value) { return value.font_face.size(); });
   const auto c_oracle =
-      run(candidates, weasel::archive::DecodeCandidates,
+      run(candidates, weasel::archive::decode_candidates,
           [](const auto& value) { return value.candies.size(); });
   const auto s_oracle =
-      run(style, weasel::archive::DecodeStyle,
+      run(style, weasel::archive::decode_style,
           [](const auto& value) { return value.font_face.size(); });
   std::cout << "Candidate decode: Boost " << c.first << " ns, C++23 "
             << c_oracle.second << " ns, Rust bridge " << c.second
@@ -331,7 +334,7 @@ TEST(ArchiveParity, InvalidAndUnpairedUtf16Differential) {
   const auto compare = [&](std::wstring_view input) {
     auto native = value;
     auto replacement = value;
-    const bool old_ok = weasel::archive::DecodeCandidates(input, native);
+    const bool old_ok = weasel::archive::decode_candidates(input, native);
     const bool new_ok = weasel::test::archive_rust_adapter::DecodeCandidates(
         input, replacement);
     EXPECT_EQ(old_ok, new_ok);

@@ -14,44 +14,45 @@ using namespace weasel;
 
 // This is a reader for the existing wide-text IPC schema, not a general
 // serialization library. Strings are counted in UTF-16 code units.
-class Reader {
+class archive_reader {
  public:
-  explicit Reader(std::wstring_view input) : input_(input) {}
+  explicit archive_reader(std::wstring_view input) : input_(input) {}
 
-  bool Header() {
+  bool read_header() {
     std::wstring_view signature;
-    int version;
+    int version{};
     // The fixed object/vector metadata is unchanged in archive versions
     // 18 through 20. Unknown future layouts must not be guessed.
     return read_text(signature) && signature == L"serialization::archive" &&
-           Read(version) && version >= 18 && version <= 20 && Metadata();
+           read(version) && version >= oldest_archive_version &&
+           version <= newest_archive_version && read_metadata();
   }
 
-  bool Metadata() { return Zero() && Zero(); }
+  bool read_metadata() { return read_zero() && read_zero(); }
 
-  bool Read(int& value) {
-    uint64_t magnitude;
-    SkipSpace();
+  bool read(int& value) {
+    uint64_t magnitude{};
+    skip_space();
     const bool negative = !input_.empty() && input_.front() == L'-';
     if (negative)
       input_.remove_prefix(1);
     constexpr auto max = static_cast<uint64_t>(std::numeric_limits<int>::max());
-    if (!Unsigned(magnitude, max + negative))
+    if (!read_unsigned(magnitude, max + negative))
       return false;
     value = static_cast<int>(negative ? -static_cast<int64_t>(magnitude)
                                       : static_cast<int64_t>(magnitude));
     return true;
   }
 
-  bool Read(bool& value) {
-    int number;
-    if (!Read(number) || (number != 0 && number != 1))
+  bool read(bool& value) {
+    int number{};
+    if (!read(number) || (number != 0 && number != 1))
       return false;
     value = number != 0;
     return true;
   }
 
-  bool Read(std::wstring& value) {
+  bool read(std::wstring& value) {
     std::wstring_view text;
     if (!read_text(text))
       return false;
@@ -61,9 +62,9 @@ class Reader {
 
   template <typename E>
     requires std::is_enum_v<E>
-  bool Read(E& value) {
-    int number;
-    if (!Read(number))
+  bool read(E& value) {
+    int number{};
+    if (!read(number))
       return false;
     // The legacy archive stores enum values as signed integers. In
     // particular FORCE_DWORD is serialized as -1, not 4294967295.
@@ -78,16 +79,16 @@ class Reader {
     } else {
       constexpr int max = [] {
         if constexpr (std::is_same_v<E, text_attribute_type>)
-          return int(text_attribute_type::last_type);
+          return static_cast<int>(text_attribute_type::last_type);
         else if constexpr (std::is_same_v<E, ui_style::preedit_mode>)
-          return int(ui_style::preedit_mode::preview_all);
+          return static_cast<int>(ui_style::preedit_mode::preview_all);
         else if constexpr (std::is_same_v<E, ui_style::hover_mode>)
-          return int(ui_style::hover_mode::hilite);
+          return static_cast<int>(ui_style::hover_mode::hilite);
         else if constexpr (std::is_same_v<E, ui_style::layout_kind>)
-          return int(ui_style::layout_kind::layout_type_last);
+          return static_cast<int>(ui_style::layout_kind::layout_type_last);
         else {
           static_assert(std::is_same_v<E, ui_style::layout_alignment>);
-          return int(ui_style::layout_alignment::align_top);
+          return static_cast<int>(ui_style::layout_alignment::align_top);
         }
       }();
       if (number < 0 || number > max)
@@ -97,61 +98,68 @@ class Reader {
     return true;
   }
 
-  bool Count(size_t& count) {
-    uint64_t number;
-    SkipSpace();
-    if (!Unsigned(number, input_.size()) || !Zero())
+  bool read_count(size_t& count) {
+    uint64_t number{};
+    skip_space();
+    if (!read_unsigned(number, input_.size()) || !read_zero())
       return false;
     // Even an empty ipc_text or a minimal text_attribute needs at least four
     // code units. Reject impossible counts before allocating a vector.
-    if (number > input_.size() / 4)
+    if (number > input_.size() / minimum_item_units)
       return false;
     count = static_cast<size_t>(number);
     return true;
   }
 
-  bool Done() {
-    SkipSpace();
+  bool done() {
+    skip_space();
     return input_.empty();
   }
 
  private:
-  static bool Space(wchar_t c) {
+  static constexpr int oldest_archive_version = 18;
+  static constexpr int newest_archive_version = 20;
+  static constexpr std::size_t minimum_item_units = 4;
+  static constexpr std::uint64_t decimal_radix = 10;
+
+  static bool is_space(wchar_t c) {
     return c == L' ' || (c >= L'\t' && c <= L'\r');
   }
 
-  void SkipSpace() {
-    while (!input_.empty() && Space(input_.front()))
+  void skip_space() {
+    while (!input_.empty() && is_space(input_.front()))
       input_.remove_prefix(1);
   }
 
-  bool Unsigned(uint64_t& value, uint64_t limit) {
+  bool read_unsigned(uint64_t& value, uint64_t limit) {
     value = 0;
     size_t length = 0;
     for (const auto c : input_) {
       if (c < L'0' || c > L'9')
         break;
       const auto digit = static_cast<uint64_t>(c - L'0');
-      if (digit > limit || value > (limit - digit) / 10)
+      if (digit > limit || value > (limit - digit) / decimal_radix)
         return false;
-      value = value * 10 + digit;
+      value = value * decimal_radix + digit;
       ++length;
     }
-    if (length == 0 || (length < input_.size() && !Space(input_[length])))
+    // Guarded index; the size check proves the lookup is valid.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
+    if (length == 0 || (length < input_.size() && !is_space(input_[length])))
       return false;
     input_.remove_prefix(length);
     return true;
   }
 
-  bool Zero() {
-    int value;
-    return Read(value) && value == 0;
+  bool read_zero() {
+    int value{};
+    return read(value) && value == 0;
   }
 
   bool read_text(std::wstring_view& text) {
-    uint64_t length;
-    SkipSpace();
-    if (!Unsigned(length, input_.size()) || input_.empty())
+    uint64_t length{};
+    skip_space();
+    if (!read_unsigned(length, input_.size()) || input_.empty())
       return false;
     // Exactly one separator precedes the string. Additional spaces, tabs
     // and embedded NULs are part of the value and must be preserved.
@@ -168,46 +176,53 @@ class Reader {
 
 // Boost registers each class only on its first occurrence, even when a
 // vector is empty. Each archive has its own registration state.
-class CandidateReader {
+class candidate_reader {
  public:
-  explicit CandidateReader(Reader& reader) : reader_(reader) {}
+  explicit candidate_reader(archive_reader& reader) : reader_(reader) {}
+  // Registration flags belong to exactly one archive cursor. Copying or
+  // moving this reader could duplicate or detach the registration state.
+  candidate_reader(const candidate_reader&) = delete;
+  candidate_reader& operator=(const candidate_reader&) = delete;
+  candidate_reader(candidate_reader&&) = delete;
+  candidate_reader& operator=(candidate_reader&&) = delete;
+  ~candidate_reader() = default;
 
-  bool Read(std::vector<ipc_text>& group) {
-    size_t count;
-    if (!Register(texts_) || !reader_.Count(count))
+  bool read(std::vector<ipc_text>& group) {
+    size_t count{};
+    if (!register_class(texts_) || !reader_.read_count(count))
       return false;
     group.resize(count);
     for (auto& text : group) {
-      if (!Register(text_) || !reader_.Read(text.str) ||
-          !ReadAttributes(text.attributes))
+      if (!register_class(text_) || !reader_.read(text.str) ||
+          !read_attributes(text.attributes))
         return false;
     }
     return true;
   }
 
  private:
-  bool Register(bool& registered) {
+  bool register_class(bool& registered) {
     if (registered)
       return true;
     registered = true;
-    return reader_.Metadata();
+    return reader_.read_metadata();
   }
 
-  bool ReadAttributes(std::vector<text_attribute>& attributes) {
-    size_t count;
-    if (!Register(attributes_) || !reader_.Count(count))
+  bool read_attributes(std::vector<text_attribute>& attributes) {
+    size_t count{};
+    if (!register_class(attributes_) || !reader_.read_count(count))
       return false;
     attributes.resize(count);
     for (auto& attr : attributes) {
-      if (!Register(attribute_) || !Register(range_) ||
-          !reader_.Read(attr.range.start) || !reader_.Read(attr.range.end) ||
-          !reader_.Read(attr.range.cursor) || !reader_.Read(attr.type))
+      if (!register_class(attribute_) || !register_class(range_) ||
+          !reader_.read(attr.range.start) || !reader_.read(attr.range.end) ||
+          !reader_.read(attr.range.cursor) || !reader_.read(attr.type))
         return false;
     }
     return true;
   }
 
-  Reader& reader_;
+  archive_reader& reader_;
   bool texts_ = false;
   bool text_ = false;
   bool attributes_ = false;
@@ -216,32 +231,35 @@ class CandidateReader {
 };
 }  // namespace
 
-bool weasel::archive::DecodeCandidates(std::wstring_view input,
-                                       candidate_info& result) {
-  Reader reader(input);
-  CandidateReader candidates(reader);
+bool weasel::archive::decode_candidates(std::wstring_view input,
+                                        candidate_info& result) {
+  archive_reader reader(input);
+  candidate_reader candidates(reader);
   candidate_info value;
-  if (!reader.Header() || !reader.Read(value.current_page) ||
-      !reader.Read(value.total_pages) || !reader.Read(value.highlighted) ||
-      !reader.Read(value.is_last_page) || !candidates.Read(value.candies) ||
-      !candidates.Read(value.comments) || !candidates.Read(value.labels) ||
-      !reader.Done())
+  if (!reader.read_header() || !reader.read(value.current_page) ||
+      !reader.read(value.total_pages) || !reader.read(value.highlighted) ||
+      !reader.read(value.is_last_page) || !candidates.read(value.candies) ||
+      !candidates.read(value.comments) || !candidates.read(value.labels) ||
+      !reader.done())
     return false;
   result = std::move(value);
   return true;
 }
 
-bool weasel::archive::DecodeStyle(std::wstring_view input, ui_style& result) {
-  Reader reader(input);
-  if (!reader.Header())
+bool weasel::archive::decode_style(std::wstring_view input, ui_style& result) {
+  archive_reader reader(input);
+  if (!reader.read_header())
     return false;
   ui_style value;
+// The ordered schema is shared with Rust's build.rs, which consumes the
+// same literal field list. This local X-macro intentionally expands it.
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
 #define ARCHIVE_FIELD(name)     \
-  if (!reader.Read(value.name)) \
+  if (!reader.read(value.name)) \
     return false;
 #include "../../weasel-rs/weasel-core/archive-fields.inc"
 #undef ARCHIVE_FIELD
-  if (!reader.Done())
+  if (!reader.done())
     return false;
   // This extension is transmitted separately in the config response.
   value.reserve_mark_space = result.reserve_mark_space;

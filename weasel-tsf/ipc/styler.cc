@@ -14,7 +14,7 @@ void Styler::Store(weasel::Deserializer::KeyType const& key,
   if (!m_pTarget->p_style)
     return;
 
-  if (!archive::DecodeStyle(value, *m_pTarget->p_style))
+  if (!archive::decode_style(value, *m_pTarget->p_style))
     m_pTarget->RejectArchive();
 }
 

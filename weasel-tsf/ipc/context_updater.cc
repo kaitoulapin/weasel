@@ -74,7 +74,7 @@ void ContextUpdater::_StoreText(ipc_text& target,
 void ContextUpdater::_StoreCand(Deserializer::KeyType k,
                                 std::wstring const& value) {
   candidate_info& cinfo = m_pTarget->p_context->cinfo;
-  if (!archive::DecodeCandidates(value, cinfo)) {
+  if (!archive::decode_candidates(value, cinfo)) {
     m_pTarget->RejectArchive();
     return;
   }
