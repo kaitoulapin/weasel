@@ -162,6 +162,15 @@ TEST(IpcDataContract, KeyWirePacking) {
     EXPECT_EQ(event.mask, packed >> 16);
     EXPECT_EQ(static_cast<UINT32>(event), packed);
   }
+  // Exercise every 16-bit keycode and modifier word without depending on
+  // the current keyboard layout or the host's key state.
+  for (std::uint32_t value = 0; value <= 0xffffu; ++value) {
+    const auto packed = (value << 16) | (0xffffu - value);
+    const KeyEvent event(packed);
+    EXPECT_EQ(event.mask, value);
+    EXPECT_EQ(event.keycode, 0xffffu - value);
+    EXPECT_EQ(static_cast<UINT32>(event), packed);
+  }
   EXPECT_EQ(static_cast<UINT32>(KeyEvent(0x12345678u, 0xabcd9876u)),
             0x98765678u);
 }

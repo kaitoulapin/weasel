@@ -1,5 +1,6 @@
 #include <ipc/client.h>
 #include <gtest/gtest.h>
+#include <cstddef>
 
 import std;
 
@@ -19,10 +20,12 @@ TEST(IpcProtocol, CommandIdsRemainStable) {
                                 WEASEL_IPC_TRAY_COMMAND,
                                 WEASEL_IPC_SELECT_CANDIDATE_ON_CURRENT_PAGE,
                                 WEASEL_IPC_HIGHLIGHT_CANDIDATE_ON_CURRENT_PAGE,
-                                WEASEL_IPC_CHANGE_PAGE};
+                                WEASEL_IPC_CHANGE_PAGE,
+                                WEASEL_IPC_RELOAD_RENDER_PREFERENCES,
+                                WEASEL_IPC_LAST_COMMAND};
   constexpr std::array expected{0x8001, 0x8002, 0x8003, 0x8004, 0x8005, 0x8006,
                                 0x8007, 0x8008, 0x8009, 0x800a, 0x800b, 0x800c,
-                                0x800d, 0x800e, 0x800f, 0x8010};
+                                0x800d, 0x800e, 0x800f, 0x8010, 0x8011, 0x8012};
   for (const auto [command, value] : std::views::zip(commands, expected))
     EXPECT_EQ(static_cast<int>(command), value);
 }
@@ -30,6 +33,11 @@ TEST(IpcProtocol, CommandIdsRemainStable) {
 TEST(IpcProtocol, NativeFrameBytesMatchRustGoldenValues) {
   // PipeChannel sends the native header followed by UTF-16, without a NUL.
   static_assert(sizeof(weasel::PipeMessage) == 12);
+  static_assert(std::is_trivially_copyable_v<weasel::PipeMessage>);
+  static_assert(std::is_standard_layout_v<weasel::PipeMessage>);
+  static_assert(offsetof(weasel::PipeMessage, Msg) == 0);
+  static_assert(offsetof(weasel::PipeMessage, wParam) == 4);
+  static_assert(offsetof(weasel::PipeMessage, lParam) == 8);
   static_assert(sizeof(DWORD) == 4);
   static_assert(sizeof(wchar_t) == 2);
   const weasel::PipeMessage request{WEASEL_IPC_START_SESSION, 0x12345678,
