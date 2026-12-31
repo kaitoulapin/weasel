@@ -477,7 +477,8 @@ void WeaselTSF::_HandleMousePageEvent(bool* const nextPage,
         m_client.HighlightCandidateOnCurrentPage((size_t)index);
       else {
         key_event ke{0, 0};
-        ke.keycode = (index < 0) ? ibus::Up : ibus::Down;
+        ke.keycode = (index < 0) ? weasel::keysym_code(weasel::keysym::up)
+                                 : weasel::keysym_code(weasel::keysym::down);
         m_client.ProcessKeyEvent(ke);
       }
     }

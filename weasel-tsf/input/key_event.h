@@ -2,250 +2,169 @@
 
 #include <ipc/key_event.h>
 #include <windows.h>
+#include <array>
+#include <cstdint>
+#include <utility>
 
-struct KeyInfo {
-  UINT repeatCount : 16;
-  UINT scanCode : 8;
-  UINT isExtended : 1;
-  UINT reserved : 4;
-  UINT contextCode : 1;
-  UINT prevKeyState : 1;
-  UINT isKeyUp : 1;
+namespace weasel {
+// The Win32 keyboard-message lParam is an exact 32-bit value, even on x64.
+// These named offsets and masks follow its documented wire layout.
+class win32_key_message {
+ public:
+  explicit constexpr win32_key_message(LPARAM message) noexcept
+      : message_(static_cast<std::uint32_t>(message)) {}
 
-  KeyInfo(LPARAM lparam)
-      : repeatCount(static_cast<UINT32>(lparam) & 0xffffu),
-        scanCode((static_cast<UINT32>(lparam) >> 16) & 0xffu),
-        isExtended((static_cast<UINT32>(lparam) >> 24) & 1u),
-        reserved((static_cast<UINT32>(lparam) >> 25) & 0xfu),
-        contextCode((static_cast<UINT32>(lparam) >> 29) & 1u),
-        prevKeyState((static_cast<UINT32>(lparam) >> 30) & 1u),
-        isKeyUp((static_cast<UINT32>(lparam) >> 31) & 1u) {}
-
-  operator UINT32() const {
-    return repeatCount | (static_cast<UINT32>(scanCode) << 16) |
-           (static_cast<UINT32>(isExtended) << 24) |
-           (static_cast<UINT32>(contextCode) << 29) |
-           (static_cast<UINT32>(reserved) << 25) |
-           (static_cast<UINT32>(prevKeyState) << 30) |
-           (static_cast<UINT32>(isKeyUp) << 31);
+  [[nodiscard]] constexpr std::uint32_t repeat_count() const noexcept {
+    return message_ & repeat_mask;
   }
+  [[nodiscard]] constexpr std::uint32_t scan_code() const noexcept {
+    return (message_ >> scan_shift) & scan_mask;
+  }
+  [[nodiscard]] constexpr bool is_extended() const noexcept {
+    return flag(extended_shift);
+  }
+  [[nodiscard]] constexpr std::uint32_t reserved() const noexcept {
+    return (message_ >> reserved_shift) & reserved_mask;
+  }
+  [[nodiscard]] constexpr bool context_code() const noexcept {
+    return flag(context_shift);
+  }
+  [[nodiscard]] constexpr bool previous_key_state() const noexcept {
+    return flag(previous_state_shift);
+  }
+  [[nodiscard]] constexpr bool is_key_up() const noexcept {
+    return flag(transition_shift);
+  }
+  [[nodiscard]] constexpr std::uint32_t packed() const noexcept {
+    return message_;
+  }
+
+ private:
+  [[nodiscard]] constexpr bool flag(unsigned shift) const noexcept {
+    return (message_ & (1u << shift)) != 0;
+  }
+
+  static constexpr std::uint32_t repeat_mask = 0xffffu;
+  static constexpr std::uint32_t scan_mask = 0xffu;
+  static constexpr std::uint32_t reserved_mask = 0xfu;
+  static constexpr unsigned scan_shift = 16;
+  static constexpr unsigned extended_shift = 24;
+  static constexpr unsigned reserved_shift = 25;
+  static constexpr unsigned context_shift = 29;
+  static constexpr unsigned previous_state_shift = 30;
+  static constexpr unsigned transition_shift = 31;
+  std::uint32_t message_;
 };
+static_assert(sizeof(win32_key_message) == sizeof(std::uint32_t));
 
-bool ConvertKeyEvent(UINT vkey,
-                     KeyInfo kinfo,
-                     const LPBYTE keyState,
-                     weasel::key_event& result);
-
-namespace ibus {
-// keycodes
-
-enum Keycode {
-  VoidSymbol = 0xFFFFFF,
+// Rime consumes X11 keysyms, historically sourced from IBus. Only symbols
+// actually emitted by the Windows translator or candidate handling live here.
+enum class keysym : std::uint16_t {
   space = 0x020,
-  grave = 0x060,
-  BackSpace = 0xFF08,
-  Tab = 0xFF09,
-  Linefeed = 0xFF0A,
-  Clear = 0xFF0B,
-  Return = 0xFF0D,
-  Pause = 0xFF13,
-  Scroll_Lock = 0xFF14,
-  Sys_Req = 0xFF15,
-  Escape = 0xFF1B,
-  Delete = 0xFFFF,
-  Multi_key = 0xFF20,
-  Codeinput = 0xFF37,
-  SingleCandidate = 0xFF3C,
-  MultipleCandidate = 0xFF3D,
-  PreviousCandidate = 0xFF3E,
-  Kanji = 0xFF21,
-  Muhenkan = 0xFF22,
-  Henkan_Mode = 0xFF23,
-  Henkan = 0xFF23,
-  Romaji = 0xFF24,
-  Hiragana = 0xFF25,
-  Katakana = 0xFF26,
-  Hiragana_Katakana = 0xFF27,
-  Zenkaku = 0xFF28,
-  Hankaku = 0xFF29,
-  Zenkaku_Hankaku = 0xFF2A,
-  Touroku = 0xFF2B,
-  Massyo = 0xFF2C,
-  Kana_Lock = 0xFF2D,
-  Kana_Shift = 0xFF2E,
-  Eisu_Shift = 0xFF2F,
-  Eisu_toggle = 0xFF30,
-  Kanji_Bangou = 0xFF37,
-  Zen_Koho = 0xFF3D,
-  Mae_Koho = 0xFF3E,
-  Home = 0xFF50,
-  Left = 0xFF51,
-  Up = 0xFF52,
-  Right = 0xFF53,
-  Down = 0xFF54,
-  Prior = 0xFF55,
-  Page_Up = 0xFF55,
-  Next = 0xFF56,
-  Page_Down = 0xFF56,
-  End = 0xFF57,
-  Begin = 0xFF58,
-  Select = 0xFF60,
-  Print = 0xFF61,
-  Execute = 0xFF62,
-  Insert = 0xFF63,
-  Undo = 0xFF65,
-  Redo = 0xFF66,
-  Menu = 0xFF67,
-  Find = 0xFF68,
-  Cancel = 0xFF69,
-  Help = 0xFF6A,
-  Break = 0xFF6B,
-  Mode_switch = 0xFF7E,
-  script_switch = 0xFF7E,
-  Num_Lock = 0xFF7F,
-  KP_Space = 0xFF80,
-  KP_Tab = 0xFF89,
-  KP_Enter = 0xFF8D,
-  KP_F1 = 0xFF91,
-  KP_F2 = 0xFF92,
-  KP_F3 = 0xFF93,
-  KP_F4 = 0xFF94,
-  KP_Home = 0xFF95,
-  KP_Left = 0xFF96,
-  KP_Up = 0xFF97,
-  KP_Right = 0xFF98,
-  KP_Down = 0xFF99,
-  KP_Prior = 0xFF9A,
-  KP_Page_Up = 0xFF9A,
-  KP_Next = 0xFF9B,
-  KP_Page_Down = 0xFF9B,
-  KP_End = 0xFF9C,
-  KP_Begin = 0xFF9D,
-  KP_Insert = 0xFF9E,
-  KP_Delete = 0xFF9F,
-  KP_Equal = 0xFFBD,
-  KP_Multiply = 0xFFAA,
-  KP_Add = 0xFFAB,
-  KP_Separator = 0xFFAC,
-  KP_Subtract = 0xFFAD,
-  KP_Decimal = 0xFFAE,
-  KP_Divide = 0xFFAF,
-  KP_0 = 0xFFB0,
-  KP_1 = 0xFFB1,
-  KP_2 = 0xFFB2,
-  KP_3 = 0xFFB3,
-  KP_4 = 0xFFB4,
-  KP_5 = 0xFFB5,
-  KP_6 = 0xFFB6,
-  KP_7 = 0xFFB7,
-  KP_8 = 0xFFB8,
-  KP_9 = 0xFFB9,
-  F1 = 0xFFBE,
-  F2 = 0xFFBF,
-  F3 = 0xFFC0,
-  F4 = 0xFFC1,
-  F5 = 0xFFC2,
-  F6 = 0xFFC3,
-  F7 = 0xFFC4,
-  F8 = 0xFFC5,
-  F9 = 0xFFC6,
-  F10 = 0xFFC7,
-  F11 = 0xFFC8,
-  L1 = 0xFFC8,
-  F12 = 0xFFC9,
-  L2 = 0xFFC9,
-  F13 = 0xFFCA,
-  L3 = 0xFFCA,
-  F14 = 0xFFCB,
-  L4 = 0xFFCB,
-  F15 = 0xFFCC,
-  L5 = 0xFFCC,
-  F16 = 0xFFCD,
-  L6 = 0xFFCD,
-  F17 = 0xFFCE,
-  L7 = 0xFFCE,
-  F18 = 0xFFCF,
-  L8 = 0xFFCF,
-  F19 = 0xFFD0,
-  L9 = 0xFFD0,
-  F20 = 0xFFD1,
-  L10 = 0xFFD1,
-  F21 = 0xFFD2,
-  R1 = 0xFFD2,
-  F22 = 0xFFD3,
-  R2 = 0xFFD3,
-  F23 = 0xFFD4,
-  R3 = 0xFFD4,
-  F24 = 0xFFD5,
-  R4 = 0xFFD5,
-  F25 = 0xFFD6,
-  R5 = 0xFFD6,
-  F26 = 0xFFD7,
-  R6 = 0xFFD7,
-  F27 = 0xFFD8,
-  R7 = 0xFFD8,
-  F28 = 0xFFD9,
-  R8 = 0xFFD9,
-  F29 = 0xFFDA,
-  R9 = 0xFFDA,
-  F30 = 0xFFDB,
-  R10 = 0xFFDB,
-  F31 = 0xFFDC,
-  R11 = 0xFFDC,
-  F32 = 0xFFDD,
-  R12 = 0xFFDD,
-  F33 = 0xFFDE,
-  R13 = 0xFFDE,
-  F34 = 0xFFDF,
-  R14 = 0xFFDF,
-  F35 = 0xFFE0,
-  R15 = 0xFFE0,
-  Shift_L = 0xFFE1,
-  Shift_R = 0xFFE2,
-  Control_L = 0xFFE3,
-  Control_R = 0xFFE4,
-  Caps_Lock = 0xFFE5,
-  Shift_Lock = 0xFFE6,
-  Meta_L = 0xFFE7,
-  Meta_R = 0xFFE8,
-  Alt_L = 0xFFE9,
-  Alt_R = 0xFFEA,
-  Super_L = 0xFFEB,
-  Super_R = 0xFFEC,
-  Hyper_L = 0xFFED,
-  Hyper_R = 0xFFEE,
-  XK_bracketleft = 0x005b, /* U+005B LEFT SQUARE BRACKET */
-  XK_c = 0x0063,           /* U+0063 LATIN SMALL LETTER C */
-  XK_C = 0x0043,           /* U+0043 LATIN CAPITAL LETTER C */
-  Null = 0
+  backspace = 0xff08,
+  tab = 0xff09,
+  clear = 0xff0b,
+  enter = 0xff0d,
+  pause = 0xff13,
+  scroll_lock = 0xff14,
+  escape = 0xff1b,
+  delete_key = 0xffff,
+  kanji = 0xff21,
+  muhenkan = 0xff22,
+  henkan = 0xff23,
+  hiragana_katakana = 0xff27,
+  zenkaku_hankaku = 0xff2a,
+  home = 0xff50,
+  left = 0xff51,
+  up = 0xff52,
+  right = 0xff53,
+  down = 0xff54,
+  page_up = 0xff55,
+  page_down = 0xff56,
+  end = 0xff57,
+  select = 0xff60,
+  print = 0xff61,
+  execute = 0xff62,
+  insert = 0xff63,
+  help = 0xff6a,
+  num_lock = 0xff7f,
+  keypad_enter = 0xff8d,
+  keypad_multiply = 0xffaa,
+  keypad_add = 0xffab,
+  keypad_separator = 0xffac,
+  keypad_subtract = 0xffad,
+  keypad_decimal = 0xffae,
+  keypad_divide = 0xffaf,
+  keypad_0 = 0xffb0,
+  keypad_1 = 0xffb1,
+  keypad_2 = 0xffb2,
+  keypad_3 = 0xffb3,
+  keypad_4 = 0xffb4,
+  keypad_5 = 0xffb5,
+  keypad_6 = 0xffb6,
+  keypad_7 = 0xffb7,
+  keypad_8 = 0xffb8,
+  keypad_9 = 0xffb9,
+  f1 = 0xffbe,
+  f2 = 0xffbf,
+  f3 = 0xffc0,
+  f4 = 0xffc1,
+  f5 = 0xffc2,
+  f6 = 0xffc3,
+  f7 = 0xffc4,
+  f8 = 0xffc5,
+  f9 = 0xffc6,
+  f10 = 0xffc7,
+  f11 = 0xffc8,
+  f12 = 0xffc9,
+  f13 = 0xffca,
+  f14 = 0xffcb,
+  f15 = 0xffcc,
+  f16 = 0xffcd,
+  f17 = 0xffce,
+  f18 = 0xffcf,
+  f19 = 0xffd0,
+  f20 = 0xffd1,
+  f21 = 0xffd2,
+  f22 = 0xffd3,
+  f23 = 0xffd4,
+  f24 = 0xffd5,
+  shift_left = 0xffe1,
+  shift_right = 0xffe2,
+  control_left = 0xffe3,
+  control_right = 0xffe4,
+  caps_lock = 0xffe5,
+  meta_left = 0xffe7,
+  meta_right = 0xffe8,
+  alt_left = 0xffe9,
+  alt_right = 0xffea,
+  none = 0,
 };
 
-// modifiers, modified to fit a UINT16
+[[nodiscard]] constexpr std::uint16_t keysym_code(keysym value) noexcept {
+  return std::to_underlying(value);
+}
 
-enum Modifier {
-  NULL_MASK = 0,
-
-  SHIFT_MASK = 1 << 0,
-  LOCK_MASK = 1 << 1,
-  CONTROL_MASK = 1 << 2,
-  ALT_MASK = 1 << 3,
-  MOD1_MASK = 1 << 3,
-  MOD2_MASK = 1 << 4,
-  MOD3_MASK = 1 << 5,
-  MOD4_MASK = 1 << 6,
-  MOD5_MASK = 1 << 7,
-
-  HANDLED_MASK = 1 << 8,  // 24
-  IGNORED_MASK = 1 << 9,  // 25
-  FORWARD_MASK = 1 << 9,  // 25
-
-  SUPER_MASK = 1 << 10,  // 26
-  HYPER_MASK = 1 << 11,  // 27
-  META_MASK = 1 << 12,   // 28
-
-  RELEASE_MASK = 1 << 14,  // 30
-
-  MODIFIER_MASK = 0x2fff
+// The compact 16-bit modifier word is expanded by the Rust engine (the release
+// bit becomes bit 30). Do not change the existing transport flag values.
+enum class key_modifier : std::uint16_t {
+  shift = 1u << 0,
+  lock = 1u << 1,
+  control = 1u << 2,
+  alt = 1u << 3,
+  release = 1u << 14,
 };
 
-}  // namespace ibus
+[[nodiscard]] constexpr std::uint16_t modifier_mask(
+    key_modifier value) noexcept {
+  return std::to_underlying(value);
+}
+
+inline constexpr std::size_t win32_keyboard_state_size = 256;
+using win32_keyboard_state = std::array<BYTE, win32_keyboard_state_size>;
+
+[[nodiscard]] bool convert_key_event(UINT virtual_key,
+                                     win32_key_message message,
+                                     const win32_keyboard_state& state,
+                                     key_event& result);
+}  // namespace weasel

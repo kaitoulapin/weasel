@@ -9,7 +9,7 @@ export module weasel.tsf.key_dispatch;
 // acknowledgement state per service and preserve the opposite-key reset.
 export class tsf_key_dispatch {
  public:
-  inline unsigned char* keyboard_state() noexcept { return keys_.data(); }
+  inline auto& keyboard_state() noexcept { return keys_; }
   inline bool skip_test_down() noexcept {
     up_pending_ = false;
     return down_pending_;

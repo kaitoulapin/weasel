@@ -145,18 +145,18 @@ TEST(IpcDataContract, StatusAndConfigReset) {
 }
 
 TEST(IpcDataContract, KeyWirePacking) {
-  static_assert(sizeof(KeyInfo) == sizeof(std::uint32_t));
+  static_assert(sizeof(win32_key_message) == sizeof(std::uint32_t));
   static_assert(sizeof(key_event) == sizeof(std::uint32_t));
   for (const auto packed : {0u, 0xffffffffu, 0x81ab1234u, 0x4000ff00u}) {
-    KeyInfo info(static_cast<LPARAM>(packed));
-    EXPECT_EQ(info.repeatCount, packed & 0xffffu);
-    EXPECT_EQ(info.scanCode, (packed >> 16) & 0xffu);
-    EXPECT_EQ(info.isExtended, (packed >> 24) & 1u);
-    EXPECT_EQ(info.reserved, (packed >> 25) & 0xfu);
-    EXPECT_EQ(info.contextCode, (packed >> 29) & 1u);
-    EXPECT_EQ(info.prevKeyState, (packed >> 30) & 1u);
-    EXPECT_EQ(info.isKeyUp, (packed >> 31) & 1u);
-    EXPECT_EQ(static_cast<UINT32>(info), packed);
+    win32_key_message info(static_cast<LPARAM>(packed));
+    EXPECT_EQ(info.repeat_count(), packed & 0xffffu);
+    EXPECT_EQ(info.scan_code(), (packed >> 16) & 0xffu);
+    EXPECT_EQ(info.is_extended(), (packed >> 24) & 1u);
+    EXPECT_EQ(info.reserved(), (packed >> 25) & 0xfu);
+    EXPECT_EQ(info.context_code(), (packed >> 29) & 1u);
+    EXPECT_EQ(info.previous_key_state(), (packed >> 30) & 1u);
+    EXPECT_EQ(info.is_key_up(), (packed >> 31) & 1u);
+    EXPECT_EQ(info.packed(), packed);
     const key_event event(packed);
     EXPECT_EQ(event.keycode, packed & 0xffffu);
     EXPECT_EQ(event.mask, packed >> 16);

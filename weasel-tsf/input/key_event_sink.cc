@@ -54,18 +54,19 @@ void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
     return;
   }
   weasel::key_event ke;
-  GetKeyboardState(key_dispatch_.keyboard_state());
-  if (!ConvertKeyEvent(static_cast<UINT>(wParam), lParam,
-                       key_dispatch_.keyboard_state(), ke)) {
+  GetKeyboardState(key_dispatch_.keyboard_state().data());
+  if (!weasel::convert_key_event(static_cast<UINT>(wParam),
+                                 weasel::win32_key_message{lParam},
+                                 key_dispatch_.keyboard_state(), ke)) {
     /* Unknown key event */
     *pfEaten = FALSE;
   } else {
     // cheet key code when vertical auto reverse happened, swap up and down
     if (_cand->GetIsReposition()) {
-      if (ke.keycode == ibus::Up)
-        ke.keycode = ibus::Down;
-      else if (ke.keycode == ibus::Down)
-        ke.keycode = ibus::Up;
+      if (ke.keycode == weasel::keysym_code(weasel::keysym::up))
+        ke.keycode = weasel::keysym_code(weasel::keysym::down);
+      else if (ke.keycode == weasel::keysym_code(weasel::keysym::down))
+        ke.keycode = weasel::keysym_code(weasel::keysym::up);
     }
     if (!keyCountToSimulate) {
       TSF_DIAGNOSTIC(const auto key_start = ::GetTickCount64();)
@@ -81,9 +82,12 @@ void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
       }
     }
 
-    if (ke.keycode == ibus::Caps_Lock) {
-      if (prevKeyEvent.keycode == ibus::Caps_Lock && prevfEaten == TRUE &&
-          (ke.mask & ibus::RELEASE_MASK) && (!keyCountToSimulate)) {
+    if (ke.keycode == weasel::keysym_code(weasel::keysym::caps_lock)) {
+      if (prevKeyEvent.keycode ==
+              weasel::keysym_code(weasel::keysym::caps_lock) &&
+          prevfEaten == TRUE &&
+          (ke.mask & weasel::modifier_mask(weasel::key_modifier::release)) &&
+          (!keyCountToSimulate)) {
         if ((GetKeyState(VK_CAPITAL) & 0x01)) {
           if (_committed || (!*pfEaten && _status.composing)) {
             keyCountToSimulate = 2;

@@ -73,9 +73,10 @@ TEST(KeyTranslationContract, MappedKeysAndEveryModifierCombination) {
       weasel::key_event result;
       SCOPED_TRACE(entry.virtual_key);
       SCOPED_TRACE(bits);
-      ASSERT_TRUE(ConvertKeyEvent(entry.virtual_key,
-                                  KeyInfo(static_cast<LPARAM>(message)),
-                                  state.data(), result));
+      ASSERT_TRUE(weasel::convert_key_event(
+          entry.virtual_key,
+          weasel::win32_key_message(static_cast<LPARAM>(message)), state,
+          result));
       EXPECT_EQ(result.packed(), (expected_mask << 16) | entry.keysym);
     }
   }
