@@ -97,7 +97,7 @@ namespace {
 void trace_candidate_bounds(tsf_service* tsf,
                             weasel::candidate_ui& ui,
                             const char* phase) {
-  if (!TSF_TRACE_ENABLED())
+  if (!tsf_trace_enabled())
     return;
   const auto hwnd = ui.hwnd();
   RECT bounds{};

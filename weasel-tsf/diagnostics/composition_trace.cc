@@ -26,6 +26,8 @@ class trace_registration {
   }
   trace_registration(const trace_registration&) = delete;
   trace_registration& operator=(const trace_registration&) = delete;
+  trace_registration(trace_registration&&) = delete;
+  trace_registration& operator=(trace_registration&&) = delete;
 };
 }  // namespace
 

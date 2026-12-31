@@ -37,35 +37,35 @@ tsf_service::~tsf_service() {
     candidate_list_->DetachOwner();
 }
 
-STDMETHODIMP tsf_service::QueryInterface(REFIID riid, void** ppvObject) {
-  if (ppvObject == NULL)
+STDMETHODIMP tsf_service::QueryInterface(REFIID riid, void** ppv_object) {
+  if (ppv_object == nullptr)
     return E_INVALIDARG;
 
-  *ppvObject = NULL;
+  *ppv_object = nullptr;
 
   if (IsEqualIID(riid, IID_IUnknown) ||
       IsEqualIID(riid, IID_ITfTextInputProcessor))
-    *ppvObject = (ITfTextInputProcessor*)this;
+    *ppv_object = static_cast<ITfTextInputProcessor*>(this);
   else if (IsEqualIID(riid, IID_ITfTextInputProcessorEx))
-    *ppvObject = (ITfTextInputProcessorEx*)this;
+    *ppv_object = static_cast<ITfTextInputProcessorEx*>(this);
   else if (IsEqualIID(riid, IID_ITfThreadMgrEventSink))
-    *ppvObject = (ITfThreadMgrEventSink*)this;
+    *ppv_object = static_cast<ITfThreadMgrEventSink*>(this);
   else if (IsEqualIID(riid, IID_ITfTextEditSink))
-    *ppvObject = (ITfTextEditSink*)this;
+    *ppv_object = static_cast<ITfTextEditSink*>(this);
   else if (IsEqualIID(riid, IID_ITfTextLayoutSink))
-    *ppvObject = (ITfTextLayoutSink*)this;
+    *ppv_object = static_cast<ITfTextLayoutSink*>(this);
   else if (IsEqualIID(riid, IID_ITfKeyEventSink))
-    *ppvObject = (ITfKeyEventSink*)this;
+    *ppv_object = static_cast<ITfKeyEventSink*>(this);
   else if (IsEqualIID(riid, IID_ITfCompositionSink))
-    *ppvObject = (ITfCompositionSink*)this;
+    *ppv_object = static_cast<ITfCompositionSink*>(this);
   else if (IsEqualIID(riid, IID_ITfEditSession))
-    *ppvObject = (ITfEditSession*)this;
+    *ppv_object = static_cast<ITfEditSession*>(this);
   else if (IsEqualIID(riid, IID_ITfThreadFocusSink))
-    *ppvObject = (ITfThreadFocusSink*)this;
+    *ppv_object = static_cast<ITfThreadFocusSink*>(this);
   else if (IsEqualIID(riid, IID_ITfDisplayAttributeProvider))
-    *ppvObject = (ITfDisplayAttributeProvider*)this;
+    *ppv_object = static_cast<ITfDisplayAttributeProvider*>(this);
 
-  if (*ppvObject) {
+  if (*ppv_object) {
     AddRef();
     return S_OK;
   }
@@ -87,16 +87,16 @@ STDMETHODIMP_(ULONG) tsf_service::Release() {
   return cr;
 }
 
-STDMETHODIMP tsf_service::Activate(ITfThreadMgr* pThreadMgr,
-                                   TfClientId tfClientId) {
-  return ActivateEx(pThreadMgr, tfClientId, 0U);
+STDMETHODIMP tsf_service::Activate(ITfThreadMgr* thread_manager,
+                                   TfClientId client_id) {
+  return ActivateEx(thread_manager, client_id, 0U);
 }
 
 STDMETHODIMP tsf_service::Deactivate() {
   if (!thread_mgr_ || deactivating_)
     return S_OK;
   // Unadvise can release the last TSF-held reference or re-enter a callback.
-  const wil::com_ptr_nothrow<tsf_service> keepAlive(this);
+  const wil::com_ptr_nothrow<tsf_service> keep_alive(this);
   TSF_TRACE("Deactivate", TSF_OBJECT(this),
             TraceLoggingUInt64(activation_generation(), "activation"));
   deactivating_ = true;
@@ -129,23 +129,25 @@ STDMETHODIMP tsf_service::Deactivate() {
   return S_OK;
 }
 
-STDMETHODIMP tsf_service::ActivateEx(ITfThreadMgr* pThreadMgr,
-                                     TfClientId tfClientId,
+STDMETHODIMP tsf_service::ActivateEx(ITfThreadMgr* thread_manager,
+                                     TfClientId client_id,
                                      DWORD /*dwFlags*/) {
-  if (!pThreadMgr || thread_mgr_ || deactivating_)
+  if (!thread_manager || thread_mgr_ || deactivating_)
     return E_INVALIDARG;
   const auto fail = [this](HRESULT hr) {
     Deactivate();
     return hr;
   };
   try {
+    // Adopt the COM object's initial reference.
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
     candidate_list_.attach(new tsf_candidate_list(this));
     ++activation_generation_;
     TSF_TRACE("Activate", TSF_OBJECT(this),
               TraceLoggingUInt64(activation_generation(), "activation"));
     weasel::load_log_level();
-    thread_mgr_ = pThreadMgr;
-    client_id_ = tfClientId;
+    thread_mgr_ = thread_manager;
+    client_id_ = client_id;
     wil::com_ptr_nothrow<ITfDocumentMgr> focus;
 
     if (!init_thread_mgr_event_sink() || !is_active())
@@ -177,10 +179,11 @@ STDMETHODIMP tsf_service::OnSetThreadFocus() {
             TraceLoggingUInt64(focus_generation(), "focus"));
   if (!is_active())
     return S_OK;
-  std::wstring _ToggleImeOnOpenClose{};
+  std::wstring toggle_ime_on_open_close{};
   weasel::read_registry_string(HKEY_CURRENT_USER, L"Software\\Rime\\weasel",
-                               L"ToggleImeOnOpenClose", _ToggleImeOnOpenClose);
-  keyboard_open_close_enabled_ = (_ToggleImeOnOpenClose == L"yes");
+                               L"ToggleImeOnOpenClose",
+                               toggle_ime_on_open_close);
+  keyboard_open_close_enabled_ = (toggle_ime_on_open_close == L"yes");
   if (ensure_server_connected() && is_active()) {
     client_.process_key_event(weasel::key_event{});
     weasel::response_parser parser(nullptr, nullptr, &status_, nullptr,
@@ -209,13 +212,13 @@ void tsf_service::uninit_thread_focus_sink() {
 }
 
 STDMETHODIMP tsf_service::OnActivated(REFCLSID clsid,
-                                      REFGUID guidProfile,
-                                      BOOL isActivated) {
+                                      REFGUID guid_profile,
+                                      BOOL is_activated) {
   if (!is_active() || !IsEqualCLSID(clsid, text_service_clsid)) {
     return S_OK;
   }
 
-  if (isActivated) {
+  if (is_activated) {
     show_language_bar(TRUE);
     update_language_bar(status_);
   } else {
