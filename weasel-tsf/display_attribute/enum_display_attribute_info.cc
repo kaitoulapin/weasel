@@ -2,134 +2,83 @@ module;
 #include <windows.h>
 #include <msctf.h>
 #include <cassert>
-#include "../com/globals.h"
 
 module weasel.tsf.display_attribute;
 
-import std;
-
-CEnumDisplayAttributeInfo::CEnumDisplayAttributeInfo() {
-  dll_add_ref();
-
-  _index = 0;
-  _refCount = 1;
-}
-
-CEnumDisplayAttributeInfo::~CEnumDisplayAttributeInfo() {
-  dll_release();
-}
-
-STDMETHODIMP CEnumDisplayAttributeInfo::QueryInterface(REFIID riid,
-                                                       _Outptr_ void** ppvObj) {
-  if (ppvObj == nullptr)
+STDMETHODIMP tsf_display_attribute_enumerator::QueryInterface(
+    REFIID riid,
+    _Outptr_ void** object) {
+  if (!object)
     return E_INVALIDARG;
-
-  *ppvObj = nullptr;
-
+  *object = nullptr;
   if (IsEqualIID(riid, IID_IUnknown) ||
       IsEqualIID(riid, IID_IEnumTfDisplayAttributeInfo)) {
-    *ppvObj = (IEnumTfDisplayAttributeInfo*)this;
-  }
-
-  if (*ppvObj) {
+    *object = static_cast<IEnumTfDisplayAttributeInfo*>(this);
     AddRef();
     return S_OK;
   }
-
   return E_NOINTERFACE;
 }
 
-STDMETHODIMP_(ULONG) CEnumDisplayAttributeInfo::AddRef() {
-  return ++_refCount;
+STDMETHODIMP_(ULONG) tsf_display_attribute_enumerator::AddRef() {
+  return ++ref_count_;
 }
-
-STDMETHODIMP_(ULONG) CEnumDisplayAttributeInfo::Release() {
-  LONG cr = --_refCount;
-
-  assert(_refCount >= 0);
-
-  if (_refCount == 0) {
+STDMETHODIMP_(ULONG) tsf_display_attribute_enumerator::Release() {
+  const auto remaining = --ref_count_;
+  assert(remaining >= 0);
+  if (remaining == 0)
     delete this;
-  }
-
-  return cr;
+  return remaining;
 }
 
-STDMETHODIMP CEnumDisplayAttributeInfo::Clone(
-    _Out_ IEnumTfDisplayAttributeInfo** ppEnum) {
-  CEnumDisplayAttributeInfo* pClone = nullptr;
-
-  if (ppEnum == nullptr) {
+STDMETHODIMP tsf_display_attribute_enumerator::Clone(
+    _Out_ IEnumTfDisplayAttributeInfo** result) {
+  if (!result)
     return E_INVALIDARG;
-  }
-
-  *ppEnum = nullptr;
-
-  pClone = new (std::nothrow) CEnumDisplayAttributeInfo();
-  if ((pClone) == nullptr) {
+  *result = nullptr;
+  auto clone =
+      make_display_attribute_object<tsf_display_attribute_enumerator>();
+  if (!clone)
     return E_OUTOFMEMORY;
-  }
-
-  // the clone should match this object's state
-  pClone->_index = _index;
-
-  *ppEnum = pClone;
-
+  clone->exhausted_ = exhausted_;
+  *result = clone.detach();
   return S_OK;
 }
 
-STDMETHODIMP CEnumDisplayAttributeInfo::Next(
-    ULONG ulCount,
-    __RPC__out_ecount_part(ulCount, *pcFetched)
-        ITfDisplayAttributeInfo** rgInfo,
-    __RPC__out ULONG* pcFetched) {
-  ULONG fetched;
-
-  fetched = 0;
-
-  if (ulCount == 0) {
+STDMETHODIMP tsf_display_attribute_enumerator::Next(
+    ULONG count,
+    __RPC__out_ecount_part(count, *fetched) ITfDisplayAttributeInfo** info,
+    __RPC__out ULONG* fetched) {
+  // Keep the legacy zero-count behavior, including leaving fetched unchanged.
+  if (count == 0)
     return S_OK;
-  }
-  if (rgInfo == nullptr) {
+  if (!info)
     return E_INVALIDARG;
-  }
-  *rgInfo = nullptr;
-
-  while (fetched < ulCount) {
-    ITfDisplayAttributeInfo* pDisplayAttributeInfo = nullptr;
-
-    if (_index == 0) {
-      pDisplayAttributeInfo = new (std::nothrow) CDisplayAttributeInfoInput();
-      if ((pDisplayAttributeInfo) == nullptr) {
-        return E_OUTOFMEMORY;
-      }
-    } else {
-      break;
-    }
-
-    *rgInfo = pDisplayAttributeInfo;
-    rgInfo++;
-    fetched++;
-    _index++;
-  }
-
-  if (pcFetched != nullptr) {
-    *pcFetched = fetched;
-  }
-
-  return (fetched == ulCount) ? S_OK : S_FALSE;
-}
-
-STDMETHODIMP CEnumDisplayAttributeInfo::Reset() {
-  _index = 0;
-  return S_OK;
-}
-
-STDMETHODIMP CEnumDisplayAttributeInfo::Skip(ULONG ulCount) {
-  if ((ulCount + _index) > 1 || (ulCount + _index) < ulCount) {
-    _index = 1;
+  *info = nullptr;
+  if (exhausted_) {
+    if (fetched)
+      *fetched = 0;
     return S_FALSE;
   }
-  _index += ulCount;
+  auto attribute = make_display_attribute_object<tsf_display_attribute_info>();
+  if (!attribute)
+    return E_OUTOFMEMORY;
+  *info = attribute.detach();
+  exhausted_ = true;
+  if (fetched)
+    *fetched = 1;
+  return count == 1 ? S_OK : S_FALSE;
+}
+
+STDMETHODIMP tsf_display_attribute_enumerator::Reset() {
+  exhausted_ = false;
   return S_OK;
+}
+
+STDMETHODIMP tsf_display_attribute_enumerator::Skip(ULONG count) {
+  if (count == 0)
+    return S_OK;
+  const bool consumed = !exhausted_ && count == 1;
+  exhausted_ = true;
+  return consumed ? S_OK : S_FALSE;
 }

@@ -1,53 +1,78 @@
 module;
 #include <windows.h>
 #include <msctf.h>
+#include <wil/com.h>
+#include <new>
+#include "../com/globals.h"
 
 export module weasel.tsf.display_attribute;
 
-export class CDisplayAttributeInfoInput : public ITfDisplayAttributeInfo {
+export class tsf_display_attribute_info final : public ITfDisplayAttributeInfo {
  public:
-  CDisplayAttributeInfoInput();
-  ~CDisplayAttributeInfoInput();
+  tsf_display_attribute_info() noexcept = default;
+  tsf_display_attribute_info(const tsf_display_attribute_info&) = delete;
+  tsf_display_attribute_info& operator=(const tsf_display_attribute_info&) =
+      delete;
+  tsf_display_attribute_info(tsf_display_attribute_info&&) = delete;
+  tsf_display_attribute_info& operator=(tsf_display_attribute_info&&) = delete;
 
-  // IUnknown
-  STDMETHODIMP QueryInterface(REFIID riid, _Outptr_ void** ppvObj);
-  STDMETHODIMP_(ULONG) AddRef(void);
-  STDMETHODIMP_(ULONG) Release(void);
+  STDMETHODIMP QueryInterface(REFIID riid, _Outptr_ void** object) override;
+  STDMETHODIMP_(ULONG) AddRef() override;
+  STDMETHODIMP_(ULONG) Release() override;
+  STDMETHODIMP GetGUID(_Out_ GUID* guid) override;
+  STDMETHODIMP GetDescription(_Out_ BSTR* description) override;
+  STDMETHODIMP GetAttributeInfo(_Out_ TF_DISPLAYATTRIBUTE* attribute) override;
+  STDMETHODIMP SetAttributeInfo(
+      _In_ const TF_DISPLAYATTRIBUTE* attribute) override;
+  STDMETHODIMP Reset() override;
 
-  // ITfDisplayAttributeInfo
-  STDMETHODIMP GetGUID(_Out_ GUID* pguid);
-  STDMETHODIMP GetDescription(_Out_ BSTR* pbstrDesc);
-  STDMETHODIMP GetAttributeInfo(_Out_ TF_DISPLAYATTRIBUTE* pTSFDisplayAttr);
-  STDMETHODIMP SetAttributeInfo(_In_ const TF_DISPLAYATTRIBUTE* ptfDisplayAttr);
-  STDMETHODIMP Reset();
+ protected:
+  ~tsf_display_attribute_info() = default;
 
  private:
-  const GUID* _pguid;
-  const TF_DISPLAYATTRIBUTE* _pDisplayAttribute;
-  const WCHAR* _pValueName;
-  LONG _refCount;  // COM ref count
+  tsf_module_reference module_;
+  LONG ref_count_ = 1;
 };
 
-export class CEnumDisplayAttributeInfo : public IEnumTfDisplayAttributeInfo {
+export class tsf_display_attribute_enumerator final
+    : public IEnumTfDisplayAttributeInfo {
  public:
-  CEnumDisplayAttributeInfo();
-  ~CEnumDisplayAttributeInfo();
+  tsf_display_attribute_enumerator() noexcept = default;
+  tsf_display_attribute_enumerator(const tsf_display_attribute_enumerator&) =
+      delete;
+  tsf_display_attribute_enumerator& operator=(
+      const tsf_display_attribute_enumerator&) = delete;
+  tsf_display_attribute_enumerator(tsf_display_attribute_enumerator&&) = delete;
+  tsf_display_attribute_enumerator& operator=(
+      tsf_display_attribute_enumerator&&) = delete;
 
-  // IUnknown
-  STDMETHODIMP QueryInterface(REFIID riid, _Outptr_ void** ppvObj);
-  STDMETHODIMP_(ULONG) AddRef(void);
-  STDMETHODIMP_(ULONG) Release(void);
+  STDMETHODIMP QueryInterface(REFIID riid, _Outptr_ void** object) override;
+  STDMETHODIMP_(ULONG) AddRef() override;
+  STDMETHODIMP_(ULONG) Release() override;
+  STDMETHODIMP Clone(_Out_ IEnumTfDisplayAttributeInfo** result) override;
+  STDMETHODIMP Next(ULONG count,
+                    __RPC__out_ecount_part(count, *fetched)
+                        ITfDisplayAttributeInfo** info,
+                    __RPC__out ULONG* fetched) override;
+  STDMETHODIMP Reset() override;
+  STDMETHODIMP Skip(ULONG count) override;
 
-  // IEnumTfDisplayAttributeInfo
-  STDMETHODIMP Clone(_Out_ IEnumTfDisplayAttributeInfo** ppEnum);
-  STDMETHODIMP Next(ULONG ulCount,
-                    __RPC__out_ecount_part(ulCount, *pcFetched)
-                        ITfDisplayAttributeInfo** rgInfo,
-                    __RPC__out ULONG* pcFetched);
-  STDMETHODIMP Reset();
-  STDMETHODIMP Skip(ULONG ulCount);
+ protected:
+  ~tsf_display_attribute_enumerator() = default;
 
  private:
-  LONG _index;     // next display attribute to enum
-  LONG _refCount;  // COM ref count
+  tsf_module_reference module_;
+  // This provider exposes exactly one display attribute.
+  bool exhausted_ = false;
+  LONG ref_count_ = 1;
 };
+
+export template <typename T>
+wil::com_ptr_nothrow<T> make_display_attribute_object() noexcept {
+  wil::com_ptr_nothrow<T> result;
+  // WIL attach explicitly adopts the initial COM reference returned by new.
+  //
+  // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+  result.attach(new (std::nothrow) T());
+  return result;
+}

@@ -23,8 +23,8 @@ void set_module_instance(HINSTANCE instance) noexcept;
 // Keep the module loaded until all of a COM object's members are destroyed.
 class tsf_module_reference {
  public:
-  tsf_module_reference() { dll_add_ref(); }
-  ~tsf_module_reference() { dll_release(); }
+  tsf_module_reference() noexcept { dll_add_ref(); }
+  ~tsf_module_reference() noexcept { dll_release(); }
   tsf_module_reference(const tsf_module_reference&) = delete;
   tsf_module_reference& operator=(const tsf_module_reference&) = delete;
   tsf_module_reference(tsf_module_reference&&) = delete;
