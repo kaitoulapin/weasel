@@ -11,9 +11,23 @@ struct KeyInfo {
   UINT prevKeyState : 1;
   UINT isKeyUp : 1;
 
-  KeyInfo(LPARAM lparam) { *this = *reinterpret_cast<KeyInfo*>(&lparam); }
+  KeyInfo(LPARAM lparam)
+      : repeatCount(static_cast<UINT32>(lparam) & 0xffffu),
+        scanCode((static_cast<UINT32>(lparam) >> 16) & 0xffu),
+        isExtended((static_cast<UINT32>(lparam) >> 24) & 1u),
+        reserved((static_cast<UINT32>(lparam) >> 25) & 0xfu),
+        contextCode((static_cast<UINT32>(lparam) >> 29) & 1u),
+        prevKeyState((static_cast<UINT32>(lparam) >> 30) & 1u),
+        isKeyUp((static_cast<UINT32>(lparam) >> 31) & 1u) {}
 
-  operator UINT32() { return *reinterpret_cast<UINT32*>(this); }
+  operator UINT32() const {
+    return repeatCount | (static_cast<UINT32>(scanCode) << 16) |
+           (static_cast<UINT32>(isExtended) << 24) |
+           (static_cast<UINT32>(contextCode) << 29) |
+           (static_cast<UINT32>(reserved) << 25) |
+           (static_cast<UINT32>(prevKeyState) << 30) |
+           (static_cast<UINT32>(isKeyUp) << 31);
+  }
 };
 
 namespace weasel {
@@ -22,9 +36,9 @@ struct KeyEvent {
   UINT mask : 16;
   KeyEvent() : keycode(0), mask(0) {}
   KeyEvent(UINT _keycode, UINT _mask) : keycode(_keycode), mask(_mask) {}
-  KeyEvent(UINT x) { *reinterpret_cast<UINT*>(this) = x; }
-  operator UINT32 const() const {
-    return *reinterpret_cast<UINT32 const*>(this);
+  KeyEvent(UINT x) : keycode(x & 0xffffu), mask(x >> 16) {}
+  operator UINT32() const {
+    return (static_cast<UINT32>(mask) << 16) | keycode;
   }
 };
 }  // namespace weasel

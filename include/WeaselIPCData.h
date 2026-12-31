@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -8,71 +9,38 @@ namespace weasel {
 enum TextAttributeType { NONE = 0, HIGHLIGHTED, LAST_TYPE };
 
 struct TextRange {
-  TextRange() : start(0), end(0), cursor(-1) {}
-  TextRange(int _start, int _end, int _cursor)
-      : start(_start), end(_end), cursor(_cursor) {}
-  bool operator==(const TextRange& tr) const {
-    return (start == tr.start && end == tr.end && cursor == tr.cursor);
-  }
-  bool operator!=(const TextRange& tr) const {
-    return (start != tr.start || end != tr.end || cursor != tr.cursor);
-  }
-  int start;
-  int end;
-  int cursor;
+  TextRange() = default;
+  TextRange(int start, int end, int cursor)
+      : start(start), end(end), cursor(cursor) {}
+  bool operator==(const TextRange&) const = default;
+  int start = 0;
+  int end = 0;
+  int cursor = -1;
 };
 
 struct TextAttribute {
-  TextAttribute() : type(NONE) {}
-  TextAttribute(int _start, int _end, TextAttributeType _type)
-      : range(_start, _end, -1), type(_type) {}
-  bool operator==(const TextAttribute& ta) const {
-    return (range == ta.range && type == ta.type);
-  }
-  bool operator!=(const TextAttribute& ta) const {
-    return (range != ta.range || type != ta.type);
-  }
+  TextAttribute() = default;
+  TextAttribute(int start, int end, TextAttributeType type)
+      : range(start, end, -1), type(type) {}
+  bool operator==(const TextAttribute&) const = default;
   TextRange range;
-  TextAttributeType type;
+  TextAttributeType type = NONE;
 };
 
 struct Text {
-  Text() : str(L"") {}
-  Text(std::wstring const& _str) : str(_str) {}
+  Text() = default;
+  explicit Text(const std::wstring& str) : str(str) {}
   void clear() {
     str.clear();
     attributes.clear();
   }
   bool empty() const { return str.empty(); }
-  bool operator==(const Text& txt) const {
-    if (str != txt.str || (attributes.size() != txt.attributes.size()))
-      return false;
-    for (size_t i = 0; i < attributes.size(); i++) {
-      if ((attributes[i] != txt.attributes[i]))
-        return false;
-    }
-    return true;
-  }
-  bool operator!=(const Text& txt) const {
-    if (str != txt.str || (attributes.size() != txt.attributes.size()))
-      return true;
-    for (size_t i = 0; i < attributes.size(); i++) {
-      if ((attributes[i] != txt.attributes[i]))
-        return true;
-    }
-    return false;
-  }
+  bool operator==(const Text&) const = default;
   std::wstring str;
   std::vector<TextAttribute> attributes;
 };
 
 struct CandidateInfo {
-  CandidateInfo() {
-    currentPage = 0;
-    totalPages = 0;
-    highlighted = 0;
-    is_last_page = false;
-  }
   void clear() {
     currentPage = 0;
     totalPages = 0;
@@ -84,61 +52,32 @@ struct CandidateInfo {
   }
   bool empty() const { return candies.empty(); }
   bool operator==(const CandidateInfo& ci) const {
-    if (currentPage != ci.currentPage || totalPages != ci.totalPages ||
-        highlighted != ci.highlighted || is_last_page != ci.is_last_page ||
-        notequal(candies, ci.candies) || notequal(comments, ci.comments) ||
-        notequal(labels, ci.labels))
-      return false;
-    return true;
+    return currentPage == ci.currentPage && totalPages == ci.totalPages &&
+           highlighted == ci.highlighted && is_last_page == ci.is_last_page &&
+           candies == ci.candies && comments == ci.comments &&
+           labels == ci.labels;
   }
-  bool operator!=(const CandidateInfo& ci) const {
-    if (currentPage != ci.currentPage || totalPages != ci.totalPages ||
-        highlighted != ci.highlighted || is_last_page != ci.is_last_page ||
-        notequal(candies, ci.candies) || notequal(comments, ci.comments) ||
-        notequal(labels, ci.labels))
-      return true;
-    return false;
-  }
-  bool notequal(const std::vector<Text>& txtSrc,
-                const std::vector<Text>& txtDst) const {
-    if (txtSrc.size() != txtDst.size())
-      return true;
-    for (size_t i = 0; i < txtSrc.size(); i++) {
-      if (txtSrc[i] != txtDst[i])
-        return true;
-    }
-    return false;
-  }
-  int currentPage;
-  bool is_last_page;
-  int totalPages;
-  int highlighted;
+  int currentPage = 0;
+  bool is_last_page = false;
+  int totalPages = 0;
+  int highlighted = 0;
   std::vector<Text> candies;
   std::vector<Text> comments;
   std::vector<Text> labels;
 };
 
 struct Context {
-  Context() {}
   void clear() {
     preedit.clear();
     aux.clear();
     cinfo.clear();
   }
   bool empty() const { return preedit.empty() && aux.empty() && cinfo.empty(); }
-  bool operator==(const Context& ctx) const {
-    if (preedit == ctx.preedit && aux == ctx.aux && cinfo == ctx.cinfo)
-      return true;
-    return false;
-  }
-  bool operator!=(const Context& ctx) const { return !(operator==(ctx)); }
+  bool operator==(const Context&) const = default;
 
+  // Unlike empty(), this also considers candidate labels and comments.
   bool operator!() const {
-    if (preedit.str.empty() && aux.str.empty() && cinfo.candies.empty() &&
-        cinfo.labels.empty() && cinfo.comments.empty())
-      return true;
-    else
-      return false;
+    return empty() && cinfo.labels.empty() && cinfo.comments.empty();
   }
   Text preedit;
   Text aux;
@@ -148,12 +87,6 @@ struct Context {
 enum IconType { SCHEMA, FULL_SHAPE };
 // 由ime管理
 struct Status {
-  Status()
-      : type(SCHEMA),
-        ascii_mode(false),
-        composing(false),
-        disabled(false),
-        full_shape(false) {}
   void reset() {
     schema_name.clear();
     schema_id.clear();
@@ -163,26 +96,21 @@ struct Status {
     full_shape = false;
     type = SCHEMA;
   }
-  bool operator==(const Status& status) const {
-    return (status.schema_name == schema_name &&
-            status.schema_id == schema_id && status.ascii_mode == ascii_mode &&
-            status.composing == composing && status.disabled == disabled &&
-            status.full_shape == full_shape && status.type == type);
-  }
+  bool operator==(const Status&) const = default;
   // 輸入方案
   std::wstring schema_name;
   // 輸入方案 id
   std::wstring schema_id;
   // 轉換開關
-  bool ascii_mode;
+  bool ascii_mode = false;
   // 寫作狀態
-  bool composing;
+  bool composing = false;
   // 維護模式（暫停輸入功能）
-  bool disabled;
+  bool disabled = false;
   // 全角状态
-  bool full_shape;
+  bool full_shape = false;
   // 图标类型, schema/full_shape
-  IconType type;
+  IconType type = SCHEMA;
 };
 
 // 用於向前端告知設置信息
@@ -198,12 +126,12 @@ enum ClientCapabilities {
 };
 
 struct UIStyle {
-  enum AntiAliasMode {
+  enum AntiAliasMode : std::uint32_t {
     DEFAULT = 0,
     CLEARTYPE = 1,
     GRAYSCALE = 2,
     ALIASED = 3,
-    FORCE_DWORD = 0xffffffff
+    FORCE_DWORD = 0xffffffffu
   };
 
   enum PreeditType { COMPOSITION, PREVIEW, PREVIEW_ALL };
@@ -224,158 +152,86 @@ struct UIStyle {
   std::wstring font_face;
   std::wstring label_font_face;
   std::wstring comment_font_face;
-  int font_point;
-  int label_font_point;
-  int comment_font_point;
-  int candidate_abbreviate_length;
+  int font_point = 0;
+  int label_font_point = 0;
+  int comment_font_point = 0;
+  int candidate_abbreviate_length = 0;
 
-  bool inline_preedit;
-  bool display_tray_icon;
-  bool ascii_tip_follow_cursor;
-  bool paging_on_scroll;
-  bool enhanced_position;
-  bool click_to_capture;
-  HoverType hover_type;
-  AntiAliasMode antialias_mode;
-  PreeditType preedit_type;
+  bool inline_preedit = false;
+  bool display_tray_icon = false;
+  bool ascii_tip_follow_cursor = false;
+  bool paging_on_scroll = false;
+  bool enhanced_position = false;
+  bool click_to_capture = false;
+  HoverType hover_type = NONE;
+  AntiAliasMode antialias_mode = DEFAULT;
+  PreeditType preedit_type = COMPOSITION;
   // custom icon settings
   std::wstring current_zhung_icon;
   std::wstring current_ascii_icon;
   std::wstring current_half_icon;
   std::wstring current_full_icon;
   // label format and mark_text
-  std::wstring label_text_format;
+  std::wstring label_text_format = L"%s.";
   std::wstring mark_text;
   // layout relative parameters
-  LayoutType layout_type;
-  LayoutAlignType align_type;
-  bool vertical_text_left_to_right;
-  bool vertical_text_with_wrap;
-  bool vertical_right_to_left;
+  LayoutType layout_type = LAYOUT_VERTICAL;
+  LayoutAlignType align_type = ALIGN_BOTTOM;
+  bool vertical_text_left_to_right = false;
+  bool vertical_text_with_wrap = false;
+  bool vertical_right_to_left = false;
   // layout, with key name like style/layout/...
-  int min_width;
-  int max_width;
-  int min_height;
-  int max_height;
-  int border;
-  int margin_x;
-  int margin_y;
-  int spacing;
-  int candidate_spacing;
-  int hilite_spacing;
-  int hilite_padding_x;
-  int hilite_padding_y;
-  int round_corner;
-  int round_corner_ex;
-  int shadow_radius;
-  int shadow_offset_x;
-  int shadow_offset_y;
-  bool vertical_auto_reverse;
+  int min_width = 0;
+  int max_width = 0;
+  int min_height = 0;
+  int max_height = 0;
+  int border = 0;
+  int margin_x = 0;
+  int margin_y = 0;
+  int spacing = 0;
+  int candidate_spacing = 0;
+  int hilite_spacing = 0;
+  int hilite_padding_x = 0;
+  int hilite_padding_y = 0;
+  int round_corner = 0;
+  int round_corner_ex = 0;
+  int shadow_radius = 0;
+  int shadow_offset_x = 0;
+  int shadow_offset_y = 0;
+  bool vertical_auto_reverse = false;
   // color scheme
-  int text_color;
-  int candidate_text_color;
-  int candidate_back_color;
-  int candidate_shadow_color;
-  int candidate_border_color;
-  int label_text_color;
-  int comment_text_color;
-  int back_color;
-  int shadow_color;
-  int border_color;
-  int hilited_text_color;
-  int hilited_back_color;
-  int hilited_shadow_color;
-  int hilited_candidate_text_color;
-  int hilited_candidate_back_color;
-  int hilited_candidate_shadow_color;
-  int hilited_candidate_border_color;
-  int hilited_label_text_color;
-  int hilited_comment_text_color;
-  int hilited_mark_color;
-  int prevpage_color;
-  int nextpage_color;
+  int text_color = 0;
+  int candidate_text_color = 0;
+  int candidate_back_color = 0;
+  int candidate_shadow_color = 0;
+  int candidate_border_color = 0;
+  int label_text_color = 0;
+  int comment_text_color = 0;
+  int back_color = 0;
+  int shadow_color = 0;
+  int border_color = 0;
+  int hilited_text_color = 0;
+  int hilited_back_color = 0;
+  int hilited_shadow_color = 0;
+  int hilited_candidate_text_color = 0;
+  int hilited_candidate_back_color = 0;
+  int hilited_candidate_shadow_color = 0;
+  int hilited_candidate_border_color = 0;
+  int hilited_label_text_color = 0;
+  int hilited_comment_text_color = 0;
+  int hilited_mark_color = 0;
+  int prevpage_color = 0;
+  int nextpage_color = 0;
   // per client
-  int client_caps;
-  int baseline;
-  int linespacing;
+  int client_caps = 0;
+  int baseline = 0;
+  int linespacing = 0;
   // Sent separately through config.reserve_mark_space to preserve the existing
   // serialized UIStyle format.
-  bool reserve_mark_space;
+  bool reserve_mark_space = false;
   // Optional config response extension, never part of the legacy archive.
   unsigned char independent_render_mode = 0;
 
-  UIStyle()
-      : font_face(),
-        label_font_face(),
-        comment_font_face(),
-        font_point(0),
-        label_font_point(0),
-        comment_font_point(0),
-        candidate_abbreviate_length(0),
-        inline_preedit(false),
-        display_tray_icon(false),
-        ascii_tip_follow_cursor(false),
-        paging_on_scroll(false),
-        enhanced_position(false),
-        click_to_capture(false),
-        hover_type(NONE),
-        antialias_mode(DEFAULT),
-        preedit_type(COMPOSITION),
-        current_zhung_icon(),
-        current_ascii_icon(),
-        current_half_icon(),
-        current_full_icon(),
-        label_text_format(L"%s."),
-        mark_text(),
-        layout_type(LAYOUT_VERTICAL),
-        align_type(ALIGN_BOTTOM),
-        vertical_text_left_to_right(false),
-        vertical_text_with_wrap(false),
-        vertical_right_to_left(false),
-        min_width(0),
-        max_width(0),
-        min_height(0),
-        max_height(0),
-        border(0),
-        margin_x(0),
-        margin_y(0),
-        spacing(0),
-        candidate_spacing(0),
-        hilite_spacing(0),
-        hilite_padding_x(0),
-        hilite_padding_y(0),
-        round_corner(0),
-        round_corner_ex(0),
-        shadow_radius(0),
-        shadow_offset_x(0),
-        shadow_offset_y(0),
-        vertical_auto_reverse(false),
-        text_color(0),
-        candidate_text_color(0),
-        candidate_back_color(0),
-        candidate_shadow_color(0),
-        candidate_border_color(0),
-        label_text_color(0),
-        comment_text_color(0),
-        back_color(0),
-        shadow_color(0),
-        border_color(0),
-        hilited_text_color(0),
-        hilited_back_color(0),
-        hilited_shadow_color(0),
-        hilited_candidate_text_color(0),
-        hilited_candidate_back_color(0),
-        hilited_candidate_shadow_color(0),
-        hilited_candidate_border_color(0),
-        hilited_label_text_color(0),
-        hilited_comment_text_color(0),
-        hilited_mark_color(0),
-        prevpage_color(0),
-        nextpage_color(0),
-        baseline(0),
-        linespacing(0),
-        client_caps(0),
-        reserve_mark_space(false) {}
   bool operator!=(const UIStyle& st) const {
     return (
         reserve_mark_space != st.reserve_mark_space ||

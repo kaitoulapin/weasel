@@ -89,13 +89,13 @@ void change_field(T& value) {
 TEST(IpcDataContract, StyleDefaultsAndEachFieldComparison) {
   const UIStyle original;
   auto changed = original;
-#define ARCHIVE_FIELD(name)               \
+#define ARCHIVE_FIELD(name)                             \
   if (std::string_view(#name) == "label_text_format") { \
-  } else {                                \
-    check_default(original.name);         \
-  }                                       \
-  changed = original;                      \
-  change_field(changed.name);             \
+  } else {                                              \
+    check_default(original.name);                       \
+  }                                                     \
+  changed = original;                                   \
+  change_field(changed.name);                           \
   EXPECT_NE(changed, original) << #name;
 #include <weasel_style_archive_fields.inc>
 #undef ARCHIVE_FIELD
@@ -124,7 +124,8 @@ TEST(IpcDataContract, StatusAndConfigReset) {
   EXPECT_EQ(status.type, SCHEMA);
   status.schema_name = L"schema";
   status.schema_id = L"id";
-  status.ascii_mode = status.composing = status.disabled = status.full_shape = true;
+  status.ascii_mode = status.composing = status.disabled = status.full_shape =
+      true;
   status.type = FULL_SHAPE;
   EXPECT_FALSE(status == Status{});
   status.reset();
@@ -156,7 +157,7 @@ TEST(IpcDataContract, KeyWirePacking) {
     EXPECT_EQ(event.mask, packed >> 16);
     EXPECT_EQ(static_cast<UINT32>(event), packed);
   }
-  EXPECT_EQ(static_cast<UINT32>(KeyEvent(0x12345678u, 0xabcd9876u)), 0x98765678u);
+  EXPECT_EQ(static_cast<UINT32>(KeyEvent(0x12345678u, 0xabcd9876u)),
+            0x98765678u);
 }
 }  // namespace
-
