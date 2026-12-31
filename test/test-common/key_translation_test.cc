@@ -1,7 +1,10 @@
 #include <gtest/gtest.h>
-#include <input/key_event.h>
+#include <ipc/key_event.h>
+#include <windows.h>
 #include <array>
 #include <cstdint>
+
+import weasel.tsf.key_translation;
 
 namespace {
 struct key_case {

@@ -8,11 +8,12 @@ module;
 #include <cassert>
 #include <oleauto.h>
 #include "../diagnostics/composition_trace.h"
-#include <input/key_event.h>
+#include <ipc/key_event.h>
 #include <math.h>
 #include <wil/resource.h>
 
 module weasel.tsf;
+import weasel.tsf.key_translation;
 import weasel.tsf.ui;
 import weasel.tsf.ipc_client;
 import :service;

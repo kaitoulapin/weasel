@@ -1,4 +1,11 @@
-#include <input/key_event.h>
+module;
+#include <ipc/key_event.h>
+#include <windows.h>
+#include <array>
+#include <cstdint>
+
+module weasel.tsf.key_translation;
+import std;
 
 namespace weasel {
 namespace {

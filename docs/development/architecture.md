@@ -143,7 +143,7 @@ TSF 的响应解析、档案读取、原生 IPC 客户端、候选 UI facade 和
 
 TSF 主体采用 C++23 命名模块 `weasel.tsf`，由 service、candidate、language_bar、compartment 和 edit_session 接口分区组成；实现单元保留各自的目录。COM 注册和显示属性、响应解析器、UI 类型投影分别使用独立模块。Windows SDK、ETW 宏与生成的 CXX 契约仍使用文本包含，不将 C++ 模块作为 DLL 对外 ABI。
 
-`weasel-tsf-state` 单独构建键盘确认、重连退避、组合生命周期与候选发布状态模块；TSF 服务仅持有这些状态对象。组合引用替换仍保留旧 COM 对象直至新状态和诊断写入完成，候选发布继续验证文档和版本。
+`weasel-tsf-input` 单独构建 Windows 到 Rime 键码转换与键盘确认状态模块，旧 IPC 的紧凑按键结构仍使用共享文本头文件。`weasel-tsf-state` 单独构建重连退避、组合生命周期与候选发布状态模块；TSF 服务仅持有这些状态对象。组合引用替换仍保留旧 COM 对象直至新状态和诊断写入完成，候选发布继续验证文档和版本。
 
 候选窗布局、绘制模型、图形资源、呈现控制器和输入交互均由 Rust 实现。C++ 侧仅保留 TSF COM 对象、模型值投影与回调适配契约，不再维护生产候选窗状态机。旧实现仅在差分测试中保留。
 

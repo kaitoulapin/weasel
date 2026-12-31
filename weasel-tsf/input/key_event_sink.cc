@@ -5,9 +5,10 @@ module;
 #include <msctf.h>
 #include <wil/com.h>
 #include "../diagnostics/composition_trace.h"
-#include <input/key_event.h>
+#include <ipc/key_event.h>
 
 module weasel.tsf;
+import weasel.tsf.key_translation;
 import weasel.tsf.ipc_client;
 import :service;
 import :candidate;

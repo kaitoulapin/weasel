@@ -1,8 +1,11 @@
 #include <gtest/gtest.h>
 #include <ipc/model.h>
-#include <input/key_event.h>
+#include <ipc/key_event.h>
+#include <windows.h>
 #include <cstdint>
 #include <type_traits>
+
+import weasel.tsf.key_translation;
 
 namespace {
 using namespace weasel;

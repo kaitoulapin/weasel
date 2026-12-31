@@ -1,0 +1,7 @@
+target("weasel-tsf-input")
+  add_defines("WIN32_LEAN_AND_MEAN")
+  set_kind("static")
+  set_policy("build.optimization.lto", is_mode("release"))
+  add_files("key_event.ccm", "key_dispatch.ccm", {public = true})
+  add_files("key_event.cc")
+target_end()

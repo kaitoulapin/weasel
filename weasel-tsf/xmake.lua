@@ -1,17 +1,17 @@
-includes("common", "ipc", "ui")
+includes("common", "ipc", "ui", "input")
 
 target("weasel-tsf-state")
   set_kind("static")
   set_policy("build.optimization.lto", is_mode("release"))
   add_files("candidate/tsf_candidate_presentation.ccm", "candidate/pending_candidate.ccm",
             "composition/tsf_composition_lifetime.ccm", "composition/active_composition.ccm",
-            "input/tsf_sink_subscription.ccm", "input/key_dispatch.ccm",
+            "input/tsf_sink_subscription.ccm",
             "ipc/reconnect_state.ccm", {public = true})
 target_end()
 
 target("weasel-tsf")
   add_defines("WIN32_LEAN_AND_MEAN")
-  add_deps("weasel-tsf-common", "weasel-tsf-state")
+  add_deps("weasel-tsf-common", "weasel-tsf-state", "weasel-tsf-input")
   if has_config("tsf-analysis") then
     -- Analyze the same native implementation without building/linking a DLL.
     set_kind("static")
@@ -23,6 +23,7 @@ target("weasel-tsf")
             "diagnostics/*.cc", "com/*.ccm", "display_attribute/*.ccm",
             "*.ccm", "candidate/candidate_list.ccm", "language_bar/language_bar.ccm",
             "input/compartment.ccm", "composition/edit_session.ccm")
+  remove_files("input/key_event.cc")
   if has_config("tsf-diagnostics") then
     add_defines("WEASEL_TSF_DIAGNOSTICS")
   else
