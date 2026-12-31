@@ -135,7 +135,7 @@ export class tsf_service final : public ITfTextInputProcessorEx,
   bool start_composition(
       wil::com_ptr_nothrow<ITfContext> p_context,
       BOOL f_cuas_workaround_enabled,
-      TsfCompositionLifetime::Purpose purpose,
+      tsf_composition_lifetime::purpose purpose,
       std::optional<tsf_candidate_presentation::revision_type>
           pending_revision = std::nullopt,
       bool discard_external = false);
@@ -162,7 +162,7 @@ export class tsf_service final : public ITfTextInputProcessorEx,
   BOOL is_composing();
   BOOL is_current_composition(ITfComposition* p_composition);
   void set_composition(wil::com_ptr_nothrow<ITfComposition> p_composition,
-                       std::shared_ptr<TsfCompositionLifetime> lifetime);
+                       std::shared_ptr<tsf_composition_lifetime> lifetime);
   void set_composition_position(
       const RECT& rc,
       ITfContext* document,

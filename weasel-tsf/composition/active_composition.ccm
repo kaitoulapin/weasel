@@ -11,7 +11,7 @@ import weasel.tsf.composition_lifetime;
 export class tsf_active_composition {
  public:
   using composition_ptr = wil::com_ptr_nothrow<ITfComposition>;
-  using lifetime_ptr = std::shared_ptr<TsfCompositionLifetime>;
+  using lifetime_ptr = std::shared_ptr<tsf_composition_lifetime>;
 
   inline const composition_ptr& current() const noexcept {
     return composition_;

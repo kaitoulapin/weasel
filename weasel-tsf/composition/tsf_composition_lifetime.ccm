@@ -1,61 +1,67 @@
 export module weasel.tsf.composition_lifetime;
 
 // One state per TSF composition, also retained by queued edit sessions.
-export class TsfCompositionLifetime {
+export class tsf_composition_lifetime {
  public:
-  enum class Purpose { InlinePreedit, NonInlinePlaceholder, Commit };
-  enum class Termination { Ignore, RetainEngine, AbortEngine, AbortAndDiscard };
+  enum class purpose { inline_preedit, non_inline_placeholder, commit };
+  enum class termination {
+    ignore,
+    retain_engine,
+    abort_engine,
+    abort_and_discard
+  };
 
-  explicit inline TsfCompositionLifetime(Purpose purpose,
-                                         bool discard_external = false) noexcept
+  explicit inline tsf_composition_lifetime(
+      purpose purpose,
+      bool discard_external = false) noexcept
       : purpose_(purpose), discard_external_(discard_external) {}
 
-  inline bool active() const noexcept { return phase_ == Phase::Active; }
-  inline bool ended() const noexcept { return phase_ == Phase::Ended; }
+  inline bool active() const noexcept { return phase_ == phase::active; }
+  inline bool ended() const noexcept { return phase_ == phase::ended; }
 
   inline bool begin_inline_write() noexcept {
     if (!active())
       return false;
-    purpose_ = Purpose::InlinePreedit;
+    purpose_ = purpose::inline_preedit;
     return true;
   }
 
   inline bool begin_commit() noexcept {
     if (!active())
       return false;
-    purpose_ = Purpose::Commit;
+    purpose_ = purpose::commit;
     return true;
   }
 
   inline bool begin_end() noexcept {
     if (!active())
       return false;
-    phase_ = Phase::Ending;
+    phase_ = phase::ending;
     return true;
   }
 
-  inline void finish_end() noexcept { phase_ = Phase::Ended; }
+  inline void finish_end() noexcept { phase_ = phase::ended; }
 
-  Termination host_terminated(bool engine_composing) noexcept {
+  termination host_terminated(bool engine_composing) noexcept {
     if (ended())
-      return Termination::Ignore;
+      return termination::ignore;
     // A commit or explicit end already owns the transition. In particular,
     // an auto-commit may have advanced the engine to a different composition.
     const bool retain =
-        phase_ == Phase::Ending || purpose_ == Purpose::Commit ||
-        (purpose_ == Purpose::NonInlinePlaceholder && engine_composing);
-    phase_ = Phase::Ended;
+        phase_ == phase::ending || purpose_ == purpose::commit ||
+        (purpose_ == purpose::non_inline_placeholder && engine_composing);
+    phase_ = phase::ended;
     if (retain)
-      return Termination::RetainEngine;
-    return discard_external_ && purpose_ == Purpose::InlinePreedit &&
+      return termination::retain_engine;
+    return discard_external_ && purpose_ == purpose::inline_preedit &&
                    engine_composing
-               ? Termination::AbortAndDiscard
-               : Termination::AbortEngine;
+               ? termination::abort_and_discard
+               : termination::abort_engine;
   }
 
  private:
-  enum class Phase { Active, Ending, Ended };
-  Purpose purpose_;
-  const bool discard_external_;
-  Phase phase_{Phase::Active};
+  enum class phase { active, ending, ended };
+  purpose purpose_;
+  bool discard_external_;
+  phase phase_{phase::active};
 };

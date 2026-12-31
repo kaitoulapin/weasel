@@ -9,64 +9,67 @@ export module weasel.tsf:edit_session;
 
 import :service;
 
-export class CEditSession : public ITfEditSession {
+export class tsf_edit_session : public ITfEditSession {
  public:
-  inline CEditSession(wil::com_ptr_nothrow<tsf_service> pTextService,
-                      wil::com_ptr_nothrow<ITfContext> pContext)
-      : _pTextService(std::move(pTextService)),
-        _pContext(std::move(pContext)),
-        activation_generation_(_pTextService->activation_generation()),
-        focus_generation_(_pTextService->focus_generation()) {
-    ref_count_ = 1;
-  }
+  tsf_edit_session(wil::com_ptr_nothrow<tsf_service> service,
+                   wil::com_ptr_nothrow<ITfContext> context)
+      : service_(std::move(service)),
+        context_(std::move(context)),
+        activation_generation_(service_->activation_generation()),
+        focus_generation_(service_->focus_generation()) {}
 
-  virtual inline ~CEditSession() {}
+  virtual ~tsf_edit_session() = default;
+  tsf_edit_session(const tsf_edit_session&) = delete;
+  tsf_edit_session& operator=(const tsf_edit_session&) = delete;
+  tsf_edit_session(tsf_edit_session&&) = delete;
+  tsf_edit_session& operator=(tsf_edit_session&&) = delete;
 
-  /* IUnknown */
-  inline STDMETHODIMP QueryInterface(REFIID riid, void** ppvObject) {
-    if (ppvObject == NULL)
+  STDMETHODIMP QueryInterface(REFIID riid, void** object) override {
+    if (object == nullptr)
       return E_INVALIDARG;
-
-    *ppvObject = NULL;
-
+    *object = nullptr;
     if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_ITfEditSession))
-      *ppvObject = (ITfEditSession*)this;
-
-    if (*ppvObject) {
+      *object = static_cast<ITfEditSession*>(this);
+    if (*object) {
       AddRef();
       return S_OK;
     }
     return E_NOINTERFACE;
   }
 
-  inline STDMETHODIMP_(ULONG) AddRef() { return ++ref_count_; }
+  STDMETHODIMP_(ULONG) AddRef() override { return ++ref_count_; }
 
-  inline STDMETHODIMP_(ULONG) Release() {
-    LONG cr = --ref_count_;
-    assert(ref_count_ >= 0);
-    if (ref_count_ == 0)
+  STDMETHODIMP_(ULONG) Release() override {
+    const LONG remaining = --ref_count_;
+    assert(remaining >= 0);
+    if (remaining == 0)
       delete this;
-    return cr;
+    return static_cast<ULONG>(remaining);
   }
 
-  /* ITfEditSession */
-  virtual STDMETHODIMP DoEditSession(TfEditCookie ec) = 0;
+  STDMETHODIMP DoEditSession(TfEditCookie ec) override = 0;
 
  protected:
-  wil::com_ptr_nothrow<tsf_service> _pTextService;
-  wil::com_ptr_nothrow<ITfContext> _pContext;
-  inline bool IsCurrentActivation() const {
-    return _pTextService->is_active_generation(activation_generation_);
+  const wil::com_ptr_nothrow<tsf_service>& text_service() const noexcept {
+    return service_;
+  }
+  const wil::com_ptr_nothrow<ITfContext>& context() const noexcept {
+    return context_;
+  }
+  bool is_current_activation() const {
+    return service_->is_active_generation(activation_generation_);
   }
   // Ending an old composition can still be necessary after focus loss;
   // only live response/start/position/inline work uses the focus epoch.
-  inline bool IsCurrentFocus() const {
-    return IsCurrentActivation() &&
-           _pTextService->is_current_focus_generation(focus_generation_);
+  bool is_current_focus() const {
+    return is_current_activation() &&
+           service_->is_current_focus_generation(focus_generation_);
   }
 
  private:
-  const std::uint64_t activation_generation_;
-  const std::uint64_t focus_generation_;
-  LONG ref_count_; /* COM reference count */
+  wil::com_ptr_nothrow<tsf_service> service_;
+  wil::com_ptr_nothrow<ITfContext> context_;
+  std::uint64_t activation_generation_;
+  std::uint64_t focus_generation_;
+  LONG ref_count_ = 1;  // COM reference count
 };

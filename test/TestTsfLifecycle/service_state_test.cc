@@ -135,10 +135,10 @@ class FakeComposition final : public ITfComposition {
 TEST(TsfActiveComposition, OldReferenceRetainedUntilNewStateInstalled) {
   FakeComposition first, second;
   tsf_active_composition active;
-  auto old_lifetime = std::make_shared<TsfCompositionLifetime>(
-      TsfCompositionLifetime::Purpose::InlinePreedit);
-  auto new_lifetime = std::make_shared<TsfCompositionLifetime>(
-      TsfCompositionLifetime::Purpose::Commit);
+  auto old_lifetime = std::make_shared<tsf_composition_lifetime>(
+      tsf_composition_lifetime::purpose::inline_preedit);
+  auto new_lifetime = std::make_shared<tsf_composition_lifetime>(
+      tsf_composition_lifetime::purpose::commit);
   wil::com_ptr_nothrow<ITfComposition> a;
   first.AddRef();
   a.attach(&first);

@@ -34,7 +34,7 @@ HRESULT tsf_service::handle_response(
   weasel::response_parser parser(&commit, context.get(), &status_, &config,
                                  &candidate->style());
 
-  bool ok = client_.get_response_data(std::ref(parser));
+  const bool ok = client_.get_response_data(std::ref(parser));
   TSF_TRACE(
       "EngineResponse", TSF_OBJECT(this),
       TraceLoggingUInt64(composition_generation(), "generation"),
@@ -51,14 +51,14 @@ HRESULT tsf_service::handle_response(
   if (!is_active_generation(generation) || !is_current_focus_generation(focus))
     return S_OK;
 
-  bool compositionEnded = false;
+  bool composition_ended = false;
   if (ok && status_.composing) {
     pending_candidate_.begin(context, document, status_, config.inline_preedit);
   } else if (ok) {
     reset_pending_ui();
   }
   if (ok) {
-    compositionEnded = false;
+    composition_ended = false;
     if (!commit.empty()) {
       // For auto-selecting, commit and preedit can both exist.
       // Commit the old TSF composition. If Rime immediately has a new
@@ -68,7 +68,7 @@ HRESULT tsf_service::handle_response(
       if (!is_composing()) {
         start_composition(document,
                           cuas_workaround_enabled_ && !config.inline_preedit,
-                          TsfCompositionLifetime::Purpose::Commit);
+                          tsf_composition_lifetime::purpose::commit);
       }
       if (!is_current_focus_generation(focus))
         return S_OK;
@@ -81,7 +81,7 @@ HRESULT tsf_service::handle_response(
       end_composition(document, false, !status_.composing);
       if (!is_current_focus_generation(focus))
         return S_OK;
-      compositionEnded = true;
+      composition_ended = true;
       committed_ = TRUE;
     } else {
       committed_ = FALSE;
@@ -89,14 +89,14 @@ HRESULT tsf_service::handle_response(
     if (status_.composing && is_current_focus_generation(focus) &&
         pending_candidate_.context() == context) {
       const auto revision = candidate_position_revision();
-      if (compositionEnded || !is_composing()) {
+      if (composition_ended || !is_composing()) {
         // The new composition writes inline preedit under its own write lock,
         // then requests a fresh read-only extent. No empty-range first frame.
         if (!start_composition(
                 document, cuas_workaround_enabled_ && !config.inline_preedit,
                 config.inline_preedit
-                    ? TsfCompositionLifetime::Purpose::InlinePreedit
-                    : TsfCompositionLifetime::Purpose::NonInlinePlaceholder,
+                    ? tsf_composition_lifetime::purpose::inline_preedit
+                    : tsf_composition_lifetime::purpose::non_inline_placeholder,
                 revision, config.discard_preedit_on_external_termination))
           prepare_pending_ui(ec, document, revision, false);
       } else {

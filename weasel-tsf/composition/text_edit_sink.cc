@@ -10,71 +10,70 @@ module weasel.tsf;
 import weasel.tsf.ipc_client;
 import :service;
 
-static BOOL IsRangeCovered(TfEditCookie ec,
-                           ITfRange* pRangeTest,
-                           ITfRange* pRangeCover) {
-  LONG lResult = 0;
+static BOOL is_range_covered(TfEditCookie ec,
+                             ITfRange* range_test,
+                             ITfRange* range_cover) {
+  LONG comparison = 0;
   const auto start =
-      pRangeCover->CompareStart(ec, pRangeTest, TF_ANCHOR_START, &lResult);
+      range_cover->CompareStart(ec, range_test, TF_ANCHOR_START, &comparison);
   TSF_TRACE("CompareStart", TSF_VALUE(start, "hr"),
-            TSF_VALUE(lResult, "comparison"));
-  if (start != S_OK || lResult > 0)
+            TSF_VALUE(comparison, "comparison"));
+  if (start != S_OK || comparison > 0)
     return FALSE;
-  lResult = 0;
+  comparison = 0;
   const auto end =
-      pRangeCover->CompareEnd(ec, pRangeTest, TF_ANCHOR_END, &lResult);
+      range_cover->CompareEnd(ec, range_test, TF_ANCHOR_END, &comparison);
   TSF_TRACE("CompareEnd", TSF_VALUE(end, "hr"),
-            TSF_VALUE(lResult, "comparison"));
-  if (end != S_OK || lResult < 0)
+            TSF_VALUE(comparison, "comparison"));
+  if (end != S_OK || comparison < 0)
     return FALSE;
   return TRUE;
 }
 
-STDMETHODIMP tsf_service::OnEndEdit(ITfContext* pContext,
-                                    TfEditCookie ecReadOnly,
-                                    ITfEditRecord* pEditRecord) {
-  if (!is_active() || pContext != text_edit_sink_context_.get())
+STDMETHODIMP tsf_service::OnEndEdit(ITfContext* document,
+                                    TfEditCookie read_cookie,
+                                    ITfEditRecord* edit_record) {
+  if (!is_active() || document != text_edit_sink_context_.get())
     return S_OK;
-  BOOL fSelectionChanged = FALSE;
-  IEnumTfRanges* pEnumTextChanges;
-  ITfRange* pRange;
+  BOOL selection_changed = FALSE;
 
   /* did the selection change? */
   const auto selection_status =
-      pEditRecord->GetSelectionStatus(&fSelectionChanged);
+      edit_record->GetSelectionStatus(&selection_changed);
   TSF_TRACE(
-      "OnEndEdit", TSF_OBJECT(this), TraceLoggingPointer(pContext, "context"),
+      "OnEndEdit", TSF_OBJECT(this), TraceLoggingPointer(document, "context"),
       TraceLoggingPointer(active_composition_.current().get(), "composition"),
       TraceLoggingUInt64(composition_generation(), "generation"),
       TraceLoggingUInt64(focus_generation(), "focus"),
       TSF_VALUE(selection_status, "hr"),
-      TSF_VALUE(fSelectionChanged, "selection_changed"),
+      TSF_VALUE(selection_changed, "selection_changed"),
       TSF_VALUE(status_.composing, "engine_composing"));
-  if (selection_status == S_OK && fSelectionChanged) {
+  if (selection_status == S_OK && selection_changed) {
     if (is_composing()) {
       /* if the caret moves out of composition range, stop the composition */
-      TF_SELECTION tfSelection{};
-      ULONG cFetched = 0;
+      TF_SELECTION selection{};
+      ULONG fetched = 0;
 
-      const auto selection_hr = pContext->GetSelection(
-          ecReadOnly, TF_DEFAULT_SELECTION, 1, &tfSelection, &cFetched);
+      const auto selection_hr = document->GetSelection(
+          read_cookie, TF_DEFAULT_SELECTION, 1, &selection, &fetched);
       TSF_TRACE("GetSelection", TSF_OBJECT(this), TSF_VALUE(selection_hr, "hr"),
-                TSF_VALUE(cFetched, "fetched"));
-      if (selection_hr == S_OK && cFetched == 1) {
-        wil::com_ptr_nothrow<ITfRange> selectionRange;
-        selectionRange.attach(tfSelection.range);
+                TSF_VALUE(fetched, "fetched"));
+      if (selection_hr == S_OK && fetched == 1) {
+        wil::com_ptr_nothrow<ITfRange> selection_range;
+        selection_range.attach(selection.range);
         auto composition = active_composition_.current();
         wil::com_ptr_nothrow<ITfRange> range;
-        if (composition && selectionRange) {
+        if (composition && selection_range) {
           const auto range_hr = composition->GetRange(range.put());
           TSF_TRACE("GetCompositionRange", TSF_OBJECT(this),
                     TSF_VALUE(range_hr, "hr"));
           if (range_hr == S_OK && range &&
-              !IsRangeCovered(ecReadOnly, selectionRange.get(), range.get())) {
+              !is_range_covered(read_cookie, selection_range.get(),
+                                range.get())) {
             TSF_TRACE(
                 "SelectionOutsideComposition", TSF_OBJECT(this),
                 TraceLoggingUInt64(composition_generation(), "generation"));
-            end_composition(pContext, true);
+            end_composition(document, true);
           }
         }
       }
@@ -82,48 +81,48 @@ STDMETHODIMP tsf_service::OnEndEdit(ITfContext* pContext,
   }
 
   /* text modification? */
-  if (pEditRecord->GetTextAndPropertyUpdates(TF_GTP_INCL_TEXT, NULL, 0,
-                                             &pEnumTextChanges) == S_OK) {
-    if (pEnumTextChanges->Next(1, &pRange, NULL) == S_OK) {
-      pRange->Release();
-    }
-    pEnumTextChanges->Release();
+  wil::com_ptr_nothrow<IEnumTfRanges> text_changes;
+  if (edit_record->GetTextAndPropertyUpdates(TF_GTP_INCL_TEXT, nullptr, 0,
+                                             text_changes.put()) == S_OK &&
+      text_changes) {
+    wil::com_ptr_nothrow<ITfRange> changed_range;
+    text_changes->Next(1, changed_range.put(), nullptr);
   }
   return S_OK;
 }
 
-STDMETHODIMP tsf_service::OnLayoutChange(ITfContext* pContext,
+STDMETHODIMP tsf_service::OnLayoutChange(ITfContext* document,
                                          TfLayoutCode lcode,
-                                         ITfContextView* pContextView) {
+                                         ITfContextView* context_view) {
   TSF_TRACE("LayoutChange", TSF_OBJECT(this),
-            TraceLoggingPointer(pContext, "context"),
-            TraceLoggingPointer(pContextView, "view"),
+            TraceLoggingPointer(document, "context"),
+            TraceLoggingPointer(context_view, "view"),
             TSF_VALUE(static_cast<int>(lcode), "code"),
             TraceLoggingUInt64(candidate_position_revision(), "revision"));
   if (!is_active() ||
       (!is_composing() && !pending_candidate_.presentation().pending()))
     return S_OK;
 
-  if (pContext != text_edit_sink_context_)
+  if (document != text_edit_sink_context_)
     return S_OK;
 
   if (lcode == TF_LC_CHANGE)
-    update_composition_window(pContext);
+    update_composition_window(document);
   return S_OK;
 }
 
 BOOL tsf_service::init_text_edit_sink(
-    wil::com_ptr_nothrow<ITfDocumentMgr> pDocMgr) {
+    wil::com_ptr_nothrow<ITfDocumentMgr> document_manager) {
   // Edit and layout advice may succeed independently. Always retire both.
   text_edit_sink_.reset();
   text_layout_sink_.reset();
   text_edit_sink_context_.reset();
 
-  if (!pDocMgr)
+  if (!document_manager)
     return TRUE;
   if (!is_active())
     return FALSE;
-  if (pDocMgr->GetTop(text_edit_sink_context_.put()) != S_OK)
+  if (document_manager->GetTop(text_edit_sink_context_.put()) != S_OK)
     return FALSE;
   if (!text_edit_sink_context_)
     return TRUE;
