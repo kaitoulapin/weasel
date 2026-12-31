@@ -14,7 +14,7 @@ import weasel.tsf.active_composition;
 import weasel.tsf.composition_lifetime;
 
 TEST(TsfKeyDispatch, DuplicateTestsAndActualEventsConsumeOnlyOnce) {
-  TsfKeyDispatch state;
+  tsf_key_dispatch state;
   EXPECT_FALSE(state.skip_test_down());
   state.acknowledge_down();
   EXPECT_TRUE(state.skip_test_down());
@@ -34,7 +34,7 @@ TEST(TsfKeyDispatch, DuplicateTestsAndActualEventsConsumeOnlyOnce) {
 }
 
 TEST(TsfReconnectState, ExactRetryThresholdAndDeadline) {
-  TsfReconnectState state;
+  tsf_reconnect_state state;
   EXPECT_FALSE(state.waiting(0));
   for (int i = 0; i < 5; ++i)
     EXPECT_FALSE(state.attempt_requires_probe());
@@ -50,7 +50,7 @@ TEST(TsfReconnectState, ExactRetryThresholdAndDeadline) {
 }
 
 TEST(TsfPendingCandidate, RevisionAndOwnershipRemainIndependent) {
-  TsfPendingCandidate pending;
+  tsf_pending_candidate pending;
   auto first = std::make_shared<weasel::Context>();
   weasel::Status status{};
   status.composing = true;
@@ -104,7 +104,7 @@ class FakeComposition final : public ITfComposition {
 
 TEST(TsfActiveComposition, OldReferenceRetainedUntilNewStateInstalled) {
   FakeComposition first, second;
-  TsfActiveComposition active;
+  tsf_active_composition active;
   auto old_lifetime = std::make_shared<TsfCompositionLifetime>(
       TsfCompositionLifetime::Purpose::InlinePreedit);
   auto new_lifetime = std::make_shared<TsfCompositionLifetime>(

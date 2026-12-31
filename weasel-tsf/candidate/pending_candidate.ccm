@@ -9,14 +9,14 @@ module;
 export module weasel.tsf.pending_candidate;
 import weasel.tsf.candidate_presentation;
 
-export class TsfPendingCandidate {
+export class tsf_pending_candidate {
  public:
-  using Context = std::shared_ptr<weasel::Context>;
-  using Document = wil::com_ptr_nothrow<ITfContext>;
-  using Revision = TsfCandidatePresentation::Revision;
+  using context_ptr = std::shared_ptr<weasel::Context>;
+  using document_ptr = wil::com_ptr_nothrow<ITfContext>;
+  using revision_type = TsfCandidatePresentation::Revision;
 
-  inline void begin(const Context& context,
-                    const Document& document,
+  inline void begin(const context_ptr& context,
+                    const document_ptr& document,
                     const weasel::Status& status,
                     bool inline_preedit) {
     context_ = context;
@@ -29,12 +29,13 @@ export class TsfPendingCandidate {
     document_.reset();
     presentation_.reset();
   }
-  inline bool matches(ITfContext* document, Revision revision) const noexcept {
+  inline bool matches(ITfContext* document,
+                      revision_type revision) const noexcept {
     return context_ && document && document_.get() == document &&
            presentation_.matches(revision);
   }
-  inline const Context& context() const noexcept { return context_; }
-  inline Context take_context() noexcept { return std::move(context_); }
+  inline const context_ptr& context() const noexcept { return context_; }
+  inline context_ptr take_context() noexcept { return std::move(context_); }
   inline ITfContext* document() const noexcept { return document_.get(); }
   inline const weasel::Status& status() const noexcept { return status_; }
   inline void clear_status() { status_ = {}; }
@@ -47,8 +48,8 @@ export class TsfPendingCandidate {
   }
 
  private:
-  Context context_;
-  Document document_;
+  context_ptr context_;
+  document_ptr document_;
   weasel::Status status_;
   TsfCandidatePresentation presentation_;
 };

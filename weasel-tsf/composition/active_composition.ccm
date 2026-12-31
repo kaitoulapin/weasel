@@ -8,18 +8,20 @@ module;
 export module weasel.tsf.active_composition;
 import weasel.tsf.composition_lifetime;
 
-export class TsfActiveComposition {
+export class tsf_active_composition {
  public:
-  using Composition = wil::com_ptr_nothrow<ITfComposition>;
-  using Lifetime = std::shared_ptr<TsfCompositionLifetime>;
+  using composition_ptr = wil::com_ptr_nothrow<ITfComposition>;
+  using lifetime_ptr = std::shared_ptr<TsfCompositionLifetime>;
 
-  inline const Composition& current() const noexcept { return composition_; }
-  inline const Lifetime& lifetime() const noexcept { return lifetime_; }
+  inline const composition_ptr& current() const noexcept {
+    return composition_;
+  }
+  inline const lifetime_ptr& lifetime() const noexcept { return lifetime_; }
 
   // Return the old reference to the caller. Release may re-enter TSF, so it
   // must remain alive until the new lifetime/pointer and diagnostics are set.
-  [[nodiscard]] inline Composition replace(Composition composition,
-                                           Lifetime lifetime) noexcept {
+  [[nodiscard]] inline composition_ptr replace(composition_ptr composition,
+                                               lifetime_ptr lifetime) noexcept {
     auto previous = std::move(composition_);
     lifetime_ = std::move(lifetime);
     composition_ = std::move(composition);
@@ -32,7 +34,7 @@ export class TsfActiveComposition {
   }
 
  private:
-  Composition composition_;
+  composition_ptr composition_;
   // Queued writes/end sessions retain their captured lifetime independently.
-  Lifetime lifetime_;
+  lifetime_ptr lifetime_;
 };

@@ -262,7 +262,7 @@ export class WeaselTSF : public ITfTextInputProcessorEx,
 
   wil::com_ptr_nothrow<ITfContext> _pTextEditSinkContext;
   TsfSinkSubscription _textEditSink, _textLayoutSink;
-  TsfKeyDispatch key_dispatch_;
+  tsf_key_dispatch key_dispatch_;
 
   wil::com_ptr_nothrow<ITfContext> _pEditSessionContext;
   std::wstring _editSessionText;
@@ -270,7 +270,7 @@ export class WeaselTSF : public ITfTextInputProcessorEx,
   wil::com_ptr_nothrow<CCompartmentEventSink> _pKeyboardCompartmentSink;
   wil::com_ptr_nothrow<CCompartmentEventSink> _pConvertionCompartmentSink;
 
-  TsfActiveComposition active_composition_;
+  tsf_active_composition active_composition_;
 
   wil::com_ptr_nothrow<ITfLangBarItemMgr> _langBarManager;
   wil::com_ptr_nothrow<CLangBarItemButton> _pLangBarButton;
@@ -284,7 +284,7 @@ export class WeaselTSF : public ITfTextInputProcessorEx,
 #ifdef WEASEL_TSF_DIAGNOSTICS
   std::uint64_t _compositionGeneration = 0;
 #endif
-  TsfReconnectState reconnect_state_;
+  tsf_reconnect_state reconnect_state_;
 
   /* CUAS Candidate Window Position Workaround */
   BOOL _fCUASWorkaroundTested = FALSE, _fCUASWorkaroundEnabled = FALSE;
@@ -300,5 +300,5 @@ export class WeaselTSF : public ITfTextInputProcessorEx,
   BOOL _async_edit = false;
   BOOL _committed = false;
   BOOL _isToOpenClose = false;
-  TsfPendingCandidate pending_candidate_;
+  tsf_pending_candidate pending_candidate_;
 };

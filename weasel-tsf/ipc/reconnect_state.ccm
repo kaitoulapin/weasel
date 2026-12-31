@@ -4,7 +4,7 @@ module;
 export module weasel.tsf.reconnect_state;
 
 // No clock or transport access here: the caller supplies the current tick.
-export class TsfReconnectState {
+export class tsf_reconnect_state {
  public:
   inline bool waiting(std::uint64_t now) const noexcept {
     return now < retry_at_;
