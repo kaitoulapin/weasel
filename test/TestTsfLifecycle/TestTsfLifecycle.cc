@@ -3,6 +3,7 @@
 #include <msctf.h>
 #include <functional>
 #include <map>
+#include <limits>
 #include <gtest/gtest.h>
 #include <filesystem>
 #include <iostream>
@@ -339,6 +340,26 @@ TEST(TsfLifecycle, FactoryAndActivation) {
     EXPECT_EQ(fetched, 0u);
     EXPECT_EQ(clone->Reset(), S_OK);
     EXPECT_EQ(clone->Next(1, exhausted.put(), &fetched), S_OK);
+    // Freeze the single-entry enumerator's complete edge contract. A zero
+    // request is a no-op; oversized requests return S_FALSE with one result.
+    ASSERT_EQ(clone->Reset(), S_OK);
+    fetched = 99;
+    EXPECT_EQ(clone->Next(0, nullptr, &fetched), S_OK);
+    EXPECT_EQ(fetched, 99u);
+    EXPECT_EQ(clone->Skip(0), S_OK);
+    EXPECT_EQ(clone->Skip(1), S_OK);
+    EXPECT_EQ(clone->Skip(0), S_OK);
+    EXPECT_EQ(clone->Skip((std::numeric_limits<ULONG>::max)()), S_FALSE);
+    ASSERT_EQ(clone->Reset(), S_OK);
+    ITfDisplayAttributeInfo* batch[2]{};
+    EXPECT_EQ(clone->Next(2, batch, &fetched), S_FALSE);
+    wil::com_ptr_nothrow<ITfDisplayAttributeInfo> batch_owner;
+    batch_owner.attach(batch[0]);
+    ASSERT_TRUE(batch_owner);
+    EXPECT_EQ(batch[1], nullptr);
+    EXPECT_EQ(fetched, 1u);
+    EXPECT_EQ(batch_owner->Reset(), E_NOTIMPL);
+    batch_owner.reset();
 
     attributes.reset();
     clone.reset();
