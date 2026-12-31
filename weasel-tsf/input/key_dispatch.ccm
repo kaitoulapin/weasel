@@ -1,14 +1,54 @@
 module;
 #include <utility>
+#include <ipc/key_event.h>
+#include <cstddef>
 
 export module weasel.tsf.key_dispatch;
 import weasel.tsf.key_translation;
+
+// Caps Lock restoration historically suppresses the next compensated key
+// while the synthetic press/release is pending. Keep the legacy event timing
+// but isolate its state to a single TSF service/apartment.
+export class tsf_caps_lock_recovery {
+ public:
+  static constexpr unsigned compensation_events = 2;
+  [[nodiscard]] bool simulating() const noexcept { return remaining_ != 0; }
+  [[nodiscard]] bool consumes_release(weasel::key_event key) const noexcept {
+    return is_caps_lock(key) && previous_caps_consumed_ && !simulating() &&
+           (key.mask & weasel::modifier_mask(weasel::key_modifier::release)) !=
+               0;
+  }
+  void begin_compensation() noexcept { remaining_ = compensation_events; }
+  void injection_result(unsigned injected) noexcept {
+    // Never increase the outstanding count if a callback already ran.
+    if (injected < remaining_)
+      remaining_ = injected;
+  }
+  void finish(weasel::key_event key, bool consumed) noexcept {
+    if (is_caps_lock(key) && simulating())
+      --remaining_;  // Preserve the historical triggering-release decrement.
+    previous_caps_consumed_ = is_caps_lock(key) && consumed;
+  }
+  void abandon_previous() noexcept { previous_caps_consumed_ = false; }
+  void reset() noexcept {
+    remaining_ = 0;
+    previous_caps_consumed_ = false;
+  }
+
+ private:
+  [[nodiscard]] static bool is_caps_lock(weasel::key_event key) noexcept {
+    return key.keycode == weasel::keysym_code(weasel::keysym::caps_lock);
+  }
+  unsigned remaining_{};
+  bool previous_caps_consumed_{};
+};
 
 // TSF may test an event more than once before delivering it. Keep the
 // acknowledgement state per service and preserve the opposite-key reset.
 export class tsf_key_dispatch {
  public:
   inline auto& keyboard_state() noexcept { return keys_; }
+  inline auto& caps_lock() noexcept { return caps_lock_; }
   inline bool skip_test_down() noexcept {
     up_pending_ = false;
     return down_pending_;
@@ -27,10 +67,14 @@ export class tsf_key_dispatch {
   }
   inline void acknowledge_down() noexcept { down_pending_ = true; }
   inline void acknowledge_up() noexcept { up_pending_ = true; }
-  inline void reset() noexcept { down_pending_ = up_pending_ = false; }
+  inline void reset() noexcept {
+    down_pending_ = up_pending_ = false;
+    caps_lock_.reset();
+  }
 
  private:
   weasel::win32_keyboard_state keys_{};
+  tsf_caps_lock_recovery caps_lock_;
   bool down_pending_{};
   bool up_pending_{};
 };

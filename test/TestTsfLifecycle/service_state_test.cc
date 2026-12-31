@@ -2,11 +2,13 @@
 #include <msctf.h>
 #include <wil/com.h>
 #include <ipc/model.h>
+#include <ipc/key_event.h>
 #include <gtest/gtest.h>
 #include <functional>
 #include <memory>
 
 import weasel.tsf.key_dispatch;
+import weasel.tsf.key_translation;
 import weasel.tsf.reconnect_state;
 import weasel.tsf.pending_candidate;
 import weasel.tsf.candidate_presentation;
@@ -31,6 +33,34 @@ TEST(TsfKeyDispatch, DuplicateTestsAndActualEventsConsumeOnlyOnce) {
   state.acknowledge_up();
   state.reset();
   EXPECT_FALSE(state.consume_up());
+}
+
+TEST(TsfKeyDispatch, CapsLockCompensationIsInstanceLocalAndBounded) {
+  tsf_key_dispatch first, second;
+  const auto caps = weasel::keysym_code(weasel::keysym::caps_lock);
+  const auto release = weasel::modifier_mask(weasel::key_modifier::release);
+  const weasel::key_event down(caps, 0), up(caps, release);
+  first.caps_lock().finish(down, true);
+  EXPECT_TRUE(first.caps_lock().consumes_release(up));
+  EXPECT_FALSE(second.caps_lock().consumes_release(up));
+  first.caps_lock().begin_compensation();
+  first.caps_lock().injection_result(2);
+  first.caps_lock().finish(up, true);
+  EXPECT_TRUE(first.caps_lock().simulating());
+  EXPECT_FALSE(second.caps_lock().simulating());
+  EXPECT_FALSE(first.caps_lock().consumes_release(up));
+  first.caps_lock().finish(down, false);
+  EXPECT_FALSE(first.caps_lock().simulating());
+  first.caps_lock().begin_compensation();
+  first.caps_lock().injection_result(0);
+  EXPECT_FALSE(first.caps_lock().simulating());
+  first.caps_lock().finish(down, true);
+  first.caps_lock().abandon_previous();
+  EXPECT_FALSE(first.caps_lock().consumes_release(up));
+  first.caps_lock().begin_compensation();
+  first.reset();
+  EXPECT_FALSE(first.caps_lock().simulating());
+  EXPECT_FALSE(first.caps_lock().consumes_release(up));
 }
 
 TEST(TsfReconnectState, ExactRetryThresholdAndDeadline) {
