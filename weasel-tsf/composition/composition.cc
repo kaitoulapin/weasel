@@ -203,7 +203,7 @@ void WeaselTSF::_EndComposition(wil::com_ptr_nothrow<ITfContext> pContext,
   TSF_TRACE(
       "EndComposition", TSF_OBJECT(this),
       TraceLoggingPointer(active_composition_.current().get(), "composition"),
-      TSF_VALUE(CompositionGeneration(), "generation"),
+      TraceLoggingUInt64(CompositionGeneration(), "generation"),
       TSF_VALUE(clear, "clear"), TSF_VALUE(endUI, "end_ui"),
       TraceLoggingString(caller.function_name(), "caller"),
       TSF_VALUE(caller.line(), "line"));
@@ -432,10 +432,10 @@ void WeaselTSF::_SetCompositionPosition(
 void WeaselTSF::_ResetPendingUI(bool invalidate_focus) {
   TSF_TRACE(
       "PendingUIReset", TSF_OBJECT(this),
-      TSF_VALUE(_CandidatePositionRevision(), "revision"),
+      TraceLoggingUInt64(_CandidatePositionRevision(), "revision"),
       TSF_VALUE(pending_candidate_.presentation().pending(), "was_pending"),
       TSF_VALUE(invalidate_focus, "invalidate_focus"),
-      TSF_VALUE(FocusGeneration(), "focus"));
+      TraceLoggingUInt64(FocusGeneration(), "focus"));
   if (invalidate_focus)
     ++_focusGeneration;
   pending_candidate_.reset();
@@ -498,7 +498,7 @@ void WeaselTSF::_PreparePendingUI(TfEditCookie ec,
       TSF_TRACE("InlinePreeditWriteBegin", TSF_OBJECT(this),
                 TraceLoggingPointer(composition.get(), "composition"),
                 TraceLoggingPointer(document.get(), "context"),
-                TSF_VALUE(CompositionGeneration(), "generation"),
+                TraceLoggingUInt64(CompositionGeneration(), "generation"),
                 TSF_VALUE(revision, "revision"),
                 TSF_VALUE(preedit.size(), "utf16_units"));
       const auto write_hr = range->SetText(ec, 0, preedit.c_str(),
@@ -670,10 +670,11 @@ STDMETHODIMP WeaselTSF::OnCompositionTerminated(TfEditCookie ecWrite,
       "OnCompositionTerminated", TSF_OBJECT(this),
       TraceLoggingPointer(pComposition, "terminated"),
       TraceLoggingPointer(active_composition_.current().get(), "current"),
-      TSF_VALUE(CompositionGeneration(), "generation"),
+      TraceLoggingUInt64(CompositionGeneration(), "generation"),
       TSF_VALUE(_status.composing, "engine_composing"),
-      TSF_VALUE(IsActive(), "active"), TSF_VALUE(FocusGeneration(), "focus"),
-      TSF_VALUE(_CandidatePositionRevision(), "revision"),
+      TraceLoggingBoolean(IsActive(), "active"),
+      TraceLoggingUInt64(FocusGeneration(), "focus"),
+      TraceLoggingUInt64(_CandidatePositionRevision(), "revision"),
       TSF_VALUE(pending_candidate_.presentation().pending(), "pending_ui"));
   // Normal self-termination and stale callbacks cannot own a newer
   // composition. The host may also terminate a genuine inline composition.
@@ -688,7 +689,7 @@ STDMETHODIMP WeaselTSF::OnCompositionTerminated(TfEditCookie ecWrite,
     return S_OK;
   TSF_TRACE("CompositionTerminationDecision", TSF_OBJECT(this),
             TraceLoggingPointer(pComposition, "composition"),
-            TSF_VALUE(CompositionGeneration(), "generation"),
+            TraceLoggingUInt64(CompositionGeneration(), "generation"),
             TSF_VALUE(decision == Termination::RetainEngine, "retain_engine"));
 
   // The host owns this termination. Only the opt-in policy may erase the
@@ -729,7 +730,7 @@ STDMETHODIMP WeaselTSF::OnCompositionTerminated(TfEditCookie ecWrite,
 void WeaselTSF::_AbortComposition(bool clear,
                                   bool notify_engine TSF_TRACE_CALLER_DEF) {
   TSF_TRACE("AbortComposition", TSF_OBJECT(this),
-            TSF_VALUE(CompositionGeneration(), "generation"),
+            TraceLoggingUInt64(CompositionGeneration(), "generation"),
             TSF_VALUE(clear, "clear"),
             TSF_VALUE(notify_engine, "notify_engine"),
             TraceLoggingString(caller.function_name(), "caller"),
@@ -741,7 +742,7 @@ void WeaselTSF::_AbortComposition(bool clear,
   if (notify_engine) {
     [[maybe_unused]] const auto cleared = m_client.ClearComposition();
     TSF_TRACE("EngineClearComposition", TSF_OBJECT(this),
-              TSF_VALUE(CompositionGeneration(), "generation"),
+              TraceLoggingUInt64(CompositionGeneration(), "generation"),
               TSF_VALUE(cleared, "ok"));
   }
   if (_IsComposing()) {
@@ -759,7 +760,7 @@ void WeaselTSF::_FinalizeComposition() {
   TSF_TRACE(
       "FinalizeComposition", TSF_OBJECT(this),
       TraceLoggingPointer(active_composition_.current().get(), "composition"),
-      TSF_VALUE(CompositionGeneration(), "generation"));
+      TraceLoggingUInt64(CompositionGeneration(), "generation"));
   active_composition_.reset();
 }
 
@@ -774,8 +775,8 @@ void WeaselTSF::_SetComposition(
   TSF_TRACE(
       "SetComposition", TSF_OBJECT(this),
       TraceLoggingPointer(active_composition_.current().get(), "composition"),
-      TSF_VALUE(CompositionGeneration(), "generation"),
-      TSF_VALUE(FocusGeneration(), "focus"));
+      TraceLoggingUInt64(CompositionGeneration(), "generation"),
+      TraceLoggingUInt64(FocusGeneration(), "focus"));
 }
 
 BOOL WeaselTSF::_IsComposing() {

@@ -2,8 +2,10 @@ module;
 #include "../com/globals.h"
 #include <WeaselIPC.h>
 #include <WeaselIPCData.h>
+#include <WeaselUI.h>
 #include <windows.h>
 #include <msctf.h>
+#include <ctffunc.h>
 #include <wil/com.h>
 #include <cassert>
 #include <oleauto.h>

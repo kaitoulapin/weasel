@@ -43,4 +43,4 @@ extern const GUID c_guidLangBarItemButton;
 
 extern const GUID c_guidDisplayAttributeInput;
 
-extern const GUID GUID_LBI_INPUTMODE;
+extern const GUID c_guidInputMode;

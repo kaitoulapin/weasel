@@ -36,7 +36,7 @@ HRESULT WeaselTSF::HandleResponse(TfEditCookie ec,
   bool ok = m_client.GetResponseData(std::ref(parser));
   TSF_TRACE(
       "EngineResponse", TSF_OBJECT(this),
-      TSF_VALUE(CompositionGeneration(), "generation"),
+      TraceLoggingUInt64(CompositionGeneration(), "generation"),
       TraceLoggingPointer(document.get(), "context"),
       TraceLoggingPointer(active_composition_.current().get(), "composition"),
       TSF_VALUE(focus, "focus"), TSF_VALUE(ok, "ok"),

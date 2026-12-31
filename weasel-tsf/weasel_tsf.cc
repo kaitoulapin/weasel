@@ -97,7 +97,7 @@ STDMETHODIMP WeaselTSF::Deactivate() {
   // Unadvise can release the last TSF-held reference or re-enter a callback.
   const wil::com_ptr_nothrow<WeaselTSF> keepAlive(this);
   TSF_TRACE("Deactivate", TSF_OBJECT(this),
-            TSF_VALUE(ActivationGeneration(), "activation"));
+            TraceLoggingUInt64(ActivationGeneration(), "activation"));
   _deactivating = true;
   _UninitThreadFocusSink();
   _UninitThreadMgrEventSink();
@@ -141,7 +141,7 @@ STDMETHODIMP WeaselTSF::ActivateEx(ITfThreadMgr* pThreadMgr,
     _cand.attach(new CCandidateList(this));
     ++_activationGeneration;
     TSF_TRACE("Activate", TSF_OBJECT(this),
-              TSF_VALUE(ActivationGeneration(), "activation"));
+              TraceLoggingUInt64(ActivationGeneration(), "activation"));
     weasel::load_log_level();
     _pThreadMgr = pThreadMgr;
     _tfClientId = tfClientId;
@@ -173,7 +173,7 @@ STDMETHODIMP WeaselTSF::ActivateEx(ITfThreadMgr* pThreadMgr,
 
 STDMETHODIMP WeaselTSF::OnSetThreadFocus() {
   TSF_TRACE("ThreadFocusIn", TSF_OBJECT(this),
-            TSF_VALUE(FocusGeneration(), "focus"));
+            TraceLoggingUInt64(FocusGeneration(), "focus"));
   if (!IsActive())
     return S_OK;
   std::wstring _ToggleImeOnOpenClose{};
@@ -191,7 +191,7 @@ STDMETHODIMP WeaselTSF::OnSetThreadFocus() {
 }
 STDMETHODIMP WeaselTSF::OnKillThreadFocus() {
   TSF_TRACE("ThreadFocusOut", TSF_OBJECT(this),
-            TSF_VALUE(FocusGeneration(), "focus"));
+            TraceLoggingUInt64(FocusGeneration(), "focus"));
   if (IsActive())
     _AbortComposition();
   return S_OK;

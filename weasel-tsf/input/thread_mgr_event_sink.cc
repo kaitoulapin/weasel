@@ -25,7 +25,7 @@ STDMETHODIMP WeaselTSF::OnSetFocus(ITfDocumentMgr* pDocMgrFocus,
     return S_OK;
   const bool changed = pDocMgrFocus != pDocMgrPrevFocus;
   TSF_TRACE("DocumentFocus", TSF_OBJECT(this), TSF_VALUE(changed, "changed"),
-            TSF_VALUE(FocusGeneration(), "focus"));
+            TraceLoggingUInt64(FocusGeneration(), "focus"));
   if (changed)
     _ResetPendingUI(true);
   const auto focus = FocusGeneration();

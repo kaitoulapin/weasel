@@ -391,7 +391,7 @@ BOOL WeaselTSF::_InitLanguageBar() {
   if (_pThreadMgr->QueryInterface(manager.put()) != S_OK)
     return FALSE;
   wil::com_ptr_nothrow<CLangBarItemButton> button;
-  button.attach(new CLangBarItemButton(this, GUID_LBI_INPUTMODE, _cand.get()));
+  button.attach(new CLangBarItemButton(this, c_guidInputMode, _cand.get()));
   // TSF may query and advise the button during AddItem.
   if (manager->AddItem(button.get()) != S_OK) {
     button->DetachOwner();

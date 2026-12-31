@@ -45,8 +45,9 @@ STDMETHODIMP WeaselTSF::OnEndEdit(ITfContext* pContext,
   TSF_TRACE(
       "OnEndEdit", TSF_OBJECT(this), TraceLoggingPointer(pContext, "context"),
       TraceLoggingPointer(active_composition_.current().get(), "composition"),
-      TSF_VALUE(CompositionGeneration(), "generation"),
-      TSF_VALUE(FocusGeneration(), "focus"), TSF_VALUE(selection_status, "hr"),
+      TraceLoggingUInt64(CompositionGeneration(), "generation"),
+      TraceLoggingUInt64(FocusGeneration(), "focus"),
+      TSF_VALUE(selection_status, "hr"),
       TSF_VALUE(fSelectionChanged, "selection_changed"),
       TSF_VALUE(_status.composing, "engine_composing"));
   if (selection_status == S_OK && fSelectionChanged) {
@@ -70,8 +71,9 @@ STDMETHODIMP WeaselTSF::OnEndEdit(ITfContext* pContext,
                     TSF_VALUE(range_hr, "hr"));
           if (range_hr == S_OK && range &&
               !IsRangeCovered(ecReadOnly, selectionRange.get(), range.get())) {
-            TSF_TRACE("SelectionOutsideComposition", TSF_OBJECT(this),
-                      TSF_VALUE(CompositionGeneration(), "generation"));
+            TSF_TRACE(
+                "SelectionOutsideComposition", TSF_OBJECT(this),
+                TraceLoggingUInt64(CompositionGeneration(), "generation"));
             _EndComposition(pContext, true);
           }
         }
@@ -97,7 +99,7 @@ STDMETHODIMP WeaselTSF::OnLayoutChange(ITfContext* pContext,
             TraceLoggingPointer(pContext, "context"),
             TraceLoggingPointer(pContextView, "view"),
             TSF_VALUE(static_cast<int>(lcode), "code"),
-            TSF_VALUE(_CandidatePositionRevision(), "revision"));
+            TraceLoggingUInt64(_CandidatePositionRevision(), "revision"));
   if (!IsActive() ||
       (!_IsComposing() && !pending_candidate_.presentation().pending()))
     return S_OK;
