@@ -2,12 +2,13 @@
 #include "weasel_graphics_bridge.h"
 #include "../../weasel-tsf/ui/weasel_panel.h"
 #include "legacy/layout_metrics.h"
-#include <ui/weasel_ui.h>
+#include <ipc/model.h>
 #include <array>
 #include <cwchar>
 #include <string_view>
 #include <gtest/gtest.h>
 #include <wil/resource.h>
+import weasel.tsf.ui;
 
 namespace {
 using namespace weasel;
@@ -214,7 +215,7 @@ TEST(CandidateFrame, UnhighlightedCandidateCommitsOnSingleClick) {
 
 TEST(CandidateFrame, WindowRejectsReleaseAfterCandidateReplacement) {
   const auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
-  UI ui;
+  candidate_ui ui;
   auto& style = ui.style();
   style.layout_type = ui_style::layout_kind::layout_vertical;
   style.font_face = L"Segoe UI";

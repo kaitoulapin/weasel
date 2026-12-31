@@ -10,10 +10,11 @@
 #include <stdexcept>
 #include <vector>
 
-#include <ui/weasel_ui.h>
+#include <ipc/model.h>
 #include <rime_api.h>
 
 import weasel.engine.native;
+import weasel.tsf.ui;
 import weasel.style.color;
 import weasel.system_theme;
 
@@ -217,7 +218,7 @@ void ShowAndCapture(const fs::path& directory,
   status.composing = true;
   status.schema_name = L"System accent smoke test";
   status.schema_id = L"fixture";
-  UI ui;
+  candidate_ui ui;
   load_ui_style(&config.config, ui.style(), true, "light");
   ASSERT_TRUE(ui.Create(nullptr)) << "candidate window creation failed";
   ui.UpdateInputPosition(RECT{80, 80, 82, 104});

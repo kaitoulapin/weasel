@@ -1,31 +1,23 @@
-#pragma once
-#include <ipc/model.h>
-#include <functional>
-#include <memory>
-#include <string>
-#include <string_view>
+module;
 #include <windows.h>
-#include <wrl.h>
+#include <ipc/model.h>
+#include "ui_model.h"
+#include "panel_dispatch.h"
+#include <memory>
+#include <string_view>
 
-namespace weasel {
-using namespace Microsoft::WRL;
+export module weasel.tsf.ui;
+import std;
 
-template <typename T>
-using an = std::shared_ptr<T>;
-template <typename T>
-using the = std::unique_ptr<T>;
-typedef std::function<
-    void(size_t* const, size_t* const, bool* const, bool* const)>
-    UICallbackFunc;
-
-class WeaselPanel;
-struct ui_model;
-class UI {
+export namespace weasel {
+class candidate_ui {
  public:
-  UI();
-  virtual ~UI();
-  UI(const UI&) = delete;
-  UI& operator=(const UI&) = delete;
+  candidate_ui();
+  virtual ~candidate_ui();
+  candidate_ui(const candidate_ui&) = delete;
+  candidate_ui& operator=(const candidate_ui&) = delete;
+  candidate_ui(candidate_ui&&) = delete;
+  candidate_ui& operator=(candidate_ui&&) = delete;
   // 创建输入法界面
   bool Create(HWND parent, bool preview_mode = false);
   // 销毁界面
@@ -50,8 +42,8 @@ class UI {
   ui_style& style();
   ui_style& ostyle();
   bool GetIsReposition();
-  UICallbackFunc& uiCallback();
-  void SetUICallBack(const UICallbackFunc& func);
+  ui_callback& uiCallback();
+  void SetUICallBack(const ui_callback& func);
   bool& InServer();
   HWND hwnd();
 

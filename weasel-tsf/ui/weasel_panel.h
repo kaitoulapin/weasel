@@ -1,4 +1,5 @@
 #pragma once
+#include <windows.h>
 #include "ui_model.h"
 #include "weasel_panel_bridge.h"
 #include <memory>

@@ -1,53 +1,57 @@
+module;
 #include "weasel_panel.h"
 #include "ui_model.h"
 #include "weasel_graphics_bridge.h"
 
 #include <utility>
 
+module weasel.tsf.ui;
+import std;
+
 namespace weasel {
-UI::UI() : model_(std::make_shared<ui_model>()) {}
-UI::~UI() {
+candidate_ui::candidate_ui() : model_(std::make_shared<ui_model>()) {}
+candidate_ui::~candidate_ui() {
   model_->callback = {};
   Destroy(true);
 }
 
-ipc_context& UI::ctx() {
+ipc_context& candidate_ui::ctx() {
   return model_->context;
 }
-ipc_status& UI::status() {
+ipc_status& candidate_ui::status() {
   return model_->status;
 }
-ui_style& UI::style() {
+ui_style& candidate_ui::style() {
   return model_->style;
 }
-ui_style& UI::ostyle() {
+ui_style& candidate_ui::ostyle() {
   return model_->previous_style;
 }
-UICallbackFunc& UI::uiCallback() {
+ui_callback& candidate_ui::uiCallback() {
   return model_->callback;
 }
-void UI::SetUICallBack(const UICallbackFunc& func) {
+void candidate_ui::SetUICallBack(const ui_callback& func) {
   model_->callback = func;
 }
-bool& UI::InServer() {
+bool& candidate_ui::InServer() {
   return model_->in_server;
 }
 
-BOOL UI::IsCountingDown() const {
+BOOL candidate_ui::IsCountingDown() const {
   return panel_ && panel_->IsCountingDown();
 }
 
-BOOL UI::IsShown() const {
+BOOL candidate_ui::IsShown() const {
   const auto panel = panel_;
   return panel && panel->IsWindow() && panel->IsShown();
 }
 
-void UI::UpdateInputPosition(const RECT& rc) {
+void candidate_ui::UpdateInputPosition(const RECT& rc) {
   if (const auto panel = panel_; panel && panel->IsWindow())
     panel->MoveTo(rc);
 }
 
-void UI::Update(const ipc_context& ctx, const ipc_status& status) {
+void candidate_ui::Update(const ipc_context& ctx, const ipc_status& status) {
   const auto panel = panel_;
   auto& model = *model_;
   if (model.context == ctx && model.status == status) {
@@ -70,37 +74,38 @@ void UI::Update(const ipc_context& ctx, const ipc_status& status) {
     panel->Refresh();
 }
 
-void UI::set_vello_requested(bool enabled, std::string_view gpu_backend) {
+void candidate_ui::set_vello_requested(bool enabled,
+                                       std::string_view gpu_backend) {
   graphics::set_vello_requested(
       enabled, rust::Str(gpu_backend.data(), gpu_backend.size()));
 }
 
-void UI::Refresh() {
+void candidate_ui::Refresh() {
   if (const auto panel = panel_; panel && panel->IsWindow())
     panel->Refresh();
 }
 
-void UI::RepositionPreview() {
+void candidate_ui::RepositionPreview() {
   if (const auto panel = panel_; panel && panel->IsWindow())
     panel->RepositionPreview();
 }
 
-void UI::ShowWithTimeout(size_t millisec) {
+void candidate_ui::ShowWithTimeout(size_t millisec) {
   if (const auto panel = panel_)
     panel->ShowWithTimeout(millisec);
 }
 
-void UI::Show() {
+void candidate_ui::Show() {
   if (const auto panel = panel_; panel && panel->IsWindow())
     panel->ShowWindow(SW_SHOWNA);
 }
 
-void UI::Hide() {
+void candidate_ui::Hide() {
   if (const auto panel = panel_; panel && panel->IsWindow())
     panel->ShowWindow(SW_HIDE);
 }
 
-void UI::Destroy(bool full) {
+void candidate_ui::Destroy(bool full) {
   // Detach the old panel before any call that may dispatch Windows messages.
   // A reentrant Create() must not accidentally be reset by this operation.
   const auto panel = full ? std::exchange(panel_, {}) : panel_;
@@ -112,18 +117,18 @@ void UI::Destroy(bool full) {
     panel->ReleaseAllResources();
 }
 
-bool UI::Create(HWND parent, bool preview_mode) {
+bool candidate_ui::Create(HWND parent, bool preview_mode) {
   if (!panel_)
     panel_ = std::make_shared<WeaselPanel>(model_);
   const auto panel = panel_;
   return panel->Create(parent, preview_mode);
 }
 
-bool UI::GetIsReposition() {
+bool candidate_ui::GetIsReposition() {
   return panel_ && panel_->GetIsReposition();
 }
 
-HWND UI::hwnd() {
+HWND candidate_ui::hwnd() {
   return panel_ && panel_->IsWindow() ? panel_->hwnd() : nullptr;
 }
 }  // namespace weasel

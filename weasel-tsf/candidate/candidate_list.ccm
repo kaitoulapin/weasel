@@ -3,11 +3,13 @@ module;
 #include <msctf.h>
 #include <wil/com.h>
 #include "../com/globals.h"
-#include <ui/weasel_ui.h>
+#include <ipc/model.h>
 #include <ctffunc.h>
 #include <cstdint>
+#include <memory>
 
 export module weasel.tsf:candidate;
+import weasel.tsf.ui;
 
 import :service;
 
@@ -85,7 +87,7 @@ export class CCandidateList : public ITfIntegratableCandidateListUIElement,
   void _MakeUIWindow();
 
   TsfModuleReference _module;
-  std::unique_ptr<weasel::UI> _ui;
+  std::unique_ptr<weasel::candidate_ui> _ui;
   DWORD _cRef;
   WeaselTSF*
       _tsf;  // Non-owning STA observer; invalidated before owner teardown.

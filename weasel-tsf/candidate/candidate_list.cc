@@ -1,7 +1,6 @@
 module;
 #include "../com/globals.h"
 #include <ipc/model.h>
-#include <ui/weasel_ui.h>
 #include <windows.h>
 #include <msctf.h>
 #include <ctffunc.h>
@@ -14,6 +13,7 @@ module;
 #include <wil/resource.h>
 
 module weasel.tsf;
+import weasel.tsf.ui;
 import weasel.tsf.ipc_client;
 import :service;
 import :candidate;
@@ -25,7 +25,7 @@ using namespace std;
 using namespace weasel;
 
 CCandidateList::CCandidateList(WeaselTSF* pTextService)
-    : _ui(make_unique<UI>()), _tsf(pTextService), _pbShow(TRUE) {
+    : _ui(make_unique<candidate_ui>()), _tsf(pTextService), _pbShow(TRUE) {
   _cRef = 1;
   _localized_description =
       native_text(native_ui_language(), native_message::candidate_list);
@@ -93,7 +93,9 @@ STDMETHODIMP CCandidateList::GetGUID(GUID* pguid) {
 
 #ifdef WEASEL_TSF_DIAGNOSTICS
 namespace {
-void trace_candidate_bounds(WeaselTSF* tsf, weasel::UI& ui, const char* phase) {
+void trace_candidate_bounds(WeaselTSF* tsf,
+                            weasel::candidate_ui& ui,
+                            const char* phase) {
   if (!TSF_TRACE_ENABLED())
     return;
   const auto hwnd = ui.hwnd();

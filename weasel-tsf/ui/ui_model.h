@@ -1,8 +1,13 @@
 #pragma once
 
-#include <ui/weasel_ui.h>
+#include <ipc/model.h>
+#include <cstddef>
+#include <functional>
 
 namespace weasel {
+using ui_callback =
+    std::function<void(std::size_t*, std::size_t*, bool*, bool*)>;
+
 // The UI facade and each active panel share the source model. Window message
 // handlers can survive synchronous callbacks that destroy the facade.
 struct ui_model {
@@ -11,6 +16,6 @@ struct ui_model {
   ui_style style;
   ui_style previous_style;
   bool in_server{};
-  UICallbackFunc callback;
+  ui_callback callback;
 };
 }  // namespace weasel

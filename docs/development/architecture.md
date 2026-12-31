@@ -139,6 +139,8 @@ Rust 源码统一位于 `weasel-rs\` 下，使用 Rust 2024 Edition。各 crate 
 - `weasel-tsf/ui/`：TSF 侧 UI 外观适配、旧调用入口、CXX 转接和窗口事件协调。
 - `weasel-tsf/common/`：共享的 C++ 模块和 Windows 辅助接口。
 
+TSF 的响应解析、档案读取、原生 IPC 客户端、候选 UI facade 和样式投影分别使用命名模块。原根目录 `include/` 已移除；其余文本头文件与各自的实现相邻。IPC 的原生值模型与按键结构仍为共享头文件，UI 的 panel callback 仍使用 CXX 所需的全局类型声明，避免为模块化增加额外的 ABI 桥接层。跨语言字段清单归 `weasel-rs/weasel-core/`，资源 ID 归 `resource/`，旧协议和仅测试使用的 ABI 归相应测试夹具。
+
 TSF 主体采用 C++23 命名模块 `weasel.tsf`，由 service、candidate、language_bar、compartment 和 edit_session 接口分区组成；实现单元保留各自的目录。COM 注册和显示属性、响应解析器、UI 类型投影分别使用独立模块。Windows SDK、ETW 宏与生成的 CXX 契约仍使用文本包含，不将 C++ 模块作为 DLL 对外 ABI。
 
 `weasel-tsf-state` 单独构建键盘确认、重连退避、组合生命周期与候选发布状态模块；TSF 服务仅持有这些状态对象。组合引用替换仍保留旧 COM 对象直至新状态和诊断写入完成，候选发布继续验证文档和版本。
