@@ -106,6 +106,65 @@ TEST(ResponseParser, ProtocolTerminator) {
   EXPECT_TRUE(!parser(resp, static_cast<UINT>(wcslen(L"action=noop\n."))));
 }
 
+TEST(ResponseParser, ActionActivationIsAdditiveAndInstanceLocal) {
+  std::wstring commit = L"prior";
+  weasel::ipc_context context;
+  weasel::ipc_status status;
+  weasel::ResponseParser parser(&commit, &context, &status);
+  const auto parse = [&](std::wstring payload) {
+    return parser(payload.data(), static_cast<UINT>(payload.size()));
+  };
+  EXPECT_TRUE(
+      parse(L"commit=ignored\naction.extra=commit\n"
+            L"commit=also ignored\naction=ctx,unknown,,ctx\n"
+            L"ctx.preedit=working\naction=commit\n"
+            L"commit.extra=ignored\ncommit=accepted\n.\n"));
+  EXPECT_EQ(commit, L"accepted");
+  EXPECT_EQ(context.preedit.str, L"working");
+  // The legacy API retains enabled actions when the same parser is reused.
+  EXPECT_TRUE(parse(L"ctx.aux=next\ncommit=second\n.\n"));
+  EXPECT_EQ(commit, L"second");
+  EXPECT_EQ(context.aux.str, L"next");
+  std::wstring isolated = L"untouched";
+  weasel::ResponseParser another(&isolated);
+  std::wstring no_action = L"commit=ignored\n.\n";
+  ASSERT_TRUE(another(no_action.data(), static_cast<UINT>(no_action.size())));
+  EXPECT_EQ(isolated, L"untouched");
+}
+
+TEST(ResponseParser, OptionalDestinationsAndConfigExtensions) {
+  // Without matching destinations, even malformed archives are ignored.
+  weasel::ResponseParser ignored(nullptr);
+  std::wstring missing = L"action=ctx,style\nctx.cand=bad\nstyle=bad\n.\n";
+  EXPECT_TRUE(ignored(missing.data(), static_cast<UINT>(missing.size())));
+  weasel::ipc_context context;
+  weasel::ipc_config config;
+  weasel::ui_style style;
+  weasel::ResponseParser parser(nullptr, &context, nullptr, &config, &style);
+  const auto parse = [&](std::wstring payload) {
+    return parser(payload.data(), static_cast<UINT>(payload.size()));
+  };
+  for (unsigned mode = 0; mode <= 30; ++mode) {
+    const auto payload =
+        L"action=config\nconfig.inline_preedit=1\n"
+        L"config.reserve_mark_space=1\n"
+        L"config.discard_preedit_on_external_termination=1\n"
+        L"config.independent_render_mode=" +
+        std::to_wstring(mode) + L"\n.\n";
+    ASSERT_TRUE(parse(payload)) << mode;
+    const bool valid = (mode >= 1 && mode <= 10) || (mode >= 17 && mode <= 26);
+    EXPECT_EQ(style.independent_render_mode, valid ? mode : 0u) << mode;
+    EXPECT_TRUE(style.reserve_mark_space);
+    EXPECT_TRUE(config.inline_preedit);
+    EXPECT_TRUE(config.discard_preedit_on_external_termination);
+  }
+  ASSERT_TRUE(parse(L"config.inline_preedit=0\n.\n"));
+  EXPECT_FALSE(style.reserve_mark_space);
+  EXPECT_EQ(style.independent_render_mode, 0u);
+  EXPECT_FALSE(config.inline_preedit);
+  EXPECT_FALSE(config.discard_preedit_on_external_termination);
+}
+
 TEST(PipeBuffer, CapacityAndOverflow) {
   // The writer must preserve the payload size and never overwrite the buffer.
   WCHAR buffer[5] = {0, 0, 0, 0, L'#'};

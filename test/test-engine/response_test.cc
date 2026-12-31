@@ -2,6 +2,8 @@
 #include <boost/archive/text_woarchive.hpp>
 #include "../boost_archive_oracle.h"
 #include "archive_encoder.h"
+#include <chrono>
+#include <iostream>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -112,6 +114,56 @@ TEST(ResponseParity, MalformedArchiveFailsWithoutReplacingDestination) {
   EXPECT_FALSE(
       parser(invalid_style.data(), static_cast<UINT>(invalid_style.size())));
   EXPECT_EQ(style.font_face, L"previous");
+}
+
+TEST(ResponseParity, DISABLED_FullResponseParsing) {
+  weasel::candidate_info candidates;
+  for (int i = 0; i < 9; ++i) {
+    candidates.candies.emplace_back(L"候选词" + std::to_wstring(i));
+    candidates.labels.emplace_back(std::to_wstring(i + 1));
+    candidates.comments.emplace_back(L"comment");
+  }
+  weasel::ui_style style;
+  style.font_face = L"Segoe UI";
+  std::wstring cand_archive, style_archive;
+  ASSERT_TRUE(weasel::test::encode_candidates(candidates, cand_archive));
+  ASSERT_TRUE(weasel::test::encode_style(style, style_archive));
+  for (bool include_style : {false, true}) {
+    std::wstring payload = L"action=commit,status,ctx,config";
+    if (include_style)
+      payload.append(L",style");
+    payload.append(
+        L"\ncommit=\nstatus.composing=1\nstatus.ascii_mode=0\n"
+        L"status.schema_id=fixture\nctx.preedit=typing\n"
+        L"ctx.preedit.cursor=0,5,5\nctx.cand=");
+    payload.append(cand_archive).append(L"\nconfig.inline_preedit=1\n");
+    if (include_style)
+      payload.append(L"style=").append(style_archive).append(L"\n");
+    payload.append(L".\n");
+    constexpr std::size_t iterations = 100000;
+    std::size_t checksum{};
+    bool ok = true;
+    const auto begin = std::chrono::steady_clock::now();
+    for (std::size_t i = 0; i < iterations; ++i) {
+      std::wstring commit;
+      weasel::ipc_context context;
+      weasel::ipc_status status;
+      weasel::ipc_config config;
+      weasel::ui_style received;
+      weasel::ResponseParser parser(&commit, &context, &status, &config,
+                                    &received);
+      ok &= parser(payload.data(), static_cast<UINT>(payload.size()));
+      checksum +=
+          context.cinfo.candies.size() + context.preedit.attributes.size();
+    }
+    const auto elapsed = std::chrono::steady_clock::now() - begin;
+    EXPECT_TRUE(ok);
+    EXPECT_EQ(checksum, iterations * 10);
+    std::cout << (include_style ? "full" : "warm") << " response parse: "
+              << std::chrono::duration<double, std::nano>(elapsed).count() /
+                     iterations
+              << " ns\n";
+  }
 }
 
 }  // namespace
