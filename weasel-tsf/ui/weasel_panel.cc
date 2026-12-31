@@ -7,13 +7,13 @@ import weasel.style.snapshot;
 
 using namespace weasel;
 
-WeaselPanel::WeaselPanel(std::shared_ptr<ui_model> model)
+weasel_panel::weasel_panel(std::shared_ptr<ui_model> model)
     : model_(std::move(model)),
-      callback_(std::make_shared<panel::PanelDispatch>(model_)),
+      callback_(std::make_shared<panel::panel_dispatch>(model_)),
       native_(panel::new_tip_panel(callback_)) {}
-WeaselPanel::~WeaselPanel() = default;
+weasel_panel::~weasel_panel() = default;
 
-void WeaselPanel::Sync() {
+void weasel_panel::sync() {
   const auto& m = *model_;
   if (!content_ || !status_ || *content_ != m.context ||
       !(*status_ == m.status)) {
@@ -30,92 +30,94 @@ void WeaselPanel::Sync() {
   }
 }
 
-bool WeaselPanel::NeedsRefresh() const {
+bool weasel_panel::needs_refresh() const {
   return !content_ || !status_ || !style_ || *content_ != model_->context ||
          !(*status_ == model_->status) || *style_ != model_->style ||
          in_server_ != model_->in_server || native_->needs_refresh();
 }
-BOOL WeaselPanel::Create(HWND parent, bool preview_mode) {
+BOOL weasel_panel::create(HWND parent, bool preview_mode) {
   callback_->bind(weak_from_this());
-  Sync();
+  sync();
+  // The CXX bridge represents a native HWND by its pointer-sized integer.
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-  const auto created = native_->create_panel(
-      reinterpret_cast<std::intptr_t>(parent), preview_mode);
+  const auto parent_handle = reinterpret_cast<std::intptr_t>(parent);
+  const auto created = native_->create_panel(parent_handle, preview_mode);
   if (created && !native_->external_mode())
     model_->previous_style = model_->style;
   return created;
 }
-void WeaselPanel::Refresh() {
-  Sync();
+void weasel_panel::refresh() {
+  sync();
   native_->refresh();
   if (!native_->external_mode())
     model_->previous_style = model_->style;
 }
-void WeaselPanel::MoveTo(RECT rc) {
-  Sync();
+void weasel_panel::move_to(RECT rc) {
+  sync();
   native_->move_to({rc.left, rc.top, rc.right, rc.bottom});
 }
-void WeaselPanel::ShowWindow(int command) {
-  Sync();
+void weasel_panel::show_window(int command) {
+  sync();
   native_->show_panel(command);
 }
-void WeaselPanel::ShowWithTimeout(size_t millisec) {
-  Sync();
+void weasel_panel::show_with_timeout(size_t millisec) {
+  sync();
   native_->show_with_timeout(static_cast<UINT>(millisec));
 }
-void WeaselPanel::DestroyWindow() {
+void weasel_panel::destroy_window() {
   native_->destroy_panel();
 }
-void WeaselPanel::ReleaseAllResources() {
+void weasel_panel::release_all_resources() {
   native_->release_all();
 }
-void WeaselPanel::RepositionPreview() {
+void weasel_panel::reposition_preview() {
   native_->reposition_preview_panel();
 }
-BOOL WeaselPanel::IsWindow() const {
+BOOL weasel_panel::is_window() const {
   return hwnd() && ::IsWindow(hwnd());
 }
-HWND WeaselPanel::hwnd() const {
+HWND weasel_panel::hwnd() const {
+  // Reconstruct the HWND from the pointer-sized CXX bridge value.
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
   return reinterpret_cast<HWND>(native_->window());
 }
-bool WeaselPanel::IsShown() const {
+bool weasel_panel::is_shown() const {
   return native_->shown();
 }
-bool WeaselPanel::GetIsReposition() const {
+bool weasel_panel::is_reversed() const {
   return native_->reversed();
 }
-bool WeaselPanel::IsCountingDown() const {
+bool weasel_panel::is_counting_down() const {
   return native_->counting_down_panel();
 }
 
-bool panel::PanelDispatch::composing() const noexcept {
+bool panel::panel_dispatch::composing() const noexcept {
   const auto model = model_.lock();
   return model && model->status.composing;
 }
-bool panel::PanelDispatch::action(layout_data::CandidateAction action,
-                                  std::size_t index) const noexcept {
-  using Action = layout_data::CandidateAction;
+bool panel::panel_dispatch::action(layout_data::CandidateAction action,
+                                   std::size_t index) const noexcept {
+  using action_type = layout_data::CandidateAction;
   const auto owner = owner_.lock();
   if (const auto model = model_.lock(); owner && model && model->callback) {
     try {
       const auto callback = model->callback;
       switch (action) {
-        case Action::Select:
+        case action_type::Select:
           callback(&index, nullptr, nullptr, nullptr);
           break;
-        case Action::Highlight:
+        case action_type::Highlight:
           callback(nullptr, &index, nullptr, nullptr);
           break;
-        case Action::PreviousPage:
-        case Action::NextPage: {
-          bool next = action == Action::NextPage;
+        case action_type::PreviousPage:
+        case action_type::NextPage: {
+          bool next = action == action_type::NextPage;
           callback(nullptr, nullptr, &next, nullptr);
           break;
         }
-        case Action::ScrollUp:
-        case Action::ScrollDown: {
-          bool down = action == Action::ScrollDown;
+        case action_type::ScrollUp:
+        case action_type::ScrollDown: {
+          bool down = action == action_type::ScrollDown;
           callback(nullptr, nullptr, nullptr, &down);
           break;
         }

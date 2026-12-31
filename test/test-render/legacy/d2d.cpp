@@ -44,7 +44,7 @@ DeviceResources::DeviceResources()
     : native_(graphics::new_shared_graphics()), initialized(false) {}
 
 HRESULT DeviceResources::EnsureInitialized() {
-  if (IsLoaderLockHeld())
+  if (is_loader_lock_held())
     return E_UNEXPECTED;
   if (initialized)
     return S_OK;
@@ -65,7 +65,7 @@ HRESULT DeviceResources::EnsureInitialized() {
 }
 
 void DeviceResources::Reset() {
-  if (IsLoaderLockHeld())
+  if (is_loader_lock_held())
     return;
   SafeReleaseAll(direct3dDevice, dxgiDevice, dxFactory, d2Factory, d2Device,
                  dcompDevice, m_pWriteFactory, wicFactory);
@@ -117,7 +117,7 @@ void D2D::DeferRelease(std::shared_ptr<D2D> d2d) {
 }
 
 void D2D::ReleaseDeferred() {
-  if (IsLoaderLockHeld())
+  if (is_loader_lock_held())
     return;
   // Only drain this thread's objects; the D2D factory is single-threaded.
   while (deferredD2D) {
@@ -150,7 +150,7 @@ D2D::~D2D() {
 }
 
 void D2D::InitDirect2D() {
-  if (IsLoaderLockHeld())
+  if (is_loader_lock_held())
     return;
   const HWND hwnd = m_hWnd;
   ReleaseWindowResources();
@@ -210,7 +210,7 @@ HRESULT D2D::DeviceStatus() const {
       reinterpret_cast<std::size_t>(direct3dDevice.Get())));
 }
 void D2D::ApplyRecovery(graphics::RecoveryStage stage, HRESULT status) {
-  if (IsLoaderLockHeld())
+  if (is_loader_lock_held())
     return;
   const auto plan =
       graphics::recovery_plan(stage, status, static_cast<bool>(swapChain));
@@ -223,7 +223,7 @@ void D2D::ApplyRecovery(graphics::RecoveryStage stage, HRESULT status) {
 }
 
 bool D2D::OnResize(UINT width, UINT height) {
-  if (width == 0 || height == 0 || IsLoaderLockHeld())
+  if (width == 0 || height == 0 || is_loader_lock_held())
     return false;
   if (!IsReady()) {
     InitDirect2D();

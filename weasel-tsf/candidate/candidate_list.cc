@@ -116,15 +116,15 @@ STDMETHODIMP tsf_candidate_list::Show(BOOL show_candidate_window) {
   TSF_TRACE("CandidateShow", TSF_OBJECT(owner_),
             TSF_VALUE(show_candidate_window, "show"));
   if (show_candidate_window && owner_)
-    ui_->Show();
+    ui_->show();
   else
-    ui_->Hide();
+    ui_->hide();
   TSF_DIAGNOSTIC(trace_candidate_bounds(owner_, *ui_, "show");)
   return S_OK;
 }
 
 STDMETHODIMP tsf_candidate_list::IsShown(BOOL* is_shown) {
-  *is_shown = ui_->IsShown();
+  *is_shown = ui_->is_shown();
   return S_OK;
 }
 
@@ -263,7 +263,7 @@ void tsf_candidate_list::update_ui(const ipc_context& ctx,
 
   /// In UWP, candidate window will only be shown
   /// if it is owned by active view window
-  ui_->Update(ctx, status);
+  ui_->update(ctx, status);
   if (ui_started_)
     update_ui_element();
 
@@ -275,7 +275,7 @@ void tsf_candidate_list::update_ui(const ipc_context& ctx,
 
 void tsf_candidate_list::update_input_position(RECT const& rc) {
   TSF_DIAGNOSTIC(trace_candidate_bounds(owner_, *ui_, "before_move");)
-  ui_->UpdateInputPosition(rc);
+  ui_->update_input_position(rc);
   TSF_DIAGNOSTIC(trace_candidate_bounds(owner_, *ui_, "after_move");)
 }
 
@@ -340,9 +340,9 @@ void tsf_candidate_list::start_ui() {
   wil::com_ptr_nothrow<ITfUIElementMgr> manager;
   if (!thread_manager || FAILED(thread_manager->QueryInterface(manager.put())))
     return;
-  if (!ui_->uiCallback())
-    ui_->SetUICallBack([this](size_t* const sel, size_t* const hov,
-                              bool* const next, bool* const scroll_next) {
+  if (!ui_->callback())
+    ui_->set_ui_callback([this](size_t* const sel, size_t* const hov,
+                                bool* const next, bool* const scroll_next) {
       if (owner_ && owner_->is_active()) {
         const wil::com_ptr_nothrow<tsf_service> owner(owner_);
         owner->handle_ui_callback(sel, hov, next, scroll_next);
@@ -364,8 +364,8 @@ void tsf_candidate_list::start_ui() {
     ui_->style() = style_;
     make_ui_window();
     if (!ui_warmed_up_ && ui_->hwnd() != nullptr) {
-      ui_->Refresh();
-      ui_->Hide();
+      ui_->refresh();
+      ui_->hide();
       ui_warmed_up_ = true;
     }
   }
@@ -405,7 +405,7 @@ void tsf_candidate_list::dispose_ui_window() {
     return;
   }
 
-  ui_->Destroy();
+  ui_->destroy();
 }
 
 void tsf_candidate_list::dispose_ui_window_all() {
@@ -413,14 +413,14 @@ void tsf_candidate_list::dispose_ui_window_all() {
     return;
   }
 
-  // call ui_->Destroy(true) to clean resources
-  ui_->Destroy(true);
+  // call ui_->destroy(true) to clean resources
+  ui_->destroy(true);
   ui_warmed_up_ = false;
 }
 
 void tsf_candidate_list::make_ui_window() {
   HWND p = get_active_window();
-  ui_->Create(p);
+  ui_->create(p);
 }
 
 void tsf_service::update_ui(const ipc_context& ctx, const ipc_status& status) {

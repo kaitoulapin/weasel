@@ -47,6 +47,7 @@ pub mod bridge {
         #[cfg(feature = "native-bridge")]
         include!("panel_dispatch.h");
         #[cfg(feature = "native-bridge")]
+        #[cxx_name = "panel_dispatch"]
         type PanelDispatch;
         #[cfg(feature = "native-bridge")]
         #[namespace = "weasel::layout_data"]

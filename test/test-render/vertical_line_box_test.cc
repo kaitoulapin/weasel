@@ -222,9 +222,9 @@ TEST(VerticalLineBox, RealHiddenCandidateWindowKeepsItsHeight) {
   model->style = vertical_style();
   model->context = mixed_candidates();
   model->status = composing_status();
-  auto panel = std::make_shared<WeaselPanel>(model);
-  ASSERT_TRUE(panel->Create(nullptr));
-  panel->Refresh();
+  auto panel = std::make_shared<weasel_panel>(model);
+  ASSERT_TRUE(panel->create(nullptr));
+  panel->refresh();
   SendMessageW(panel->hwnd(), WM_PAINT, 0, 0);
   const auto before_frame = panel->current_frame();
   ASSERT_TRUE(before_frame);
@@ -236,7 +236,7 @@ TEST(VerticalLineBox, RealHiddenCandidateWindowKeepsItsHeight) {
   model->context.cinfo.comments.at(1).str.clear();
   model->context.cinfo.comments.at(3).str = L"注";
   model->context.cinfo.highlighted = 3;
-  panel->Refresh();
+  panel->refresh();
   SendMessageW(panel->hwnd(), WM_PAINT, 0, 0);
   const auto after_frame = panel->current_frame();
   ASSERT_TRUE(after_frame);
@@ -245,7 +245,7 @@ TEST(VerticalLineBox, RealHiddenCandidateWindowKeepsItsHeight) {
   EXPECT_EQ(before_frame->native().layout.size.cy,
             after_frame->native().layout.size.cy);
   EXPECT_EQ(rect_height(before), rect_height(after));
-  panel->DestroyWindow();
+  panel->destroy_window();
 }
 
 TEST(VerticalLineBox, ExplicitSpacingRetainsLegacyAlignment) {

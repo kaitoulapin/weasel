@@ -271,9 +271,9 @@ void expect_candidate_window_and_comments_stable(ui_style::layout_kind type) {
   model->context = cells(false);
   model->context.cinfo.comments.at(1).str = L"\u6ce8";
   model->status.composing = true;
-  auto panel = std::make_shared<WeaselPanel>(model);
-  ASSERT_TRUE(panel->Create(nullptr));
-  panel->Refresh();
+  auto panel = std::make_shared<weasel_panel>(model);
+  ASSERT_TRUE(panel->create(nullptr));
+  panel->refresh();
   SendMessageW(panel->hwnd(), WM_PAINT, 0, 0);
   const auto before_frame = panel->current_frame();
   ASSERT_TRUE(before_frame);
@@ -282,7 +282,7 @@ void expect_candidate_window_and_comments_stable(ui_style::layout_kind type) {
   EXPECT_GT(rect_width(before), 0);
   model->context = cells(true);
   model->context.cinfo.comments.at(1).str = L"\U0001f4d6";
-  panel->Refresh();
+  panel->refresh();
   SendMessageW(panel->hwnd(), WM_PAINT, 0, 0);
   const auto after_frame = panel->current_frame();
   ASSERT_TRUE(after_frame);
@@ -307,7 +307,7 @@ void expect_candidate_window_and_comments_stable(ui_style::layout_kind type) {
       EXPECT_EQ(rect_height(old_comment), rect_height(new_comment));
     }
   }
-  panel->DestroyWindow();
+  panel->destroy_window();
 }
 
 TEST(StableCellWidthCompatibility, CandidateWindowAndCommentsStayStable) {

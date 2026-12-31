@@ -1,6 +1,6 @@
 #pragma once
 namespace weasel {
-bool IsLoaderLockHeld();
+bool is_loader_lock_held();
 namespace graphics {
 bool loader_lock_held() noexcept;
 }

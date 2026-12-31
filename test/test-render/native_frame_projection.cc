@@ -2,7 +2,7 @@
 #include "legacy/candidate_frame.h"
 
 namespace weasel {
-std::shared_ptr<const candidate_frame> WeaselPanel::current_frame() const {
+std::shared_ptr<const candidate_frame> weasel_panel::current_frame() const {
   if (!native_->has_frame())
     return {};
   auto frame = native_->clone_frame();

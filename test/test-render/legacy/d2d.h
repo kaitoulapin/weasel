@@ -24,7 +24,7 @@ namespace weasel {
 
 using Microsoft::WRL::ComPtr;
 
-bool IsLoaderLockHeld();
+bool is_loader_lock_held();
 
 typedef ComPtr<IDWriteTextFormat1> PtTextFormat;
 

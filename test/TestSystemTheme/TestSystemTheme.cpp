@@ -220,13 +220,13 @@ void ShowAndCapture(const fs::path& directory,
   status.schema_id = L"fixture";
   candidate_ui ui;
   load_ui_style(&config.config, ui.style(), true, "light");
-  ASSERT_TRUE(ui.Create(nullptr)) << "candidate window creation failed";
-  ui.UpdateInputPosition(RECT{80, 80, 82, 104});
-  ui.Update(context, status);
-  ui.Show();
+  ASSERT_TRUE(ui.create(nullptr)) << "candidate window creation failed";
+  ui.update_input_position(RECT{80, 80, 82, 104});
+  ui.update(context, status);
+  ui.show();
 
   const auto capture = [&](const wchar_t* name) {
-    ui.Refresh();
+    ui.refresh();
     UpdateWindow(ui.hwnd());
     MSG msg{};
     while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
@@ -247,7 +247,7 @@ void ShowAndCapture(const fs::path& directory,
   cache.update(alternate);
   load_ui_style(&config.config, ui.style(), true, "light");
   capture(L"system-accent-alternate.bmp");
-  ui.Hide();
+  ui.hide();
 }
 
 std::optional<fs::path> captureDirectory;

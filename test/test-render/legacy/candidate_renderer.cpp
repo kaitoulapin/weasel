@@ -10,7 +10,7 @@ bool candidate_renderer::draw(D2D& device,
                               int hover_index,
                               float bar_scale,
                               int highlighted_override) {
-  if (IsLoaderLockHeld())
+  if (is_loader_lock_held())
     return false;
   if (!device.IsReady()) {
     device.InitDirect2D();

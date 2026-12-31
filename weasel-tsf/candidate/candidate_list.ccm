@@ -73,7 +73,7 @@ export class tsf_candidate_list final
   void detach_owner();
 
   wil::com_ptr_nothrow<ITfContext> get_context_document();
-  inline bool is_reposition() { return ui_ && ui_->GetIsReposition(); }
+  inline bool is_reposition() { return ui_ && ui_->is_reversed(); }
 
   weasel::ui_style& style();
 

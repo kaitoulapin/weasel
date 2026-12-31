@@ -168,14 +168,14 @@ TEST(CandidateFrame, UnhighlightedCandidateCommitsOnSingleClick) {
       ++highlights;  // Deliberately do not update the engine's highlight.
     }
   };
-  auto panel = std::make_shared<WeaselPanel>(model);
-  ASSERT_TRUE(panel->Create(nullptr));
-  panel->Refresh();
+  auto panel = std::make_shared<weasel_panel>(model);
+  ASSERT_TRUE(panel->create(nullptr));
+  panel->refresh();
   SendMessageW(panel->hwnd(), WM_PAINT, 0, 0);
   const auto frame = panel->current_frame();
   ASSERT_TRUE(frame);
   ASSERT_EQ(frame->count(), 2);
-  const auto& geometry = frame->model().presentation(panel->GetIsReposition());
+  const auto& geometry = frame->model().presentation(panel->is_reversed());
   const auto rect = candidate_hit_rect(geometry, 1);
   ASSERT_FALSE(IsRectEmpty(&rect));
   const auto point =
@@ -200,7 +200,7 @@ TEST(CandidateFrame, UnhighlightedCandidateCommitsOnSingleClick) {
   EXPECT_EQ(highlights, 3);
   model->context.cinfo.highlighted = 1;
   model->context.preedit.str = L"a bc";
-  panel->Refresh();
+  panel->refresh();
   // Highlight acknowledgement changes the preedit, but candidate geometry
   // remains unchanged. A release before the next paint still commits once.
   SendMessageW(panel->hwnd(), WM_LBUTTONUP, 0, point);
@@ -210,7 +210,7 @@ TEST(CandidateFrame, UnhighlightedCandidateCommitsOnSingleClick) {
   SendMessageW(panel->hwnd(), WM_LBUTTONUP, 0, MAKELPARAM(0, 0));
   EXPECT_EQ(selections, 2);
   EXPECT_EQ(model->context.cinfo.highlighted, 1);
-  panel->DestroyWindow();
+  panel->destroy_window();
 }
 
 TEST(CandidateFrame, WindowRejectsReleaseAfterCandidateReplacement) {
@@ -232,7 +232,7 @@ TEST(CandidateFrame, WindowRejectsReleaseAfterCandidateReplacement) {
   status.composing = true;
   status.schema_id = L"fixture";
   int selections = 0;
-  ui.SetUICallBack([&](size_t* selection, size_t*, bool*, bool*) {
+  ui.set_ui_callback([&](size_t* selection, size_t*, bool*, bool*) {
     if (selection) {
       EXPECT_EQ(*selection, 0u);
       ++selections;
@@ -245,17 +245,17 @@ TEST(CandidateFrame, WindowRejectsReleaseAfterCandidateReplacement) {
   model->status = ui.status();
   model->in_server = true;  // hidden synthetic hit-testing fixture
   model->style = ui.style();
-  model->callback = ui.uiCallback();
-  auto panel = std::make_shared<WeaselPanel>(model);
-  ASSERT_TRUE(panel->Create(nullptr));
-  panel->Refresh();
+  model->callback = ui.callback();
+  auto panel = std::make_shared<weasel_panel>(model);
+  ASSERT_TRUE(panel->create(nullptr));
+  panel->refresh();
   SendMessageW(panel->hwnd(), WM_PAINT, 0, 0);
   // Hidden, synthetic UI only; no input is sent into other applications.
   const auto frame = panel->current_frame();
   ASSERT_TRUE(frame);
   ASSERT_EQ(frame->count(), 1);
   const auto click_point = [&]() {
-    const auto& offsets = frame->model().presentation(panel->GetIsReposition());
+    const auto& offsets = frame->model().presentation(panel->is_reversed());
     const auto rect = candidate_hit_rect(offsets, 0);
     EXPECT_FALSE(IsRectEmpty(&rect));
     return MAKELPARAM((rect.left + rect.right) / 2,
@@ -266,20 +266,20 @@ TEST(CandidateFrame, WindowRejectsReleaseAfterCandidateReplacement) {
   SendMessageW(panel->hwnd(), WM_LBUTTONUP, 0, point);
   ASSERT_EQ(selections, 1);
   SendMessageW(panel->hwnd(), WM_LBUTTONDOWN, MK_LBUTTON, point);
-  panel->Refresh();  // Same semantic page, new frame.
+  panel->refresh();  // Same semantic page, new frame.
   SendMessageW(panel->hwnd(), WM_LBUTTONUP, 0, point);
   ASSERT_EQ(selections, 2);
   SendMessageW(panel->hwnd(), WM_LBUTTONDOWN, MK_LBUTTON, point);
   input.cinfo.candies.at(0).str = L"replacement";
   model->context = input;
-  panel->Refresh();
+  panel->refresh();
   SendMessageW(panel->hwnd(), WM_LBUTTONUP, 0, point);
   EXPECT_EQ(selections, 2);
   // A new page has been computed but not painted yet: a press is ignored too.
   SendMessageW(panel->hwnd(), WM_LBUTTONDOWN, MK_LBUTTON, point);
   SendMessageW(panel->hwnd(), WM_LBUTTONUP, 0, point);
   EXPECT_EQ(selections, 2);
-  panel->DestroyWindow();
+  panel->destroy_window();
 }
 TEST(CandidateFrame, CallbackMayReleaseLastExternalPanelOwner) {
   const auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
@@ -292,25 +292,25 @@ TEST(CandidateFrame, CallbackMayReleaseLastExternalPanelOwner) {
   model->context.cinfo.comments.emplace_back();
   model->status.composing = true;
   model->in_server = true;  // hidden synthetic hit-testing fixture
-  auto panel = std::make_shared<WeaselPanel>(model);
-  ASSERT_TRUE(panel->Create(nullptr));
-  panel->Refresh();
+  auto panel = std::make_shared<weasel_panel>(model);
+  ASSERT_TRUE(panel->create(nullptr));
+  panel->refresh();
   SendMessageW(panel->hwnd(), WM_PAINT, 0, 0);
   const auto frame = panel->current_frame();
   ASSERT_TRUE(frame);
   const auto hwnd = panel->hwnd();
-  std::weak_ptr<WeaselPanel> observed = panel;
+  std::weak_ptr<weasel_panel> observed = panel;
   bool selected = false;
   model->callback = [&](size_t* selection, size_t*, bool*, bool*) {
     if (!selection)
       return;
     selected = true;
-    panel->DestroyWindow();
-    panel->ReleaseAllResources();
+    panel->destroy_window();
+    panel->release_all_resources();
     panel.reset();
     EXPECT_FALSE(observed.expired());
   };
-  const auto& offsets = frame->model().presentation(panel->GetIsReposition());
+  const auto& offsets = frame->model().presentation(panel->is_reversed());
   const auto rect = candidate_hit_rect(offsets, 0);
   const auto point =
       MAKELPARAM((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
@@ -332,18 +332,18 @@ TEST(CandidateFrame, FirstShowWaitsForCurrentCaretAndRecreatesSafely) {
   model->context.cinfo.labels.emplace_back(L"1");
   model->context.cinfo.comments.emplace_back();
   model->status.composing = true;
-  auto panel = std::make_shared<WeaselPanel>(model);
+  auto panel = std::make_shared<weasel_panel>(model);
   RECT area{};
   ASSERT_TRUE(SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0));
   const RECT first{area.left + 240, area.top + 160, area.left + 242,
                    area.top + 184};
   const RECT second{area.left + 360, area.top + 240, area.left + 362,
                     area.top + 264};
-  ASSERT_TRUE(panel->Create(nullptr));
-  panel->Refresh();
-  panel->ShowWindow(SW_SHOWNA);
+  ASSERT_TRUE(panel->create(nullptr));
+  panel->refresh();
+  panel->show_window(SW_SHOWNA);
   EXPECT_FALSE(IsWindowVisible(panel->hwnd()));
-  panel->MoveTo(first);
+  panel->move_to(first);
   ASSERT_TRUE(IsWindowVisible(panel->hwnd()));
   RECT placed{};
   ASSERT_TRUE(GetWindowRect(panel->hwnd(), &placed));
@@ -351,31 +351,31 @@ TEST(CandidateFrame, FirstShowWaitsForCurrentCaretAndRecreatesSafely) {
   EXPECT_GE(placed.top, first.bottom);
   // A one-pixel host layout refinement must not move a visible candidate.
   const RECT refined{first.left, first.top - 1, first.right, first.bottom - 1};
-  panel->MoveTo(refined);
+  panel->move_to(refined);
   RECT stable{};
   ASSERT_TRUE(GetWindowRect(panel->hwnd(), &stable));
   EXPECT_TRUE(EqualRect(&stable, &placed));
   // A genuine caret move must still reposition the same window.
   const RECT moved{first.left, first.top + 20, first.right, first.bottom + 20};
-  panel->MoveTo(moved);
+  panel->move_to(moved);
   ASSERT_TRUE(GetWindowRect(panel->hwnd(), &stable));
   EXPECT_EQ(stable.top, placed.top + 20);
-  panel->DestroyWindow();
-  ASSERT_TRUE(panel->Create(nullptr));
-  panel->Refresh();
-  panel->ShowWindow(SW_SHOWNA);
+  panel->destroy_window();
+  ASSERT_TRUE(panel->create(nullptr));
+  panel->refresh();
+  panel->show_window(SW_SHOWNA);
   EXPECT_FALSE(IsWindowVisible(panel->hwnd()));
-  panel->DestroyWindow();
-  ASSERT_TRUE(panel->Create(nullptr));
+  panel->destroy_window();
+  ASSERT_TRUE(panel->create(nullptr));
   // A new caret received before layout must not be discarded.
-  panel->MoveTo(second);
-  panel->Refresh();
-  panel->ShowWindow(SW_SHOWNA);
+  panel->move_to(second);
+  panel->refresh();
+  panel->show_window(SW_SHOWNA);
   ASSERT_TRUE(IsWindowVisible(panel->hwnd()));
   ASSERT_TRUE(GetWindowRect(panel->hwnd(), &placed));
   EXPECT_EQ(placed.left, second.left);
   EXPECT_GE(placed.top, second.bottom);
-  panel->DestroyWindow();
+  panel->destroy_window();
 }
 
 // Reproduces the initial-versus-settled shadow offset seen in the QQ trace.
@@ -394,15 +394,15 @@ TEST(CandidateFrame, FirstShowAppliesShadowOffsetBeforeCaretRefinement) {
   model->context.cinfo.labels.emplace_back(L"1");
   model->context.cinfo.comments.emplace_back();
   model->status.composing = true;
-  auto panel = std::make_shared<WeaselPanel>(model);
+  auto panel = std::make_shared<weasel_panel>(model);
   RECT work{};
   ASSERT_TRUE(SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0));
   const RECT caret{work.left + 240, work.top + 160, work.left + 240,
                    work.top + 198};
-  ASSERT_TRUE(panel->Create(nullptr));
-  panel->MoveTo(caret);
-  panel->Refresh();
-  panel->ShowWindow(SW_SHOWNA);
+  ASSERT_TRUE(panel->create(nullptr));
+  panel->move_to(caret);
+  panel->refresh();
+  panel->show_window(SW_SHOWNA);
   ASSERT_TRUE(IsWindowVisible(panel->hwnd()));
   const auto frame = panel->current_frame();
   ASSERT_TRUE(frame);
@@ -415,23 +415,23 @@ TEST(CandidateFrame, FirstShowAppliesShadowOffsetBeforeCaretRefinement) {
   auto shifted = caret;
   shifted.left -= 2;
   shifted.right -= 2;
-  panel->MoveTo(shifted);
+  panel->move_to(shifted);
   RECT unchanged{};
   ASSERT_TRUE(GetWindowRect(panel->hwnd(), &unchanged));
   EXPECT_TRUE(EqualRect(&initial, &unchanged));
   auto refined = caret;
   refined.bottom -= 2;
-  panel->MoveTo(refined);
+  panel->move_to(refined);
   ASSERT_TRUE(GetWindowRect(panel->hwnd(), &unchanged));
   EXPECT_TRUE(EqualRect(&initial, &unchanged));
   auto moved = caret;
   moved.top += 20;
   moved.bottom += 20;
-  panel->MoveTo(moved);
+  panel->move_to(moved);
   RECT settled{};
   ASSERT_TRUE(GetWindowRect(panel->hwnd(), &settled));
   EXPECT_EQ(settled.top, initial.top + 20);
-  panel->DestroyWindow();
+  panel->destroy_window();
 }
 
 TEST(CandidateFrame, IndependentFirstShowCannotUseDefaultOrigin) {
@@ -444,15 +444,15 @@ TEST(CandidateFrame, IndependentFirstShowCannotUseDefaultOrigin) {
   model->context.cinfo.labels.emplace_back(L"1");
   model->context.cinfo.comments.emplace_back();
   model->status.composing = true;
-  auto panel = std::make_shared<WeaselPanel>(model);
-  ASSERT_TRUE(panel->Create(nullptr));
-  panel->Refresh();
-  panel->ShowWindow(SW_SHOWNA);
+  auto panel = std::make_shared<weasel_panel>(model);
+  ASSERT_TRUE(panel->create(nullptr));
+  panel->refresh();
+  panel->show_window(SW_SHOWNA);
   // Without a valid caret the renderer must not be contacted and its
   // default-origin HWND must remain hidden, even after a stale ready event.
   SendMessageW(panel->hwnd(), WM_APP + 2, 0, 0);
   EXPECT_FALSE(IsWindowVisible(panel->hwnd()));
-  panel->DestroyWindow();
+  panel->destroy_window();
 }
 
 TEST(CandidateFrame, RendererOwnedModeDoesNotRetainLocalFrame) {
@@ -466,50 +466,50 @@ TEST(CandidateFrame, RendererOwnedModeDoesNotRetainLocalFrame) {
   model->context.cinfo.labels.emplace_back(L"1");
   model->context.cinfo.comments.emplace_back();
   model->status.composing = true;
-  auto panel = std::make_shared<WeaselPanel>(model);
-  ASSERT_TRUE(panel->Create(nullptr));
-  panel->Refresh();
-  panel->MoveTo({100, 100, 102, 123});
-  panel->ShowWindow(SW_SHOWNA);
-  ASSERT_TRUE(panel->IsShown());
+  auto panel = std::make_shared<weasel_panel>(model);
+  ASSERT_TRUE(panel->create(nullptr));
+  panel->refresh();
+  panel->move_to({100, 100, 102, 123});
+  panel->show_window(SW_SHOWNA);
+  ASSERT_TRUE(panel->is_shown());
   ASSERT_TRUE(panel->current_frame());
-  panel->ShowWindow(SW_HIDE);
+  panel->show_window(SW_HIDE);
   // The mode switch must discard local graphics without submitting a frame
   // while hidden; no connection is made to the user's installed renderer.
   model->style.independent_render_mode = 26;
-  panel->Refresh();
-  EXPECT_FALSE(panel->IsShown());
+  panel->refresh();
+  EXPECT_FALSE(panel->is_shown());
   EXPECT_FALSE(panel->current_frame());
   model->style.independent_render_mode = 0;
-  panel->Refresh();
+  panel->refresh();
   ASSERT_TRUE(panel->current_frame());
-  panel->ShowWindow(SW_SHOWNA);
-  EXPECT_TRUE(panel->IsShown());
-  panel->DestroyWindow();
+  panel->show_window(SW_SHOWNA);
+  EXPECT_TRUE(panel->is_shown());
+  panel->destroy_window();
 }
 TEST(CandidateFrame, HostCancelsTimersOnDestroyAndRecreate) {
   const auto com = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
   auto model = std::make_shared<ui_model>();
   model->style.font_face = L"Segoe UI";
   model->style.font_point = 14;
-  auto panel = std::make_shared<WeaselPanel>(model);
-  ASSERT_TRUE(panel->Create(nullptr));
+  auto panel = std::make_shared<weasel_panel>(model);
+  ASSERT_TRUE(panel->create(nullptr));
   const auto first = panel->hwnd();
   constexpr WPARAM auto_hide_timer = 20241107;
-  panel->ShowWithTimeout(60000);
-  ASSERT_TRUE(panel->IsCountingDown());
+  panel->show_with_timeout(60000);
+  ASSERT_TRUE(panel->is_counting_down());
   SendMessageW(first, WM_TIMER, auto_hide_timer, 0);
-  EXPECT_FALSE(panel->IsCountingDown());
-  panel->ShowWithTimeout(60000);
-  ASSERT_TRUE(panel->IsCountingDown());
-  panel->DestroyWindow();
+  EXPECT_FALSE(panel->is_counting_down());
+  panel->show_with_timeout(60000);
+  ASSERT_TRUE(panel->is_counting_down());
+  panel->destroy_window();
   EXPECT_FALSE(IsWindow(first));
-  ASSERT_TRUE(panel->Create(nullptr));
-  EXPECT_FALSE(panel->IsCountingDown());
-  panel->ShowWindow(SW_SHOWNA);
+  ASSERT_TRUE(panel->create(nullptr));
+  EXPECT_FALSE(panel->is_counting_down());
+  panel->show_window(SW_SHOWNA);
   SendMessageW(panel->hwnd(), WM_TIMER, auto_hide_timer, 0);
   EXPECT_TRUE(IsWindowVisible(panel->hwnd()));
-  panel->DestroyWindow();
+  panel->destroy_window();
 }
 
 TEST(CandidateFrame, LabelFormatMatchesLegacyWideStringSyntax) {
@@ -546,26 +546,26 @@ TEST(CandidateFrame, WindowRoutesPageHoverAndWheelThroughRust) {
   model->context.cinfo.current_page = 1;
   model->status.composing = true;
   model->in_server = true;  // hidden synthetic hit-testing fixture
-  auto panel = std::make_shared<WeaselPanel>(model);
+  auto panel = std::make_shared<weasel_panel>(model);
   std::vector<bool> pages, wheels;
   std::vector<size_t> highlights;
   model->callback = [&](size_t*, size_t* highlight, bool* page, bool* wheel) {
     if (highlight) {
       highlights.push_back(*highlight);
       model->context.cinfo.highlighted = static_cast<int>(*highlight);
-      panel->Refresh();
+      panel->refresh();
     }
     if (page)
       pages.push_back(*page);
     if (wheel)
       wheels.push_back(*wheel);
   };
-  ASSERT_TRUE(panel->Create(nullptr));
-  panel->Refresh();
+  ASSERT_TRUE(panel->create(nullptr));
+  panel->refresh();
   SendMessageW(panel->hwnd(), WM_PAINT, 0, 0);
   const auto frame = panel->current_frame();
   ASSERT_TRUE(frame);
-  const auto& geometry = frame->model().presentation(panel->GetIsReposition());
+  const auto& geometry = frame->model().presentation(panel->is_reversed());
   const auto center = [](const layout_data::Rect& rect) {
     return MAKELPARAM((rect.left + rect.right) / 2,
                       (rect.top + rect.bottom) / 2);
@@ -584,7 +584,7 @@ TEST(CandidateFrame, WindowRoutesPageHoverAndWheelThroughRust) {
   SendMessageW(panel->hwnd(), WM_MOUSEMOVE, 0, center(geometry.hits.at(0)));
   SendMessageW(panel->hwnd(), WM_MOUSEMOVE, 0, center(geometry.hits.at(1)));
   EXPECT_EQ(highlights, (std::vector<size_t>{1}));
-  panel->DestroyWindow();
+  panel->destroy_window();
 }
 
 class fake_metrics final : public layout_metrics {
