@@ -4,6 +4,7 @@ module;
 #include <msctf.h>
 #include <wil/com.h>
 #include "com/globals.h"
+#include <compare>
 #include <memory>
 #include <optional>
 #include <cstdint>

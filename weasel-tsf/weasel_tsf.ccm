@@ -1,3 +1,11 @@
+module;
+
+// MSVC 14.52 needs comparison categories and optional declarations visible
+// when the primary interface imports the service partition. Keep the standard
+// headers in the global module fragment, rather than importing a second copy.
+#include <compare>
+#include <optional>
+
 export module weasel.tsf;
 
 export import :service;
