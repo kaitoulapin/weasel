@@ -1,9 +1,12 @@
+module;
 #include <windows.h>
 #include <msctf.h>
 #include <wil/com.h>
 #include <objbase.h>
-#include "register.h"
+#include "globals.h"
 #include <strsafe.h>
+
+module weasel.tsf.registration;
 
 import std;
 import weasel.system;

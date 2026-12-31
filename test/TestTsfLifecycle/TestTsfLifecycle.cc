@@ -313,8 +313,42 @@ TEST(TsfLifecycle, FactoryAndActivation) {
     EXPECT_EQ(factory->CreateInstance(nullptr, IID_ITfTextInputProcessorEx,
                                       service.put_void()),
               S_OK);
+    // Exercise the real display-attribute provider and keep a result alive
+    // independently of the service. Its COM lifetime must pin the DLL.
+    wil::com_ptr_nothrow<ITfDisplayAttributeProvider> provider;
+    ASSERT_EQ(service->QueryInterface(provider.put()), S_OK);
+    wil::com_ptr_nothrow<IEnumTfDisplayAttributeInfo> attributes;
+    ASSERT_EQ(provider->EnumDisplayAttributeInfo(attributes.put()), S_OK);
+    wil::com_ptr_nothrow<ITfDisplayAttributeInfo> info;
+    ULONG fetched = 0;
+    ASSERT_EQ(attributes->Next(1, info.put(), &fetched), S_OK);
+    EXPECT_EQ(fetched, 1u);
+    GUID guid{};
+    ASSERT_EQ(info->GetGUID(&guid), S_OK);
+    TF_DISPLAYATTRIBUTE attribute{};
+    ASSERT_EQ(info->GetAttributeInfo(&attribute), S_OK);
+    EXPECT_EQ(attribute.lsStyle, TF_LS_DOT);
+    EXPECT_EQ(attribute.bAttr, TF_ATTR_INPUT);
+    wil::com_ptr_nothrow<ITfDisplayAttributeInfo> direct;
+    EXPECT_EQ(provider->GetDisplayAttributeInfo(guid, direct.put()), S_OK);
+    ASSERT_TRUE(direct);
+    wil::com_ptr_nothrow<IEnumTfDisplayAttributeInfo> clone;
+    ASSERT_EQ(attributes->Clone(clone.put()), S_OK);
+    wil::com_ptr_nothrow<ITfDisplayAttributeInfo> exhausted;
+    EXPECT_EQ(clone->Next(1, exhausted.put(), &fetched), S_FALSE);
+    EXPECT_EQ(fetched, 0u);
+    EXPECT_EQ(clone->Reset(), S_OK);
+    EXPECT_EQ(clone->Next(1, exhausted.put(), &fetched), S_OK);
+
+    attributes.reset();
+    clone.reset();
+    exhausted.reset();
+    direct.reset();
+    provider.reset();
     factory.reset();
     service.reset();
+    EXPECT_EQ(canUnload(), S_FALSE);
+    info.reset();
     EXPECT_EQ(canUnload(), S_OK);
   }
   for (int i = 0; i < 5; ++i) {

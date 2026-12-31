@@ -1,9 +1,11 @@
+module;
 #include <windows.h>
 #include <msctf.h>
 #include <cassert>
 #include <oleauto.h>
-#include "display_attribute_info.h"
 #include "../com/globals.h"
+
+module weasel.tsf.display_attribute;
 
 import weasel.localization;
 

@@ -1,0 +1,13 @@
+module;
+#include <windows.h>
+
+export module weasel.tsf.registration;
+
+export {
+  BOOL RegisterProfiles();
+  void UnregisterProfiles();
+  BOOL RegisterCategories();
+  void UnregisterCategories();
+  BOOL RegisterServer();
+  void UnregisterServer();
+}

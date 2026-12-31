@@ -1,8 +1,8 @@
 #include <windows.h>
 #include <msctf.h>
 #include "../weasel_tsf.h"
-#include "enum_display_attribute_info.h"
-#include "display_attribute_info.h"
+
+import weasel.tsf.display_attribute;
 
 import std;
 

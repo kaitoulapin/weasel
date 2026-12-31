@@ -6,7 +6,8 @@ target("weasel-tsf")
   set_kind("shared")
   add_files("*.cc", "com/*.cc", "composition/*.cc", "input/*.cc",
             "candidate/*.cc", "display_attribute/*.cc", "language_bar/*.cc",
-            "diagnostics/*.cc", "weasel_tsf.def")
+            "diagnostics/*.cc", "com/*.ccm", "display_attribute/*.ccm",
+            "weasel_tsf.def")
   if has_config("tsf-diagnostics") then
     add_defines("WEASEL_TSF_DIAGNOSTICS")
   else

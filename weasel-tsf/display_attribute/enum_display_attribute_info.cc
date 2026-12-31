@@ -1,9 +1,10 @@
+module;
 #include <windows.h>
 #include <msctf.h>
 #include <cassert>
-#include "enum_display_attribute_info.h"
 #include "../com/globals.h"
-#include "display_attribute_info.h"
+
+module weasel.tsf.display_attribute;
 
 import std;
 

@@ -4,8 +4,9 @@
 #include <objbase.h>
 #include <olectl.h>
 #include "globals.h"
-#include "register.h"
 #include "../weasel_tsf.h"
+
+import weasel.tsf.registration;
 
 import std;
 
