@@ -49,12 +49,12 @@ bool tsf_service::ensure_server_connected() {
     if (!is_active())
       return false;
     if (reconnect_state_.attempt_requires_probe()) {
-      const HANDLE rawMutex =
+      const HANDLE raw_mutex =
           CreateMutexW(nullptr, TRUE, L"WeaselDeployerExclusiveMutex");
-      const auto mutexError = GetLastError();
-      wil::unique_handle mutex(rawMutex);
-      auto releaseMutex = wil::scope_exit([&] {
-        if (mutex && mutexError != ERROR_ALREADY_EXISTS)
+      const auto mutex_error = GetLastError();
+      wil::unique_handle mutex(raw_mutex);
+      auto release_mutex = wil::scope_exit([&] {
+        if (mutex && mutex_error != ERROR_ALREADY_EXISTS)
           ReleaseMutex(mutex.get());
       });
       const auto count_server_process = []() -> int {
@@ -65,15 +65,14 @@ bool tsf_service::ensure_server_connected() {
         wil::unique_handle snap(handle);
         PROCESSENTRY32 pe{};
         pe.dwSize = sizeof(pe);
-        if (Process32First(snap.get(), &pe)) {
-          do {
-            if (_wcsicmp(pe.szExeFile, L"WeaselServer.exe") == 0)
-              ++count;
-          } while (Process32Next(snap.get(), &pe));
+        for (auto next = Process32First(snap.get(), &pe); next;
+             next = Process32Next(snap.get(), &pe)) {
+          if (_wcsicmp(std::data(pe.szExeFile), L"WeaselServer.exe") == 0)
+            ++count;
         }
         return count;
       };
-      if (!client_.echo() && mutex && mutexError != ERROR_ALREADY_EXISTS &&
+      if (!client_.echo() && mutex && mutex_error != ERROR_ALREADY_EXISTS &&
           !count_server_process()) {
         // launch_local_program does not wait for the child. Reconnect on the
         // next key/focus callback, not on a detached thread in another

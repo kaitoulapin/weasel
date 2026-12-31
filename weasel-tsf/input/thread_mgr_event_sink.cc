@@ -11,25 +11,25 @@ import weasel.tsf.ipc_client;
 import :service;
 import :candidate;
 
-STDMETHODIMP tsf_service::OnInitDocumentMgr(ITfDocumentMgr* pDocMgr) {
+STDMETHODIMP tsf_service::OnInitDocumentMgr(ITfDocumentMgr* document) {
   return S_OK;
 }
 
-STDMETHODIMP tsf_service::OnUninitDocumentMgr(ITfDocumentMgr* pDocMgr) {
+STDMETHODIMP tsf_service::OnUninitDocumentMgr(ITfDocumentMgr* document) {
   return S_OK;
 }
 
-STDMETHODIMP tsf_service::OnSetFocus(ITfDocumentMgr* pDocMgrFocus,
-                                     ITfDocumentMgr* pDocMgrPrevFocus) {
+STDMETHODIMP tsf_service::OnSetFocus(ITfDocumentMgr* focused_document,
+                                     ITfDocumentMgr* previous_document) {
   if (!is_active())
     return S_OK;
-  const bool changed = pDocMgrFocus != pDocMgrPrevFocus;
+  const bool changed = focused_document != previous_document;
   TSF_TRACE("DocumentFocus", TSF_OBJECT(this), TSF_VALUE(changed, "changed"),
             TraceLoggingUInt64(focus_generation(), "focus"));
   if (changed)
     reset_pending_ui(true);
   const auto focus = focus_generation();
-  init_text_edit_sink(pDocMgrFocus);
+  init_text_edit_sink(focused_document);
   if (!is_current_focus_generation(focus))
     return S_OK;
 
@@ -42,11 +42,11 @@ STDMETHODIMP tsf_service::OnSetFocus(ITfDocumentMgr* pDocMgrFocus,
     return S_OK;
   }
 
-  wil::com_ptr_nothrow<ITfDocumentMgr> pCandidateListDocumentMgr;
-  wil::com_ptr_nothrow<ITfContext> pTfContext = get_ui_context_document();
-  if ((nullptr != pTfContext) &&
-      SUCCEEDED(pTfContext->GetDocumentMgr(pCandidateListDocumentMgr.put()))) {
-    if (pCandidateListDocumentMgr != pDocMgrFocus) {
+  wil::com_ptr_nothrow<ITfDocumentMgr> candidate_document;
+  wil::com_ptr_nothrow<ITfContext> context = get_ui_context_document();
+  if ((nullptr != context) &&
+      SUCCEEDED(context->GetDocumentMgr(candidate_document.put()))) {
+    if (candidate_document != focused_document) {
       hide_ui();
     } else {
       show_ui();
@@ -56,11 +56,11 @@ STDMETHODIMP tsf_service::OnSetFocus(ITfDocumentMgr* pDocMgrFocus,
   return S_OK;
 }
 
-STDMETHODIMP tsf_service::OnPushContext(ITfContext* pContext) {
+STDMETHODIMP tsf_service::OnPushContext(ITfContext* context) {
   return S_OK;
 }
 
-STDMETHODIMP tsf_service::OnPopContext(ITfContext* pContext) {
+STDMETHODIMP tsf_service::OnPopContext(ITfContext* context) {
   return S_OK;
 }
 

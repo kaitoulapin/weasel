@@ -9,30 +9,37 @@ export module weasel.tsf:compartment;
 
 import :service;
 
-export class tsf_compartment_event_sink : public ITfCompartmentEventSink {
+export class tsf_compartment_event_sink final : public ITfCompartmentEventSink {
  public:
-  using Callback = std::function<HRESULT(REFGUID guidCompartment)>;
-  explicit inline tsf_compartment_event_sink(Callback callback)
-      : _callback(std::move(callback)), _refCount(1) {}
-  ~tsf_compartment_event_sink() = default;
+  using callback_type = std::function<HRESULT(REFGUID)>;
+  explicit tsf_compartment_event_sink(callback_type callback)
+      : callback_(std::move(callback)) {}
+  tsf_compartment_event_sink(const tsf_compartment_event_sink&) = delete;
+  tsf_compartment_event_sink& operator=(const tsf_compartment_event_sink&) =
+      delete;
+  tsf_compartment_event_sink(tsf_compartment_event_sink&&) = delete;
+  tsf_compartment_event_sink& operator=(tsf_compartment_event_sink&&) = delete;
 
   // IUnknown
-  STDMETHODIMP QueryInterface(REFIID riid, _Outptr_ void** ppvObj);
-  STDMETHODIMP_(ULONG) AddRef(void);
-  STDMETHODIMP_(ULONG) Release(void);
+  STDMETHODIMP QueryInterface(REFIID riid, _Outptr_ void** ppv_obj) override;
+  STDMETHODIMP_(ULONG) AddRef() override;
+  STDMETHODIMP_(ULONG) Release() override;
 
   // ITfCompartmentEventSink
-  STDMETHODIMP OnChange(_In_ REFGUID guid);
+  STDMETHODIMP OnChange(_In_ REFGUID guid) override;
 
   // function
-  HRESULT _Advise(_In_ wil::com_ptr_nothrow<IUnknown> punk,
-                  _In_ REFGUID guidCompartment);
-  HRESULT _Unadvise();
+  HRESULT advise(_In_ wil::com_ptr_nothrow<IUnknown> source,
+                 _In_ REFGUID guid_compartment);
+  HRESULT unadvise();
+
+ protected:
+  ~tsf_compartment_event_sink() = default;
 
  private:
   tsf_module_reference module_;
-  TsfSinkSubscription _subscription;
-  Callback _callback;
+  tsf_sink_subscription subscription_;
+  callback_type callback_;
 
-  LONG _refCount;
+  LONG ref_count_ = 1;
 };

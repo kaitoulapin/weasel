@@ -269,12 +269,12 @@ export class tsf_service final : public ITfTextInputProcessorEx,
   tsf_module_reference module_;
   wil::com_ptr_nothrow<ITfThreadMgr> thread_mgr_;
   TfClientId client_id_ = TF_CLIENTID_NULL;
-  TsfSinkSubscription thread_mgr_sink_, thread_focus_sink_;
+  tsf_sink_subscription thread_mgr_sink_, thread_focus_sink_;
   wil::com_ptr_nothrow<ITfKeystrokeMgr> key_sink_manager_;
   TfClientId key_sink_client_id_ = TF_CLIENTID_NULL;
 
   wil::com_ptr_nothrow<ITfContext> text_edit_sink_context_;
-  TsfSinkSubscription text_edit_sink_, text_layout_sink_;
+  tsf_sink_subscription text_edit_sink_, text_layout_sink_;
   tsf_key_dispatch key_dispatch_;
 
   wil::com_ptr_nothrow<ITfContext> edit_session_context_;

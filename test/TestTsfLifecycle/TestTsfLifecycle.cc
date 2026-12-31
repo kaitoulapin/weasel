@@ -202,13 +202,26 @@ class FakeThreadManager final : public ITfThreadMgr,
     return E_NOTIMPL;
   }
   STDMETHODIMP EnumCompartments(IEnumGUID**) override { return E_NOTIMPL; }
-  STDMETHODIMP SetValue(TfClientId, const VARIANT*) override { return S_OK; }
-  STDMETHODIMP GetValue(VARIANT* value) override {
-    VariantInit(value);
-    value->vt = VT_I4;
-    value->lVal = 1;
+  STDMETHODIMP SetValue(TfClientId, const VARIANT*) override {
+    ++compartmentWrites;
     return S_OK;
   }
+  STDMETHODIMP GetValue(VARIANT* value) override {
+    VariantInit(value);
+    if (returnUnknownCompartment) {
+      // An unexpected owning VARIANT must still release its IUnknown.
+      value->vt = VT_UNKNOWN;
+      value->punkVal = static_cast<ITfCompartment*>(this);
+      AddRef();
+    } else {
+      value->vt = VT_I4;
+      value->lVal = 1;
+    }
+    return S_OK;
+  }
+
+  bool returnUnknownCompartment = false;
+  int compartmentWrites = 0;
 
   bool extended = false;
   TfClientId keyClient{};
@@ -228,7 +241,7 @@ TEST(TsfLifecycle, Subscriptions) {
   auto apartment = wil::CoInitializeEx(COINIT_APARTMENTTHREADED);
   FakeThreadManager manager;
   auto* source = static_cast<ITfSource*>(&manager);
-  TsfSinkSubscription edit, layout;
+  tsf_sink_subscription edit, layout;
   EXPECT_EQ(edit.advise(source, IID_ITfTextEditSink, source), S_OK);
   manager.failAdvice = IID_ITfTextLayoutSink;
   EXPECT_EQ(layout.advise(source, IID_ITfTextLayoutSink, source), E_FAIL);
@@ -425,6 +438,7 @@ TEST(TsfLifecycle, FactoryAndActivation) {
     ASSERT_TRUE(service);
     FakeThreadManager manager;
     manager.extended = true;
+    manager.returnUnknownCompartment = reentrant;
     if (reentrant)
       manager.onThreadFocusAdvice = [&] {
         EXPECT_EQ(service->Deactivate(), S_OK);
@@ -440,6 +454,8 @@ TEST(TsfLifecycle, FactoryAndActivation) {
     EXPECT_EQ(manager.keyUnadvised, 1);
     EXPECT_EQ(manager.barAdded, 1);
     EXPECT_EQ(manager.barRemoved, 1);
+    if (reentrant)
+      EXPECT_GT(manager.compartmentWrites, 0);
     EXPECT_EQ(manager.refs, 1u);
     EXPECT_EQ(service->Deactivate(), S_OK);
     factory.reset();

@@ -9,18 +9,20 @@ export module weasel.tsf.sink_subscription;
 
 // An advice cookie is valid only on the exact source that issued it. Reset
 // state before calling into TSF, since UnadviseSink may re-enter the service.
-export class TsfSinkSubscription {
+export class tsf_sink_subscription {
  public:
-  TsfSinkSubscription() = default;
-  TsfSinkSubscription(const TsfSinkSubscription&) = delete;
-  TsfSinkSubscription& operator=(const TsfSinkSubscription&) = delete;
-  inline ~TsfSinkSubscription() { reset(); }
+  tsf_sink_subscription() = default;
+  tsf_sink_subscription(const tsf_sink_subscription&) = delete;
+  tsf_sink_subscription& operator=(const tsf_sink_subscription&) = delete;
+  tsf_sink_subscription(tsf_sink_subscription&&) = delete;
+  tsf_sink_subscription& operator=(tsf_sink_subscription&&) = delete;
+  inline ~tsf_sink_subscription() { reset(); }
 
   inline HRESULT advise(IUnknown* object, REFIID iid, IUnknown* sink) {
     reset();
     if (!object || !sink)
       return E_INVALIDARG;
-    const auto generation = _generation;
+    const auto generation = generation_;
     wil::com_ptr_nothrow<ITfSource> source;
     HRESULT hr = object->QueryInterface(source.put());
     if (FAILED(hr))
@@ -31,24 +33,24 @@ export class TsfSinkSubscription {
       return hr;
     if (cookie == TF_INVALID_COOKIE)
       return E_FAIL;
-    if (generation != _generation) {
+    if (generation != generation_) {
       source->UnadviseSink(cookie);
       return E_ABORT;
     }
-    _source = std::move(source);
-    _cookie = cookie;
+    source_ = std::move(source);
+    cookie_ = cookie;
     return S_OK;
   }
 
   inline HRESULT reset() noexcept {
-    ++_generation;
-    auto source = std::move(_source);
-    const auto cookie = std::exchange(_cookie, TF_INVALID_COOKIE);
+    ++generation_;
+    auto source = std::move(source_);
+    const auto cookie = std::exchange(cookie_, TF_INVALID_COOKIE);
     return source ? source->UnadviseSink(cookie) : S_OK;
   }
 
  private:
-  wil::com_ptr_nothrow<ITfSource> _source;
-  DWORD _cookie = TF_INVALID_COOKIE;
-  unsigned long long _generation = 0;
+  wil::com_ptr_nothrow<ITfSource> source_;
+  DWORD cookie_ = TF_INVALID_COOKIE;
+  unsigned long long generation_ = 0;
 };
