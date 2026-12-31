@@ -1,10 +1,14 @@
 #pragma once
-#include <ipc/client.h>
+#include <ipc/key_event.h>
+#include <functional>
+#include <string>
 #include "legacy_protocol.h"
 #include <PipeChannel.h>
 #include <optional>
 
 namespace weasel {
+
+using legacy_response_handler = std::function<bool(LPWSTR, DWORD)>;
 
 class LegacyClient {
  public:
@@ -33,7 +37,7 @@ class LegacyClient {
   void FocusIn();
   void FocusOut();
   void TrayCommand(UINT menuId);
-  bool GetResponseData(ResponseHandler const& handler);
+  bool GetResponseData(legacy_response_handler const& handler);
 
  protected:
   void _InitializeClientInfo();

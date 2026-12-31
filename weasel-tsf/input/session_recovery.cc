@@ -1,5 +1,4 @@
 module;
-#include <ipc/client.h>
 #include <windows.h>
 #include <msctf.h>
 #include <wil/com.h>
@@ -9,6 +8,7 @@ module;
 #include "../diagnostics/composition_trace.h"
 
 module weasel.tsf;
+import weasel.tsf.ipc_client;
 import :service;
 import :candidate;
 

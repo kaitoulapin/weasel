@@ -1,5 +1,9 @@
+module;
 #include <windows.h>
-#include "weasel_client_impl.h"
+#include <ipc/key_event.h>
+#include <weasel_ipc_client_bridge.h>
+
+module weasel.tsf.ipc_client;
 
 import std;
 import weasel.text;

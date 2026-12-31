@@ -1,7 +1,6 @@
 #include <windows.h>
 #include <wil/resource.h>
 #include <gtest/gtest.h>
-#include <ipc/client.h>
 #include <thread>
 #include <cstdlib>
 #include <type_traits>

@@ -3,7 +3,7 @@
 #include <wil/resource.h>
 #include <gtest/gtest.h>
 #include "pipe_fixture.h"
-#include "../../weasel-tsf/ipc/weasel_client_impl.h"
+#include <ipc/key_event.h>
 #include <PipeChannel.h>
 #include "../test-common/ipc/legacy_client.h"
 #include <algorithm>
@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <string_view>
 #include <thread>
+import weasel.tsf.ipc_client;
 
 TEST(PipeLifecycle, IndependentClientsAndCancellation) {
   const auto name =

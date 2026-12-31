@@ -1,5 +1,4 @@
 #include "../com/globals.h"
-#include <ipc/client.h>
 #include <ipc/model.h>
 #include "../diagnostics/composition_trace.h"
 #include <windows.h>

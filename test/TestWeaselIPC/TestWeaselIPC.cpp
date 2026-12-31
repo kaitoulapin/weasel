@@ -2,15 +2,16 @@
 //
 
 #include <windows.h>
+#include <ipc/key_event.h>
 #include "../test-common/ipc/legacy_protocol.h"
 #include <tchar.h>
 #include <shellapi.h>
 #include <cstdio>
-#include <ipc/client.h>
 #include <wil/resource.h>
 #include "../test-common/ipc/mock_server.h"
 
 import std;
+import weasel.tsf.ipc_client;
 
 int console_main();
 int client_main();

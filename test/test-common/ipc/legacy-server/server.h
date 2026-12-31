@@ -1,7 +1,10 @@
 #pragma once
 
 // Historical C++ server adapter used solely by native IPC tests.
-#include <ipc/client.h>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
 #include "../legacy_protocol.h"
 #include <weasel_engine_binding.h>
 

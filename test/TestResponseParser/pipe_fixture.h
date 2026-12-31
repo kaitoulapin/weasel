@@ -1,6 +1,5 @@
 #pragma once
 
-#include <ipc/client.h>
 #include "../test-common/ipc/legacy_protocol.h"
 #include <cstdint>
 #include <functional>

@@ -1,4 +1,4 @@
-#include <ipc/client.h>
+module weasel.tsf.ipc_client;
 
 import std;
 import weasel.process;

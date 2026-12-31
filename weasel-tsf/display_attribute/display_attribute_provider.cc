@@ -1,12 +1,12 @@
 module;
 #include "../com/globals.h"
-#include <ipc/client.h>
 #include <ipc/model.h>
 #include "../diagnostics/composition_trace.h"
 #include <windows.h>
 #include <msctf.h>
 
 module weasel.tsf;
+import weasel.tsf.ipc_client;
 import :service;
 
 import weasel.tsf.display_attribute;

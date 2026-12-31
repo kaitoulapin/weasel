@@ -1,4 +1,3 @@
-#include <ipc/client.h>
 #include "../test-common/ipc/legacy_protocol.h"
 #include <gtest/gtest.h>
 #include <cstddef>

@@ -3,7 +3,6 @@
 #include <resource.h>
 #include <gtest/gtest.h>
 #include <wil/resource.h>
-#include <ipc/client.h>
 #include <ipc/model.h>
 
 import std;

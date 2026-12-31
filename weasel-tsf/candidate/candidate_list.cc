@@ -1,6 +1,5 @@
 module;
 #include "../com/globals.h"
-#include <ipc/client.h>
 #include <ipc/model.h>
 #include <ui/weasel_ui.h>
 #include <windows.h>
@@ -15,6 +14,7 @@ module;
 #include <wil/resource.h>
 
 module weasel.tsf;
+import weasel.tsf.ipc_client;
 import :service;
 import :candidate;
 

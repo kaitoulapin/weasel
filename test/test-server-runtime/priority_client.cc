@@ -1,6 +1,5 @@
 #include <windows.h>
 #include "../test-common/ipc/legacy_protocol.h"
-#include <ipc/client.h>
 #include <weasel_ipc_test_client_bridge.h>
 #include <algorithm>
 #include <chrono>

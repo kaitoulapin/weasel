@@ -1,15 +1,16 @@
 module;
 #include "com/globals.h"
-#include <ipc/client.h>
 #include <windows.h>
 #include <msctf.h>
 #include <wil/com.h>
 #include <cassert>
 #include <ipc/model.h>
+#include <ipc/key_event.h>
 #include <wil/resource.h>
 #include "diagnostics/composition_trace.h"
 
 module weasel.tsf;
+import weasel.tsf.ipc_client;
 import :service;
 import :candidate;
 import :language_bar;

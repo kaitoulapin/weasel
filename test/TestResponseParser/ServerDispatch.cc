@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -151,7 +152,7 @@ TEST(ServerDispatch, NativeClientAllCommandsAndShutdown) {
       return channel.Transact(message);
     };
     auto body_is = [&](std::wstring_view expected) {
-      const weasel::ResponseHandler read = [&](LPWSTR text, DWORD) {
+      const std::function<bool(LPWSTR, DWORD)> read = [&](LPWSTR text, DWORD) {
         return std::wstring_view(text) == expected;
       };
       return channel.HandleResponseData(read);

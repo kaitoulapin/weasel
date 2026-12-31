@@ -3,6 +3,7 @@
 #include "legacy_client.h"
 
 import std;
+import weasel.tsf.ipc_client;
 import weasel.text;
 
 using namespace weasel;
@@ -222,7 +223,7 @@ bool LegacyClient::Echo() {
   return true;
 }
 
-bool LegacyClient::GetResponseData(ResponseHandler const& handler) {
+bool LegacyClient::GetResponseData(legacy_response_handler const& handler) {
   if (!handler) {
     return false;
   }
