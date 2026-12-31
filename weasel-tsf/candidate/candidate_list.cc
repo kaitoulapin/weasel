@@ -25,16 +25,16 @@ import weasel.localization;
 using namespace std;
 using namespace weasel;
 
-CCandidateList::CCandidateList(WeaselTSF* pTextService)
+tsf_candidate_list::tsf_candidate_list(tsf_service* pTextService)
     : _ui(make_unique<candidate_ui>()), _tsf(pTextService), _pbShow(TRUE) {
-  _cRef = 1;
+  ref_count_ = 1;
   _localized_description =
       native_text(native_ui_language(), native_message::candidate_list);
 }
 
-CCandidateList::~CCandidateList() {}
+tsf_candidate_list::~tsf_candidate_list() {}
 
-STDMETHODIMP CCandidateList::QueryInterface(REFIID riid, void** ppvObj) {
+STDMETHODIMP tsf_candidate_list::QueryInterface(REFIID riid, void** ppvObj) {
   if (ppvObj == nullptr) {
     return E_INVALIDARG;
   }
@@ -59,23 +59,23 @@ STDMETHODIMP CCandidateList::QueryInterface(REFIID riid, void** ppvObj) {
   return E_NOINTERFACE;
 }
 
-STDMETHODIMP_(ULONG) CCandidateList::AddRef(void) {
-  return ++_cRef;
+STDMETHODIMP_(ULONG) tsf_candidate_list::AddRef(void) {
+  return ++ref_count_;
 }
 
-STDMETHODIMP_(ULONG) CCandidateList::Release(void) {
-  LONG cr = --_cRef;
+STDMETHODIMP_(ULONG) tsf_candidate_list::Release(void) {
+  LONG cr = --ref_count_;
 
-  assert(_cRef >= 0);
+  assert(ref_count_ >= 0);
 
-  if (_cRef == 0) {
+  if (ref_count_ == 0) {
     delete this;
   }
 
   return cr;
 }
 
-STDMETHODIMP CCandidateList::GetDescription(BSTR* pbstr) {
+STDMETHODIMP tsf_candidate_list::GetDescription(BSTR* pbstr) {
   if (!pbstr)
     return E_INVALIDARG;
   // The COM caller owns the BSTR. Only the source string is shared.
@@ -83,7 +83,7 @@ STDMETHODIMP CCandidateList::GetDescription(BSTR* pbstr) {
   return *pbstr ? S_OK : E_OUTOFMEMORY;
 }
 
-STDMETHODIMP CCandidateList::GetGUID(GUID* pguid) {
+STDMETHODIMP tsf_candidate_list::GetGUID(GUID* pguid) {
   /// 36c3c795-7159-45aa-ab12-30229a51dbd3
   *pguid = {0x36c3c795,
             0x7159,
@@ -94,7 +94,7 @@ STDMETHODIMP CCandidateList::GetGUID(GUID* pguid) {
 
 #ifdef WEASEL_TSF_DIAGNOSTICS
 namespace {
-void trace_candidate_bounds(WeaselTSF* tsf,
+void trace_candidate_bounds(tsf_service* tsf,
                             weasel::candidate_ui& ui,
                             const char* phase) {
   if (!TSF_TRACE_ENABLED())
@@ -105,14 +105,14 @@ void trace_candidate_bounds(WeaselTSF* tsf,
   TSF_TRACE(
       "CandidateBounds", TSF_OBJECT(tsf), TraceLoggingPointer(hwnd, "hwnd"),
       TraceLoggingString(phase, "phase"),
-      TSF_VALUE(tsf ? tsf->_CandidatePositionRevision() : 0, "revision"),
+      TSF_VALUE(tsf ? tsf->candidate_position_revision() : 0, "revision"),
       TSF_VALUE(valid, "valid"),
       TSF_VALUE(hwnd && IsWindowVisible(hwnd), "visible"), TSF_RECT(bounds));
 }
 }  // namespace
 #endif
 
-STDMETHODIMP CCandidateList::Show(BOOL showCandidateWindow) {
+STDMETHODIMP tsf_candidate_list::Show(BOOL showCandidateWindow) {
   TSF_TRACE("CandidateShow", TSF_OBJECT(_tsf),
             TSF_VALUE(showCandidateWindow, "show"));
   if (showCandidateWindow && _tsf)
@@ -123,12 +123,12 @@ STDMETHODIMP CCandidateList::Show(BOOL showCandidateWindow) {
   return S_OK;
 }
 
-STDMETHODIMP CCandidateList::IsShown(BOOL* pIsShow) {
+STDMETHODIMP tsf_candidate_list::IsShown(BOOL* pIsShow) {
   *pIsShow = _ui->IsShown();
   return S_OK;
 }
 
-STDMETHODIMP CCandidateList::GetUpdatedFlags(DWORD* pdwFlags) {
+STDMETHODIMP tsf_candidate_list::GetUpdatedFlags(DWORD* pdwFlags) {
   if (!pdwFlags)
     return E_INVALIDARG;
 
@@ -137,11 +137,11 @@ STDMETHODIMP CCandidateList::GetUpdatedFlags(DWORD* pdwFlags) {
   return S_OK;
 }
 
-STDMETHODIMP CCandidateList::GetDocumentMgr(ITfDocumentMgr** ppdim) {
+STDMETHODIMP tsf_candidate_list::GetDocumentMgr(ITfDocumentMgr** ppdim) {
   if (!ppdim)
     return E_POINTER;
   *ppdim = nullptr;
-  auto pThreadMgr = _tsf ? _tsf->_GetThreadMgr() : nullptr;
+  auto pThreadMgr = _tsf ? _tsf->get_thread_mgr() : nullptr;
   if (pThreadMgr == nullptr) {
     return E_FAIL;
   }
@@ -151,17 +151,17 @@ STDMETHODIMP CCandidateList::GetDocumentMgr(ITfDocumentMgr** ppdim) {
   return S_OK;
 }
 
-STDMETHODIMP CCandidateList::GetCount(UINT* pCandidateCount) {
+STDMETHODIMP tsf_candidate_list::GetCount(UINT* pCandidateCount) {
   *pCandidateCount = static_cast<UINT>(_ui->ctx().cinfo.candies.size());
   return S_OK;
 }
 
-STDMETHODIMP CCandidateList::GetSelection(UINT* pSelectedCandidateIndex) {
+STDMETHODIMP tsf_candidate_list::GetSelection(UINT* pSelectedCandidateIndex) {
   *pSelectedCandidateIndex = _ui->ctx().cinfo.highlighted;
   return S_OK;
 }
 
-STDMETHODIMP CCandidateList::GetString(UINT uIndex, BSTR* pbstr) {
+STDMETHODIMP tsf_candidate_list::GetString(UINT uIndex, BSTR* pbstr) {
   *pbstr = nullptr;
   auto& cinfo = _ui->ctx().cinfo;
   if (uIndex >= cinfo.candies.size())
@@ -173,9 +173,9 @@ STDMETHODIMP CCandidateList::GetString(UINT uIndex, BSTR* pbstr) {
   return S_OK;
 }
 
-STDMETHODIMP CCandidateList::GetPageIndex(UINT* pIndex,
-                                          UINT uSize,
-                                          UINT* puPageCnt) {
+STDMETHODIMP tsf_candidate_list::GetPageIndex(UINT* pIndex,
+                                              UINT uSize,
+                                              UINT* puPageCnt) {
   if (!puPageCnt)
     return E_INVALIDARG;
   *puPageCnt = 1;
@@ -188,68 +188,69 @@ STDMETHODIMP CCandidateList::GetPageIndex(UINT* pIndex,
   return S_OK;
 }
 
-STDMETHODIMP CCandidateList::SetPageIndex(UINT* pIndex, UINT uPageCnt) {
+STDMETHODIMP tsf_candidate_list::SetPageIndex(UINT* pIndex, UINT uPageCnt) {
   if (!pIndex)
     return E_INVALIDARG;
   return S_OK;
 }
 
-STDMETHODIMP CCandidateList::GetCurrentPage(UINT* puPage) {
+STDMETHODIMP tsf_candidate_list::GetCurrentPage(UINT* puPage) {
   *puPage = 0;
   return S_OK;
 }
 
-STDMETHODIMP CCandidateList::SetSelection(UINT nIndex) {
+STDMETHODIMP tsf_candidate_list::SetSelection(UINT nIndex) {
   _ui->ctx().cinfo.highlighted = nIndex;
   return S_OK;
 }
 
-STDMETHODIMP CCandidateList::Finalize(void) {
+STDMETHODIMP tsf_candidate_list::Finalize(void) {
   Destroy();
   return S_OK;
 }
 
-STDMETHODIMP CCandidateList::Abort(void) {
-  if (_tsf && _tsf->IsActive()) {
-    const wil::com_ptr_nothrow<WeaselTSF> owner(_tsf);
-    owner->_AbortComposition(true);
+STDMETHODIMP tsf_candidate_list::Abort(void) {
+  if (_tsf && _tsf->is_active()) {
+    const wil::com_ptr_nothrow<tsf_service> owner(_tsf);
+    owner->abort_composition(true);
   }
   Destroy();
   return S_OK;
 }
 
-STDMETHODIMP CCandidateList::SetIntegrationStyle(GUID guidIntegrationStyle) {
+STDMETHODIMP tsf_candidate_list::SetIntegrationStyle(
+    GUID guidIntegrationStyle) {
   return S_OK;
 }
 
-STDMETHODIMP CCandidateList::GetSelectionStyle(
+STDMETHODIMP tsf_candidate_list::GetSelectionStyle(
     TfIntegratableCandidateListSelectionStyle* ptfSelectionStyle) {
   *ptfSelectionStyle = _selectionStyle;
   return S_OK;
 }
 
-STDMETHODIMP CCandidateList::OnKeyDown(WPARAM wParam,
-                                       LPARAM lParam,
-                                       BOOL* pIsEaten) {
-  *pIsEaten = _tsf && _tsf->IsActive();
+STDMETHODIMP tsf_candidate_list::OnKeyDown(WPARAM wParam,
+                                           LPARAM lParam,
+                                           BOOL* pIsEaten) {
+  *pIsEaten = _tsf && _tsf->is_active();
   return S_OK;
 }
 
-STDMETHODIMP CCandidateList::ShowCandidateNumbers(BOOL* pIsShow) {
+STDMETHODIMP tsf_candidate_list::ShowCandidateNumbers(BOOL* pIsShow) {
   *pIsShow = TRUE;
   return S_OK;
 }
 
-STDMETHODIMP CCandidateList::FinalizeExactCompositionString() {
-  if (_tsf && _tsf->IsActive()) {
-    const wil::com_ptr_nothrow<WeaselTSF> owner(_tsf);
-    owner->_AbortComposition(false);
+STDMETHODIMP tsf_candidate_list::FinalizeExactCompositionString() {
+  if (_tsf && _tsf->is_active()) {
+    const wil::com_ptr_nothrow<tsf_service> owner(_tsf);
+    owner->abort_composition(false);
   }
   return E_NOTIMPL;
 }
 
-void CCandidateList::UpdateUI(const ipc_context& ctx,
-                              const ipc_status& status) {
+void tsf_candidate_list::UpdateUI(const ipc_context& ctx,
+                                  const ipc_status& status) {
   _ui->style().independent_render_mode = _style.independent_render_mode;
   if (_ui->style().inline_preedit) {
     _ui->style().client_caps |= weasel::inline_preedit_capable;
@@ -270,35 +271,35 @@ void CCandidateList::UpdateUI(const ipc_context& ctx,
     Show(FALSE);
 }
 
-void CCandidateList::UpdateInputPosition(RECT const& rc) {
+void tsf_candidate_list::UpdateInputPosition(RECT const& rc) {
   TSF_DIAGNOSTIC(trace_candidate_bounds(_tsf, *_ui, "before_move");)
   _ui->UpdateInputPosition(rc);
   TSF_DIAGNOSTIC(trace_candidate_bounds(_tsf, *_ui, "after_move");)
 }
 
-void CCandidateList::Destroy() {
+void tsf_candidate_list::Destroy() {
   TSF_TRACE("CandidateDestroy", TSF_OBJECT(_tsf));
   // EndUI();
   Show(FALSE);
   _DisposeUIWindow();
 }
 
-void CCandidateList::DestroyAll() {
+void tsf_candidate_list::DestroyAll() {
   // EndUI();
   Show(FALSE);
   _DisposeUIWindowAll();
 }
-ui_style& CCandidateList::style() {
+ui_style& tsf_candidate_list::style() {
   // return _ui->style();
   return _style;
 }
 
-HWND CCandidateList::_GetActiveWnd() {
+HWND tsf_candidate_list::_GetActiveWnd() {
   wil::com_ptr_nothrow<ITfDocumentMgr> pDocumentMgr;
   wil::com_ptr_nothrow<ITfContext> pContext;
   wil::com_ptr_nothrow<ITfContextView> pContextView;
   wil::com_ptr_nothrow<ITfThreadMgr> pThreadMgr =
-      _tsf ? _tsf->_GetThreadMgr() : nullptr;
+      _tsf ? _tsf->get_thread_mgr() : nullptr;
 
   HWND w = NULL;
 
@@ -320,31 +321,31 @@ HWND CCandidateList::_GetActiveWnd() {
   return w;
 }
 
-HRESULT CCandidateList::_UpdateUIElement() {
+HRESULT tsf_candidate_list::_UpdateUIElement() {
   auto manager = _uiElementMgr;
   return manager ? manager->UpdateUIElement(uiid) : S_OK;
 }
 
-void CCandidateList::StartUI() {
+void tsf_candidate_list::StartUI() {
   TSF_TRACE("CandidateStartUI", TSF_OBJECT(_tsf),
             TSF_VALUE(_uiStarted, "started"));
-  if (_uiStarted || _uiStarting || !_tsf || !_tsf->IsActive())
+  if (_uiStarted || _uiStarting || !_tsf || !_tsf->is_active())
     return;
-  const wil::com_ptr_nothrow<CCandidateList> self(this);
+  const wil::com_ptr_nothrow<tsf_candidate_list> self(this);
   _uiStarting = true;
   const auto generation = _uiGeneration;
   auto finish = wil::scope_exit([&] { _uiStarting = false; });
-  const wil::com_ptr_nothrow<WeaselTSF> owner(_tsf);
-  auto threadManager = owner->_GetThreadMgr();
+  const wil::com_ptr_nothrow<tsf_service> owner(_tsf);
+  auto threadManager = owner->get_thread_mgr();
   wil::com_ptr_nothrow<ITfUIElementMgr> manager;
   if (!threadManager || FAILED(threadManager->QueryInterface(manager.put())))
     return;
   if (!_ui->uiCallback())
     _ui->SetUICallBack([this](size_t* const sel, size_t* const hov,
                               bool* const next, bool* const scroll_next) {
-      if (_tsf && _tsf->IsActive()) {
-        const wil::com_ptr_nothrow<WeaselTSF> owner(_tsf);
-        owner->HandleUICallback(sel, hov, next, scroll_next);
+      if (_tsf && _tsf->is_active()) {
+        const wil::com_ptr_nothrow<tsf_service> owner(_tsf);
+        owner->handle_ui_callback(sel, hov, next, scroll_next);
       }
     });
   DWORD id{};
@@ -352,7 +353,7 @@ void CCandidateList::StartUI() {
     return;
   // The host can deactivate during BeginUIElement. Balance the just-issued
   // registration even if the original owner has already detached.
-  if (!_tsf || !owner->IsActive() || generation != _uiGeneration) {
+  if (!_tsf || !owner->is_active() || generation != _uiGeneration) {
     manager->EndUIElement(id);
     return;
   }
@@ -370,13 +371,13 @@ void CCandidateList::StartUI() {
   }
 }
 
-void CCandidateList::EndUI() {
+void tsf_candidate_list::EndUI() {
   TSF_TRACE("CandidateEndUI", TSF_OBJECT(_tsf),
             TSF_VALUE(_uiStarted, "started"));
   ++_uiGeneration;
   if (!_uiStarted)
     return;
-  const wil::com_ptr_nothrow<CCandidateList> self(this);
+  const wil::com_ptr_nothrow<tsf_candidate_list> self(this);
   // Invalidate the registration before notifying a potentially reentrant host.
   _uiStarted = false;
   auto manager = std::move(_uiElementMgr);
@@ -388,18 +389,18 @@ void CCandidateList::EndUI() {
     _DisposeUIWindow();
 }
 
-void CCandidateList::DetachOwner() {
+void tsf_candidate_list::DetachOwner() {
   _tsf = nullptr;
   _pContextDocument.reset();
   EndUI();
   DestroyAll();
 }
 
-wil::com_ptr_nothrow<ITfContext> CCandidateList::GetContextDocument() {
+wil::com_ptr_nothrow<ITfContext> tsf_candidate_list::GetContextDocument() {
   return _pContextDocument;
 }
 
-void CCandidateList::_DisposeUIWindow() {
+void tsf_candidate_list::_DisposeUIWindow() {
   if (_ui == nullptr) {
     return;
   }
@@ -407,7 +408,7 @@ void CCandidateList::_DisposeUIWindow() {
   _ui->Destroy();
 }
 
-void CCandidateList::_DisposeUIWindowAll() {
+void tsf_candidate_list::_DisposeUIWindowAll() {
   if (_ui == nullptr) {
     return;
   }
@@ -417,37 +418,37 @@ void CCandidateList::_DisposeUIWindowAll() {
   _ui_warmed_up = false;
 }
 
-void CCandidateList::_MakeUIWindow() {
+void tsf_candidate_list::_MakeUIWindow() {
   HWND p = _GetActiveWnd();
   _ui->Create(p);
 }
 
-void WeaselTSF::_UpdateUI(const ipc_context& ctx, const ipc_status& status) {
-  auto candidate = _cand;
+void tsf_service::update_ui(const ipc_context& ctx, const ipc_status& status) {
+  auto candidate = candidate_list_;
   if (candidate)
     candidate->UpdateUI(ctx, status);
 }
 
-void WeaselTSF::_ShowUI() {
-  if (_cand)
-    _cand->Show(TRUE);
+void tsf_service::show_ui() {
+  if (candidate_list_)
+    candidate_list_->Show(TRUE);
 }
 
-void WeaselTSF::_HideUI() {
-  if (_cand)
-    _cand->Show(FALSE);
+void tsf_service::hide_ui() {
+  if (candidate_list_)
+    candidate_list_->Show(FALSE);
 }
 
-wil::com_ptr_nothrow<ITfContext> WeaselTSF::_GetUIContextDocument() {
-  return _cand ? _cand->GetContextDocument() : nullptr;
+wil::com_ptr_nothrow<ITfContext> tsf_service::get_ui_context_document() {
+  return candidate_list_ ? candidate_list_->GetContextDocument() : nullptr;
 }
 
-void WeaselTSF::_DeleteCandidateList() {
-  if (_cand)
-    _cand->Destroy();
+void tsf_service::delete_candidate_list() {
+  if (candidate_list_)
+    candidate_list_->Destroy();
 }
 
-void WeaselTSF::_SelectCandidateOnCurrentPage(size_t index) {
+void tsf_service::select_candidate_on_current_page(size_t index) {
   client_.select_candidate_on_current_page(index);
   // simulate a VK_SELECT presskey to get data back and DoEditSession
   // the simulated keycode must be the one make TranslateKeycode Non-Zero return
@@ -460,17 +461,17 @@ void WeaselTSF::_SelectCandidateOnCurrentPage(size_t index) {
   ::SendInput(sizeof(inputs) / sizeof(INPUT), inputs, sizeof(INPUT));
 }
 
-void WeaselTSF::_HandleMousePageEvent(bool* const nextPage,
-                                      bool* const scrollNextPage) {
+void tsf_service::handle_mouse_page_event(bool* const nextPage,
+                                          bool* const scrollNextPage) {
   // from scrolling event
   if (scrollNextPage) {
-    if (_cand->style().paging_on_scroll)
+    if (candidate_list_->style().paging_on_scroll)
       client_.change_page(!(*scrollNextPage));
     else {
       UINT current_select = 0, cand_count = 0;
-      _cand->GetSelection(&current_select);
-      _cand->GetCount(&cand_count);
-      bool is_reposition = _cand->GetIsReposition();
+      candidate_list_->GetSelection(&current_select);
+      candidate_list_->GetCount(&cand_count);
+      bool is_reposition = candidate_list_->GetIsReposition();
       int offset = *scrollNextPage ? 1 : -1;
       offset = offset * (is_reposition ? -1 : 1);
       int index = (int)current_select + offset;
@@ -486,33 +487,33 @@ void WeaselTSF::_HandleMousePageEvent(bool* const nextPage,
   } else {  // from click event
     client_.change_page(!(*nextPage));
   }
-  _UpdateComposition(_pEditSessionContext);
+  update_composition(edit_session_context_);
 }
 
-void WeaselTSF::_HandleMouseHoverEvent(const size_t index) {
+void tsf_service::handle_mouse_hover_event(const size_t index) {
   UINT current_select = 0;
-  _cand->GetSelection(&current_select);
+  candidate_list_->GetSelection(&current_select);
 
   if (index != current_select) {
     client_.highlight_candidate_on_current_page(index);
-    _UpdateComposition(_pEditSessionContext);
+    update_composition(edit_session_context_);
   }
 }
 
-void WeaselTSF::HandleUICallback(size_t* const sel,
-                                 size_t* const hov,
-                                 bool* const next,
-                                 bool* const scroll_next) {
-  if (!IsActive())
+void tsf_service::handle_ui_callback(size_t* const sel,
+                                     size_t* const hov,
+                                     bool* const next,
+                                     bool* const scroll_next) {
+  if (!is_active())
     return;
   TSF_TRACE("CandidateInteraction", TSF_OBJECT(this),
             TSF_VALUE(sel != nullptr, "selection"),
             TSF_VALUE(hov != nullptr, "hover"),
             TSF_VALUE(next != nullptr || scroll_next != nullptr, "page"));
   if (sel)
-    _SelectCandidateOnCurrentPage(*sel);
+    select_candidate_on_current_page(*sel);
   else if (hov)
-    _HandleMouseHoverEvent(*hov);
+    handle_mouse_hover_event(*hov);
   else if (next || scroll_next)
-    _HandleMousePageEvent(next, scroll_next);
+    handle_mouse_page_event(next, scroll_next);
 }

@@ -24,20 +24,20 @@ import weasel.log;
 import weasel.system;
 
 #ifdef WEASEL_TSF_DIAGNOSTICS
-WeaselTSF::WeaselTSF() {
+tsf_service::tsf_service() {
   initialize_composition_trace();
 }
 #else
-WeaselTSF::WeaselTSF() = default;
+tsf_service::tsf_service() = default;
 #endif
-WeaselTSF::~WeaselTSF() {
+tsf_service::~tsf_service() {
   // Active sinks or outstanding edit sessions own references to this service.
   // A never-activated or fully deactivated service has no live owner callbacks.
-  if (_cand)
-    _cand->DetachOwner();
+  if (candidate_list_)
+    candidate_list_->DetachOwner();
 }
 
-STDMETHODIMP WeaselTSF::QueryInterface(REFIID riid, void** ppvObject) {
+STDMETHODIMP tsf_service::QueryInterface(REFIID riid, void** ppvObject) {
   if (ppvObject == NULL)
     return E_INVALIDARG;
 
@@ -72,98 +72,98 @@ STDMETHODIMP WeaselTSF::QueryInterface(REFIID riid, void** ppvObject) {
   return E_NOINTERFACE;
 }
 
-STDMETHODIMP_(ULONG) WeaselTSF::AddRef() {
-  return ++_cRef;
+STDMETHODIMP_(ULONG) tsf_service::AddRef() {
+  return ++ref_count_;
 }
 
-STDMETHODIMP_(ULONG) WeaselTSF::Release() {
-  LONG cr = --_cRef;
+STDMETHODIMP_(ULONG) tsf_service::Release() {
+  LONG cr = --ref_count_;
 
-  assert(_cRef >= 0);
+  assert(ref_count_ >= 0);
 
-  if (_cRef == 0)
+  if (ref_count_ == 0)
     delete this;
 
   return cr;
 }
 
-STDMETHODIMP WeaselTSF::Activate(ITfThreadMgr* pThreadMgr,
-                                 TfClientId tfClientId) {
+STDMETHODIMP tsf_service::Activate(ITfThreadMgr* pThreadMgr,
+                                   TfClientId tfClientId) {
   return ActivateEx(pThreadMgr, tfClientId, 0U);
 }
 
-STDMETHODIMP WeaselTSF::Deactivate() {
-  if (!_pThreadMgr || _deactivating)
+STDMETHODIMP tsf_service::Deactivate() {
+  if (!thread_mgr_ || deactivating_)
     return S_OK;
   // Unadvise can release the last TSF-held reference or re-enter a callback.
-  const wil::com_ptr_nothrow<WeaselTSF> keepAlive(this);
+  const wil::com_ptr_nothrow<tsf_service> keepAlive(this);
   TSF_TRACE("Deactivate", TSF_OBJECT(this),
-            TraceLoggingUInt64(ActivationGeneration(), "activation"));
-  _deactivating = true;
-  _UninitThreadFocusSink();
-  _UninitThreadMgrEventSink();
-  _UninitKeyEventSink();
-  _InitTextEditSink(nullptr);
-  _UninitCompartment();
-  _UninitLanguageBar();
+            TraceLoggingUInt64(activation_generation(), "activation"));
+  deactivating_ = true;
+  uninit_thread_focus_sink();
+  uninit_thread_mgr_event_sink();
+  uninit_key_event_sink();
+  init_text_edit_sink(nullptr);
+  uninit_compartment();
+  uninit_language_bar();
 
-  if (active_composition_.current() && _pEditSessionContext)
-    _EndComposition(_pEditSessionContext, TRUE);
-  _FinalizeComposition();
-  if (_cand) {
-    _cand->DetachOwner();
-    _cand.reset();
+  if (active_composition_.current() && edit_session_context_)
+    end_composition(edit_session_context_, TRUE);
+  finalize_composition();
+  if (candidate_list_) {
+    candidate_list_->DetachOwner();
+    candidate_list_.reset();
   }
   client_.disconnect();
-  _pEditSessionContext.reset();
-  _ResetPendingUI(true);
+  edit_session_context_.reset();
+  reset_pending_ui(true);
   key_dispatch_.reset();
-  _fCUASWorkaroundTested = _fCUASWorkaroundEnabled = FALSE;
-  _async_edit = _committed = _isToOpenClose = FALSE;
-  _status = {};
+  cuas_workaround_tested_ = cuas_workaround_enabled_ = FALSE;
+  async_edit_ = committed_ = keyboard_open_close_enabled_ = FALSE;
+  status_ = {};
   pending_candidate_.clear_status();
   reconnect_state_.reset();
-  _pThreadMgr.reset();
-  _tfClientId = TF_CLIENTID_NULL;
-  _deactivating = false;
+  thread_mgr_.reset();
+  client_id_ = TF_CLIENTID_NULL;
+  deactivating_ = false;
   return S_OK;
 }
 
-STDMETHODIMP WeaselTSF::ActivateEx(ITfThreadMgr* pThreadMgr,
-                                   TfClientId tfClientId,
-                                   DWORD /*dwFlags*/) {
-  if (!pThreadMgr || _pThreadMgr || _deactivating)
+STDMETHODIMP tsf_service::ActivateEx(ITfThreadMgr* pThreadMgr,
+                                     TfClientId tfClientId,
+                                     DWORD /*dwFlags*/) {
+  if (!pThreadMgr || thread_mgr_ || deactivating_)
     return E_INVALIDARG;
   const auto fail = [this](HRESULT hr) {
     Deactivate();
     return hr;
   };
   try {
-    _cand.attach(new CCandidateList(this));
-    ++_activationGeneration;
+    candidate_list_.attach(new tsf_candidate_list(this));
+    ++activation_generation_;
     TSF_TRACE("Activate", TSF_OBJECT(this),
-              TraceLoggingUInt64(ActivationGeneration(), "activation"));
+              TraceLoggingUInt64(activation_generation(), "activation"));
     weasel::load_log_level();
-    _pThreadMgr = pThreadMgr;
-    _tfClientId = tfClientId;
+    thread_mgr_ = pThreadMgr;
+    client_id_ = tfClientId;
     wil::com_ptr_nothrow<ITfDocumentMgr> focus;
 
-    if (!_InitThreadMgrEventSink() || !IsActive())
+    if (!init_thread_mgr_event_sink() || !is_active())
       return fail(E_FAIL);
-    if (_pThreadMgr->GetFocus(focus.put()) == S_OK && focus)
-      _InitTextEditSink(focus);
-    if (!IsActive() || !_InitKeyEventSink() || !IsActive())
+    if (thread_mgr_->GetFocus(focus.put()) == S_OK && focus)
+      init_text_edit_sink(focus);
+    if (!is_active() || !init_key_event_sink() || !is_active())
       return fail(E_FAIL);
     // Some applications do not provide display attribute information.
-    _InitDisplayAttributeGuidAtom();
-    if (!IsActive() || !_InitLanguageBar() || !IsActive())
+    init_display_attribute_guid_atom();
+    if (!is_active() || !init_language_bar() || !is_active())
       return fail(E_FAIL);
-    if (!_IsKeyboardOpen())
-      _SetKeyboardOpen(TRUE);
-    if (!IsActive() || !_InitCompartment() || !IsActive() ||
-        !_InitThreadFocusSink() || !IsActive())
+    if (!is_keyboard_open())
+      set_keyboard_open(TRUE);
+    if (!is_active() || !init_compartment() || !is_active() ||
+        !init_thread_focus_sink() || !is_active())
       return fail(E_FAIL);
-    _EnsureServerConnected();
+    ensure_server_connected();
     return S_OK;
   } catch (const std::bad_alloc&) {
     return fail(E_OUTOFMEMORY);
@@ -172,55 +172,55 @@ STDMETHODIMP WeaselTSF::ActivateEx(ITfThreadMgr* pThreadMgr,
   }
 }
 
-STDMETHODIMP WeaselTSF::OnSetThreadFocus() {
+STDMETHODIMP tsf_service::OnSetThreadFocus() {
   TSF_TRACE("ThreadFocusIn", TSF_OBJECT(this),
-            TraceLoggingUInt64(FocusGeneration(), "focus"));
-  if (!IsActive())
+            TraceLoggingUInt64(focus_generation(), "focus"));
+  if (!is_active())
     return S_OK;
   std::wstring _ToggleImeOnOpenClose{};
   weasel::read_registry_string(HKEY_CURRENT_USER, L"Software\\Rime\\weasel",
                                L"ToggleImeOnOpenClose", _ToggleImeOnOpenClose);
-  _isToOpenClose = (_ToggleImeOnOpenClose == L"yes");
-  if (_EnsureServerConnected() && IsActive()) {
+  keyboard_open_close_enabled_ = (_ToggleImeOnOpenClose == L"yes");
+  if (ensure_server_connected() && is_active()) {
     client_.process_key_event(weasel::key_event{});
-    weasel::response_parser parser(nullptr, nullptr, &_status, nullptr,
-                                   &_cand->style());
+    weasel::response_parser parser(nullptr, nullptr, &status_, nullptr,
+                                   &candidate_list_->style());
     bool ok = client_.get_response_data(std::ref(parser));
     if (ok)
-      _UpdateLanguageBar(_status);
+      update_language_bar(status_);
   }
   return S_OK;
 }
-STDMETHODIMP WeaselTSF::OnKillThreadFocus() {
+STDMETHODIMP tsf_service::OnKillThreadFocus() {
   TSF_TRACE("ThreadFocusOut", TSF_OBJECT(this),
-            TraceLoggingUInt64(FocusGeneration(), "focus"));
-  if (IsActive())
-    _AbortComposition();
+            TraceLoggingUInt64(focus_generation(), "focus"));
+  if (is_active())
+    abort_composition();
   return S_OK;
 }
-BOOL WeaselTSF::_InitThreadFocusSink() {
+BOOL tsf_service::init_thread_focus_sink() {
   return SUCCEEDED(
-      _threadFocusSink.advise(_pThreadMgr.get(), IID_ITfThreadFocusSink,
-                              static_cast<ITfThreadFocusSink*>(this)));
+      thread_focus_sink_.advise(thread_mgr_.get(), IID_ITfThreadFocusSink,
+                                static_cast<ITfThreadFocusSink*>(this)));
 }
 
-void WeaselTSF::_UninitThreadFocusSink() {
-  _threadFocusSink.reset();
+void tsf_service::uninit_thread_focus_sink() {
+  thread_focus_sink_.reset();
 }
 
-STDMETHODIMP WeaselTSF::OnActivated(REFCLSID clsid,
-                                    REFGUID guidProfile,
-                                    BOOL isActivated) {
-  if (!IsActive() || !IsEqualCLSID(clsid, c_clsidTextService)) {
+STDMETHODIMP tsf_service::OnActivated(REFCLSID clsid,
+                                      REFGUID guidProfile,
+                                      BOOL isActivated) {
+  if (!is_active() || !IsEqualCLSID(clsid, c_clsidTextService)) {
     return S_OK;
   }
 
   if (isActivated) {
-    _ShowLanguageBar(TRUE);
-    _UpdateLanguageBar(_status);
+    show_language_bar(TRUE);
+    update_language_bar(status_);
   } else {
-    _DeleteCandidateList();
-    _ShowLanguageBar(FALSE);
+    delete_candidate_list();
+    show_language_bar(FALSE);
   }
   return S_OK;
 }

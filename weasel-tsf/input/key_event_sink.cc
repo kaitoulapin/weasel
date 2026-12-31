@@ -19,14 +19,17 @@ static weasel::key_event prevKeyEvent;
 static BOOL prevfEaten = FALSE;
 static int keyCountToSimulate = 0;
 
-void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
-  if (!IsActive()) {
+void tsf_service::process_key_event(WPARAM wParam,
+                                    LPARAM lParam,
+                                    BOOL* pfEaten) {
+  if (!is_active()) {
     *pfEaten = FALSE;
     return;
   }
   // when _IsKeyboardDisabled don't eat the key,
   // when keyboard closable and keyboard closed, don't eat the key
-  if ((_isToOpenClose && !_IsKeyboardOpen()) || _IsKeyboardDisabled()) {
+  if ((keyboard_open_close_enabled_ && !is_keyboard_open()) ||
+      is_keyboard_disabled()) {
     *pfEaten = FALSE;
     return;
   }
@@ -35,17 +38,17 @@ void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
     client_.abandon_input();
     TSF_TRACE("IpcInputAbandoned", TSF_OBJECT(this),
               TSF_VALUE(client_.last_transport_error(), "error"));
-    if (_status.composing || _IsComposing()) {
-      _status.composing = false;
-      _ResetPendingUI();
-      _AbortComposition(true, false);
+    if (status_.composing || is_composing()) {
+      status_.composing = false;
+      reset_pending_ui();
+      abort_composition(true, false);
     }
     prevfEaten = FALSE;
     *pfEaten = FALSE;
   };
   // If the server is unavailable, pass keys through and retire stale UI.
   TSF_DIAGNOSTIC(const auto probe_start = ::GetTickCount64();)
-  const bool connected = _EnsureServerConnected();
+  const bool connected = ensure_server_connected();
   TSF_TRACE("IpcSessionProbe", TSF_OBJECT(this),
             TSF_VALUE(::GetTickCount64() - probe_start, "elapsed_ms"),
             TSF_VALUE(client_.last_transport_error(), "error"),
@@ -63,7 +66,7 @@ void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
     *pfEaten = FALSE;
   } else {
     // cheet key code when vertical auto reverse happened, swap up and down
-    if (_cand->GetIsReposition()) {
+    if (candidate_list_->GetIsReposition()) {
       if (ke.keycode == weasel::keysym_code(weasel::keysym::up))
         ke.keycode = weasel::keysym_code(weasel::keysym::down);
       else if (ke.keycode == weasel::keysym_code(weasel::keysym::down))
@@ -90,7 +93,7 @@ void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
           (ke.mask & weasel::modifier_mask(weasel::key_modifier::release)) &&
           (!keyCountToSimulate)) {
         if ((GetKeyState(VK_CAPITAL) & 0x01)) {
-          if (_committed || (!*pfEaten && _status.composing)) {
+          if (committed_ || (!*pfEaten && status_.composing)) {
             keyCountToSimulate = 2;
             INPUT inputs[2];
             inputs[0].type = INPUT_KEYBOARD;
@@ -111,16 +114,16 @@ void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
   }
 }
 
-STDMETHODIMP WeaselTSF::OnSetFocus(BOOL fForeground) {
+STDMETHODIMP tsf_service::OnSetFocus(BOOL fForeground) {
   TSF_TRACE("KeyboardFocus", TSF_OBJECT(this),
             TSF_VALUE(fForeground, "foreground"));
-  if (!IsActive())
+  if (!is_active())
     return S_OK;
   if (fForeground)
     client_.focus_in();
   else {
     client_.focus_out();
-    _AbortComposition();
+    abort_composition();
   }
 
   return S_OK;
@@ -137,11 +140,11 @@ STDMETHODIMP WeaselTSF::OnSetFocus(BOOL fForeground) {
  * server.
  */
 
-STDMETHODIMP WeaselTSF::OnTestKeyDown(ITfContext* pContext,
-                                      WPARAM wParam,
-                                      LPARAM lParam,
-                                      BOOL* pfEaten) {
-  if (!IsActive()) {
+STDMETHODIMP tsf_service::OnTestKeyDown(ITfContext* pContext,
+                                        WPARAM wParam,
+                                        LPARAM lParam,
+                                        BOOL* pfEaten) {
+  if (!is_active()) {
     *pfEaten = FALSE;
     return S_OK;
   }
@@ -149,35 +152,35 @@ STDMETHODIMP WeaselTSF::OnTestKeyDown(ITfContext* pContext,
     *pfEaten = TRUE;
     return S_OK;
   }
-  _ProcessKeyEvent(wParam, lParam, pfEaten);
-  _UpdateComposition(pContext);
+  process_key_event(wParam, lParam, pfEaten);
+  update_composition(pContext);
   if (*pfEaten)
     key_dispatch_.acknowledge_down();
   return S_OK;
 }
 
-STDMETHODIMP WeaselTSF::OnKeyDown(ITfContext* pContext,
-                                  WPARAM wParam,
-                                  LPARAM lParam,
-                                  BOOL* pfEaten) {
-  if (!IsActive()) {
+STDMETHODIMP tsf_service::OnKeyDown(ITfContext* pContext,
+                                    WPARAM wParam,
+                                    LPARAM lParam,
+                                    BOOL* pfEaten) {
+  if (!is_active()) {
     *pfEaten = FALSE;
     return S_OK;
   }
   if (key_dispatch_.consume_down()) {
     *pfEaten = TRUE;
   } else {
-    _ProcessKeyEvent(wParam, lParam, pfEaten);
-    _UpdateComposition(pContext);
+    process_key_event(wParam, lParam, pfEaten);
+    update_composition(pContext);
   }
   return S_OK;
 }
 
-STDMETHODIMP WeaselTSF::OnTestKeyUp(ITfContext* pContext,
-                                    WPARAM wParam,
-                                    LPARAM lParam,
-                                    BOOL* pfEaten) {
-  if (!IsActive()) {
+STDMETHODIMP tsf_service::OnTestKeyUp(ITfContext* pContext,
+                                      WPARAM wParam,
+                                      LPARAM lParam,
+                                      BOOL* pfEaten) {
+  if (!is_active()) {
     *pfEaten = FALSE;
     return S_OK;
   }
@@ -185,58 +188,58 @@ STDMETHODIMP WeaselTSF::OnTestKeyUp(ITfContext* pContext,
     *pfEaten = TRUE;
     return S_OK;
   }
-  _ProcessKeyEvent(wParam, lParam, pfEaten);
-  _UpdateComposition(pContext);
+  process_key_event(wParam, lParam, pfEaten);
+  update_composition(pContext);
   if (*pfEaten)
     key_dispatch_.acknowledge_up();
   return S_OK;
 }
 
-STDMETHODIMP WeaselTSF::OnKeyUp(ITfContext* pContext,
-                                WPARAM wParam,
-                                LPARAM lParam,
-                                BOOL* pfEaten) {
-  if (!IsActive()) {
+STDMETHODIMP tsf_service::OnKeyUp(ITfContext* pContext,
+                                  WPARAM wParam,
+                                  LPARAM lParam,
+                                  BOOL* pfEaten) {
+  if (!is_active()) {
     *pfEaten = FALSE;
     return S_OK;
   }
   if (key_dispatch_.consume_up()) {
     *pfEaten = TRUE;
   } else {
-    _ProcessKeyEvent(wParam, lParam, pfEaten);
-    if (!_async_edit)
-      _UpdateComposition(pContext);
+    process_key_event(wParam, lParam, pfEaten);
+    if (!async_edit_)
+      update_composition(pContext);
   }
   return S_OK;
 }
 
-STDMETHODIMP WeaselTSF::OnPreservedKey(ITfContext* pContext,
-                                       REFGUID rguid,
-                                       BOOL* pfEaten) {
+STDMETHODIMP tsf_service::OnPreservedKey(ITfContext* pContext,
+                                         REFGUID rguid,
+                                         BOOL* pfEaten) {
   *pfEaten = FALSE;
   return S_OK;
 }
 
-BOOL WeaselTSF::_InitKeyEventSink() {
+BOOL tsf_service::init_key_event_sink() {
   wil::com_ptr_nothrow<ITfKeystrokeMgr> manager;
-  if (_pThreadMgr->QueryInterface(manager.put()) != S_OK)
+  if (thread_mgr_->QueryInterface(manager.put()) != S_OK)
     return FALSE;
-  const auto client = _tfClientId;
+  const auto client = client_id_;
   if (manager->AdviseKeyEventSink(client, static_cast<ITfKeyEventSink*>(this),
                                   TRUE) != S_OK)
     return FALSE;
-  if (!IsActive()) {
+  if (!is_active()) {
     manager->UnadviseKeyEventSink(client);
     return FALSE;
   }
-  _keySinkClientId = client;
-  _keySinkManager = std::move(manager);
+  key_sink_client_id_ = client;
+  key_sink_manager_ = std::move(manager);
   return TRUE;
 }
 
-void WeaselTSF::_UninitKeyEventSink() {
-  auto manager = std::move(_keySinkManager);
-  const auto client = std::exchange(_keySinkClientId, TF_CLIENTID_NULL);
+void tsf_service::uninit_key_event_sink() {
+  auto manager = std::move(key_sink_manager_);
+  const auto client = std::exchange(key_sink_client_id_, TF_CLIENTID_NULL);
   if (manager)
     manager->UnadviseKeyEventSink(client);
 }

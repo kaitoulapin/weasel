@@ -17,7 +17,7 @@ import weasel.tsf.response_parser;
 import std;
 import weasel.process;
 
-void WeaselTSF::_Reconnect() {
+void tsf_service::reconnect() {
   // Connect may resume the logical identity after a read-only timeout.
   // Disconnect is explicit teardown and must not be used on recovery.
   TSF_DIAGNOSTIC(const auto reconnect_start = ::GetTickCount64();)
@@ -33,20 +33,20 @@ void WeaselTSF::_Reconnect() {
             TSF_VALUE(::GetTickCount64() - reconnect_start, "elapsed_ms"),
             TSF_VALUE(client_.last_transport_error(), "error"),
             TSF_VALUE(client_.has_session(), "connected"));
-  weasel::response_parser parser(nullptr, nullptr, &_status, nullptr,
-                                 &_cand->style());
+  weasel::response_parser parser(nullptr, nullptr, &status_, nullptr,
+                                 &candidate_list_->style());
   bool ok = client_.get_response_data(std::ref(parser));
   if (ok) {
-    _UpdateLanguageBar(_status);
+    update_language_bar(status_);
   }
 }
 
-bool WeaselTSF::_EnsureServerConnected() {
-  if (!IsActive() || reconnect_state_.waiting(::GetTickCount64()))
+bool tsf_service::ensure_server_connected() {
+  if (!is_active() || reconnect_state_.waiting(::GetTickCount64()))
     return false;
   if (!client_.echo()) {
-    _Reconnect();
-    if (!IsActive())
+    reconnect();
+    if (!is_active())
       return false;
     if (reconnect_state_.attempt_requires_probe()) {
       const HANDLE rawMutex =
@@ -78,7 +78,7 @@ bool WeaselTSF::_EnsureServerConnected() {
         // launch_local_program does not wait for the child. Reconnect on the
         // next key/focus callback, not on a detached thread in another
         // apartment.
-        weasel::launch_local_program(_GetRootDir(), L"WeaselServer.exe");
+        weasel::launch_local_program(get_root_dir(), L"WeaselServer.exe");
       }
       reconnect_state_.reset_attempts();
     }

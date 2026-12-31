@@ -20,7 +20,7 @@ import std;
 class CStartCompositionEditSession : public CEditSession {
  public:
   CStartCompositionEditSession(
-      wil::com_ptr_nothrow<WeaselTSF> pTextService,
+      wil::com_ptr_nothrow<tsf_service> pTextService,
       wil::com_ptr_nothrow<ITfContext> pContext,
       BOOL fCUASWorkaroundEnabled,
       TsfCompositionLifetime::Purpose purpose,
@@ -30,21 +30,21 @@ class CStartCompositionEditSession : public CEditSession {
         lifetime_(std::make_shared<TsfCompositionLifetime>(purpose,
                                                            discard_external)),
         pending_revision_(pending_revision) {
-    _fCUASWorkaroundEnabled = fCUASWorkaroundEnabled;
+    cuas_workaround_enabled_ = fCUASWorkaroundEnabled;
   }
 
   /* ITfEditSession */
   STDMETHODIMP DoEditSession(TfEditCookie ec);
 
  private:
-  BOOL _fCUASWorkaroundEnabled;
+  BOOL cuas_workaround_enabled_;
   const std::shared_ptr<TsfCompositionLifetime> lifetime_;
   const std::optional<TsfCandidatePresentation::Revision> pending_revision_;
 };
 
 STDMETHODIMP CStartCompositionEditSession::DoEditSession(TfEditCookie ec) {
   if (!IsCurrentFocus() ||
-      (pending_revision_ && !_pTextService->_IsPendingUIRevision(
+      (pending_revision_ && !_pTextService->is_pending_ui_revision(
                                 _pContext.get(), *pending_revision_)))
     return S_OK;
   const auto create = [&]() -> HRESULT {
@@ -66,12 +66,12 @@ STDMETHODIMP CStartCompositionEditSession::DoEditSession(TfEditCookie ec) {
         !composition)
       return E_FAIL;
     if (!IsCurrentFocus() ||
-        (pending_revision_ && !_pTextService->_IsPendingUIRevision(
+        (pending_revision_ && !_pTextService->is_pending_ui_revision(
                                   _pContext.get(), *pending_revision_))) {
       composition->EndComposition(ec);
       return S_OK;
     }
-    _pTextService->_SetComposition(composition, lifetime_);
+    _pTextService->set_composition(composition, lifetime_);
     TF_SELECTION selection{};
     range->Collapse(ec, TF_ANCHOR_END);
     selection.range = range.get();
@@ -86,7 +86,7 @@ STDMETHODIMP CStartCompositionEditSession::DoEditSession(TfEditCookie ec) {
   const auto result = create();
   TSF_TRACE("CompositionStartResult", TSF_OBJECT(_pTextService.get()),
             TraceLoggingPointer(_pContext.get(), "context"),
-            TSF_VALUE(_pTextService->CompositionGeneration(), "generation"),
+            TSF_VALUE(_pTextService->composition_generation(), "generation"),
             TSF_VALUE(pending_revision_.value_or(0), "revision"),
             TSF_VALUE(pending_revision_.has_value(), "for_preedit"),
             TSF_VALUE(result, "hr"));
@@ -95,33 +95,33 @@ STDMETHODIMP CStartCompositionEditSession::DoEditSession(TfEditCookie ec) {
   // next composition's candidate frame. A real start has the response ticket.
   // If a host refuses the start, retain the selection-extent fallback.
   if (pending_revision_ && IsCurrentFocus())
-    _pTextService->_PreparePendingUI(ec, _pContext, *pending_revision_,
-                                     SUCCEEDED(result));
+    _pTextService->prepare_pending_ui(ec, _pContext, *pending_revision_,
+                                      SUCCEEDED(result));
   return result;
 }
 
-bool WeaselTSF::_StartComposition(
+bool tsf_service::start_composition(
     wil::com_ptr_nothrow<ITfContext> pContext,
     BOOL fCUASWorkaroundEnabled,
     TsfCompositionLifetime::Purpose purpose,
     std::optional<TsfCandidatePresentation::Revision> pending_revision,
     bool discard_external) {
-  if (!IsActive() || !pContext || !_cand)
+  if (!is_active() || !pContext || !candidate_list_)
     return false;
-  auto candidate = _cand;
-  const auto generation = ActivationGeneration();
-  const auto focus = FocusGeneration();
+  auto candidate = candidate_list_;
+  const auto generation = activation_generation();
+  const auto focus = focus_generation();
   wil::com_ptr_nothrow<CStartCompositionEditSession> session;
   session.attach(new CStartCompositionEditSession(
       this, pContext, fCUASWorkaroundEnabled, purpose, pending_revision,
       discard_external));
   candidate->StartUI();
-  if (!session || !IsActiveGeneration(generation) ||
-      !IsCurrentFocusGeneration(focus))
+  if (!session || !is_active_generation(generation) ||
+      !is_current_focus_generation(focus))
     return false;
   HRESULT hr = E_FAIL;
   const auto requested = pContext->RequestEditSession(
-      _tfClientId, session.get(), TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &hr);
+      client_id_, session.get(), TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &hr);
   TSF_TRACE("CompositionStartRequested", TSF_OBJECT(this),
             TraceLoggingPointer(pContext.get(), "context"),
             TSF_VALUE(focus, "focus"),
@@ -134,7 +134,7 @@ bool WeaselTSF::_StartComposition(
 /* End Composition */
 class CEndCompositionEditSession : public CEditSession {
  public:
-  CEndCompositionEditSession(wil::com_ptr_nothrow<WeaselTSF> pTextService,
+  CEndCompositionEditSession(wil::com_ptr_nothrow<tsf_service> pTextService,
                              wil::com_ptr_nothrow<ITfContext> pContext,
                              wil::com_ptr_nothrow<ITfComposition> pComposition,
                              std::shared_ptr<TsfCompositionLifetime> lifetime,
@@ -166,8 +166,8 @@ STDMETHODIMP CEndCompositionEditSession::DoEditSession(TfEditCookie ec) {
 
   // Use the captured old composition, not the service's potentially newer
   // composition (or its cleared pointer after Deactivate).
-  _pTextService->_ClearCompositionDisplayAttributes(ec, _pContext.get(),
-                                                    _pComposition.get());
+  _pTextService->clear_composition_display_attributes(ec, _pContext.get(),
+                                                      _pComposition.get());
   if (lifetime_->ended())
     return S_OK;
 
@@ -188,8 +188,8 @@ STDMETHODIMP CEndCompositionEditSession::DoEditSession(TfEditCookie ec) {
   // look like an external abort and can clear a new Rime composition during
   // auto-commit.
   lifetime_->finish_end();
-  if (_pTextService->_IsCurrentComposition(_pComposition.get()))
-    _pTextService->_FinalizeComposition();
+  if (_pTextService->is_current_composition(_pComposition.get()))
+    _pTextService->finalize_composition();
   [[maybe_unused]] const auto end_hr = _pComposition->EndComposition(ec);
   TSF_TRACE("EndCompositionResult", TSF_OBJECT(_pTextService.get()),
             TraceLoggingPointer(_pComposition.get(), "composition"),
@@ -197,27 +197,27 @@ STDMETHODIMP CEndCompositionEditSession::DoEditSession(TfEditCookie ec) {
   return S_OK;
 }
 
-void WeaselTSF::_EndComposition(wil::com_ptr_nothrow<ITfContext> pContext,
-                                BOOL clear,
-                                BOOL endUI TSF_TRACE_CALLER_DEF) {
+void tsf_service::end_composition(wil::com_ptr_nothrow<ITfContext> pContext,
+                                  BOOL clear,
+                                  BOOL endUI TSF_TRACE_CALLER_DEF) {
   TSF_TRACE(
       "EndComposition", TSF_OBJECT(this),
       TraceLoggingPointer(active_composition_.current().get(), "composition"),
-      TraceLoggingUInt64(CompositionGeneration(), "generation"),
+      TraceLoggingUInt64(composition_generation(), "generation"),
       TSF_VALUE(clear, "clear"), TSF_VALUE(endUI, "end_ui"),
       TraceLoggingString(caller.function_name(), "caller"),
       TSF_VALUE(caller.line(), "line"));
   auto composition = active_composition_.current();
   auto lifetime = active_composition_.lifetime();
-  auto candidate = _cand;
-  const auto generation = ActivationGeneration();
-  const auto client = _tfClientId;
-  const bool teardown = _deactivating;
+  auto candidate = candidate_list_;
+  const auto generation = activation_generation();
+  const auto client = client_id_;
+  const bool teardown = deactivating_;
   if (endUI && candidate)
     candidate->EndUI();
   if (!pContext || !composition || !lifetime || !lifetime->active() ||
       client == TF_CLIENTID_NULL ||
-      (!teardown && !IsActiveGeneration(generation)))
+      (!teardown && !is_active_generation(generation)))
     return;
   wil::com_ptr_nothrow<CEndCompositionEditSession> edit;
   edit.attach(new (std::nothrow) CEndCompositionEditSession(
@@ -235,7 +235,7 @@ void WeaselTSF::_EndComposition(wil::com_ptr_nothrow<ITfContext> pContext,
 /* Get Text Extent */
 class CGetTextExtentEditSession : public CEditSession {
  public:
-  CGetTextExtentEditSession(wil::com_ptr_nothrow<WeaselTSF> pTextService,
+  CGetTextExtentEditSession(wil::com_ptr_nothrow<tsf_service> pTextService,
                             wil::com_ptr_nothrow<ITfContext> pContext,
                             wil::com_ptr_nothrow<ITfContextView> pContextView,
                             wil::com_ptr_nothrow<ITfComposition> pComposition,
@@ -259,10 +259,10 @@ class CGetTextExtentEditSession : public CEditSession {
 
 STDMETHODIMP CGetTextExtentEditSession::DoEditSession(TfEditCookie ec) {
   if (!IsCurrentFocus() ||
-      !_pTextService->_CanUpdateCompositionPosition(revision_) ||
+      !_pTextService->can_update_composition_position(revision_) ||
       (_pComposition &&
-       !_pTextService->_IsCurrentComposition(_pComposition.get())) ||
-      (!_pComposition && _pTextService->_IsComposing()))
+       !_pTextService->is_current_composition(_pComposition.get())) ||
+      (!_pComposition && _pTextService->is_composing()))
     return S_OK;
   wil::com_ptr_nothrow<ITfInsertAtSelection> pInsertAtSelection;
   wil::com_ptr_nothrow<ITfRange> pRangeComposition;
@@ -346,28 +346,28 @@ STDMETHODIMP CGetTextExtentEditSession::DoEditSession(TfEditCookie ec) {
       }
     }
     if (IsCurrentFocus() &&
-        _pTextService->_CanUpdateCompositionPosition(revision_) &&
+        _pTextService->can_update_composition_position(revision_) &&
         (_pComposition
-             ? _pTextService->_IsCurrentComposition(_pComposition.get())
-             : !_pTextService->_IsComposing()))
-      _pTextService->_SetCompositionPosition(rc, _pContext.get(), revision_);
+             ? _pTextService->is_current_composition(_pComposition.get())
+             : !_pTextService->is_composing()))
+      _pTextService->set_composition_position(rc, _pContext.get(), revision_);
   }
   return S_OK;
 }
 
 /* Composition Window Handling */
-BOOL WeaselTSF::_UpdateCompositionWindow(
+BOOL tsf_service::update_composition_window(
     wil::com_ptr_nothrow<ITfContext> pContext) {
-  const auto revision = _CandidatePositionRevision();
-  if (!IsActive() || !pContext || !_cand ||
-      !_CanUpdateCompositionPosition(revision))
+  const auto revision = candidate_position_revision();
+  if (!is_active() || !pContext || !candidate_list_ ||
+      !can_update_composition_position(revision))
     return FALSE;
-  const auto focus = FocusGeneration();
-  auto candidate = _cand;
+  const auto focus = focus_generation();
+  auto candidate = candidate_list_;
   wil::com_ptr_nothrow<ITfContextView> pContextView;
   if (pContext->GetActiveView(pContextView.put()) != S_OK || !pContextView ||
-      !IsCurrentFocusGeneration(focus) ||
-      !_CanUpdateCompositionPosition(revision))
+      !is_current_focus_generation(focus) ||
+      !can_update_composition_position(revision))
     return FALSE;
   wil::com_ptr_nothrow<CGetTextExtentEditSession> pEditSession;
   pEditSession.attach(new CGetTextExtentEditSession(
@@ -389,30 +389,30 @@ BOOL WeaselTSF::_UpdateCompositionWindow(
             TSF_VALUE(revision, "revision"), TSF_VALUE(focus, "focus"),
             TSF_VALUE(flags, "flags"));
   const auto request_hr =
-      pContext->RequestEditSession(_tfClientId, pEditSession.get(), flags, &hr);
+      pContext->RequestEditSession(client_id_, pEditSession.get(), flags, &hr);
   TSF_TRACE("TextExtentRequestResult", TSF_OBJECT(this),
             TSF_VALUE(revision, "revision"),
             TSF_VALUE(request_hr, "request_hr"), TSF_VALUE(hr, "session_hr"));
   return SUCCEEDED(request_hr) && SUCCEEDED(hr);
 }
 
-void WeaselTSF::_SetCompositionPosition(
+void tsf_service::set_composition_position(
     const RECT& rc,
     ITfContext* document,
     TsfCandidatePresentation::Revision revision) {
-  if (!IsActive() || !_cand || !document ||
-      !_CanUpdateCompositionPosition(revision) ||
+  if (!is_active() || !candidate_list_ || !document ||
+      !can_update_composition_position(revision) ||
       (pending_candidate_.document() &&
        pending_candidate_.document() != document))
     return;
-  const auto focus = FocusGeneration();
-  auto candidate = _cand;
+  const auto focus = focus_generation();
+  auto candidate = candidate_list_;
   /* Test if rect is valid.
    * If it is invalid during CUAS test, we need to apply CUAS workaround */
-  if (!_fCUASWorkaroundTested) {
-    _fCUASWorkaroundTested = TRUE;
+  if (!cuas_workaround_tested_) {
+    cuas_workaround_tested_ = TRUE;
     if (rc.top == rc.bottom) {
-      _fCUASWorkaroundEnabled = TRUE;
+      cuas_workaround_enabled_ = TRUE;
       return;
     }
   }
@@ -421,35 +421,36 @@ void WeaselTSF::_SetCompositionPosition(
             TSF_VALUE(revision, "revision"), TSF_VALUE(focus, "focus"),
             TSF_RECT(rc));
   client_.update_input_position(rc);
-  if (!IsCurrentFocusGeneration(focus) ||
-      !_CanUpdateCompositionPosition(revision))
+  if (!is_current_focus_generation(focus) ||
+      !can_update_composition_position(revision))
     return;
   candidate->UpdateInputPosition(rc);
-  if (IsCurrentFocusGeneration(focus))
-    _FlushPendingUI(document, revision);
+  if (is_current_focus_generation(focus))
+    flush_pending_ui(document, revision);
 }
 
-void WeaselTSF::_ResetPendingUI(bool invalidate_focus) {
+void tsf_service::reset_pending_ui(bool invalidate_focus) {
   TSF_TRACE(
       "PendingUIReset", TSF_OBJECT(this),
-      TraceLoggingUInt64(_CandidatePositionRevision(), "revision"),
+      TraceLoggingUInt64(candidate_position_revision(), "revision"),
       TSF_VALUE(pending_candidate_.presentation().pending(), "was_pending"),
       TSF_VALUE(invalidate_focus, "invalidate_focus"),
-      TraceLoggingUInt64(FocusGeneration(), "focus"));
+      TraceLoggingUInt64(focus_generation(), "focus"));
   if (invalidate_focus)
-    ++_focusGeneration;
+    ++focus_generation_;
   pending_candidate_.reset();
 }
 
-bool WeaselTSF::_IsPendingUIRevision(
+bool tsf_service::is_pending_ui_revision(
     ITfContext* document,
     TsfCandidatePresentation::Revision revision) const {
-  return IsActive() && pending_candidate_.matches(document, revision);
+  return is_active() && pending_candidate_.matches(document, revision);
 }
 
-void WeaselTSF::_FlushPendingUI(ITfContext* document,
-                                TsfCandidatePresentation::Revision revision) {
-  if (!_IsPendingUIRevision(document, revision) ||
+void tsf_service::flush_pending_ui(
+    ITfContext* document,
+    TsfCandidatePresentation::Revision revision) {
+  if (!is_pending_ui_revision(document, revision) ||
       !pending_candidate_.presentation().may_publish(revision))
     return;
   TSF_TRACE("CandidatePublish", TSF_OBJECT(this),
@@ -457,16 +458,17 @@ void WeaselTSF::_FlushPendingUI(ITfContext* document,
             TSF_VALUE(revision, "revision"));
   auto context = pending_candidate_.take_context();
   auto status = pending_candidate_.status();
-  _ResetPendingUI();
-  _UpdateUI(*context, status);
+  reset_pending_ui();
+  update_ui(*context, status);
 }
 
 /* Inline Preedit */
-void WeaselTSF::_PreparePendingUI(TfEditCookie ec,
-                                  wil::com_ptr_nothrow<ITfContext> document,
-                                  TsfCandidatePresentation::Revision revision,
-                                  bool allow_inline_write) {
-  if (!_IsPendingUIRevision(document.get(), revision) ||
+void tsf_service::prepare_pending_ui(
+    TfEditCookie ec,
+    wil::com_ptr_nothrow<ITfContext> document,
+    TsfCandidatePresentation::Revision revision,
+    bool allow_inline_write) {
+  if (!is_pending_ui_revision(document.get(), revision) ||
       !pending_candidate_.presentation().needs_prepare(revision))
     return;
   const bool inline_preedit =
@@ -475,12 +477,12 @@ void WeaselTSF::_PreparePendingUI(TfEditCookie ec,
     const auto context = pending_candidate_.context();
     const auto composition = active_composition_.current();
     const auto lifetime = active_composition_.lifetime();
-    const auto focus = FocusGeneration();
+    const auto focus = focus_generation();
     const auto current = [&] {
       return lifetime && lifetime->active() &&
-             IsCurrentFocusGeneration(focus) &&
-             _IsPendingUIRevision(document.get(), revision) &&
-             _IsCurrentComposition(composition.get());
+             is_current_focus_generation(focus) &&
+             is_pending_ui_revision(document.get(), revision) &&
+             is_current_composition(composition.get());
     };
     // Use the write lock already acquired by HandleResponse or
     // StartComposition. The host may re-enter during a text, attribute or
@@ -498,7 +500,7 @@ void WeaselTSF::_PreparePendingUI(TfEditCookie ec,
       TSF_TRACE("InlinePreeditWriteBegin", TSF_OBJECT(this),
                 TraceLoggingPointer(composition.get(), "composition"),
                 TraceLoggingPointer(document.get(), "context"),
-                TraceLoggingUInt64(CompositionGeneration(), "generation"),
+                TraceLoggingUInt64(composition_generation(), "generation"),
                 TSF_VALUE(revision, "revision"),
                 TSF_VALUE(preedit.size(), "utf16_units"));
       const auto write_hr = range->SetText(ec, 0, preedit.c_str(),
@@ -516,7 +518,7 @@ void WeaselTSF::_PreparePendingUI(TfEditCookie ec,
           break;
         }
       }
-      _SetCompositionDisplayAttributes(ec, document.get(), range.get());
+      set_composition_display_attributes(ec, document.get(), range.get());
       if (!current())
         return;
       if (sel_cursor < 0) {
@@ -542,16 +544,16 @@ void WeaselTSF::_PreparePendingUI(TfEditCookie ec,
     // Only this response may release its gate; stale callbacks cannot release
     // a newer response, and the extent read still runs after the write lock.
   }
-  if (!_IsPendingUIRevision(document.get(), revision) ||
+  if (!is_pending_ui_revision(document.get(), revision) ||
       !pending_candidate_.presentation().finish_prepare(revision))
     return;
-  _UpdateCompositionWindow(document);
+  update_composition_window(document);
 }
 
 /* Update Composition */
 class CInsertTextEditSession : public CEditSession {
  public:
-  CInsertTextEditSession(wil::com_ptr_nothrow<WeaselTSF> pTextService,
+  CInsertTextEditSession(wil::com_ptr_nothrow<tsf_service> pTextService,
                          wil::com_ptr_nothrow<ITfContext> pContext,
                          wil::com_ptr_nothrow<ITfComposition> pComposition,
                          std::shared_ptr<TsfCompositionLifetime> lifetime,
@@ -577,7 +579,7 @@ STDMETHODIMP CInsertTextEditSession::DoEditSession(TfEditCookie ec) {
 
   const auto current = [&] {
     return lifetime_ && lifetime_->active() && IsCurrentFocus() &&
-           _pTextService->_IsCurrentComposition(_pComposition.get());
+           _pTextService->is_current_composition(_pComposition.get());
   };
   if (!current())
     return S_OK;
@@ -618,9 +620,9 @@ STDMETHODIMP CInsertTextEditSession::DoEditSession(TfEditCookie ec) {
   return hRet;
 }
 
-BOOL WeaselTSF::_InsertText(wil::com_ptr_nothrow<ITfContext> pContext,
-                            const std::wstring& text) {
-  if (!IsActive() || !pContext)
+BOOL tsf_service::insert_text(wil::com_ptr_nothrow<ITfContext> pContext,
+                              const std::wstring& text) {
+  if (!is_active() || !pContext)
     return FALSE;
   CInsertTextEditSession* pEditSession;
   HRESULT hr;
@@ -628,7 +630,7 @@ BOOL WeaselTSF::_InsertText(wil::com_ptr_nothrow<ITfContext> pContext,
   if ((pEditSession = new CInsertTextEditSession(
            this, pContext, active_composition_.current(),
            active_composition_.lifetime(), text)) != NULL) {
-    pContext->RequestEditSession(_tfClientId, pEditSession,
+    pContext->RequestEditSession(client_id_, pEditSession,
                                  TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &hr);
     pEditSession->Release();
   }
@@ -645,79 +647,83 @@ class CResponseEditSession : public CEditSession {
   STDMETHODIMP DoEditSession(TfEditCookie ec) override {
     if (!IsCurrentFocus())
       return S_OK;
-    return _pTextService->HandleResponse(ec, _pContext);
+    return _pTextService->handle_response(ec, _pContext);
   }
 };
 
-void WeaselTSF::_UpdateComposition(wil::com_ptr_nothrow<ITfContext> pContext) {
-  if (!IsActive() || !pContext)
+void tsf_service::update_composition(
+    wil::com_ptr_nothrow<ITfContext> pContext) {
+  if (!is_active() || !pContext)
     return;
-  _pEditSessionContext = pContext;
+  edit_session_context_ = pContext;
   wil::com_ptr_nothrow<CResponseEditSession> session;
   session.attach(new CResponseEditSession(this, pContext));
   HRESULT hr = E_FAIL;
-  const auto generation = ActivationGeneration();
+  const auto generation = activation_generation();
   const auto request = pContext->RequestEditSession(
-      _tfClientId, session.get(), TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &hr);
-  if (IsActiveGeneration(generation))
-    _async_edit = SUCCEEDED(request) && hr == TF_S_ASYNC;
+      client_id_, session.get(), TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &hr);
+  if (is_active_generation(generation))
+    async_edit_ = SUCCEEDED(request) && hr == TF_S_ASYNC;
 }
 
 /* Composition State */
-STDMETHODIMP WeaselTSF::OnCompositionTerminated(TfEditCookie ecWrite,
-                                                ITfComposition* pComposition) {
+STDMETHODIMP tsf_service::OnCompositionTerminated(
+    TfEditCookie ecWrite,
+    ITfComposition* pComposition) {
   TSF_TRACE(
       "OnCompositionTerminated", TSF_OBJECT(this),
       TraceLoggingPointer(pComposition, "terminated"),
       TraceLoggingPointer(active_composition_.current().get(), "current"),
-      TraceLoggingUInt64(CompositionGeneration(), "generation"),
-      TSF_VALUE(_status.composing, "engine_composing"),
-      TraceLoggingBoolean(IsActive(), "active"),
-      TraceLoggingUInt64(FocusGeneration(), "focus"),
-      TraceLoggingUInt64(_CandidatePositionRevision(), "revision"),
+      TraceLoggingUInt64(composition_generation(), "generation"),
+      TSF_VALUE(status_.composing, "engine_composing"),
+      TraceLoggingBoolean(is_active(), "active"),
+      TraceLoggingUInt64(focus_generation(), "focus"),
+      TraceLoggingUInt64(candidate_position_revision(), "revision"),
       TSF_VALUE(pending_candidate_.presentation().pending(), "pending_ui"));
   // Normal self-termination and stale callbacks cannot own a newer
   // composition. The host may also terminate a genuine inline composition.
-  if (!IsActive() || !_IsCurrentComposition(pComposition) ||
+  if (!is_active() || !is_current_composition(pComposition) ||
       !active_composition_.lifetime())
     return S_OK;
 
   using Termination = TsfCompositionLifetime::Termination;
   const auto decision =
-      active_composition_.lifetime()->host_terminated(_status.composing);
+      active_composition_.lifetime()->host_terminated(status_.composing);
   if (decision == Termination::Ignore)
     return S_OK;
   TSF_TRACE("CompositionTerminationDecision", TSF_OBJECT(this),
             TraceLoggingPointer(pComposition, "composition"),
-            TraceLoggingUInt64(CompositionGeneration(), "generation"),
+            TraceLoggingUInt64(composition_generation(), "generation"),
             TSF_VALUE(decision == Termination::RetainEngine, "retain_engine"));
 
   // The host owns this termination. Only the opt-in policy may erase the
   // exact range while the host-provided write cookie is valid; never call
   // EndComposition again or use the current selection as a fallback.
   const wil::com_ptr_nothrow<ITfComposition> keepAlive(pComposition);
-  const auto activation = ActivationGeneration();
-  const auto focus = FocusGeneration();
+  const auto activation = activation_generation();
+  const auto focus = focus_generation();
   wil::com_ptr_nothrow<ITfRange> discard_range;
   if (decision == Termination::AbortAndDiscard) {
     [[maybe_unused]] const auto hr = keepAlive->GetRange(discard_range.put());
     if (FAILED(hr))
       discard_range = nullptr;
     TSF_TRACE("ExternalPreeditRange", TSF_OBJECT(this), TSF_VALUE(hr, "hr"));
-    if (!IsActiveGeneration(activation) || !_IsCurrentComposition(pComposition))
+    if (!is_active_generation(activation) ||
+        !is_current_composition(pComposition))
       return S_OK;
   }
-  _FinalizeComposition();
+  finalize_composition();
   if (decision == Termination::AbortEngine ||
       decision == Termination::AbortAndDiscard) {
-    _status.composing = false;
+    status_.composing = false;
     pending_candidate_.mark_not_composing();
-    _async_edit = FALSE;
-    _AbortComposition(false);
+    async_edit_ = FALSE;
+    abort_composition(false);
     // Abort invalidates one focus ticket. Refuse the write if a reentrant
     // host event advanced it again or installed another composition.
-    if (discard_range && IsActiveGeneration(activation) &&
-        !active_composition_.current() && IsCurrentFocusGeneration(focus + 1)) {
+    if (discard_range && is_active_generation(activation) &&
+        !active_composition_.current() &&
+        is_current_focus_generation(focus + 1)) {
       [[maybe_unused]] const auto hr =
           discard_range->SetText(ecWrite, 0, L"", 0);
       TSF_TRACE("ExternalPreeditDiscard", TSF_OBJECT(this),
@@ -727,63 +733,63 @@ STDMETHODIMP WeaselTSF::OnCompositionTerminated(TfEditCookie ecWrite,
   return S_OK;
 }
 
-void WeaselTSF::_AbortComposition(bool clear,
-                                  bool notify_engine TSF_TRACE_CALLER_DEF) {
+void tsf_service::abort_composition(bool clear,
+                                    bool notify_engine TSF_TRACE_CALLER_DEF) {
   TSF_TRACE("AbortComposition", TSF_OBJECT(this),
-            TraceLoggingUInt64(CompositionGeneration(), "generation"),
+            TraceLoggingUInt64(composition_generation(), "generation"),
             TSF_VALUE(clear, "clear"),
             TSF_VALUE(notify_engine, "notify_engine"),
             TraceLoggingString(caller.function_name(), "caller"),
             TSF_VALUE(caller.line(), "line"));
-  if (!IsActive() || !_cand)
+  if (!is_active() || !candidate_list_)
     return;
-  auto candidate = _cand;
-  _ResetPendingUI(true);
+  auto candidate = candidate_list_;
+  reset_pending_ui(true);
   if (notify_engine) {
     [[maybe_unused]] const auto cleared = client_.clear_composition();
     TSF_TRACE("EngineClearComposition", TSF_OBJECT(this),
-              TraceLoggingUInt64(CompositionGeneration(), "generation"),
+              TraceLoggingUInt64(composition_generation(), "generation"),
               TSF_VALUE(cleared, "ok"));
   }
-  if (_IsComposing()) {
-    _EndComposition(_pEditSessionContext, clear);
+  if (is_composing()) {
+    end_composition(edit_session_context_, clear);
   } else {
     // The host may terminate the TSF composition before focus-loss cleanup.
     // End the candidate UI even when the composition pointer is already gone.
     candidate->EndUI();
   }
-  _committed = TRUE;
+  committed_ = TRUE;
   candidate->Destroy();
 }
 
-void WeaselTSF::_FinalizeComposition() {
+void tsf_service::finalize_composition() {
   TSF_TRACE(
       "FinalizeComposition", TSF_OBJECT(this),
       TraceLoggingPointer(active_composition_.current().get(), "composition"),
-      TraceLoggingUInt64(CompositionGeneration(), "generation"));
+      TraceLoggingUInt64(composition_generation(), "generation"));
   active_composition_.reset();
 }
 
-void WeaselTSF::_SetComposition(
+void tsf_service::set_composition(
     wil::com_ptr_nothrow<ITfComposition> pComposition,
     std::shared_ptr<TsfCompositionLifetime> lifetime) {
   // Keep the prior COM reference alive until the new pointer and lifetime
   // are both installed; Release could itself re-enter the service.
   const auto previous =
       active_composition_.replace(std::move(pComposition), std::move(lifetime));
-  TSF_DIAGNOSTIC(++_compositionGeneration;)
+  TSF_DIAGNOSTIC(++composition_generation_;)
   TSF_TRACE(
       "SetComposition", TSF_OBJECT(this),
       TraceLoggingPointer(active_composition_.current().get(), "composition"),
-      TraceLoggingUInt64(CompositionGeneration(), "generation"),
-      TraceLoggingUInt64(FocusGeneration(), "focus"));
+      TraceLoggingUInt64(composition_generation(), "generation"),
+      TraceLoggingUInt64(focus_generation(), "focus"));
 }
 
-BOOL WeaselTSF::_IsComposing() {
+BOOL tsf_service::is_composing() {
   return active_composition_.current() != nullptr;
 }
 
-BOOL WeaselTSF::_IsCurrentComposition(ITfComposition* pComposition) {
+BOOL tsf_service::is_current_composition(ITfComposition* pComposition) {
   return active_composition_.current() != nullptr &&
          active_composition_.current().get() == pComposition;
 }

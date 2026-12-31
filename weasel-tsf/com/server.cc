@@ -67,8 +67,8 @@ STDMETHODIMP CClassFactory::CreateInstance(IUnknown* pUnkOuter,
   if (pUnkOuter != NULL)
     return CLASS_E_NOAGGREGATION;
   try {
-    wil::com_ptr_nothrow<WeaselTSF> service;
-    service.attach(new WeaselTSF());
+    wil::com_ptr_nothrow<tsf_service> service;
+    service.attach(new tsf_service());
     return service->QueryInterface(riid, ppvObject);
   } catch (const std::bad_alloc&) {
     return E_OUTOFMEMORY;

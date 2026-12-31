@@ -11,13 +11,13 @@ export module weasel.tsf:language_bar;
 import :service;
 import :candidate;
 
-export class CLangBarItemButton : public ITfLangBarItemButton,
-                                  public ITfSource {
+export class tsf_lang_bar_item_button : public ITfLangBarItemButton,
+                                        public ITfSource {
  public:
-  CLangBarItemButton(WeaselTSF* pTextService,
-                     REFGUID guid,
-                     CCandidateList* candidate);
-  ~CLangBarItemButton();
+  tsf_lang_bar_item_button(tsf_service* pTextService,
+                           REFGUID guid,
+                           tsf_candidate_list* candidate);
+  ~tsf_lang_bar_item_button();
 
   /* IUnknown */
   STDMETHODIMP QueryInterface(REFIID riid, void** ppvObject);
@@ -40,7 +40,7 @@ export class CLangBarItemButton : public ITfLangBarItemButton,
   /* ITfSource */
   STDMETHODIMP AdviseSink(REFIID riid, IUnknown* punk, DWORD* pdwCookie);
   STDMETHODIMP UnadviseSink(DWORD dwCookie);
-  inline BOOL IsLangBarDisabled() { return (_status & TF_LBI_STATUS_DISABLED); }
+  inline BOOL IsLangBarDisabled() { return (status_ & TF_LBI_STATUS_DISABLED); }
 
   void UpdateWeaselStatus(weasel::ipc_status stat);
   void SetLangbarStatus(DWORD dwStatus, BOOL fSet);
@@ -48,14 +48,14 @@ export class CLangBarItemButton : public ITfLangBarItemButton,
   inline void ClearSink() { _pLangBarItemSink.reset(); }
 
  private:
-  TsfModuleReference _module;
+  TsfModuleReference module_;
   GUID _guid;
-  WeaselTSF* _pTextService;  // Non-owning STA observer.
-  wil::com_ptr_nothrow<CCandidateList>
+  tsf_service* _pTextService;  // Non-owning STA observer.
+  wil::com_ptr_nothrow<tsf_candidate_list>
       _candidate;  // Keeps the referenced style alive.
   wil::com_ptr_nothrow<ITfLangBarItemSink> _pLangBarItemSink;
-  LONG _cRef; /* COM Reference count */
-  DWORD _status;
+  LONG ref_count_; /* COM Reference count */
+  DWORD status_;
   bool ascii_mode;
   const wchar_t* _localized_label;
   const wchar_t* _localized_tooltip;

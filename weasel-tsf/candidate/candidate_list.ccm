@@ -13,11 +13,11 @@ import weasel.tsf.ui;
 
 import :service;
 
-export class CCandidateList : public ITfIntegratableCandidateListUIElement,
-                              public ITfCandidateListUIElementBehavior {
+export class tsf_candidate_list : public ITfIntegratableCandidateListUIElement,
+                                  public ITfCandidateListUIElementBehavior {
  public:
-  explicit CCandidateList(WeaselTSF* pTextService);
-  ~CCandidateList();
+  explicit tsf_candidate_list(tsf_service* pTextService);
+  ~tsf_candidate_list();
 
   // IUnknown
   STDMETHODIMP QueryInterface(REFIID riid, _Outptr_ void** ppvObj);
@@ -86,10 +86,10 @@ export class CCandidateList : public ITfIntegratableCandidateListUIElement,
   void _DisposeUIWindowAll();
   void _MakeUIWindow();
 
-  TsfModuleReference _module;
+  TsfModuleReference module_;
   std::unique_ptr<weasel::candidate_ui> _ui;
-  DWORD _cRef;
-  WeaselTSF*
+  DWORD ref_count_;
+  tsf_service*
       _tsf;  // Non-owning STA observer; invalidated before owner teardown.
   wil::com_ptr_nothrow<ITfUIElementMgr> _uiElementMgr;
   DWORD uiid{};

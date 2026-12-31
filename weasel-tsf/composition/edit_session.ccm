@@ -11,13 +11,13 @@ import :service;
 
 export class CEditSession : public ITfEditSession {
  public:
-  inline CEditSession(wil::com_ptr_nothrow<WeaselTSF> pTextService,
+  inline CEditSession(wil::com_ptr_nothrow<tsf_service> pTextService,
                       wil::com_ptr_nothrow<ITfContext> pContext)
       : _pTextService(std::move(pTextService)),
         _pContext(std::move(pContext)),
-        _activationGeneration(_pTextService->ActivationGeneration()),
-        _focusGeneration(_pTextService->FocusGeneration()) {
-    _cRef = 1;
+        activation_generation_(_pTextService->activation_generation()),
+        focus_generation_(_pTextService->focus_generation()) {
+    ref_count_ = 1;
   }
 
   virtual inline ~CEditSession() {}
@@ -39,12 +39,12 @@ export class CEditSession : public ITfEditSession {
     return E_NOINTERFACE;
   }
 
-  inline STDMETHODIMP_(ULONG) AddRef() { return ++_cRef; }
+  inline STDMETHODIMP_(ULONG) AddRef() { return ++ref_count_; }
 
   inline STDMETHODIMP_(ULONG) Release() {
-    LONG cr = --_cRef;
-    assert(_cRef >= 0);
-    if (_cRef == 0)
+    LONG cr = --ref_count_;
+    assert(ref_count_ >= 0);
+    if (ref_count_ == 0)
       delete this;
     return cr;
   }
@@ -53,20 +53,20 @@ export class CEditSession : public ITfEditSession {
   virtual STDMETHODIMP DoEditSession(TfEditCookie ec) = 0;
 
  protected:
-  wil::com_ptr_nothrow<WeaselTSF> _pTextService;
+  wil::com_ptr_nothrow<tsf_service> _pTextService;
   wil::com_ptr_nothrow<ITfContext> _pContext;
   inline bool IsCurrentActivation() const {
-    return _pTextService->IsActiveGeneration(_activationGeneration);
+    return _pTextService->is_active_generation(activation_generation_);
   }
   // Ending an old composition can still be necessary after focus loss;
   // only live response/start/position/inline work uses the focus epoch.
   inline bool IsCurrentFocus() const {
     return IsCurrentActivation() &&
-           _pTextService->IsCurrentFocusGeneration(_focusGeneration);
+           _pTextService->is_current_focus_generation(focus_generation_);
   }
 
  private:
-  const std::uint64_t _activationGeneration;
-  const std::uint64_t _focusGeneration;
-  LONG _cRef; /* COM reference count */
+  const std::uint64_t activation_generation_;
+  const std::uint64_t focus_generation_;
+  LONG ref_count_; /* COM reference count */
 };

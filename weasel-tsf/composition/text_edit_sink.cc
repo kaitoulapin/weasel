@@ -30,10 +30,10 @@ static BOOL IsRangeCovered(TfEditCookie ec,
   return TRUE;
 }
 
-STDMETHODIMP WeaselTSF::OnEndEdit(ITfContext* pContext,
-                                  TfEditCookie ecReadOnly,
-                                  ITfEditRecord* pEditRecord) {
-  if (!IsActive() || pContext != _pTextEditSinkContext.get())
+STDMETHODIMP tsf_service::OnEndEdit(ITfContext* pContext,
+                                    TfEditCookie ecReadOnly,
+                                    ITfEditRecord* pEditRecord) {
+  if (!is_active() || pContext != text_edit_sink_context_.get())
     return S_OK;
   BOOL fSelectionChanged = FALSE;
   IEnumTfRanges* pEnumTextChanges;
@@ -45,13 +45,13 @@ STDMETHODIMP WeaselTSF::OnEndEdit(ITfContext* pContext,
   TSF_TRACE(
       "OnEndEdit", TSF_OBJECT(this), TraceLoggingPointer(pContext, "context"),
       TraceLoggingPointer(active_composition_.current().get(), "composition"),
-      TraceLoggingUInt64(CompositionGeneration(), "generation"),
-      TraceLoggingUInt64(FocusGeneration(), "focus"),
+      TraceLoggingUInt64(composition_generation(), "generation"),
+      TraceLoggingUInt64(focus_generation(), "focus"),
       TSF_VALUE(selection_status, "hr"),
       TSF_VALUE(fSelectionChanged, "selection_changed"),
-      TSF_VALUE(_status.composing, "engine_composing"));
+      TSF_VALUE(status_.composing, "engine_composing"));
   if (selection_status == S_OK && fSelectionChanged) {
-    if (_IsComposing()) {
+    if (is_composing()) {
       /* if the caret moves out of composition range, stop the composition */
       TF_SELECTION tfSelection{};
       ULONG cFetched = 0;
@@ -73,8 +73,8 @@ STDMETHODIMP WeaselTSF::OnEndEdit(ITfContext* pContext,
               !IsRangeCovered(ecReadOnly, selectionRange.get(), range.get())) {
             TSF_TRACE(
                 "SelectionOutsideComposition", TSF_OBJECT(this),
-                TraceLoggingUInt64(CompositionGeneration(), "generation"));
-            _EndComposition(pContext, true);
+                TraceLoggingUInt64(composition_generation(), "generation"));
+            end_composition(pContext, true);
           }
         }
       }
@@ -92,48 +92,49 @@ STDMETHODIMP WeaselTSF::OnEndEdit(ITfContext* pContext,
   return S_OK;
 }
 
-STDMETHODIMP WeaselTSF::OnLayoutChange(ITfContext* pContext,
-                                       TfLayoutCode lcode,
-                                       ITfContextView* pContextView) {
+STDMETHODIMP tsf_service::OnLayoutChange(ITfContext* pContext,
+                                         TfLayoutCode lcode,
+                                         ITfContextView* pContextView) {
   TSF_TRACE("LayoutChange", TSF_OBJECT(this),
             TraceLoggingPointer(pContext, "context"),
             TraceLoggingPointer(pContextView, "view"),
             TSF_VALUE(static_cast<int>(lcode), "code"),
-            TraceLoggingUInt64(_CandidatePositionRevision(), "revision"));
-  if (!IsActive() ||
-      (!_IsComposing() && !pending_candidate_.presentation().pending()))
+            TraceLoggingUInt64(candidate_position_revision(), "revision"));
+  if (!is_active() ||
+      (!is_composing() && !pending_candidate_.presentation().pending()))
     return S_OK;
 
-  if (pContext != _pTextEditSinkContext)
+  if (pContext != text_edit_sink_context_)
     return S_OK;
 
   if (lcode == TF_LC_CHANGE)
-    _UpdateCompositionWindow(pContext);
+    update_composition_window(pContext);
   return S_OK;
 }
 
-BOOL WeaselTSF::_InitTextEditSink(
+BOOL tsf_service::init_text_edit_sink(
     wil::com_ptr_nothrow<ITfDocumentMgr> pDocMgr) {
   // Edit and layout advice may succeed independently. Always retire both.
-  _textEditSink.reset();
-  _textLayoutSink.reset();
-  _pTextEditSinkContext.reset();
+  text_edit_sink_.reset();
+  text_layout_sink_.reset();
+  text_edit_sink_context_.reset();
 
   if (!pDocMgr)
     return TRUE;
-  if (!IsActive())
+  if (!is_active())
     return FALSE;
-  if (pDocMgr->GetTop(_pTextEditSinkContext.put()) != S_OK)
+  if (pDocMgr->GetTop(text_edit_sink_context_.put()) != S_OK)
     return FALSE;
-  if (!_pTextEditSinkContext)
+  if (!text_edit_sink_context_)
     return TRUE;
-  auto context = _pTextEditSinkContext;
-  const bool edit = SUCCEEDED(_textEditSink.advise(
+  auto context = text_edit_sink_context_;
+  const bool edit = SUCCEEDED(text_edit_sink_.advise(
       context.get(), IID_ITfTextEditSink, static_cast<ITfTextEditSink*>(this)));
-  const bool layout = IsActive() && SUCCEEDED(_textLayoutSink.advise(
-                                        context.get(), IID_ITfTextLayoutSink,
-                                        static_cast<ITfTextLayoutSink*>(this)));
+  const bool layout =
+      is_active() && SUCCEEDED(text_layout_sink_.advise(
+                         context.get(), IID_ITfTextLayoutSink,
+                         static_cast<ITfTextLayoutSink*>(this)));
   if (!edit && !layout)
-    _pTextEditSinkContext.reset();
+    text_edit_sink_context_.reset();
   return edit || layout;
 }

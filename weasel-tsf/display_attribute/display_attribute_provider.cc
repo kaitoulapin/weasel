@@ -13,7 +13,7 @@ import weasel.tsf.display_attribute;
 
 import std;
 
-STDMETHODIMP WeaselTSF::EnumDisplayAttributeInfo(
+STDMETHODIMP tsf_service::EnumDisplayAttributeInfo(
     __RPC__deref_out_opt IEnumTfDisplayAttributeInfo** ppEnum) {
   CEnumDisplayAttributeInfo* pAttributeEnum = nullptr;
 
@@ -33,7 +33,7 @@ STDMETHODIMP WeaselTSF::EnumDisplayAttributeInfo(
   return S_OK;
 }
 
-STDMETHODIMP WeaselTSF::GetDisplayAttributeInfo(
+STDMETHODIMP tsf_service::GetDisplayAttributeInfo(
     __RPC__in REFGUID guidInfo,
     __RPC__deref_out_opt ITfDisplayAttributeInfo** ppInfo) {
   if (ppInfo == nullptr) {

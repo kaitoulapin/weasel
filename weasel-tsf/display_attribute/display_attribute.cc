@@ -11,7 +11,7 @@ module weasel.tsf;
 import weasel.tsf.ipc_client;
 import :service;
 
-void WeaselTSF::_ClearCompositionDisplayAttributes(
+void tsf_service::clear_composition_display_attributes(
     TfEditCookie ec,
     ITfContext* pContext,
     ITfComposition* composition) {
@@ -24,9 +24,10 @@ void WeaselTSF::_ClearCompositionDisplayAttributes(
     property->Clear(ec, range.get());
 }
 
-BOOL WeaselTSF::_SetCompositionDisplayAttributes(TfEditCookie ec,
-                                                 ITfContext* pContext,
-                                                 ITfRange* pRangeComposition) {
+BOOL tsf_service::set_composition_display_attributes(
+    TfEditCookie ec,
+    ITfContext* pContext,
+    ITfRange* pRangeComposition) {
   wil::com_ptr_nothrow<ITfRange> ownedRange;
   if (!pContext)
     return FALSE;
@@ -43,11 +44,11 @@ BOOL WeaselTSF::_SetCompositionDisplayAttributes(TfEditCookie ec,
     return FALSE;
   VARIANT var{};
   var.vt = VT_I4;
-  var.lVal = _gaDisplayAttributeInput;
+  var.lVal = display_attribute_input_atom_;
   return property->SetValue(ec, pRangeComposition, &var) == S_OK;
 }
 
-BOOL WeaselTSF::_InitDisplayAttributeGuidAtom() {
+BOOL tsf_service::init_display_attribute_guid_atom() {
   ITfCategoryMgr* pCategoryMgr = nullptr;
   HRESULT hr =
       CoCreateInstance(CLSID_TF_CategoryMgr, nullptr, CLSCTX_INPROC_SERVER,
@@ -58,7 +59,7 @@ BOOL WeaselTSF::_InitDisplayAttributeGuidAtom() {
   }
 
   hr = pCategoryMgr->RegisterGUID(c_guidDisplayAttributeInput,
-                                  &_gaDisplayAttributeInput);
+                                  &display_attribute_input_atom_);
   if (FAILED(hr)) {
     goto Exit;
   }

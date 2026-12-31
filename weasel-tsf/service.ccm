@@ -22,285 +22,296 @@ import weasel.tsf.reconnect_state;
 import weasel.tsf.active_composition;
 import weasel.tsf.pending_candidate;
 
-export class CCandidateList;
-export class CLangBarItemButton;
-export class CCompartmentEventSink;
+export class tsf_candidate_list;
+export class tsf_lang_bar_item_button;
+export class tsf_compartment_event_sink;
 
-export class WeaselTSF : public ITfTextInputProcessorEx,
-                         public ITfThreadMgrEventSink,
-                         public ITfTextEditSink,
-                         public ITfTextLayoutSink,
-                         public ITfKeyEventSink,
-                         public ITfCompositionSink,
-                         public ITfThreadFocusSink,
-                         public ITfActiveLanguageProfileNotifySink,
-                         public ITfEditSession,
-                         public ITfDisplayAttributeProvider {
+export class tsf_service final : public ITfTextInputProcessorEx,
+                                 public ITfThreadMgrEventSink,
+                                 public ITfTextEditSink,
+                                 public ITfTextLayoutSink,
+                                 public ITfKeyEventSink,
+                                 public ITfCompositionSink,
+                                 public ITfThreadFocusSink,
+                                 public ITfActiveLanguageProfileNotifySink,
+                                 public ITfEditSession,
+                                 public ITfDisplayAttributeProvider {
  public:
-  WeaselTSF();
-  ~WeaselTSF();
+  tsf_service();
+  tsf_service(const tsf_service&) = delete;
+  tsf_service& operator=(const tsf_service&) = delete;
+  tsf_service(tsf_service&&) = delete;
+  tsf_service& operator=(tsf_service&&) = delete;
 
   /* IUnknown */
-  STDMETHODIMP QueryInterface(REFIID riid, void** ppvObject);
-  STDMETHODIMP_(ULONG) AddRef();
-  STDMETHODIMP_(ULONG) Release();
+  STDMETHODIMP QueryInterface(REFIID riid, void** ppv_object) override;
+  STDMETHODIMP_(ULONG) AddRef() override;
+  STDMETHODIMP_(ULONG) Release() override;
 
   /* ITfTextInputProcessor */
-  STDMETHODIMP Activate(ITfThreadMgr* pThreadMgr, TfClientId tfClientId);
-  STDMETHODIMP Deactivate();
+  STDMETHODIMP Activate(ITfThreadMgr* p_thread_mgr,
+                        TfClientId tf_client_id) override;
+  STDMETHODIMP Deactivate() override;
 
   /* ITfTextInputProcessorEx */
-  STDMETHODIMP ActivateEx(ITfThreadMgr* pThreadMgr,
-                          TfClientId tfClientId,
-                          DWORD dwFlags);
+  STDMETHODIMP ActivateEx(ITfThreadMgr* p_thread_mgr,
+                          TfClientId tf_client_id,
+                          DWORD dw_flags) override;
 
   /* ITfThreadMgrEventSink */
-  STDMETHODIMP OnInitDocumentMgr(ITfDocumentMgr* pDocMgr);
-  STDMETHODIMP OnUninitDocumentMgr(ITfDocumentMgr* pDocMgr);
-  STDMETHODIMP OnSetFocus(ITfDocumentMgr* pDocMgrFocus,
-                          ITfDocumentMgr* pDocMgrPrevFocus);
-  STDMETHODIMP OnPushContext(ITfContext* pContext);
-  STDMETHODIMP OnPopContext(ITfContext* pContext);
+  STDMETHODIMP OnInitDocumentMgr(ITfDocumentMgr* p_doc_mgr) override;
+  STDMETHODIMP OnUninitDocumentMgr(ITfDocumentMgr* p_doc_mgr) override;
+  STDMETHODIMP OnSetFocus(ITfDocumentMgr* p_doc_mgr_focus,
+                          ITfDocumentMgr* p_doc_mgr_prev_focus) override;
+  STDMETHODIMP OnPushContext(ITfContext* p_context) override;
+  STDMETHODIMP OnPopContext(ITfContext* p_context) override;
 
   /* ITfTextEditSink */
   STDMETHODIMP OnEndEdit(ITfContext* pic,
-                         TfEditCookie ecReadOnly,
-                         ITfEditRecord* pEditRecord);
+                         TfEditCookie ec_read_only,
+                         ITfEditRecord* p_edit_record) override;
 
   /* ITfTextLayoutSink */
-  STDMETHODIMP OnLayoutChange(ITfContext* pContext,
+  STDMETHODIMP OnLayoutChange(ITfContext* p_context,
                               TfLayoutCode lcode,
-                              ITfContextView* pContextView);
+                              ITfContextView* p_context_view) override;
 
   /* ITfKeyEventSink */
-  STDMETHODIMP OnSetFocus(BOOL fForeground);
-  STDMETHODIMP OnTestKeyDown(ITfContext* pContext,
-                             WPARAM wParam,
-                             LPARAM lParam,
-                             BOOL* pfEaten);
-  STDMETHODIMP OnKeyDown(ITfContext* pContext,
-                         WPARAM wParam,
-                         LPARAM lParam,
-                         BOOL* pfEaten);
-  STDMETHODIMP OnTestKeyUp(ITfContext* pContext,
-                           WPARAM wParam,
-                           LPARAM lParam,
-                           BOOL* pfEaten);
-  STDMETHODIMP OnKeyUp(ITfContext* pContext,
-                       WPARAM wParam,
-                       LPARAM lParam,
-                       BOOL* pfEaten);
-  STDMETHODIMP OnPreservedKey(ITfContext* pContext,
+  STDMETHODIMP OnSetFocus(BOOL f_foreground) override;
+  STDMETHODIMP OnTestKeyDown(ITfContext* p_context,
+                             WPARAM w_param,
+                             LPARAM l_param,
+                             BOOL* pf_eaten) override;
+  STDMETHODIMP OnKeyDown(ITfContext* p_context,
+                         WPARAM w_param,
+                         LPARAM l_param,
+                         BOOL* pf_eaten) override;
+  STDMETHODIMP OnTestKeyUp(ITfContext* p_context,
+                           WPARAM w_param,
+                           LPARAM l_param,
+                           BOOL* pf_eaten) override;
+  STDMETHODIMP OnKeyUp(ITfContext* p_context,
+                       WPARAM w_param,
+                       LPARAM l_param,
+                       BOOL* pf_eaten) override;
+  STDMETHODIMP OnPreservedKey(ITfContext* p_context,
                               REFGUID rguid,
-                              BOOL* pfEaten);
+                              BOOL* pf_eaten) override;
 
   // ITfThreadFocusSink
-  STDMETHODIMP OnSetThreadFocus();
-  STDMETHODIMP OnKillThreadFocus();
+  STDMETHODIMP OnSetThreadFocus() override;
+  STDMETHODIMP OnKillThreadFocus() override;
 
   /* ITfCompositionSink */
-  STDMETHODIMP OnCompositionTerminated(TfEditCookie ecWrite,
-                                       ITfComposition* pComposition);
+  STDMETHODIMP OnCompositionTerminated(TfEditCookie ec_write,
+                                       ITfComposition* p_composition) override;
 
   /* ITfEditSession */
-  STDMETHODIMP DoEditSession(TfEditCookie ec);
+  STDMETHODIMP DoEditSession(TfEditCookie ec) override;
 
   /* ITfActiveLanguageProfileNotifySink */
   STDMETHODIMP OnActivated(REFCLSID clsid,
-                           REFGUID guidProfile,
-                           BOOL isActivated);
+                           REFGUID guid_profile,
+                           BOOL is_activated) override;
 
   // ITfDisplayAttributeProvider
   STDMETHODIMP EnumDisplayAttributeInfo(
-      __RPC__deref_out_opt IEnumTfDisplayAttributeInfo** ppEnum);
+      __RPC__deref_out_opt IEnumTfDisplayAttributeInfo** pp_enum) override;
   STDMETHODIMP GetDisplayAttributeInfo(
-      __RPC__in REFGUID guidInfo,
-      __RPC__deref_out_opt ITfDisplayAttributeInfo** ppInfo);
+      __RPC__in REFGUID guid_info,
+      __RPC__deref_out_opt ITfDisplayAttributeInfo** pp_info) override;
 
   ///* ITfCompartmentEventSink */
   // STDMETHODIMP OnChange(_In_ REFGUID guid);
 
   /* Compartments */
-  BOOL _IsKeyboardDisabled();
-  BOOL _IsKeyboardOpen();
-  HRESULT _SetKeyboardOpen(BOOL fOpen);
-  HRESULT _GetCompartmentDWORD(DWORD& value, const GUID guid);
-  HRESULT _SetCompartmentDWORD(const DWORD& value, const GUID guid);
+  BOOL is_keyboard_disabled();
+  BOOL is_keyboard_open();
+  HRESULT set_keyboard_open(BOOL f_open);
+  HRESULT get_compartment_dword(DWORD& value, const GUID guid);
+  HRESULT set_compartment_dword(const DWORD& value, const GUID guid);
 
   /* Composition */
-  bool _StartComposition(wil::com_ptr_nothrow<ITfContext> pContext,
-                         BOOL fCUASWorkaroundEnabled,
+  bool start_composition(wil::com_ptr_nothrow<ITfContext> p_context,
+                         BOOL f_cuas_workaround_enabled,
                          TsfCompositionLifetime::Purpose purpose,
                          std::optional<TsfCandidatePresentation::Revision>
                              pending_revision = std::nullopt,
                          bool discard_external = false);
-  void _EndComposition(wil::com_ptr_nothrow<ITfContext> pContext,
+  void end_composition(wil::com_ptr_nothrow<ITfContext> p_context,
                        BOOL clear,
-                       BOOL endUI = TRUE TSF_TRACE_CALLER_DECL);
+                       BOOL end_ui = TRUE TSF_TRACE_CALLER_DECL);
   // Both response and start callbacks already hold a writable edit cookie.
-  void _PreparePendingUI(TfEditCookie ec,
-                         wil::com_ptr_nothrow<ITfContext> document,
-                         TsfCandidatePresentation::Revision revision,
-                         bool allow_inline_write = true);
-  bool _IsPendingUIRevision(ITfContext* document,
-                            TsfCandidatePresentation::Revision revision) const;
-  inline TsfCandidatePresentation::Revision _CandidatePositionRevision() const {
+  void prepare_pending_ui(TfEditCookie ec,
+                          wil::com_ptr_nothrow<ITfContext> document,
+                          TsfCandidatePresentation::Revision revision,
+                          bool allow_inline_write = true);
+  bool is_pending_ui_revision(
+      ITfContext* document,
+      TsfCandidatePresentation::Revision revision) const;
+  inline TsfCandidatePresentation::Revision candidate_position_revision()
+      const {
     return pending_candidate_.presentation().revision();
   }
-  inline bool _CanUpdateCompositionPosition(
+  inline bool can_update_composition_position(
       TsfCandidatePresentation::Revision revision) const {
     return pending_candidate_.presentation().may_position(revision);
   }
-  void _UpdateComposition(wil::com_ptr_nothrow<ITfContext> pContext);
-  BOOL _IsComposing();
-  BOOL _IsCurrentComposition(ITfComposition* pComposition);
-  void _SetComposition(wil::com_ptr_nothrow<ITfComposition> pComposition,
+  void update_composition(wil::com_ptr_nothrow<ITfContext> p_context);
+  BOOL is_composing();
+  BOOL is_current_composition(ITfComposition* p_composition);
+  void set_composition(wil::com_ptr_nothrow<ITfComposition> p_composition,
                        std::shared_ptr<TsfCompositionLifetime> lifetime);
-  void _SetCompositionPosition(const RECT& rc,
-                               ITfContext* document,
-                               TsfCandidatePresentation::Revision revision);
-  BOOL _UpdateCompositionWindow(wil::com_ptr_nothrow<ITfContext> pContext);
+  void set_composition_position(const RECT& rc,
+                                ITfContext* document,
+                                TsfCandidatePresentation::Revision revision);
+  BOOL update_composition_window(wil::com_ptr_nothrow<ITfContext> p_context);
   // Publish UI data after the matching preedit and position have been updated.
-  void _FlushPendingUI(ITfContext* document,
-                       TsfCandidatePresentation::Revision revision);
-  void _FinalizeComposition();
-  void _AbortComposition(bool clear = true,
+  void flush_pending_ui(ITfContext* document,
+                        TsfCandidatePresentation::Revision revision);
+  void finalize_composition();
+  void abort_composition(bool clear = true,
                          bool notify_engine = true TSF_TRACE_CALLER_DECL);
 
   /* Language bar */
-  HWND _GetFocusedContextWindow();
-  void _HandleLangBarMenuSelect(UINT wID);
+  HWND get_focused_context_window();
+  void handle_lang_bar_menu_select(UINT w_id);
 
   /* IPC */
-  bool _EnsureServerConnected();
+  bool ensure_server_connected();
 
   /* UI */
-  void _UpdateUI(const weasel::ipc_context& ctx,
+  void update_ui(const weasel::ipc_context& ctx,
                  const weasel::ipc_status& status);
-  void _ShowUI();
-  void _HideUI();
-  wil::com_ptr_nothrow<ITfContext> _GetUIContextDocument();
+  void show_ui();
+  void hide_ui();
+  wil::com_ptr_nothrow<ITfContext> get_ui_context_document();
 
   /* Display Attribute */
-  void _ClearCompositionDisplayAttributes(TfEditCookie ec,
-                                          ITfContext* pContext,
-                                          ITfComposition* composition);
-  BOOL _SetCompositionDisplayAttributes(TfEditCookie ec,
-                                        _In_ ITfContext* pContext,
-                                        ITfRange* pRangeComposition);
-  BOOL _InitDisplayAttributeGuidAtom();
+  void clear_composition_display_attributes(TfEditCookie ec,
+                                            ITfContext* p_context,
+                                            ITfComposition* composition);
+  BOOL set_composition_display_attributes(TfEditCookie ec,
+                                          _In_ ITfContext* p_context,
+                                          ITfRange* p_range_composition);
+  BOOL init_display_attribute_guid_atom();
 
-  inline wil::com_ptr_nothrow<ITfThreadMgr> _GetThreadMgr() {
-    return _pThreadMgr;
+  inline wil::com_ptr_nothrow<ITfThreadMgr> get_thread_mgr() {
+    return thread_mgr_;
   }
-  inline bool IsActive() const { return _pThreadMgr && !_deactivating; }
-  inline std::uint64_t ActivationGeneration() const {
-    return _activationGeneration;
+  inline bool is_active() const { return thread_mgr_ && !deactivating_; }
+  inline std::uint64_t activation_generation() const {
+    return activation_generation_;
   }
-  inline bool IsActiveGeneration(std::uint64_t generation) const {
-    return IsActive() && generation == _activationGeneration;
+  inline bool is_active_generation(std::uint64_t generation) const {
+    return is_active() && generation == activation_generation_;
   }
-  inline std::uint64_t FocusGeneration() const { return _focusGeneration; }
+  inline std::uint64_t focus_generation() const { return focus_generation_; }
 #ifdef WEASEL_TSF_DIAGNOSTICS
-  inline std::uint64_t CompositionGeneration() const {
-    return _compositionGeneration;
+  inline std::uint64_t composition_generation() const {
+    return composition_generation_;
   }
 #endif
-  inline bool IsCurrentFocusGeneration(std::uint64_t generation) const {
-    return IsActive() && generation == _focusGeneration;
+  inline bool is_current_focus_generation(std::uint64_t generation) const {
+    return is_active() && generation == focus_generation_;
   }
-  HRESULT HandleResponse(TfEditCookie ec,
-                         wil::com_ptr_nothrow<ITfContext> document);
-  void HandleUICallback(size_t* const sel,
-                        size_t* const hov,
-                        bool* const next,
-                        bool* const scroll_next);
+  HRESULT handle_response(TfEditCookie ec,
+                          wil::com_ptr_nothrow<ITfContext> document);
+  void handle_ui_callback(size_t* const sel,
+                          size_t* const hov,
+                          bool* const next,
+                          bool* const scroll_next);
+
+ protected:
+  // COM clients release through IUnknown; no virtual destructor in its ABI.
+  ~tsf_service();
 
  private:
   /* ui callback functions private */
-  void _SelectCandidateOnCurrentPage(const size_t index);
-  void _HandleMouseHoverEvent(const size_t index);
-  void _HandleMousePageEvent(bool* const nextPage, bool* const scrollNextPage);
+  void select_candidate_on_current_page(const size_t index);
+  void handle_mouse_hover_event(const size_t index);
+  void handle_mouse_page_event(bool* const next_page,
+                               bool* const scroll_next_page);
   /* TSF Related */
-  BOOL _InitThreadMgrEventSink();
-  void _UninitThreadMgrEventSink();
+  BOOL init_thread_mgr_event_sink();
+  void uninit_thread_mgr_event_sink();
   // ITfThreadFocusSink
-  BOOL _InitThreadFocusSink();
-  void _UninitThreadFocusSink();
+  BOOL init_thread_focus_sink();
+  void uninit_thread_focus_sink();
 
-  BOOL _InitTextEditSink(wil::com_ptr_nothrow<ITfDocumentMgr> pDocMgr);
+  BOOL init_text_edit_sink(wil::com_ptr_nothrow<ITfDocumentMgr> p_doc_mgr);
 
-  BOOL _InitKeyEventSink();
-  void _UninitKeyEventSink();
-  void _ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten);
+  BOOL init_key_event_sink();
+  void uninit_key_event_sink();
+  void process_key_event(WPARAM w_param, LPARAM l_param, BOOL* pf_eaten);
 
-  BOOL _InitLanguageBar();
-  void _UninitLanguageBar();
-  void _UpdateLanguageBar(weasel::ipc_status stat);
-  void _ShowLanguageBar(BOOL show);
-  void _EnableLanguageBar(BOOL enable);
+  BOOL init_language_bar();
+  void uninit_language_bar();
+  void update_language_bar(weasel::ipc_status stat);
+  void show_language_bar(BOOL show);
+  void enable_language_bar(BOOL enable);
 
-  BOOL _InsertText(wil::com_ptr_nothrow<ITfContext> pContext,
+  BOOL insert_text(wil::com_ptr_nothrow<ITfContext> p_context,
                    const std::wstring& ext);
 
-  void _DeleteCandidateList();
-  void _ResetPendingUI(bool invalidate_focus = false);
+  void delete_candidate_list();
+  void reset_pending_ui(bool invalidate_focus = false);
 
-  BOOL _InitCompartment();
-  void _UninitCompartment();
-  HRESULT _HandleCompartment(REFGUID guidCompartment);
+  BOOL init_compartment();
+  void uninit_compartment();
+  HRESULT handle_compartment(REFGUID guid_compartment);
 
-  void _Reconnect();
-  std::wstring _GetRootDir();
+  void reconnect();
+  std::wstring get_root_dir();
 
   // Declared before other owned objects so the DLL remains pinned during
   // cleanup.
-  TsfModuleReference _module;
-  wil::com_ptr_nothrow<ITfThreadMgr> _pThreadMgr;
-  TfClientId _tfClientId = TF_CLIENTID_NULL;
-  TsfSinkSubscription _threadMgrSink, _threadFocusSink;
-  wil::com_ptr_nothrow<ITfKeystrokeMgr> _keySinkManager;
-  TfClientId _keySinkClientId = TF_CLIENTID_NULL;
+  TsfModuleReference module_;
+  wil::com_ptr_nothrow<ITfThreadMgr> thread_mgr_;
+  TfClientId client_id_ = TF_CLIENTID_NULL;
+  TsfSinkSubscription thread_mgr_sink_, thread_focus_sink_;
+  wil::com_ptr_nothrow<ITfKeystrokeMgr> key_sink_manager_;
+  TfClientId key_sink_client_id_ = TF_CLIENTID_NULL;
 
-  wil::com_ptr_nothrow<ITfContext> _pTextEditSinkContext;
-  TsfSinkSubscription _textEditSink, _textLayoutSink;
+  wil::com_ptr_nothrow<ITfContext> text_edit_sink_context_;
+  TsfSinkSubscription text_edit_sink_, text_layout_sink_;
   tsf_key_dispatch key_dispatch_;
 
-  wil::com_ptr_nothrow<ITfContext> _pEditSessionContext;
-  std::wstring _editSessionText;
+  wil::com_ptr_nothrow<ITfContext> edit_session_context_;
+  std::wstring edit_session_text_;
 
-  wil::com_ptr_nothrow<CCompartmentEventSink> _pKeyboardCompartmentSink;
-  wil::com_ptr_nothrow<CCompartmentEventSink> _pConvertionCompartmentSink;
+  wil::com_ptr_nothrow<tsf_compartment_event_sink> keyboard_compartment_sink_;
+  wil::com_ptr_nothrow<tsf_compartment_event_sink> conversion_compartment_sink_;
 
   tsf_active_composition active_composition_;
 
-  wil::com_ptr_nothrow<ITfLangBarItemMgr> _langBarManager;
-  wil::com_ptr_nothrow<CLangBarItemButton> _pLangBarButton;
+  wil::com_ptr_nothrow<ITfLangBarItemMgr> lang_bar_manager_;
+  wil::com_ptr_nothrow<tsf_lang_bar_item_button> lang_bar_button_;
 
-  wil::com_ptr_nothrow<CCandidateList> _cand;
+  wil::com_ptr_nothrow<tsf_candidate_list> candidate_list_;
 
-  LONG _cRef = 1;  // COM ref count
-  bool _deactivating = false;
-  std::uint64_t _activationGeneration = 0;
-  std::uint64_t _focusGeneration = 0;
+  LONG ref_count_ = 1;  // COM ref count
+  bool deactivating_ = false;
+  std::uint64_t activation_generation_ = 0;
+  std::uint64_t focus_generation_ = 0;
 #ifdef WEASEL_TSF_DIAGNOSTICS
-  std::uint64_t _compositionGeneration = 0;
+  std::uint64_t composition_generation_ = 0;
 #endif
   tsf_reconnect_state reconnect_state_;
 
   /* CUAS Candidate Window Position Workaround */
-  BOOL _fCUASWorkaroundTested = FALSE, _fCUASWorkaroundEnabled = FALSE;
+  BOOL cuas_workaround_tested_ = FALSE, cuas_workaround_enabled_ = FALSE;
 
   /* Weasel Related */
   weasel::ipc_client client_;
 
   /* IME status */
-  weasel::ipc_status _status;
+  weasel::ipc_status status_;
 
   // guidatom for the display attibute.
-  TfGuidAtom _gaDisplayAttributeInput{};
-  BOOL _async_edit = false;
-  BOOL _committed = false;
-  BOOL _isToOpenClose = false;
+  TfGuidAtom display_attribute_input_atom_{};
+  BOOL async_edit_ = false;
+  BOOL committed_ = false;
+  BOOL keyboard_open_close_enabled_ = false;
   tsf_pending_candidate pending_candidate_;
 };

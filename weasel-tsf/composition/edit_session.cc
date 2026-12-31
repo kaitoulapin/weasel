@@ -15,46 +15,47 @@ import weasel.tsf.response_parser;
 
 import std;
 
-STDMETHODIMP WeaselTSF::DoEditSession(TfEditCookie ec) {
-  return HandleResponse(ec, _pEditSessionContext);
+STDMETHODIMP tsf_service::DoEditSession(TfEditCookie ec) {
+  return handle_response(ec, edit_session_context_);
 }
 
-HRESULT WeaselTSF::HandleResponse(TfEditCookie ec,
-                                  wil::com_ptr_nothrow<ITfContext> document) {
-  if (!IsActive() || !document || !_cand)
+HRESULT tsf_service::handle_response(
+    TfEditCookie ec,
+    wil::com_ptr_nothrow<ITfContext> document) {
+  if (!is_active() || !document || !candidate_list_)
     return S_OK;
-  const auto generation = ActivationGeneration();
-  const auto focus = FocusGeneration();
-  auto candidate = _cand;
+  const auto generation = activation_generation();
+  const auto focus = focus_generation();
+  auto candidate = candidate_list_;
   // get commit string from server
   std::wstring commit;
   weasel::ipc_config config;
   auto context = std::make_shared<weasel::ipc_context>();
-  weasel::response_parser parser(&commit, context.get(), &_status, &config,
+  weasel::response_parser parser(&commit, context.get(), &status_, &config,
                                  &candidate->style());
 
   bool ok = client_.get_response_data(std::ref(parser));
   TSF_TRACE(
       "EngineResponse", TSF_OBJECT(this),
-      TraceLoggingUInt64(CompositionGeneration(), "generation"),
+      TraceLoggingUInt64(composition_generation(), "generation"),
       TraceLoggingPointer(document.get(), "context"),
       TraceLoggingPointer(active_composition_.current().get(), "composition"),
       TSF_VALUE(focus, "focus"), TSF_VALUE(ok, "ok"),
-      TSF_VALUE(_status.composing, "composing"),
+      TSF_VALUE(status_.composing, "composing"),
       TSF_VALUE(!commit.empty(), "has_commit"),
       TSF_VALUE(commit.size(), "commit_utf16_units"),
       TSF_VALUE(context->preedit.str.size(), "preedit_utf16_units"),
       TSF_VALUE(config.inline_preedit, "inline_preedit"));
 
-  _UpdateLanguageBar(_status);
-  if (!IsActiveGeneration(generation) || !IsCurrentFocusGeneration(focus))
+  update_language_bar(status_);
+  if (!is_active_generation(generation) || !is_current_focus_generation(focus))
     return S_OK;
 
   bool compositionEnded = false;
-  if (ok && _status.composing) {
-    pending_candidate_.begin(context, document, _status, config.inline_preedit);
+  if (ok && status_.composing) {
+    pending_candidate_.begin(context, document, status_, config.inline_preedit);
   } else if (ok) {
-    _ResetPendingUI();
+    reset_pending_ui();
   }
   if (ok) {
     compositionEnded = false;
@@ -64,49 +65,49 @@ HRESULT WeaselTSF::HandleResponse(TfEditCookie ec,
       // preedit (top-word input), _EndComposition() drops the local pointer
       // synchronously, so the following state check starts a new TSF
       // composition instead of observing the old one.
-      if (!_IsComposing()) {
-        _StartComposition(document,
-                          _fCUASWorkaroundEnabled && !config.inline_preedit,
+      if (!is_composing()) {
+        start_composition(document,
+                          cuas_workaround_enabled_ && !config.inline_preedit,
                           TsfCompositionLifetime::Purpose::Commit);
       }
-      if (!IsCurrentFocusGeneration(focus))
+      if (!is_current_focus_generation(focus))
         return S_OK;
-      _InsertText(document, commit);
-      if (!IsCurrentFocusGeneration(focus))
+      insert_text(document, commit);
+      if (!is_current_focus_generation(focus))
         return S_OK;
       // Keep the candidate UI alive while the replacement composition is
       // being created; otherwise the key-down path destroys the old window
       // and the new one cannot be positioned until key-up.
-      _EndComposition(document, false, !_status.composing);
-      if (!IsCurrentFocusGeneration(focus))
+      end_composition(document, false, !status_.composing);
+      if (!is_current_focus_generation(focus))
         return S_OK;
       compositionEnded = true;
-      _committed = TRUE;
+      committed_ = TRUE;
     } else {
-      _committed = FALSE;
+      committed_ = FALSE;
     }
-    if (_status.composing && IsCurrentFocusGeneration(focus) &&
+    if (status_.composing && is_current_focus_generation(focus) &&
         pending_candidate_.context() == context) {
-      const auto revision = _CandidatePositionRevision();
-      if (compositionEnded || !_IsComposing()) {
+      const auto revision = candidate_position_revision();
+      if (compositionEnded || !is_composing()) {
         // The new composition writes inline preedit under its own write lock,
         // then requests a fresh read-only extent. No empty-range first frame.
-        if (!_StartComposition(
-                document, _fCUASWorkaroundEnabled && !config.inline_preedit,
+        if (!start_composition(
+                document, cuas_workaround_enabled_ && !config.inline_preedit,
                 config.inline_preedit
                     ? TsfCompositionLifetime::Purpose::InlinePreedit
                     : TsfCompositionLifetime::Purpose::NonInlinePlaceholder,
                 revision, config.discard_preedit_on_external_termination))
-          _PreparePendingUI(ec, document, revision, false);
+          prepare_pending_ui(ec, document, revision, false);
       } else {
         // StartUI is idempotent after a document focus change. Reuse this
         // response's write cookie instead of scheduling another write session.
         candidate->StartUI();
-        if (IsCurrentFocusGeneration(focus))
-          _PreparePendingUI(ec, document, revision);
+        if (is_current_focus_generation(focus))
+          prepare_pending_ui(ec, document, revision);
       }
-    } else if (!_status.composing && _IsComposing()) {
-      _EndComposition(document, true);
+    } else if (!status_.composing && is_composing()) {
+      end_composition(document, true);
     }
   }
 
@@ -114,8 +115,8 @@ HRESULT WeaselTSF::HandleResponse(TfEditCookie ec,
   // candidates. This avoids one frame at the previous caret position.
   // _IsComposing() can still be false while StartComposition is queued.
   // Publishing here in that case exposes candidates before their anchor.
-  if (!_status.composing && IsCurrentFocusGeneration(focus)) {
-    _UpdateUI(*context, _status);
+  if (!status_.composing && is_current_focus_generation(focus)) {
+    update_ui(*context, status_);
   }
 
   return TRUE;

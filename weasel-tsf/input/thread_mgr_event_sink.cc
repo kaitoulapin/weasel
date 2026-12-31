@@ -11,65 +11,65 @@ import weasel.tsf.ipc_client;
 import :service;
 import :candidate;
 
-STDMETHODIMP WeaselTSF::OnInitDocumentMgr(ITfDocumentMgr* pDocMgr) {
+STDMETHODIMP tsf_service::OnInitDocumentMgr(ITfDocumentMgr* pDocMgr) {
   return S_OK;
 }
 
-STDMETHODIMP WeaselTSF::OnUninitDocumentMgr(ITfDocumentMgr* pDocMgr) {
+STDMETHODIMP tsf_service::OnUninitDocumentMgr(ITfDocumentMgr* pDocMgr) {
   return S_OK;
 }
 
-STDMETHODIMP WeaselTSF::OnSetFocus(ITfDocumentMgr* pDocMgrFocus,
-                                   ITfDocumentMgr* pDocMgrPrevFocus) {
-  if (!IsActive())
+STDMETHODIMP tsf_service::OnSetFocus(ITfDocumentMgr* pDocMgrFocus,
+                                     ITfDocumentMgr* pDocMgrPrevFocus) {
+  if (!is_active())
     return S_OK;
   const bool changed = pDocMgrFocus != pDocMgrPrevFocus;
   TSF_TRACE("DocumentFocus", TSF_OBJECT(this), TSF_VALUE(changed, "changed"),
-            TraceLoggingUInt64(FocusGeneration(), "focus"));
+            TraceLoggingUInt64(focus_generation(), "focus"));
   if (changed)
-    _ResetPendingUI(true);
-  const auto focus = FocusGeneration();
-  _InitTextEditSink(pDocMgrFocus);
-  if (!IsCurrentFocusGeneration(focus))
+    reset_pending_ui(true);
+  const auto focus = focus_generation();
+  init_text_edit_sink(pDocMgrFocus);
+  if (!is_current_focus_generation(focus))
     return S_OK;
 
   // Every document transition retires the previous owner and caret, even
   // if the old context no longer supplies its document manager.
   if (changed) {
-    auto candidate = _cand;
+    auto candidate = candidate_list_;
     if (candidate)
       candidate->EndUI();
     return S_OK;
   }
 
   wil::com_ptr_nothrow<ITfDocumentMgr> pCandidateListDocumentMgr;
-  wil::com_ptr_nothrow<ITfContext> pTfContext = _GetUIContextDocument();
+  wil::com_ptr_nothrow<ITfContext> pTfContext = get_ui_context_document();
   if ((nullptr != pTfContext) &&
       SUCCEEDED(pTfContext->GetDocumentMgr(pCandidateListDocumentMgr.put()))) {
     if (pCandidateListDocumentMgr != pDocMgrFocus) {
-      _HideUI();
+      hide_ui();
     } else {
-      _ShowUI();
+      show_ui();
     }
   }
 
   return S_OK;
 }
 
-STDMETHODIMP WeaselTSF::OnPushContext(ITfContext* pContext) {
+STDMETHODIMP tsf_service::OnPushContext(ITfContext* pContext) {
   return S_OK;
 }
 
-STDMETHODIMP WeaselTSF::OnPopContext(ITfContext* pContext) {
+STDMETHODIMP tsf_service::OnPopContext(ITfContext* pContext) {
   return S_OK;
 }
 
-BOOL WeaselTSF::_InitThreadMgrEventSink() {
+BOOL tsf_service::init_thread_mgr_event_sink() {
   return SUCCEEDED(
-      _threadMgrSink.advise(_pThreadMgr.get(), IID_ITfThreadMgrEventSink,
-                            static_cast<ITfThreadMgrEventSink*>(this)));
+      thread_mgr_sink_.advise(thread_mgr_.get(), IID_ITfThreadMgrEventSink,
+                              static_cast<ITfThreadMgrEventSink*>(this)));
 }
 
-void WeaselTSF::_UninitThreadMgrEventSink() {
-  _threadMgrSink.reset();
+void tsf_service::uninit_thread_mgr_event_sink() {
+  thread_mgr_sink_.reset();
 }
