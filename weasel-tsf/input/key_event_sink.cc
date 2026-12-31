@@ -32,9 +32,9 @@ void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
   }
 
   const auto abandon_preedit = [&] {
-    m_client.AbandonInput();
+    client_.abandon_input();
     TSF_TRACE("IpcInputAbandoned", TSF_OBJECT(this),
-              TSF_VALUE(m_client.last_transport_error(), "error"));
+              TSF_VALUE(client_.last_transport_error(), "error"));
     if (_status.composing || _IsComposing()) {
       _status.composing = false;
       _ResetPendingUI();
@@ -48,7 +48,7 @@ void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
   const bool connected = _EnsureServerConnected();
   TSF_TRACE("IpcSessionProbe", TSF_OBJECT(this),
             TSF_VALUE(::GetTickCount64() - probe_start, "elapsed_ms"),
-            TSF_VALUE(m_client.last_transport_error(), "error"),
+            TSF_VALUE(client_.last_transport_error(), "error"),
             TSF_VALUE(connected, "connected"));
   if (!connected) {
     abandon_preedit();
@@ -71,13 +71,13 @@ void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
     }
     if (!keyCountToSimulate) {
       TSF_DIAGNOSTIC(const auto key_start = ::GetTickCount64();)
-      *pfEaten = (BOOL)m_client.ProcessKeyEvent(ke);
+      *pfEaten = (BOOL)client_.process_key_event(ke);
       TSF_TRACE("IpcKeyResult", TSF_OBJECT(this),
                 TSF_VALUE(::GetTickCount64() - key_start, "elapsed_ms"),
-                TSF_VALUE(m_client.last_transport_error(), "error"),
+                TSF_VALUE(client_.last_transport_error(), "error"),
                 TSF_VALUE(*pfEaten != FALSE, "consumed"),
-                TSF_VALUE(m_client.has_session(), "has_session"));
-      if (!m_client.has_session()) {
+                TSF_VALUE(client_.has_session(), "has_session"));
+      if (!client_.has_session()) {
         abandon_preedit();
         return;
       }
@@ -117,9 +117,9 @@ STDMETHODIMP WeaselTSF::OnSetFocus(BOOL fForeground) {
   if (!IsActive())
     return S_OK;
   if (fForeground)
-    m_client.FocusIn();
+    client_.focus_in();
   else {
-    m_client.FocusOut();
+    client_.focus_out();
     _AbortComposition();
   }
 

@@ -67,10 +67,10 @@ TEST(PipeLifecycle, IndependentClientsAndCancellation) {
   second << L"候選乙";
   EXPECT_EQ(101u, first.Transact(a));
   EXPECT_EQ(202u, second.Transact(b));
-  weasel::ResponseHandler read_first = [](LPWSTR body, DWORD) {
+  weasel::response_handler read_first = [](LPWSTR body, DWORD) {
     return std::wstring_view(body) == L"候選甲";
   };
-  weasel::ResponseHandler read_second = [](LPWSTR body, DWORD) {
+  weasel::response_handler read_second = [](LPWSTR body, DWORD) {
     return std::wstring_view(body) == L"候選乙";
   };
   EXPECT_TRUE(first.HandleResponseData(read_first));
@@ -228,7 +228,7 @@ TEST(PipeLifecycle, MalformedPeerIsolationAndClientReconnect) {
   };
   weasel::PipeChannel<weasel::PipeMessage> client(name);
   weasel::PipeMessage echo{WEASEL_IPC_ECHO, 303, 0};
-  const weasel::ResponseHandler valid_reply = [](LPWSTR text, DWORD) {
+  const weasel::response_handler valid_reply = [](LPWSTR text, DWORD) {
     return std::wstring_view(text) == L"候選😀";
   };
   {
@@ -449,20 +449,20 @@ TEST(PipeLifecycle,
         }
       });
   ASSERT_TRUE(listener.Ready());
-  weasel::ClientImpl client(name);
-  ASSERT_TRUE(client.Connect());
-  client.StartSession();
-  ASSERT_TRUE(client.Echo());
+  weasel::ipc_client_impl client(name);
+  ASSERT_TRUE(client.connect());
+  client.start_session();
+  ASSERT_TRUE(client.echo());
   delay_echo = true;
-  EXPECT_FALSE(client.Echo());
+  EXPECT_FALSE(client.echo());
   EXPECT_EQ(static_cast<DWORD>(ERROR_TIMEOUT), client.last_transport_error());
-  client.AbandonInput();
-  EXPECT_FALSE(client.Connect());  // backoff, no cold session storm
+  client.abandon_input();
+  EXPECT_FALSE(client.connect());  // backoff, no cold session storm
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
-  ASSERT_TRUE(client.Connect());
-  client.StartSession();
-  ASSERT_TRUE(client.Echo());
-  EXPECT_TRUE(client.ProcessKeyEvent(weasel::key_event(L'a', 0)));
+  ASSERT_TRUE(client.connect());
+  client.start_session();
+  ASSERT_TRUE(client.echo());
+  EXPECT_TRUE(client.process_key_event(weasel::key_event(L'a', 0)));
   EXPECT_EQ(1u, starts.load());
   EXPECT_EQ(1u, clears.load());
   EXPECT_EQ(1u, keys.load());
@@ -498,16 +498,16 @@ TEST(PipeLifecycle, AmbiguousInputIsNeverReplayedAndOldSessionIsRetired) {
         }
       });
   ASSERT_TRUE(listener.Ready());
-  weasel::ClientImpl client(name);
-  ASSERT_TRUE(client.Connect());
-  client.StartSession();
-  ASSERT_TRUE(client.Echo());
-  EXPECT_FALSE(client.ProcessKeyEvent(weasel::key_event(L'a', 0)));
+  weasel::ipc_client_impl client(name);
+  ASSERT_TRUE(client.connect());
+  client.start_session();
+  ASSERT_TRUE(client.echo());
+  EXPECT_FALSE(client.process_key_event(weasel::key_event(L'a', 0)));
   EXPECT_FALSE(client.has_session());
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
-  ASSERT_TRUE(client.Connect());
-  client.StartSession();
-  ASSERT_TRUE(client.Echo());
+  ASSERT_TRUE(client.connect());
+  client.start_session();
+  ASSERT_TRUE(client.echo());
   EXPECT_EQ(2u, starts.load());
   EXPECT_EQ(1u, ends.load());
   EXPECT_EQ(1u, keys.load());
@@ -586,20 +586,20 @@ std::vector<long long> measure_client(const std::wstring& name,
   std::vector<long long> warm;
   for (int i = 0; i < cold; ++i) {
     const auto start = Clock::now();
-    EXPECT_TRUE(client.Connect());
-    client.StartSession();
+    EXPECT_TRUE(client.connect());
+    client.start_session();
     EXPECT_TRUE(client.has_session());
     cold_times.push_back(micros(start));
-    client.EndSession();
-    client.Disconnect();
+    client.end_session();
+    client.disconnect();
   }
-  EXPECT_TRUE(client.Connect());
-  client.StartSession();
+  EXPECT_TRUE(client.connect());
+  client.start_session();
   EXPECT_TRUE(client.has_session());
   for (int i = 0; i < keys; ++i) {
     const auto start = Clock::now();
-    EXPECT_TRUE(client.ProcessKeyEvent(weasel::key_event(L'a', 0)));
-    EXPECT_TRUE(client.GetResponseData([](LPWSTR text, DWORD length) {
+    EXPECT_TRUE(client.process_key_event(weasel::key_event(L'a', 0)));
+    EXPECT_TRUE(client.get_response_data([](LPWSTR text, DWORD length) {
       return std::wstring_view(text, length)
           .starts_with(L"action=status\nstatus.ascii_mode=0\n.\n");
     }));
@@ -647,31 +647,31 @@ TEST(ClientMigration, BothClientsPreserveSessionProtocolAndReplyBody) {
   ASSERT_TRUE(listener.Ready());
   auto exercise = [&]<class Client>() {
     Client client(name);
-    EXPECT_TRUE(client.Connect());
-    client.StartSession();
+    EXPECT_TRUE(client.connect());
+    client.start_session();
     EXPECT_TRUE(client.has_session());
-    EXPECT_TRUE(client.Echo());
-    client.FocusIn();
-    client.UpdateInputPosition(RECT{-2500, -30, -2499, 110});
-    EXPECT_TRUE(client.ProcessKeyEvent(weasel::key_event(L'a', 0)));
-    EXPECT_TRUE(client.GetResponseData([](LPWSTR text, DWORD count) {
+    EXPECT_TRUE(client.echo());
+    client.focus_in();
+    client.update_input_position(RECT{-2500, -30, -2499, 110});
+    EXPECT_TRUE(client.process_key_event(weasel::key_event(L'a', 0)));
+    EXPECT_TRUE(client.get_response_data([](LPWSTR text, DWORD count) {
       return std::wstring_view(text, count)
           .starts_with(L"action=status\nstatus.ascii_mode=0\n.\n");
     }));
-    client.FocusOut();
-    EXPECT_FALSE(client.GetResponseData([](LPWSTR, DWORD) { return true; }));
-    client.SelectCandidateOnCurrentPage(3);
-    client.HighlightCandidateOnCurrentPage(2);
-    client.ChangePage(true);
-    client.CommitComposition();
-    client.ClearComposition();
-    client.TrayCommand(123);
-    client.EndSession();
+    client.focus_out();
+    EXPECT_FALSE(client.get_response_data([](LPWSTR, DWORD) { return true; }));
+    client.select_candidate_on_current_page(3);
+    client.highlight_candidate_on_current_page(2);
+    client.change_page(true);
+    client.commit_composition();
+    client.clear_composition();
+    client.tray_command(123);
+    client.end_session();
     EXPECT_FALSE(client.has_session());
-    client.Disconnect();
+    client.disconnect();
   };
   exercise.template operator()<weasel::LegacyClient>();
-  exercise.template operator()<weasel::ClientImpl>();
+  exercise.template operator()<weasel::ipc_client_impl>();
   listener.Stop();
   std::lock_guard lock(mutex);
   ASSERT_EQ(metadata.size(), 2u);
@@ -706,9 +706,11 @@ TEST(ClientMigration, DISABLED_ColdAndWarmAB) {
     if (run % 2 == 0) {
       old_warm =
           measure_client<weasel::LegacyClient>(name, 5000, 100, old_cold);
-      new_warm = measure_client<weasel::ClientImpl>(name, 5000, 100, new_cold);
+      new_warm =
+          measure_client<weasel::ipc_client_impl>(name, 5000, 100, new_cold);
     } else {
-      new_warm = measure_client<weasel::ClientImpl>(name, 5000, 100, new_cold);
+      new_warm =
+          measure_client<weasel::ipc_client_impl>(name, 5000, 100, new_cold);
       old_warm =
           measure_client<weasel::LegacyClient>(name, 5000, 100, old_cold);
     }
@@ -753,9 +755,11 @@ TEST(ClientMigration, DISABLED_ContentionAB) {
       if (run % 2 == 0) {
         old_warm =
             measure_client<weasel::LegacyClient>(name, 1500, 20, old_cold);
-        new_warm = measure_client<weasel::ClientImpl>(name, 1500, 20, new_cold);
+        new_warm =
+            measure_client<weasel::ipc_client_impl>(name, 1500, 20, new_cold);
       } else {
-        new_warm = measure_client<weasel::ClientImpl>(name, 1500, 20, new_cold);
+        new_warm =
+            measure_client<weasel::ipc_client_impl>(name, 1500, 20, new_cold);
         old_warm =
             measure_client<weasel::LegacyClient>(name, 1500, 20, old_cold);
       }

@@ -29,73 +29,73 @@ rust::Box<weasel::ipc_data::SessionClient> make_client(std::wstring_view pipe) {
 }  // namespace
 
 using namespace weasel;
-ClientImpl::ClientImpl() : ClientImpl(GetPipeName()) {}
-ClientImpl::ClientImpl(std::wstring pipe_name)
+ipc_client_impl::ipc_client_impl() : ipc_client_impl(get_pipe_name()) {}
+ipc_client_impl::ipc_client_impl(std::wstring pipe_name)
     : client_(make_client(pipe_name)) {}
-bool ClientImpl::Connect() {
+bool ipc_client_impl::connect() {
   return client_->connect();
 }
-void ClientImpl::Disconnect() {
+void ipc_client_impl::disconnect() {
   client_->disconnect();
 }
-void ClientImpl::ShutdownServer() {
+void ipc_client_impl::shutdown_server() {
   client_->shutdown_server();
 }
-void ClientImpl::StartSession() {
+void ipc_client_impl::start_session() {
   client_->start_session();
 }
-void ClientImpl::EndSession() {
+void ipc_client_impl::end_session() {
   client_->end_session();
 }
-void ClientImpl::StartMaintenance() {
+void ipc_client_impl::start_maintenance() {
   client_->start_maintenance();
 }
-void ClientImpl::EndMaintenance() {
+void ipc_client_impl::end_maintenance() {
   client_->end_maintenance();
 }
-bool ClientImpl::Echo() {
+bool ipc_client_impl::echo() {
   return client_->echo();
 }
-bool ClientImpl::has_session() const noexcept {
+bool ipc_client_impl::has_session() const noexcept {
   return client_->has_session();
 }
-void ClientImpl::AbandonInput() noexcept {
+void ipc_client_impl::abandon_input() noexcept {
   client_->abandon_input();
 }
-DWORD ClientImpl::last_transport_error() const noexcept {
+DWORD ipc_client_impl::last_transport_error() const noexcept {
   return client_->last_transport_error();
 }
-bool ClientImpl::ProcessKeyEvent(key_event const& key) {
+bool ipc_client_impl::process_key_event(key_event const& key) {
   return client_->process_key(key.packed());
 }
-bool ClientImpl::CommitComposition() {
+bool ipc_client_impl::commit_composition() {
   return client_->commit_composition();
 }
-bool ClientImpl::ClearComposition() {
+bool ipc_client_impl::clear_composition() {
   return client_->clear_composition();
 }
-bool ClientImpl::SelectCandidateOnCurrentPage(size_t index) {
+bool ipc_client_impl::select_candidate_on_current_page(size_t index) {
   return client_->select_candidate(static_cast<DWORD>(index));
 }
-bool ClientImpl::HighlightCandidateOnCurrentPage(size_t index) {
+bool ipc_client_impl::highlight_candidate_on_current_page(size_t index) {
   return client_->highlight_candidate(static_cast<DWORD>(index));
 }
-bool ClientImpl::ChangePage(bool backward) {
+bool ipc_client_impl::change_page(bool backward) {
   return client_->change_page(backward);
 }
-void ClientImpl::UpdateInputPosition(RECT const& rc) {
+void ipc_client_impl::update_input_position(RECT const& rc) {
   client_->update_position(rc.left, rc.top, rc.bottom);
 }
-void ClientImpl::FocusIn() {
+void ipc_client_impl::focus_in() {
   client_->focus_in();
 }
-void ClientImpl::FocusOut() {
+void ipc_client_impl::focus_out() {
   client_->focus_out();
 }
-void ClientImpl::TrayCommand(UINT menu_id) {
+void ipc_client_impl::tray_command(UINT menu_id) {
   client_->tray_command(menu_id);
 }
-bool ClientImpl::GetResponseData(ResponseHandler const& handler) {
+bool ipc_client_impl::get_response_data(response_handler const& handler) {
   if (!handler)
     return false;
   const auto body = client_->response();
@@ -108,94 +108,94 @@ bool ClientImpl::GetResponseData(ResponseHandler const& handler) {
   return handler(text.data(), static_cast<DWORD>(text.size()));
 }
 
-Client::Client() : m_pImpl(std::make_unique<ClientImpl>()) {}
+ipc_client::ipc_client() : impl_(std::make_unique<ipc_client_impl>()) {}
 
-Client::~Client() = default;
+ipc_client::~ipc_client() = default;
 
-bool Client::Connect() {
-  return m_pImpl->Connect();
+bool ipc_client::connect() {
+  return impl_->connect();
 }
 
-void Client::Disconnect() {
-  m_pImpl->Disconnect();
+void ipc_client::disconnect() {
+  impl_->disconnect();
 }
 
-void Client::ShutdownServer() {
-  m_pImpl->ShutdownServer();
+void ipc_client::shutdown_server() {
+  impl_->shutdown_server();
 }
 
-bool Client::ProcessKeyEvent(key_event const& key_event) {
-  return m_pImpl->ProcessKeyEvent(key_event);
+bool ipc_client::process_key_event(key_event const& key_event) {
+  return impl_->process_key_event(key_event);
 }
 
-bool Client::CommitComposition() {
-  return m_pImpl->CommitComposition();
+bool ipc_client::commit_composition() {
+  return impl_->commit_composition();
 }
 
-bool Client::ClearComposition() {
-  return m_pImpl->ClearComposition();
+bool ipc_client::clear_composition() {
+  return impl_->clear_composition();
 }
 
-bool Client::SelectCandidateOnCurrentPage(size_t index) {
-  return m_pImpl->SelectCandidateOnCurrentPage(index);
+bool ipc_client::select_candidate_on_current_page(size_t index) {
+  return impl_->select_candidate_on_current_page(index);
 }
 
-bool Client::HighlightCandidateOnCurrentPage(size_t index) {
-  return m_pImpl->HighlightCandidateOnCurrentPage(index);
+bool ipc_client::highlight_candidate_on_current_page(size_t index) {
+  return impl_->highlight_candidate_on_current_page(index);
 }
 
-bool Client::ChangePage(bool backward) {
-  return m_pImpl->ChangePage(backward);
+bool ipc_client::change_page(bool backward) {
+  return impl_->change_page(backward);
 }
 
-void Client::UpdateInputPosition(RECT const& rc) {
-  m_pImpl->UpdateInputPosition(rc);
+void ipc_client::update_input_position(RECT const& rc) {
+  impl_->update_input_position(rc);
 }
 
-void Client::FocusIn() {
-  m_pImpl->FocusIn();
+void ipc_client::focus_in() {
+  impl_->focus_in();
 }
 
-void Client::FocusOut() {
-  m_pImpl->FocusOut();
+void ipc_client::focus_out() {
+  impl_->focus_out();
 }
 
-void Client::StartSession() {
-  m_pImpl->StartSession();
+void ipc_client::start_session() {
+  impl_->start_session();
 }
 
-void Client::EndSession() {
-  m_pImpl->EndSession();
+void ipc_client::end_session() {
+  impl_->end_session();
 }
 
-void Client::StartMaintenance() {
-  m_pImpl->StartMaintenance();
+void ipc_client::start_maintenance() {
+  impl_->start_maintenance();
 }
 
-void Client::EndMaintenance() {
-  m_pImpl->EndMaintenance();
+void ipc_client::end_maintenance() {
+  impl_->end_maintenance();
 }
 
-void Client::TrayCommand(UINT menu_id) {
-  m_pImpl->TrayCommand(menu_id);
+void ipc_client::tray_command(UINT menu_id) {
+  impl_->tray_command(menu_id);
 }
 
-bool Client::Echo() {
-  return m_pImpl->Echo();
+bool ipc_client::echo() {
+  return impl_->echo();
 }
 
-bool Client::has_session() const noexcept {
-  return m_pImpl->has_session();
+bool ipc_client::has_session() const noexcept {
+  return impl_->has_session();
 }
 
-void Client::AbandonInput() noexcept {
-  m_pImpl->AbandonInput();
+void ipc_client::abandon_input() noexcept {
+  impl_->abandon_input();
 }
 
-DWORD Client::last_transport_error() const noexcept {
-  return m_pImpl->last_transport_error();
+DWORD ipc_client::last_transport_error() const noexcept {
+  return impl_->last_transport_error();
 }
 
-bool Client::GetResponseData(ResponseHandler handler) {
-  return m_pImpl->GetResponseData(handler);
+bool ipc_client::get_response_data(response_handler handler) {
+  return impl_->get_response_data(handler);
 }

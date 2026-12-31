@@ -21,20 +21,20 @@ void WeaselTSF::_Reconnect() {
   // Connect may resume the logical identity after a read-only timeout.
   // Disconnect is explicit teardown and must not be used on recovery.
   TSF_DIAGNOSTIC(const auto reconnect_start = ::GetTickCount64();)
-  if (!m_client.Connect()) {
+  if (!client_.connect()) {
     TSF_TRACE("IpcReconnect", TSF_OBJECT(this),
               TSF_VALUE(::GetTickCount64() - reconnect_start, "elapsed_ms"),
-              TSF_VALUE(m_client.last_transport_error(), "error"),
+              TSF_VALUE(client_.last_transport_error(), "error"),
               TSF_VALUE(false, "connected"));
     return;
   }
-  m_client.StartSession();
+  client_.start_session();
   TSF_TRACE("IpcReconnect", TSF_OBJECT(this),
             TSF_VALUE(::GetTickCount64() - reconnect_start, "elapsed_ms"),
-            TSF_VALUE(m_client.last_transport_error(), "error"),
-            TSF_VALUE(m_client.has_session(), "connected"));
+            TSF_VALUE(client_.last_transport_error(), "error"),
+            TSF_VALUE(client_.has_session(), "connected"));
   weasel::ResponseParser parser(NULL, NULL, &_status, NULL, &_cand->style());
-  bool ok = m_client.GetResponseData(std::ref(parser));
+  bool ok = client_.get_response_data(std::ref(parser));
   if (ok) {
     _UpdateLanguageBar(_status);
   }
@@ -43,7 +43,7 @@ void WeaselTSF::_Reconnect() {
 bool WeaselTSF::_EnsureServerConnected() {
   if (!IsActive() || reconnect_state_.waiting(::GetTickCount64()))
     return false;
-  if (!m_client.Echo()) {
+  if (!client_.echo()) {
     _Reconnect();
     if (!IsActive())
       return false;
@@ -72,7 +72,7 @@ bool WeaselTSF::_EnsureServerConnected() {
         }
         return count;
       };
-      if (!m_client.Echo() && mutex && mutexError != ERROR_ALREADY_EXISTS &&
+      if (!client_.echo() && mutex && mutexError != ERROR_ALREADY_EXISTS &&
           !count_server_process()) {
         // launch_local_program does not wait for the child. Reconnect on the
         // next key/focus callback, not on a detached thread in another
@@ -81,7 +81,7 @@ bool WeaselTSF::_EnsureServerConnected() {
       }
       reconnect_state_.reset_attempts();
     }
-    if (!m_client.Echo()) {
+    if (!client_.echo()) {
       reconnect_state_.defer(::GetTickCount64());
       return false;
     }

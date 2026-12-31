@@ -26,12 +26,12 @@ int _tmain(int argc, _TCHAR* argv[]) {
   } else if (argc > 1 && !wcscmp(L"/start", argv[1])) {
     return server_main();
   } else if (argc > 1 && !wcscmp(L"/stop", argv[1])) {
-    weasel::Client client;
-    if (!client.Connect()) {
+    weasel::ipc_client client;
+    if (!client.connect()) {
       std::cerr << "server not running." << std::endl;
       return 0;
     }
-    client.ShutdownServer();
+    client.shutdown_server();
     return 0;
   } else if (argc > 1 && !wcscmp(L"/console", argv[1])) {
     return console_main();
@@ -65,13 +65,13 @@ const char* wcstomb(const wchar_t* wcs) {
 }
 
 int console_main() {
-  weasel::Client client;
-  if (!client.Connect()) {
+  weasel::ipc_client client;
+  if (!client.connect()) {
     std::cerr << "failed to connect to server." << std::endl;
     return -2;
   }
-  client.StartSession();
-  if (!client.Echo()) {
+  client.start_session();
+  if (!client.echo()) {
     std::cerr << "failed to start session." << std::endl;
     return -3;
   }
@@ -80,11 +80,11 @@ int console_main() {
     int ch = std::cin.get();
     if (!std::cin.good())
       break;
-    bool eaten = client.ProcessKeyEvent(weasel::key_event(ch, 0));
+    bool eaten = client.process_key_event(weasel::key_event(ch, 0));
     std::cout << "server replies: " << eaten << std::endl;
     if (eaten) {
       WCHAR response[legacy_ipc_buffer_length];
-      bool ret = client.GetResponseData(
+      bool ret = client.get_response_data(
           std::bind<bool>(read_buffer, std::placeholders::_1,
                           std::placeholders::_2, std::ref(response)));
       std::cout << "get response data: " << ret << std::endl;
@@ -93,7 +93,7 @@ int console_main() {
     }
   }
 
-  client.EndSession();
+  client.end_session();
 
   return 0;
 }
@@ -101,28 +101,28 @@ int console_main() {
 int client_main() {
   // launch_server();
   Sleep(1000);
-  weasel::Client client;
-  if (!client.Connect()) {
+  weasel::ipc_client client;
+  if (!client.connect()) {
     std::cerr << "failed to connect to server." << std::endl;
     return -2;
   }
-  client.StartSession();
-  if (!client.Echo()) {
+  client.start_session();
+  if (!client.echo()) {
     std::cerr << "failed to login." << std::endl;
     return -3;
   }
-  bool eaten = client.ProcessKeyEvent(weasel::key_event(L'a', 0));
+  bool eaten = client.process_key_event(weasel::key_event(L'a', 0));
   std::cout << "server replies: " << eaten << std::endl;
   if (eaten) {
     WCHAR response[legacy_ipc_buffer_length];
-    bool ret = client.GetResponseData(
+    bool ret = client.get_response_data(
         std::bind<bool>(read_buffer, std::placeholders::_1,
                         std::placeholders::_2, std::ref(response)));
     std::cout << "get response data: " << ret << std::endl;
     std::cout << "buffer reads: " << std::endl
               << wcstomb(response) << std::endl;
   }
-  client.EndSession();
+  client.end_session();
 
   system("pause");
   return 0;

@@ -448,7 +448,7 @@ void WeaselTSF::_DeleteCandidateList() {
 }
 
 void WeaselTSF::_SelectCandidateOnCurrentPage(size_t index) {
-  m_client.SelectCandidateOnCurrentPage(index);
+  client_.select_candidate_on_current_page(index);
   // simulate a VK_SELECT presskey to get data back and DoEditSession
   // the simulated keycode must be the one make TranslateKeycode Non-Zero return
   // fix me: are there any better ways?
@@ -465,7 +465,7 @@ void WeaselTSF::_HandleMousePageEvent(bool* const nextPage,
   // from scrolling event
   if (scrollNextPage) {
     if (_cand->style().paging_on_scroll)
-      m_client.ChangePage(!(*scrollNextPage));
+      client_.change_page(!(*scrollNextPage));
     else {
       UINT current_select = 0, cand_count = 0;
       _cand->GetSelection(&current_select);
@@ -475,16 +475,16 @@ void WeaselTSF::_HandleMousePageEvent(bool* const nextPage,
       offset = offset * (is_reposition ? -1 : 1);
       int index = (int)current_select + offset;
       if (index >= 0 && index < (int)cand_count)
-        m_client.HighlightCandidateOnCurrentPage((size_t)index);
+        client_.highlight_candidate_on_current_page((size_t)index);
       else {
         key_event ke{0, 0};
         ke.keycode = (index < 0) ? weasel::keysym_code(weasel::keysym::up)
                                  : weasel::keysym_code(weasel::keysym::down);
-        m_client.ProcessKeyEvent(ke);
+        client_.process_key_event(ke);
       }
     }
   } else {  // from click event
-    m_client.ChangePage(!(*nextPage));
+    client_.change_page(!(*nextPage));
   }
   _UpdateComposition(_pEditSessionContext);
 }
@@ -494,7 +494,7 @@ void WeaselTSF::_HandleMouseHoverEvent(const size_t index) {
   _cand->GetSelection(&current_select);
 
   if (index != current_select) {
-    m_client.HighlightCandidateOnCurrentPage(index);
+    client_.highlight_candidate_on_current_page(index);
     _UpdateComposition(_pEditSessionContext);
   }
 }

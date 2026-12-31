@@ -4,7 +4,7 @@ import std;
 import weasel.process;
 
 namespace weasel {
-std::wstring GetPipeName() {
+std::wstring get_pipe_name() {
   std::wstring pipe_name;
   pipe_name += L"\\\\.\\pipe\\";
   pipe_name += get_username();

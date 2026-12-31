@@ -33,7 +33,7 @@ HRESULT WeaselTSF::HandleResponse(TfEditCookie ec,
   weasel::ResponseParser parser(&commit, context.get(), &_status, &config,
                                 &candidate->style());
 
-  bool ok = m_client.GetResponseData(std::ref(parser));
+  bool ok = client_.get_response_data(std::ref(parser));
   TSF_TRACE(
       "EngineResponse", TSF_OBJECT(this),
       TraceLoggingUInt64(CompositionGeneration(), "generation"),

@@ -28,7 +28,7 @@ export struct ResponseParser {
                  ipc_config* config = 0,
                  ui_style* style = 0);
 
-  // 重載函數調用運算符, 以扮做ResponseHandler
+  // 重載函數調用運算符, 以扮做response_handler
   bool operator()(LPWSTR buffer, UINT length);
 
   // 處理一行回應文本

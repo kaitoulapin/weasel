@@ -16,28 +16,28 @@ class LegacyClient {
   explicit LegacyClient(std::wstring pipe_name);
   ~LegacyClient();
 
-  bool Connect();
-  void Disconnect();
-  void ShutdownServer();
-  void StartSession();
-  void EndSession();
-  void StartMaintenance();
-  void EndMaintenance();
-  bool Echo();
+  bool connect();
+  void disconnect();
+  void shutdown_server();
+  void start_session();
+  void end_session();
+  void start_maintenance();
+  void end_maintenance();
+  bool echo();
   bool has_session() const noexcept { return _Active(); }
-  void AbandonInput() noexcept;
+  void abandon_input() noexcept;
   DWORD last_transport_error() const noexcept { return last_error_; }
-  bool ProcessKeyEvent(key_event const& keyEvent);
-  bool CommitComposition();
-  bool ClearComposition();
-  bool SelectCandidateOnCurrentPage(size_t index);
-  bool HighlightCandidateOnCurrentPage(size_t index);
-  bool ChangePage(bool backward);
-  void UpdateInputPosition(RECT const& rc);
-  void FocusIn();
-  void FocusOut();
-  void TrayCommand(UINT menuId);
-  bool GetResponseData(legacy_response_handler const& handler);
+  bool process_key_event(key_event const& keyEvent);
+  bool commit_composition();
+  bool clear_composition();
+  bool select_candidate_on_current_page(size_t index);
+  bool highlight_candidate_on_current_page(size_t index);
+  bool change_page(bool backward);
+  void update_input_position(RECT const& rc);
+  void focus_in();
+  void focus_out();
+  void tray_command(UINT menuId);
+  bool get_response_data(legacy_response_handler const& handler);
 
  protected:
   void _InitializeClientInfo();

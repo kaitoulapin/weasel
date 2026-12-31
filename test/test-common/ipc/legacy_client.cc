@@ -8,7 +8,7 @@ import weasel.text;
 
 using namespace weasel;
 
-LegacyClient::LegacyClient() : LegacyClient(GetPipeName()) {}
+LegacyClient::LegacyClient() : LegacyClient(get_pipe_name()) {}
 
 LegacyClient::LegacyClient(std::wstring pipe_name)
     : session_id(0), channel(std::move(pipe_name)) {
@@ -17,7 +17,7 @@ LegacyClient::LegacyClient(std::wstring pipe_name)
 
 LegacyClient::~LegacyClient() {
   if (channel.Connected())
-    Disconnect();
+    disconnect();
 }
 
 void LegacyClient::_InitializeClientInfo() {
@@ -33,7 +33,7 @@ void LegacyClient::_InitializeClientInfo() {
   to_lower(app_name);
 }
 
-bool LegacyClient::Connect() {
+bool LegacyClient::connect() {
   if (::GetTickCount64() < retry_after_)
     return false;
   if (!channel.Connect()) {
@@ -44,9 +44,9 @@ bool LegacyClient::Connect() {
   return true;
 }
 
-void LegacyClient::Disconnect() {
+void LegacyClient::disconnect() {
   if (_Active())
-    EndSession();
+    end_session();
   session_id = 0;
   retired_session_id_ = 0;
   needs_reset_ = false;
@@ -54,18 +54,18 @@ void LegacyClient::Disconnect() {
   _Recovered();
 }
 
-void LegacyClient::ShutdownServer() {
+void LegacyClient::shutdown_server() {
   _SendMessage(WEASEL_IPC_SHUTDOWN_SERVER, 0, 0);
 }
 
-bool LegacyClient::ProcessKeyEvent(key_event const& keyEvent) {
+bool LegacyClient::process_key_event(key_event const& keyEvent) {
   if (!_Active())
     return false;
 
   LRESULT ret =
       _SendMessage(WEASEL_IPC_PROCESS_KEY_EVENT, keyEvent.packed(), session_id);
   // A real key dispatch includes its state snapshot even when not eaten.
-  // Header-only zero indicates the session became unavailable after Echo.
+  // Header-only zero indicates the session became unavailable after echo.
   if (ret == 0 && session_id != 0 && !channel.has_response_data()) {
     _RetireSession();
     channel.Disconnect();
@@ -74,7 +74,7 @@ bool LegacyClient::ProcessKeyEvent(key_event const& keyEvent) {
   return ret != 0;
 }
 
-bool LegacyClient::CommitComposition() {
+bool LegacyClient::commit_composition() {
   if (!_Active())
     return false;
 
@@ -82,7 +82,7 @@ bool LegacyClient::CommitComposition() {
   return ret != 0;
 }
 
-bool LegacyClient::ClearComposition() {
+bool LegacyClient::clear_composition() {
   if (!_Active())
     return false;
 
@@ -90,7 +90,7 @@ bool LegacyClient::ClearComposition() {
   return ret != 0;
 }
 
-bool LegacyClient::SelectCandidateOnCurrentPage(size_t index) {
+bool LegacyClient::select_candidate_on_current_page(size_t index) {
   if (!_Active())
     return false;
   LRESULT ret = _SendMessage(WEASEL_IPC_SELECT_CANDIDATE_ON_CURRENT_PAGE, index,
@@ -98,7 +98,7 @@ bool LegacyClient::SelectCandidateOnCurrentPage(size_t index) {
   return ret != 0;
 }
 
-bool LegacyClient::HighlightCandidateOnCurrentPage(size_t index) {
+bool LegacyClient::highlight_candidate_on_current_page(size_t index) {
   if (!_Active())
     return false;
   LRESULT ret = _SendMessage(WEASEL_IPC_HIGHLIGHT_CANDIDATE_ON_CURRENT_PAGE,
@@ -106,14 +106,14 @@ bool LegacyClient::HighlightCandidateOnCurrentPage(size_t index) {
   return ret != 0;
 }
 
-bool LegacyClient::ChangePage(bool backward) {
+bool LegacyClient::change_page(bool backward) {
   if (!_Active())
     return false;
   LRESULT ret = _SendMessage(WEASEL_IPC_CHANGE_PAGE, backward, session_id);
   return ret != 0;
 }
 
-void LegacyClient::UpdateInputPosition(RECT const& rc) {
+void LegacyClient::update_input_position(RECT const& rc) {
   if (!_Active())
     return;
   /*
@@ -139,30 +139,30 @@ void LegacyClient::UpdateInputPosition(RECT const& rc) {
   _SendMessage(WEASEL_IPC_UPDATE_INPUT_POS, compressed_rect, session_id);
 }
 
-void LegacyClient::FocusIn() {
+void LegacyClient::focus_in() {
   if (!_Active())
     return;
   DWORD client_caps = 0; /* TODO */
   _SendMessage(WEASEL_IPC_FOCUS_IN, client_caps, session_id);
 }
 
-void LegacyClient::FocusOut() {
+void LegacyClient::focus_out() {
   if (!_Active())
     return;
   _SendMessage(WEASEL_IPC_FOCUS_OUT, 0, session_id);
 }
 
-void LegacyClient::TrayCommand(UINT menuId) {
+void LegacyClient::tray_command(UINT menuId) {
   _SendMessage(WEASEL_IPC_TRAY_COMMAND, menuId, session_id);
 }
 
-void LegacyClient::StartSession() {
+void LegacyClient::start_session() {
   if (::GetTickCount64() < retry_after_ || !channel.Connected())
     return;
   // A read-only timeout says nothing about session liveness. Probe the
   // previous identity before allocating another expensive engine.
   if (session_id) {
-    if (Echo() || session_id || ::GetTickCount64() < retry_after_)
+    if (echo() || session_id || ::GetTickCount64() < retry_after_)
       return;
   }
   // Never replay an input whose acknowledgement was lost. Retire the old
@@ -183,23 +183,23 @@ void LegacyClient::StartSession() {
   }
 }
 
-void LegacyClient::EndSession() {
+void LegacyClient::end_session() {
   _SendMessage(WEASEL_IPC_END_SESSION, 0, session_id);
   session_id = 0;
   needs_reset_ = false;
 }
 
-void LegacyClient::StartMaintenance() {
+void LegacyClient::start_maintenance() {
   _SendMessage(WEASEL_IPC_START_MAINTENANCE, 0, 0);
   session_id = 0;
 }
 
-void LegacyClient::EndMaintenance() {
+void LegacyClient::end_maintenance() {
   _SendMessage(WEASEL_IPC_END_MAINTENANCE, 0, 0);
   session_id = 0;
 }
 
-bool LegacyClient::Echo() {
+bool LegacyClient::echo() {
   if (!_Active())
     return false;
 
@@ -223,7 +223,7 @@ bool LegacyClient::Echo() {
   return true;
 }
 
-bool LegacyClient::GetResponseData(legacy_response_handler const& handler) {
+bool LegacyClient::get_response_data(legacy_response_handler const& handler) {
   if (!handler) {
     return false;
   }
@@ -256,7 +256,7 @@ void LegacyClient::_RetireSession() noexcept {
   needs_reset_ = false;
 }
 
-void LegacyClient::AbandonInput() noexcept {
+void LegacyClient::abandon_input() noexcept {
   if (session_id)
     needs_reset_ = true;
 }

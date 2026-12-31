@@ -114,7 +114,7 @@ STDMETHODIMP WeaselTSF::Deactivate() {
     _cand->DetachOwner();
     _cand.reset();
   }
-  m_client.Disconnect();
+  client_.disconnect();
   _pEditSessionContext.reset();
   _ResetPendingUI(true);
   key_dispatch_.reset();
@@ -182,9 +182,9 @@ STDMETHODIMP WeaselTSF::OnSetThreadFocus() {
                                L"ToggleImeOnOpenClose", _ToggleImeOnOpenClose);
   _isToOpenClose = (_ToggleImeOnOpenClose == L"yes");
   if (_EnsureServerConnected() && IsActive()) {
-    m_client.ProcessKeyEvent(weasel::key_event{});
+    client_.process_key_event(weasel::key_event{});
     weasel::ResponseParser parser(NULL, NULL, &_status, NULL, &_cand->style());
-    bool ok = m_client.GetResponseData(std::ref(parser));
+    bool ok = client_.get_response_data(std::ref(parser));
     if (ok)
       _UpdateLanguageBar(_status);
   }

@@ -256,7 +256,7 @@ HRESULT WeaselTSF::_HandleCompartment(REFGUID guidCompartment) {
       BOOL isOpen = _IsKeyboardOpen();
       // clear composition when close keyboard
       if (!isOpen && _pEditSessionContext) {
-        m_client.ClearComposition();
+        client_.clear_composition();
         _EndComposition(_pEditSessionContext, true);
       }
       _EnableLanguageBar(isOpen);
@@ -270,7 +270,7 @@ HRESULT WeaselTSF::_HandleCompartment(REFGUID guidCompartment) {
                                    ? ID_WEASELTRAY_ENABLE_ASCII
                                    : ID_WEASELTRAY_DISABLE_ASCII);
       if (_pEditSessionContext)
-        m_client.ClearComposition();
+        client_.clear_composition();
       _UpdateLanguageBar(_status);
     }
   } else if (IsEqualGUID(guidCompartment,
@@ -279,7 +279,7 @@ HRESULT WeaselTSF::_HandleCompartment(REFGUID guidCompartment) {
     if (isOpen) {
       weasel::ResponseParser parser(NULL, NULL, &_status, NULL,
                                     &_cand->style());
-      bool ok = m_client.GetResponseData(std::ref(parser));
+      bool ok = client_.get_response_data(std::ref(parser));
       _UpdateLanguageBar(_status);
     }
   }

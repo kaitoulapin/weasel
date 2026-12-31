@@ -420,7 +420,7 @@ void WeaselTSF::_SetCompositionPosition(
             TraceLoggingPointer(document, "context"),
             TSF_VALUE(revision, "revision"), TSF_VALUE(focus, "focus"),
             TSF_RECT(rc));
-  m_client.UpdateInputPosition(rc);
+  client_.update_input_position(rc);
   if (!IsCurrentFocusGeneration(focus) ||
       !_CanUpdateCompositionPosition(revision))
     return;
@@ -740,7 +740,7 @@ void WeaselTSF::_AbortComposition(bool clear,
   auto candidate = _cand;
   _ResetPendingUI(true);
   if (notify_engine) {
-    [[maybe_unused]] const auto cleared = m_client.ClearComposition();
+    [[maybe_unused]] const auto cleared = client_.clear_composition();
     TSF_TRACE("EngineClearComposition", TSF_OBJECT(this),
               TraceLoggingUInt64(CompositionGeneration(), "generation"),
               TSF_VALUE(cleared, "ok"));

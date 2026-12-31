@@ -11,102 +11,106 @@ import std;
 
 export namespace weasel {
 // 處理server端回應之物件
-using ResponseHandler = std::function<bool(LPWSTR buffer, DWORD length)>;
+using response_handler = std::function<bool(LPWSTR buffer, DWORD length)>;
 
 // IPC實現類聲明
 
-class ClientImpl;
+class ipc_client_impl;
 
 // IPC接口類
 
-class Client {
+class ipc_client {
  public:
-  Client();
-  Client(const Client&) = delete;
-  Client& operator=(const Client&) = delete;
-  Client(Client&&) = delete;
-  Client& operator=(Client&&) = delete;
-  virtual ~Client();
+  ipc_client();
+  ipc_client(const ipc_client&) = delete;
+  ipc_client& operator=(const ipc_client&) = delete;
+  ipc_client(ipc_client&&) = delete;
+  ipc_client& operator=(ipc_client&&) = delete;
+  virtual ~ipc_client();
 
   // 连接到已运行的服务。
-  bool Connect();
+  bool connect();
   // 断开连接
-  void Disconnect();
+  void disconnect();
   // 终止服务
-  void ShutdownServer();
+  void shutdown_server();
   // 發起會話
-  void StartSession();
+  void start_session();
   // 結束會話
-  void EndSession();
+  void end_session();
   // 進入維護模式
-  void StartMaintenance();
+  void start_maintenance();
   // 退出維護模式
-  void EndMaintenance();
+  void end_maintenance();
   // 测试连接
-  bool Echo();
+  bool echo();
   bool has_session() const noexcept;
   // The host was allowed to handle input during a transient outage.
-  void AbandonInput() noexcept;
+  void abandon_input() noexcept;
   DWORD last_transport_error() const noexcept;
   // 请求服务处理按键消息
-  bool ProcessKeyEvent(key_event const& key_event);
+  bool process_key_event(key_event const& key_event);
   // 上屏正在編輯的文字
-  bool CommitComposition();
+  bool commit_composition();
   // 清除正在編輯的文字
-  bool ClearComposition();
+  bool clear_composition();
   // 选择当前页面编号为index的候选
-  bool SelectCandidateOnCurrentPage(size_t index);
+  bool select_candidate_on_current_page(size_t index);
   // 高亮当前页面编号为index的候选
-  bool HighlightCandidateOnCurrentPage(size_t index);
+  bool highlight_candidate_on_current_page(size_t index);
   // 翻页，backward = true 向前翻，false向后翻
-  bool ChangePage(bool backward);
+  bool change_page(bool backward);
   // 更新输入位置
-  void UpdateInputPosition(RECT const& rc);
+  void update_input_position(RECT const& rc);
   // 输入窗口获得焦点
-  void FocusIn();
+  void focus_in();
   // 输入窗口失去焦点
-  void FocusOut();
+  void focus_out();
   // 托盤菜單
-  void TrayCommand(UINT menu_id);
+  void tray_command(UINT menu_id);
   // 读取server返回的数据
-  bool GetResponseData(ResponseHandler handler);
+  bool get_response_data(response_handler handler);
 
  private:
-  std::unique_ptr<ClientImpl> m_pImpl;
+  std::unique_ptr<ipc_client_impl> impl_;
 };
 
-std::wstring GetPipeName();
+std::wstring get_pipe_name();
 
 // Thin ownership adapter for the still-native TSF boundary. All connection,
 // session, deadline and retry policy lives in weasel-ipc.
-class ClientImpl {
+class ipc_client_impl {
  public:
-  ClientImpl();
-  explicit ClientImpl(std::wstring pipe_name);
-  ~ClientImpl() = default;
+  ipc_client_impl();
+  explicit ipc_client_impl(std::wstring pipe_name);
+  ipc_client_impl(const ipc_client_impl&) = delete;
+  ipc_client_impl& operator=(const ipc_client_impl&) = delete;
+  ipc_client_impl(ipc_client_impl&&) = delete;
+  ipc_client_impl& operator=(ipc_client_impl&&) = delete;
+  ~ipc_client_impl() = default;
 
-  bool Connect();
-  void Disconnect();
-  void ShutdownServer();
-  void StartSession();
-  void EndSession();
-  void StartMaintenance();
-  void EndMaintenance();
-  bool Echo();
+  bool connect();
+  void disconnect();
+  void shutdown_server();
+  void start_session();
+  void end_session();
+  void start_maintenance();
+  void end_maintenance();
+  bool echo();
   bool has_session() const noexcept;
-  void AbandonInput() noexcept;
+  void abandon_input() noexcept;
   DWORD last_transport_error() const noexcept;
-  bool ProcessKeyEvent(key_event const& key_event);
-  bool CommitComposition();
-  bool ClearComposition();
-  bool SelectCandidateOnCurrentPage(size_t index);
-  bool HighlightCandidateOnCurrentPage(size_t index);
-  bool ChangePage(bool backward);
-  void UpdateInputPosition(RECT const& rc);
-  void FocusIn();
-  void FocusOut();
-  void TrayCommand(UINT menu_id);
-  bool GetResponseData(ResponseHandler const& handler);
+  bool process_key_event(key_event const& key_event);
+  bool commit_composition();
+  bool clear_composition();
+  bool select_candidate_on_current_page(size_t index);
+  bool highlight_candidate_on_current_page(size_t index);
+  bool change_page(bool backward);
+  void update_input_position(RECT const& rc);
+  void focus_in();
+  void focus_out();
+  void tray_command(UINT menu_id);
+  bool get_response_data(response_handler const& handler);
 
  private:
   rust::Box<ipc_data::SessionClient> client_;

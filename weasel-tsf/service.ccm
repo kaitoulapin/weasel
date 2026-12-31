@@ -292,7 +292,7 @@ export class WeaselTSF : public ITfTextInputProcessorEx,
   BOOL _fCUASWorkaroundTested = FALSE, _fCUASWorkaroundEnabled = FALSE;
 
   /* Weasel Related */
-  weasel::Client m_client;
+  weasel::ipc_client client_;
 
   /* IME status */
   weasel::ipc_status _status;

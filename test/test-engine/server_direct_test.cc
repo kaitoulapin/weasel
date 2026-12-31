@@ -225,7 +225,7 @@ struct client_response {
 bool read_response(PipeChannel<PipeMessage>& channel, client_response& value) {
   ResponseParser parser(&value.commit, &value.context, &value.status,
                         &value.config, &value.style);
-  const ResponseHandler read = [&](LPWSTR text, DWORD length) {
+  const response_handler read = [&](LPWSTR text, DWORD length) {
     return parser(text, length);
   };
   return channel.HandleResponseData(read);

@@ -353,7 +353,7 @@ void WeaselTSF::_HandleLangBarMenuSelect(UINT wID) {
       open(L"https://rime.im/discuss/");
       break;
     default:
-      m_client.TrayCommand(wID);
+      client_.tray_command(wID);
       break;
   }
 }
