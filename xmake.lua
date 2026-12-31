@@ -47,13 +47,6 @@ add_rules("weasel.version")
 
 add_includedirs("$(projectdir)/include")
 add_rules("weasel.resources")
--- Boost is only an independent compatibility oracle for native tests.
-if has_config("tests") then
-  add_requires("boost 1.92.0", {system = false, configs = {
-    cmake = true, filesystem = false, serialization = true, thread = false
-  }})
-end
-
 includes("xmake/packages.lua", "xmake/version/sync-version.lua", "xmake/install/installer.lua", "xmake/install/portable.lua", "xmake/install/sign.lua", "xmake/lint/format.lua", "xmake/lint/tidy.lua", "xmake/lint/clippy.lua", "xmake/packages/plum.lua")
 -- Keep MSVC-specific inline elimination explicit; the remaining switches
 -- come from Xmake policies or compiler defaults.

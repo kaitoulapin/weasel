@@ -237,7 +237,7 @@ Required CI checks 汇总所有必需任务；只有计划中明确不需要的�
 
 Windows 构建共享 `.github/actions/setup-build-cache/action.yml`，使用三层缓存：
 
-- Xmake SDK：按工作负载、完整 librime 提交 SHA、MSVC/Windows SDK 指纹和包定义摘要区分。安装器与 IPC 性能测试独立使用缓存键，避免不完整 SDK 互相覆盖。
+- Xmake SDK：缓存 Xmake 实际的全局包安装目录，按宿主架构、Xmake 版本、工作负载、完整 librime 提交 SHA、MSVC/Windows SDK 指纹和 SDK 依赖定义摘要区分。采用 GitHub 官方缓存 Action，仅在整个任务成功时保存，不从旧键回退。安装器与 IPC 性能测试独立使用缓存键；ARM64 多架构任务必须完成全部构建与测试，失败任务不会占用不可覆盖的缓存键。修改业务源码、静态分析配置或内置方案配方不会使 SDK 缓存失效；若任务新增架构或包配置，应更新对应的工作负载键。
 - Cargo 下载：按 Cargo.lock 摘要缓存 registry 索引、归档及 Git 数据库；允许复用部分旧下载，不缓存凭据和已解压的构建结果。
 - sccache：通过 GitHub Actions 缓存受支持的 Rust 编译请求结果，使用绝对路径作为 Cargo 编译器包装器；PR 只读，缓存不可用时可回退到正常编译。
 

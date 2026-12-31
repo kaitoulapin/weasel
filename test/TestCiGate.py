@@ -54,6 +54,35 @@ class CiGateTest(unittest.TestCase):
         self.assertEqual(len(lanes), len(set(lanes)), "Distinct workloads must not compete for one SDK cache")
 
 
+    def test_sdk_cache_is_success_only_and_dependency_scoped(self):
+        action = (ROOT / ".github/actions/setup-build-cache/action.yml").read_text(encoding="utf-8")
+        # The setup-xmake package-cache post action runs even on failure.
+        # Use the official combined cache action (post-if: success()) instead.
+        self.assertNotRegex(action, r"(?m)^\s+package-cache:\s*true\s*$")
+        sdk = re.search(r"(?m)^    - name: Cache installed Xmake packages\n(.*?)(?=^    - name:)", action, re.S)
+        self.assertIsNotNone(sdk)
+        block = sdk[1]
+        self.assertRegex(block, r"uses: actions/cache@[a-f0-9]{40}")
+        self.assertNotIn("save-always:", block)
+        self.assertNotIn("restore-keys:", block)
+        self.assertIn("steps.sdk-dir.outputs.path", block)
+        key = re.search(r"(?m)^        key: (.+)$", block)[1]
+        for component in ("weasel-sdk-v2-", "runner.os", "runner.arch", "inputs.sdk-lane",
+                          "inputs.librime-revision", "steps.toolchain.outputs.fingerprint", "xmake/packages.lua"):
+            self.assertIn(component, key)
+        self.assertNotIn("'xmake.lua'", key)
+        self.assertNotIn("plum", key)
+        for recipe in ("librime-sdk.lua", "librime_head.lua", "wil.lua", "winsparkle-sdk.lua"):
+            self.assertIn("xmake/packages/" + recipe, key)
+        version = re.search(r"xmake-version: '([^']+)'", action)[1]
+        self.assertIn("xmake" + version + "-", key)
+        # Keep test dependencies in the hashed recipe, not the root build file.
+        root = (ROOT / "xmake.lua").read_text(encoding="utf-8")
+        packages = (ROOT / "xmake/packages.lua").read_text(encoding="utf-8")
+        for dependency in ("boost", "gtest"):
+            self.assertNotIn(f'add_requires("{dependency} ', root)
+            self.assertIn(f'add_requires("{dependency} ', packages)
+
     def test_delivery_outcomes_for_each_trigger(self):
         cases = [
             ("push", "kaitoulapin/weasel", "refs/tags/0.18.0-rabbit.8", "success", "skipped", "success"),
