@@ -20,7 +20,7 @@ jobs:
   lint:
     uses: ./.github/workflows/quality-lint.yml
     with:
-      delivery: ${{ inputs.delivery || 'nightly' }}
+      delivery: ${{ github.event_name == 'workflow_dispatch' && inputs.delivery || (github.ref_type == 'tag' && 'stable' || 'nightly') }}
 
   clippy-x64:
     name: Rust workspace Clippy (x64)

@@ -52,7 +52,9 @@ xmake clean
 
 ## librime 与其他依赖
 
-Xmake 从 [kaitoulapin/librime](https://github.com/kaitoulapin/librime) 的 `rabbit` 分支解析完整提交 SHA，并将其作为 SDK 包版本和缓存键。安装包和持续集成中的各架构使用同一个已解析提交。
+稳定 Release（包括 `delivery=stable` 手动验收）使用与 `librime-sys-xbuild` 一致的已发布 SDK 源码提交，在 `xmake/packages/librime_revision.lua` 中固定发布标签与完整 SHA；Nightly 和日常开发从 [kaitoulapin/librime](https://github.com/kaitoulapin/librime) 的 `rabbit` 分支解析 HEAD。各架构使用同一份完整 SHA，SDK 包版本和缓存键按 SHA 区分。
+
+本地默认跟随 HEAD；需要复现稳定版内核时，可在运行 Xmake 前设置 `WEASEL_LIBRIME_DELIVERY=stable`。CI 解析后通过 `WEASEL_LIBRIME_REVISION` 传递同一不可变快照。升级稳定内核时应同时更新 Rust API 及其 sys 依赖的发布 pin。
 
 SDK 由 librime 自身的 Xmake 构建系统生成，包含头文件、导入库、动态库及 OpenCC 数据。构建采用共享库、受管理依赖和合并插件方式。应用的 Cargo 构建通过 `LIBRIME_SYS_SDK_DIR` 使用这份 SDK，确保 C++ 和 Rust 消费者引用同一份原生库。
 

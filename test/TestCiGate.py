@@ -125,7 +125,12 @@ class CiGateTest(unittest.TestCase):
         lint = reusable_workflow("lint")
         for output in ("librime_revision", "artifact_version", "experimental"):
             self.assertIn(f"value: ${{{{ jobs.run.outputs.{output} }}}}", lint)
-        self.assertIn("delivery: ${{ inputs.delivery || 'nightly' }}", job_body(workflow, "lint"))
+        self.assertIn(
+            "delivery: ${{ github.event_name == 'workflow_dispatch' && inputs.delivery || "
+            "(github.ref_type == 'tag' && 'stable' || 'nightly') }}",
+            job_body(workflow, "lint"))
+        self.assertIn('WEASEL_LIBRIME_DELIVERY: ${{ inputs.delivery }}', lint)
+        self.assertIn('librime_revision.resolve_delivery(os.getenv("WEASEL_LIBRIME_DELIVERY"))', lint)
         rabbit = reusable_workflow("rabbit-release")
         self.assertIn("group: rabbit-release-", rabbit)
         self.assertIn("cancel-in-progress: false", rabbit)
@@ -209,7 +214,7 @@ class CiGateTest(unittest.TestCase):
             self.assertIn(component, key)
         self.assertNotIn("'xmake.lua'", key)
         self.assertNotIn("plum", key)
-        for recipe in ("librime-sdk.lua", "librime_head.lua", "wil.lua", "winsparkle-sdk.lua"):
+        for recipe in ("librime-sdk.lua", "librime_revision.lua", "wil.lua", "winsparkle-sdk.lua"):
             self.assertIn("xmake/packages/" + recipe, key)
         version = re.search(r"xmake-version: '([^']+)'", action)[1]
         self.assertIn("xmake" + version + "-", key)

@@ -22,13 +22,6 @@ jobs:
       artifact_version: ${{ steps.version.outputs.artifact_version }}
       experimental: ${{ steps.version.outputs.experimental }}
     steps:
-      - name: Resolve Rabbit librime HEAD
-        id: librime
-        run: |
-          revision=$(git ls-remote --exit-code https://github.com/kaitoulapin/librime.git refs/heads/rabbit | cut -f1)
-          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
-          echo "revision=$revision" >> "$GITHUB_OUTPUT"
-          echo "Rabbit librime: $revision"
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -37,6 +30,15 @@ jobs:
           xmake-version: '3.1.3'
           actions-cache-folder: '.cache/xmake-lint'
           actions-cache-key: 'weasel-lint-v1'
+      - name: Resolve Rabbit librime source for delivery
+        id: librime
+        env:
+          WEASEL_LIBRIME_DELIVERY: ${{ inputs.delivery }}
+        run: |
+          revision=$(xmake l -c 'import("librime_revision", {rootdir = path.join(os.curdir(), "xmake", "packages")}); local sha = librime_revision.resolve_delivery(os.getenv("WEASEL_LIBRIME_DELIVERY")); print(sha)')
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          echo "Rabbit librime ($WEASEL_LIBRIME_DELIVERY): $revision"
       - name: Cache the lint LLVM toolchain
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

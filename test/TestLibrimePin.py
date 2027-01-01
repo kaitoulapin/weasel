@@ -23,7 +23,7 @@ def main():
         base = Path(temporary)
         source = base / "source.git"
         source.mkdir()
-        run("git", "init", "--quiet", cwd=source)
+        run("git", "init", "--quiet", "--initial-branch=fixture", cwd=source)
         # Obtain real commits of both classifications. The seed also prevents
         # a prior run's installed package from satisfying this run's checks.
         seed = uuid.uuid4().hex
@@ -40,7 +40,7 @@ def main():
 
         project = base / "project"
         project.mkdir()
-        shutil.copyfile(root / "xmake/packages/librime_head.lua", project / "librime_head.lua")
+        shutil.copyfile(root / "xmake/packages/librime_revision.lua", project / "librime_revision.lua")
         package_name = "pinprobe" + seed[:8]
         recipe = r'''
 set_project("pin-regression")
@@ -49,12 +49,12 @@ package("__PACKAGE__")
   add_urls("__SOURCE__")
   add_configs("source_revision", {description = "Full Git source revision", default = "", type = "string"})
   on_source(function (package)
-    import("librime_head", {rootdir = os.projectdir()})
-    librime_head.pin(package)
+    import("librime_revision", {rootdir = os.projectdir()})
+    librime_revision.pin(package)
   end)
   on_install(function (package)
-    import("librime_head", {rootdir = os.projectdir()})
-    local revision = librime_head.selected_revision(package)
+    import("librime_revision", {rootdir = os.projectdir()})
+    local revision = librime_revision.selected_revision(package)
     local actual = os.iorunv("git", {"rev-parse", "HEAD"}):trim()
     assert(actual == revision, "checkout did not match the complete Git SHA")
     io.writefile(path.join(package:installdir(), "revision.txt"), actual)
@@ -75,6 +75,42 @@ target("pin-regression")
         env.update({"GIT_CONFIG_COUNT": str(index + 1),
                     f"GIT_CONFIG_KEY_{index}": "core.longpaths",
                     f"GIT_CONFIG_VALUE_{index}": "true"})
+        # Route real ls-remote calls to the local fixture without accessing
+        # GitHub. Stable must keep its release commit even as HEAD advances.
+        env.update({"GIT_CONFIG_COUNT": str(index + 2),
+                    f"GIT_CONFIG_KEY_{index + 1}": f"url.{source.as_uri()}.insteadOf",
+                    f"GIT_CONFIG_VALUE_{index + 1}": "https://github.com/kaitoulapin/librime.git"})
+        env.pop("WEASEL_LIBRIME_REVISION", None)
+        stable = "4b04c6e7071e978b95fd185f52256e3464ea051c"
+        import_code = 'import("librime_revision", {rootdir = os.curdir()}); '
+        for revision in revisions.values():
+            run("git", "branch", "-f", "rabbit", revision, cwd=source)
+            for delivery, expected in (("nightly", revision), ("stable", stable)):
+                env["WEASEL_LIBRIME_DELIVERY"] = delivery
+                code = import_code + 'print("DELIVERY_PIN " .. librime_revision.resolve())'
+                output = run("xmake", "l", "-c", code, cwd=project, env=env)
+                match = re.search(r"DELIVERY_PIN ([0-9a-f]{40})", output)
+                assert match and match[1] == expected, (delivery, expected, output)
+
+                # The same resolver call as the CI plan must ignore any
+                # inherited explicit revision and select the requested channel.
+                env["WEASEL_LIBRIME_REVISION"] = "0" * 40
+                code = import_code + (
+                    'local sha, label = librime_revision.resolve_delivery(os.getenv("WEASEL_LIBRIME_DELIVERY")); '
+                    'print("DELIVERY_PIN " .. sha .. " " .. label)')
+                output = run("xmake", "l", "-c", code, cwd=project, env=env)
+                label = "1.19.2-xbuild.1" if delivery == "stable" else "rabbit HEAD"
+                assert f"DELIVERY_PIN {expected} {label}" in output, output
+                env.pop("WEASEL_LIBRIME_REVISION")
+        env["WEASEL_LIBRIME_DELIVERY"] = "invalid"
+        try:
+            run("xmake", "l", "-c", import_code + 'librime_revision.resolve()', cwd=project, env=env)
+        except RuntimeError as error:
+            assert "librime delivery must be stable or nightly" in str(error), error
+        else:
+            raise AssertionError("invalid channel silently selected a revision")
+        env.pop("WEASEL_LIBRIME_DELIVERY", None)
+
         hashes = set()
         for kind, revision in sorted(revisions.items()):
             env["WEASEL_LIBRIME_REVISION"] = revision
@@ -84,7 +120,7 @@ target("pin-regression")
             assert match and match[1] == revision, f"{kind} revision was not verified"
             hashes.add(match[2])
         assert len(hashes) == 2, "distinct revisions share an installation cache hash"
-        print("Both exact Git revision classifications and cache identities verified.")
+        print("Stable and Nightly delivery pins, exact Git revisions, and cache identities verified.")
 
 
 if __name__ == "__main__":

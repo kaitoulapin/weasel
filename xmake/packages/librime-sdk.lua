@@ -1,5 +1,5 @@
 -- The C++ and Rust targets consume the same SDK, built from one immutable
--- snapshot of the moving Rabbit branch rather than a published release.
+-- source snapshot: a published release for stable, Rabbit HEAD for Nightly.
 package("weasel-librime-sdk")
   set_description("The Rabbit librime SDK for Weasel")
   set_homepage("https://github.com/kaitoulapin/librime")
@@ -10,13 +10,13 @@ package("weasel-librime-sdk")
 
   -- Xmake invokes on_source before selecting the package version and cache key.
   on_source(function (package)
-    import("librime_head", {rootdir = path.join(os.projectdir(), "xmake", "packages")})
-    librime_head.pin(package)
+    import("librime_revision", {rootdir = path.join(os.projectdir(), "xmake", "packages")})
+    librime_revision.pin(package)
   end)
 
   on_install("windows|x86", "windows|x64", "windows|arm64", function (package)
-    import("librime_head", {rootdir = path.join(os.projectdir(), "xmake", "packages")})
-    local revision = librime_head.selected_revision(package)
+    import("librime_revision", {rootdir = path.join(os.projectdir(), "xmake", "packages")})
+    local revision = librime_revision.selected_revision(package)
     local actual = os.iorunv("git", {"rev-parse", "HEAD"}):trim()
     -- Xmake's *source* cache may still share the short display SHA. If a
     -- cached checkout belongs to another commit, fetch the exact requested
