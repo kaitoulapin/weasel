@@ -213,7 +213,7 @@ Vello 与 Direct2D 的 GPU 接口、管线缓存及默认内存策略不同，�
 
 ### 实际绘制与呈现诊断
 
-`diagnostics/render.rs` 记录最近成功呈现的类型、实际绘制设备及后端详情，而不是复制设置值。Direct2D 查询实际 D3D11 适配器，Vello 使用实际 wgpu 适配器类型；无法可靠识别设备时不猜测。分离路径将实际设备与对应帧确认关联，完全独立路径在窗口呈现后统一发布结果。状态只在实际变化时写入日志，并保留既有诊断记录和状态标识兼容性。
+`diagnostics/render.rs` 记录最近成功呈现的类型、实际绘制设备及后端详情，而不是复制设置值。Direct2D 查询实际 D3D11 适配器，Vello 使用实际 wgpu 适配器类型；无法可靠识别设备时不猜测。分离路径将实际设备与对应帧确认关联，完全独立路径在窗口呈现后统一发布结果。状态只在实际变化时原子覆盖日志目录 `rabbit-logs/` 下的 `server-<session>.state` 或 `renderer-<session>.state`；设置界面结合进程存活标记读取它们。这些是当前状态快照，而非历史日志。普通运行日志记录实际故障，高频呈现跟踪仅在诊断构建中启用。
 
 设置界面与 CLI `experimental status` 均可查询绘制设备（`drawing_device=warp`、`hardware` 或 `software`）、图形接口和呈现方式。Vello 原生呈现失败时兼容回读的诊断保留失败原因；完全独立路径的详情同时标注 Renderer 自有 HWND。
 

@@ -4,7 +4,7 @@
 
 项目将输入引擎、配置管理、候选窗渲染和 Windows 文本服务分别封装，保留小狼毫的系统注册和输入 IPC 协议，便于在迁移期间验证行为一致性。
 
-目前应用服务、设置程序、配置工具和独立渲染进程均使用 Rust。注入 Windows 应用进程的 TSF 前端仍使用 C++23，负责与 Windows COM 接口交互。原有 C++ Server 宿主已移除。
+应用服务、设置程序、配置工具、独立渲染进程及传统输入 IPC 客户端均使用 Rust。注入 Windows 应用进程的 TSF 前端仍使用 C++23，负责 Windows COM、文本编辑、原生适配和旧响应解析。原有 C++ Server 宿主已移除。
 
 ## 运行时进程
 
@@ -40,9 +40,9 @@ flowchart TD
     OS["Windows TSF / 应用"]
     subgraph TIP["应用进程"]
         T["WeaselTSF（C++23）"]
-        C["WeaselIPC 客户端"]
-        P["传统、分离：候选窗 HWND / 交互和呈现"]
-        L["传统 Direct2D 绘制"]
+        C["weasel-ipc 客户端（Rust / CXX）"]
+        P["传统、分离：Rust 候选窗控制器 / HWND / 交互和呈现"]
+        L["传统 Direct2D 绘制（Rust）"]
         O["完全独立：光标、焦点、隐藏消息窗口"]
         T --> C
         T --> P
@@ -139,7 +139,7 @@ Rust 源码统一位于 `weasel-rs\` 下，使用 Rust 2024 Edition。各 crate 
 - `weasel-tsf/ui/`：TSF 侧 UI 外观适配、旧调用入口、CXX 转接和窗口事件协调。
 - `weasel-tsf/common/`：共享的 C++ 模块和 Windows 辅助接口。
 
-TSF 的响应解析、档案读取、原生 IPC 客户端、候选 UI facade 和样式投影分别使用命名模块。 响应解析器使用实例级类型化动作位集，直接将固定协议字段分发到调用方的可选输出对象；不再持有全局可变工厂表或为每项动作分配多态对象。原根目录 `include/` 已移除；其余文本头文件与各自的实现相邻。IPC 的原生值模型与按键结构仍为共享头文件，UI 的 panel callback 仍使用 CXX 所需的全局类型声明，避免为模块化增加额外的 ABI 桥接层。跨语言字段清单归 `weasel-rs/weasel-core/`，资源 ID 归 `resource/`，旧协议和仅测试使用的 ABI 归相应测试夹具。
+TSF 的响应解析、档案读取、原生 IPC 客户端、候选 UI facade 和样式投影分别使用命名模块。响应解析器使用实例级类型化动作位集，直接将固定协议字段分发到调用方的可选输出对象；不再持有全局可变工厂表或为每项动作分配多态对象。原根目录 `include/` 已移除；其余文本头文件与各自的实现相邻。IPC 的原生值模型与按键结构仍为共享头文件，UI 的 panel callback 仍使用 CXX 所需的全局类型声明，避免为模块化增加额外的 ABI 桥接层。跨语言字段清单归 `weasel-rs/weasel-core/`，资源 ID 归 `resource/`，旧协议和仅测试使用的 ABI 归相应测试夹具。
 
 TSF 主体采用 C++23 命名模块 `weasel.tsf`，由 service、candidate、language_bar、compartment 和 edit_session 接口分区组成；实现单元保留各自的目录。COM 注册和显示属性、响应解析器、UI 类型投影分别使用独立模块。Windows SDK、ETW 宏与生成的 CXX 契约仍使用文本包含，不将 C++ 模块作为 DLL 对外 ABI。
 

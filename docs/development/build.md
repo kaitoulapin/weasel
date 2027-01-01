@@ -21,7 +21,7 @@ xmake f -p windows -a x64 --toolchain=msvc -m release -y
 xmake build
 ```
 
-Xmake 使用 Cargo 构建 Rust 可执行程序及供 native 组件使用的静态归档，使用 MSVC 编译原生 TSF、IPC 客户端和 CXX 适配器。两种语言使用相同的 MSVC 静态运行时（MT），并提供 PDB 调试符号。
+Xmake 使用 Cargo 构建 Rust 可执行程序及供 native 组件使用的静态归档，使用 MSVC 编译原生 TSF、旧响应解析和 CXX 适配器，其中 IPC 客户端的管道传输及会话策略由 Rust 静态库提供。两种语言使用相同的 MSVC 静态运行时（MT），并提供 PDB 调试符号。
 
 使用 `-m debug` 配置调试版本。Release 开启速度优化和适当的链接时优化（LTO）。TSF 源码本身不强制启用 LTO，但其最终链接可以包含经过 LTO 的依赖归档。
 
@@ -253,7 +253,7 @@ Windows 构建共享 `.github/actions/setup-build-cache/action.yml`，使用三�
 - Cargo 下载：按 Cargo.lock 摘要缓存 registry 索引、归档及 Git 数据库；允许复用部分旧下载，不缓存凭据和已解压的构建结果。
 - sccache：通过 GitHub Actions 缓存受支持的 Rust 编译请求结果，使用绝对路径作为 Cargo 编译器包装器；PR 只读，缓存不可用时可回退到正常编译。
 
-Tidy 任务额外独立缓存 Xmake 管理的 LLVM，按宿主平台和固定 LLVM 版本定义区分；不随 librime SHA 变化重复下载。其 SDK 缓存仅包含 Weasel SDK 包目录。
+Linux 格式检查任务独立缓存 Xmake 本身及 Xmake 管理的 LLVM。Windows Tidy 任务也独立缓存 LLVM，按宿主平台和固定 LLVM 版本定义区分；不随 librime SHA 变化重复下载。其 SDK 缓存仅包含 Weasel SDK 包目录。
 
 不会整体上传 `.objs`、Cargo `target` 目录、签名二进制或安装包作为构建缓存。发行产物仍独立组装与验证。缓存命中不替代任何测试或签名校验。
 
