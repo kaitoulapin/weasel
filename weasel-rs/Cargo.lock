@@ -5042,9 +5042,9 @@ dependencies = [
 
 [[package]]
 name = "rime-config"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fb479e41f541ddfabc2a9d472cb2ca0aa063dd73679f333757294c794a06ae0f"
+checksum = "fd535628aaeee669e893bb89cb1d095c4d68113b6d5a3d322b318d9a1d8496ff"
 dependencies = [
  "saphyr",
  "saphyr-parser",

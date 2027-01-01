@@ -8,7 +8,7 @@
 | --- | --- |
 | `weasel-config/src/config.rs` | 面向 CLI 和设置应用的配置 API、错误与事务范围 |
 | `weasel-config/src/deployer/` | 维护互斥量、部署、用户工作区和配置读写 |
-| `weasel-config/src/frontend_snapshot.rs` | 独立前端编译、依赖集合、快照及旧版兼容产物 |
+| `weasel-config/src/frontend_snapshot.rs` | 独立前端编译、依赖集合、快照及单一产物 |
 | `weasel-config/src/deployer/frontend/` | 无损补丁编辑、编译验证与事务 |
 | `weasel-config/src/theme.rs`、`style.rs` | 配色和全局样式的编辑、验证与写入 |
 | `weasel-config/src/behavior.rs`、`experimental.rs` | 输入行为和实验渲染偏好 |
@@ -22,9 +22,9 @@
 
 ## 配置编译与写入
 
-引擎相关 Rime 调用仍通过安全的 `rime-api-xbuild`。前端源文件留在原版支持的用户和共享目录中，独立 `rime-config` 编译器解析四层覆盖，虚拟提供旧 `build/.rabbit/weasel-base.custom` 基准资源。两份配置树以不可变快照保留，前端不再需要原生配置句柄。方案级样式及图标仍读取原生方案配置；`ConfigRead` 适配两种读取来源，Core 既有 `StyleConfig` 接口不变。
+引擎相关 Rime 调用仍通过安全的 `rime-api-xbuild`。前端源文件留在原版支持的用户和共享目录中，独立 `rime-config` 编译器解析四层覆盖，新版 overlay 默认配置通过 rime-config 的 CompilePlan 类型化组装，不生成虚拟 YAML 或临时资源；旧显式引用兼容。运行时只保留当前有效配置树，缺失 Rabbit 源时编译 Weasel。设置编辑需要判断原版预设归属或迁移旧补丁时，才单独编译原版视图，不落盘。前端不再需要原生配置句柄。方案级样式及图标仍读取原生方案配置；`ConfigRead` 适配两种读取来源，Core 既有 `StyleConfig` 接口不变。
 
-配置工具以 `yaml-edit` 无损修改直接补丁键，保留原注释、顺序及无关手写指令。重叠、重复、非法或并发修改的补丁拒绝自动写入。编译拟写入的两份源文件并验证目标值后才提交变更。标准字段写 Weasel，Rabbit 扩展及动态颜色写 Rabbit。旧版兼容的编译产物仍原子写入 `build/`，不伪造原生构建时间戳。
+配置工具以 `yaml-edit` 无损修改直接补丁键，保留原注释、顺序及无关手写指令。重叠、重复、非法或并发修改的补丁拒绝自动写入。编译拟写入的两份源文件并验证目标值后才提交变更。标准字段写 Weasel，Rabbit 扩展及动态颜色写 Rabbit。只将当前前端的编译产物原子写入 `build/`，不修改另一前端的缓存，不伪造原生构建时间戳。
 
 `SavedPatch::Schemes` 仍负责原生方案部署及秒级时间戳碰撞的验证重试。前端不再依赖原生增量编译或时间戳重试。为保持上游兼容性，Rime 启动时原有目录变更检测不变。
 
@@ -68,12 +68,14 @@ Server 未运行时允许保存配置，下次启动读取。如果 IPC 不支�
 
 ## 前端编译性能对照
 
-2027-01-01 的 Windows x64 Release 本地 A/B 使用真实发行版 Weasel / Rabbit 配置，交替执行 30 轮原生前端部署与 Rust 编译及兼容产物写入；只比较前端，不包含词典部署或进程启动。
+2027-01-01 的 Windows x64 Release 本地 A/B 使用真实发行版 Weasel / Rabbit 配置。每组交替执行 30 轮原生前端部署与 Rust 编译及产物写入，以下为五组中位数；只比较前端，不包含词典部署或进程启动。
 
 | 场景 | 原生 P50 / P95 | Rust P50 / P95 |
 | --- | ---: | ---: |
-| 源未变 | 5.91 / 7.48 ms | 2.82 / 3.43 ms |
-| 补丁变更 | 19.29 / 27.00 ms | 8.43 / 17.46 ms |
+| 源未变 | 6.66 / 8.00 ms | 1.83 / 2.30 ms |
+| 补丁变更 | 20.32 / 28.75 ms | 8.74 / 16.21 ms |
+
+单独排除读写磁盘和进程启动开销，在相同源配置及补丁的内存资源上交替编译并执行持久化语义投影 1000 次。0.1.0 虚拟 YAML 入口 P50 / P95 为 740 / 1122 μs；0.1.1 类型化编译计划为 739 / 1068 μs。两树的 YAML 输出相同。端到端变更场景包含原子写入及同步，耗时受文件系统影响，不能视为纯编译器开销。
 
 `frontend_compiler_ab_benchmark` 为 advisory 测试，不规定绝对耗时门禁。`real_frontend_profile_native_ab` 支持指定用户和共享源目录，复制实际引用的源资源到隔离 profile 比较完整配置树，不改动真实用户数据。
 

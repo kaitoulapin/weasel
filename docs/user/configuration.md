@@ -25,11 +25,11 @@ Rabbit 前端按以下顺序应用配置。后面的层可以覆盖前面的同�
 3. `weasel.custom.yaml` 中的用户补丁。
 4. `rabbit.custom.yaml` 中的用户补丁。
 
-前端使用独立 Rust `rime-config` 编译器解析相同的 YAML 引用和补丁。原基准资源 `build/.rabbit/weasel-base.custom.yaml` 由内存中的原始 Weasel 配置替代，不需要生成临时基准文件，因此追加列表等补丁操作仍只执行一次。
+前端使用独立 Rust `rime-config` 编译器解析相同的 YAML 引用和补丁。新版 Rabbit 默认文件以 `rabbit_defaults_format: overlay` 声明默认覆盖项；四层组装通过类型化编译计划完成，不生成中间 YAML。旧版显式引用和补丁仍兼容，追加列表等补丁操作只执行一次。
 
 程序直接使用编译后的内存快照。存在有效 `rabbit.yaml` 源文件，且编译后的 `rabbit_config_version` 为 `"1"`、`config_version` 非空时，启用 Rabbit 覆盖配置。缺失 Rabbit 源文件时只使用 Weasel 配置，缓存文件无法单独启用扩展。编译失败保留最近有效的前端配置，输入引擎不受影响。
 
-`build/weasel.yaml` 和 `build/rabbit.yaml` 仍保留为旧版兼容产物和错误回退缓存。它们不是新的配置源，不应手工修改。
+存在 Rabbit 源文件时只生成 `build/rabbit.yaml`，不存在时只生成 `build/weasel.yaml`。已有的另一份缓存不会被删除或覆盖。原版小狼毫通过正常部署生成自己的产物；两份源配置及用户补丁仍保持原有路径。编译结果也用于错误回退，不应手工修改。
 删除 `rabbit.yaml` 不代表只关闭 Windows 11 外观，还会关闭依赖 Rabbit 配置的扩展。若仅不喜欢默认主题，建议在设置界面选择其他主题。
 
 ## 用户补丁的存放规则

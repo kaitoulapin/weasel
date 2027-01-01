@@ -86,7 +86,7 @@ impl SessionEngine {
             return Ok(());
         };
         match FrontendSnapshot::compile(shared, user).and_then(|snapshot| {
-            snapshot.publish_legacy(user)?;
+            snapshot.publish(user)?;
             Ok(snapshot)
         }) {
             Ok(snapshot) => {

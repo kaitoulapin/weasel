@@ -149,7 +149,8 @@ fn operates_on_typed_configuration_in_an_isolated_profile() {
     // metadata. Deploy the bundled defaults into a brand-new user profile.
     run(&mut || deploy(&profile)).unwrap();
     assert!(user.join("build/default.yaml").is_file());
-    assert!(user.join("build/weasel.yaml").is_file());
+    assert!(user.join("build/rabbit.yaml").is_file());
+    assert!(!user.join("build/weasel.yaml").exists());
     assert_eq!(read_schemes(&profile).unwrap().enabled, ["alpha"]);
     assert_eq!(
         read_themes(&profile).unwrap().light.as_deref(),
@@ -183,7 +184,7 @@ fn operates_on_typed_configuration_in_an_isolated_profile() {
     })
     .unwrap();
     let built =
-        rime_config::parse_yaml(&fs::read_to_string(user.join("build/weasel.yaml")).unwrap())
+        rime_config::parse_yaml(&fs::read_to_string(user.join("build/rabbit.yaml")).unwrap())
             .unwrap();
     assert_eq!(
         built
@@ -786,7 +787,6 @@ fn staged_rime_ice_deploys_and_types() {
             ("style/color_scheme", "win11_light"),
             ("style/color_scheme_dark", "win11_dark"),
             ("style/layout/reserve_mark_space", "true"),
-            ("app_options/firefox.exe/inline_preedit", "true"),
         ] {
             assert_eq!(
                 frontend.string(key).unwrap().as_deref(),
@@ -794,6 +794,13 @@ fn staged_rime_ice_deploys_and_types() {
                 "{key}"
             );
         }
+        // Current Rabbit defaults enable inline preedit globally. The old
+        // Firefox-specific workaround is optional, not a required source key.
+        let firefox_inline = frontend
+            .string("app_options/firefox.exe/inline_preedit")
+            .unwrap()
+            .or(frontend.string("style/inline_preedit").unwrap());
+        assert_eq!(firefox_inline.as_deref(), Some("true"));
     }
     {
         let config = runtime.user_settings("default", "test").unwrap();
@@ -1469,6 +1476,22 @@ fn frontend_only_deployment_preserves_live_input_session() {
     assert_eq!(session.input_state().unwrap().text, "ab");
 }
 
+/// Reconstruct only the original declarative entry point, leaving the actual
+/// bundled defaults intact for the native differential oracle.
+fn legacy_rabbit_defaults(source: &str) -> String {
+    const MARKER: &str = "rabbit_defaults_format: overlay";
+    if !source.lines().any(|line| line == MARKER) {
+        return source.to_owned();
+    }
+    let defaults: String = source
+        .split_inclusive('\n')
+        .filter(|line| line.trim_end_matches(['\r', '\n']) != MARKER)
+        .collect();
+    format!(
+        "__include: build/.rabbit/weasel-base.custom:/\n{defaults}\n__patch:\n  - weasel.custom:/patch?\n  - rabbit.custom:/patch?\n"
+    )
+}
+
 #[test]
 fn standalone_frontend_compiler_matches_native_distribution_and_patches() {
     use crate::frontend_snapshot::FrontendSnapshot;
@@ -1497,6 +1520,15 @@ fn standalone_frontend_compiler_matches_native_distribution_and_patches() {
     .unwrap();
     let profile = Profile::new(&shared, &user, &root.path().join("log"), "Weasel test").unwrap();
     let snapshot = FrontendSnapshot::compile(&shared, &user).unwrap();
+    let stock = FrontendSnapshot::compile_stock(&shared, &user).unwrap();
+    snapshot.publish(&user).unwrap();
+    assert!(user.join("build/rabbit.yaml").is_file());
+    assert!(!user.join("build/weasel.yaml").exists());
+    fs::write(
+        shared.join("rabbit.yaml"),
+        legacy_rabbit_defaults(include_str!("../../../../output/data/rabbit.yaml")),
+    )
+    .unwrap();
     let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
     assert!(
         runtime
@@ -1509,7 +1541,7 @@ fn standalone_frontend_compiler_matches_native_distribution_and_patches() {
         .unwrap()
     );
     for (name, expected) in [
-        ("weasel", snapshot.weasel()),
+        ("weasel", stock.effective()),
         ("rabbit", snapshot.effective()),
     ] {
         let raw = parse_yaml(&fs::read_to_string(user.join(format!("build/{name}.yaml"))).unwrap())
@@ -1525,7 +1557,12 @@ fn standalone_frontend_compiler_matches_native_distribution_and_patches() {
     );
     drop(native_settings);
     // Downgrading keeps the original source names available to the native deployer.
-    snapshot.publish_legacy(&user).unwrap();
+    let original_stock = fs::read(user.join("build/weasel.yaml")).unwrap();
+    snapshot.publish(&user).unwrap();
+    assert_eq!(
+        fs::read(user.join("build/weasel.yaml")).unwrap(),
+        original_stock
+    );
     assert!(
         runtime
             .deploy_config_file("weasel.yaml", "config_version")
@@ -1543,9 +1580,10 @@ fn frontend_compiler_ab_benchmark() {
     let _runtime = RUNTIME_TEST.lock().unwrap();
     let root = tempfile::tempdir().unwrap();
     let shared = root.path().join("shared");
+    let native_shared = root.path().join("native-shared");
     let native_user = root.path().join("native");
     let rust_user = root.path().join("rust");
-    for path in [&shared, &native_user, &rust_user] {
+    for path in [&shared, &native_shared, &native_user, &rust_user] {
         fs::create_dir(path).unwrap();
     }
     fs::write(
@@ -1558,8 +1596,18 @@ fn frontend_compiler_ab_benchmark() {
         include_str!("../../../../output/data/rabbit.yaml"),
     )
     .unwrap();
+    fs::copy(
+        shared.join("weasel.yaml"),
+        native_shared.join("weasel.yaml"),
+    )
+    .unwrap();
+    fs::write(
+        native_shared.join("rabbit.yaml"),
+        legacy_rabbit_defaults(include_str!("../../../../output/data/rabbit.yaml")),
+    )
+    .unwrap();
     let profile = Profile::new(
-        &shared,
+        &native_shared,
         &native_user,
         &root.path().join("log"),
         "Weasel test",
@@ -1573,15 +1621,16 @@ fn frontend_compiler_ab_benchmark() {
                 .unwrap()
         );
         assert!(
-            crate::frontend_deploy::compile_rabbit(&shared, &native_user, |file, key| runtime
-                .deploy_config_file(file, key))
+            crate::frontend_deploy::compile_rabbit(&native_shared, &native_user, |file, key| {
+                runtime.deploy_config_file(file, key)
+            })
             .unwrap()
         );
     };
     let rust = || {
         FrontendSnapshot::compile(&shared, &rust_user)
             .unwrap()
-            .publish_legacy(&rust_user)
+            .publish(&rust_user)
             .unwrap()
     };
     native();
@@ -1645,13 +1694,14 @@ fn real_frontend_profile_native_ab() {
         std::env::var_os("WEASEL_FRONTEND_SHARED_DIR").expect("shared source directory"),
     );
     let snapshot = FrontendSnapshot::compile(&actual_shared, &actual_user).unwrap();
+    let stock = FrontendSnapshot::compile_stock(&actual_shared, &actual_user).unwrap();
     let root = tempfile::tempdir().unwrap();
     let shared = root.path().join("shared");
     let user = root.path().join("user");
     fs::create_dir(&shared).unwrap();
     fs::create_dir(&user).unwrap();
     let mut copied = 0;
-    for resource in snapshot.dependencies() {
+    for resource in snapshot.dependencies().union(stock.dependencies()) {
         let relative = PathBuf::from(format!("{resource}.yaml"));
         assert!(
             relative
@@ -1667,6 +1717,14 @@ fn real_frontend_profile_native_ab() {
                 fs::copy(from, to).unwrap();
                 copied += 1;
             }
+        }
+    }
+    // Native librime sees the legacy entry format, not the application marker.
+    for dir in [&shared, &user] {
+        let path = dir.join("rabbit.yaml");
+        if path.is_file() {
+            let raw = fs::read_to_string(&path).unwrap();
+            fs::write(&path, legacy_rabbit_defaults(&raw)).unwrap();
         }
     }
     let profile = Profile::new(&shared, &user, &root.path().join("log"), "Weasel test").unwrap();
@@ -1691,7 +1749,7 @@ fn real_frontend_profile_native_ab() {
         Node::map(native)
     };
     assert!(
-        normalize("weasel") == *snapshot.weasel(),
+        normalize("weasel") == *stock.effective(),
         "stock source tree mismatch"
     );
     if let Some(rabbit) = snapshot.rabbit() {

@@ -660,8 +660,7 @@ preset_color_schemes:
   EXPECT_FALSE(resumed.disabled);
   EXPECT_TRUE(
       std::filesystem::is_regular_file(root / "user/build/default.yaml"));
-  EXPECT_TRUE(
-      std::filesystem::is_regular_file(root / "user/build/weasel.yaml"));
+  EXPECT_FALSE(std::filesystem::exists(root / "user/build/weasel.yaml"));
   EXPECT_TRUE(
       std::filesystem::is_regular_file(root / "user/build/rabbit.yaml"));
   EXPECT_EQ(context.normalized_app, "example.exe");

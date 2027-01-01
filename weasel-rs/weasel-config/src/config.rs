@@ -359,7 +359,7 @@ impl Config {
                 Path::new(paths.shared_data_dir),
                 Path::new(paths.user_data_dir),
             )?
-            .publish_legacy(Path::new(paths.user_data_dir))?;
+            .publish(Path::new(paths.user_data_dir))?;
             Ok(())
         })
     }

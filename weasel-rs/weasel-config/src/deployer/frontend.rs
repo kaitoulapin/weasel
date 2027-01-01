@@ -55,7 +55,7 @@ pub(crate) fn deploy(profile: &Profile) -> Result<bool> {
     } else {
         snapshot
     };
-    snapshot.publish_legacy(user)?;
+    snapshot.publish(user)?;
     Ok(true)
 }
 
@@ -116,12 +116,21 @@ fn migrate_extensions(
     let Ok(keys) = stock.keys() else {
         return Ok(snapshot);
     };
+    // Only migration needs the independently compiled stock view; the
+    // running frontend keeps just the effective Rabbit configuration.
+    if !keys
+        .iter()
+        .any(|key| is_extension(key, "") || preset_id(key).is_some())
+    {
+        return Ok(snapshot);
+    }
+    let stock_snapshot = FrontendSnapshot::compile_stock(shared, user)?;
     let mut legacy = Vec::new();
     for key in &keys {
         if keys.iter().any(|other| overlaps_manual_key(other, key)) {
             continue;
         }
-        if let Some(value) = snapshot.weasel().get(key).and_then(Node::as_str)
+        if let Some(value) = stock_snapshot.effective().get(key).and_then(Node::as_str)
             && is_extension(key, value)
         {
             legacy.push((key.clone(), value.to_owned()));
@@ -178,9 +187,22 @@ pub(crate) fn write_changes(profile: &Profile, changes: &[(String, String)]) -> 
     if rabbit.is_none() && changes.iter().any(|(key, value)| is_extension(key, value)) {
         return Err(Error::RabbitUnavailable);
     }
-    let stock_presets = snapshot
-        .weasel()
-        .get("preset_color_schemes")
+    // Only preset routing needs to distinguish upstream from Rabbit defaults.
+    let stock_snapshot = if rabbit.is_some()
+        && changes.iter().any(|(key, _)| {
+            preset_id(key).is_some()
+                || matches!(
+                    key.as_str(),
+                    "style/color_scheme" | "style/color_scheme_dark"
+                )
+        }) {
+        Some(FrontendSnapshot::compile_stock(shared, user)?)
+    } else {
+        None
+    };
+    let stock_presets = stock_snapshot
+        .as_ref()
+        .and_then(|stock| stock.effective().get("preset_color_schemes"))
         .and_then(Node::as_map);
     let is_stock_preset = |id: &str| stock_presets.is_some_and(|m| m.contains_key(id));
     for (key, value) in changes {
@@ -221,6 +243,6 @@ pub(crate) fn write_changes(profile: &Profile, changes: &[(String, String)]) -> 
         }
         Ok(())
     })?;
-    snapshot.publish_legacy(user)?;
+    snapshot.publish(user)?;
     Ok(())
 }
