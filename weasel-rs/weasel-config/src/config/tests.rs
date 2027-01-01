@@ -1460,3 +1460,54 @@ fn frontend_only_deployment_preserves_live_input_session() {
     );
     assert_eq!(session.input_state().unwrap().text, "ab");
 }
+
+#[test]
+fn standalone_frontend_compiler_matches_native_distribution_and_patches() {
+    use crate::frontend_snapshot::FrontendSnapshot;
+    use rime_config::{Node, parse_yaml};
+    let _runtime = RUNTIME_TEST.lock().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let shared = root.path().join("shared");
+    let user = root.path().join("user");
+    fs::create_dir(&shared).unwrap();
+    fs::create_dir(&user).unwrap();
+    fs::write(
+        shared.join("weasel.yaml"),
+        include_str!("../../../../output/data/weasel.yaml"),
+    )
+    .unwrap();
+    fs::write(
+        shared.join("rabbit.yaml"),
+        include_str!("../../../../output/data/rabbit.yaml"),
+    )
+    .unwrap();
+    fs::write(user.join("weasel.custom.yaml"), "patch:\n  style/font_point: 23\n  style/comment_font_face: 'Emoji, Microsoft YaHei'\n  app_options/editor.exe/ascii_mode: true\n").unwrap();
+    fs::write(
+        user.join("rabbit.custom.yaml"),
+        "patch:\n  style/font_point: 25\n  experimental/independent_rendering: true\n",
+    )
+    .unwrap();
+    let profile = Profile::new(&shared, &user, &root.path().join("log"), "Weasel test").unwrap();
+    let snapshot = FrontendSnapshot::compile(&shared, &user).unwrap();
+    let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
+    assert!(
+        runtime
+            .deploy_config_file("weasel.yaml", "config_version")
+            .unwrap()
+    );
+    assert!(
+        crate::frontend_deploy::compile_rabbit(&shared, &user, |file, key| runtime
+            .deploy_config_file(file, key))
+        .unwrap()
+    );
+    for (name, expected) in [
+        ("weasel", snapshot.weasel()),
+        ("rabbit", snapshot.effective()),
+    ] {
+        let raw = parse_yaml(&fs::read_to_string(user.join(format!("build/{name}.yaml"))).unwrap())
+            .unwrap();
+        let mut native = raw.as_map().unwrap().clone();
+        native.remove("__build_info");
+        assert_eq!(Node::map(native), *expected, "{name}");
+    }
+}
