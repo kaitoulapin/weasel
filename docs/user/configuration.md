@@ -25,16 +25,11 @@ Rabbit 前端按以下顺序应用配置。后面的层可以覆盖前面的同�
 3. `weasel.custom.yaml` 中的用户补丁。
 4. `rabbit.custom.yaml` 中的用户补丁。
 
-部署器先编译普通 Weasel 配置，再将未应用用户补丁的基准缓存至 `build/.rabbit/weasel-base.custom.yaml`。Rabbit 配置显式引用基准文件和两个可选补丁。这样可以防止追加列表等 Rime 补丁操作执行两次。
+前端使用独立 Rust `rime-config` 编译器解析相同的 YAML 引用和补丁。原基准资源 `build/.rabbit/weasel-base.custom.yaml` 由内存中的原始 Weasel 配置替代，不需要生成临时基准文件，因此追加列表等补丁操作仍只执行一次。
 
-最终，程序使用用户目录中部署生成的 `build/rabbit.yaml`。以下条件全部成立时，Rabbit 配置才有效。
+程序直接使用编译后的内存快照。存在有效 `rabbit.yaml` 源文件，且编译后的 `rabbit_config_version` 为 `"1"`、`config_version` 非空时，启用 Rabbit 覆盖配置。缺失 Rabbit 源文件时只使用 Weasel 配置，缓存文件无法单独启用扩展。编译失败保留最近有效的前端配置，输入引擎不受影响。
 
-- 共享目录或用户目录中存在 `rabbit.yaml` 源文件。
-- 存在 `build/rabbit.yaml` 编译结果。
-- 编译配置中的 `rabbit_config_version` 等于 `"1"`，且 `config_version` 非空。
-
-条件不满足时，输入法回退到 `weasel` 配置。单独存在过期的 `build/rabbit.yaml` 不会激活 Rabbit。此时仍可使用通用配置，但设置界面和命令行不能写入 Rabbit 专有选项。
-
+`build/weasel.yaml` 和 `build/rabbit.yaml` 仍保留为旧版兼容产物和错误回退缓存。它们不是新的配置源，不应手工修改。
 删除 `rabbit.yaml` 不代表只关闭 Windows 11 外观，还会关闭依赖 Rabbit 配置的扩展。若仅不喜欢默认主题，建议在设置界面选择其他主题。
 
 ## 用户补丁的存放规则
@@ -52,7 +47,7 @@ Rabbit 前端按以下顺序应用配置。后面的层可以覆盖前面的同�
 
 ## 实验渲染配置
 
-实验渲染偏好属于 Rabbit 专有配置，正式发行包不会激活独立渲染路径。建议通过设置界面或 `weasel-config experimental` 命令设置；手工修改时写入 `rabbit.custom.yaml` 的 `patch`，重新部署后生效。
+实验渲染偏好属于 Rabbit 专有配置，正式发行包不会激活独立渲染路径。建议通过设置界面或 `weasel-config experimental` 命令设置；手工修改时写入 `rabbit.custom.yaml` 的 `patch`，执行 `weasel-config reload-frontend` 生效。
 
 | 配置键（位于 `experimental/`） | 默认值 | 说明 |
 | --- | --- | --- |
@@ -88,7 +83,7 @@ patch:
   discard_preedit_on_external_termination: false
 ```
 
-写入文件后，执行重新部署。不要将两段示例直接拼成包含两个同名 `patch` 的 YAML 文件。
+写入前端配置后，执行 `weasel-config reload-frontend`，无需重新部署输入方案。不要将两段示例直接拼成包含两个同名 `patch` 的 YAML 文件。
 
 布局类型支持 `vertical`、`horizontal`、`vertical_text` 以及对应的 `+fullscreen` 形式。`vertical_text_with_wrap` 用于真正的文字竖排换列，不等同于普通竖直候选列表。
 
@@ -158,8 +153,8 @@ WinRT 调色板不可用时，强调色回退到 Win32 的高亮色，前景色�
 
 ## 部署和故障排查
 
-- 修改配置后，使用托盘菜单的重新部署、设置页面的维护操作或 `weasel-config deploy`。
-- 如果设置工具报告扩展不可用，请检查 `rabbit.yaml` 是否存在，并确认部署成功。
+- 仅修改前端配置后，运行 `weasel-config reload-frontend`；设置界面保存时自动刷新。一般配置会在现有组合结束后安全应用。修改输入方案或词典时仍使用托盘菜单的重新部署、设置页面的维护操作或 `weasel-config deploy`。
+- 如果设置工具报告扩展不可用，请检查 `rabbit.yaml` 是否存在，并确认前端编译成功。
 - 如果配置文件明明有新值，但程序仍使用旧值，请确认查看的是当前用户目录和有效前端配置，而不是共享目录中的原始文件。
 - 不要直接编辑 `build/*.yaml`。这些文件会被再次部署覆盖。
 
