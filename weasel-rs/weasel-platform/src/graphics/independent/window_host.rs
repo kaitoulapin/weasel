@@ -49,6 +49,7 @@ use windows_sys::Win32::{
 
 const WAKE: u32 = WM_APP + 20;
 const FOCUS: u32 = WM_APP + 21;
+const POPUP: u32 = WM_APP + 22;
 const DEADLINE: Duration = Duration::from_secs(5);
 struct Session {
     stream: StreamId,
@@ -139,6 +140,8 @@ fn start(initial: Option<RendererBackend>) -> Option<Link> {
                 interaction: Default::default(),
                 backend: None,
                 active: None,
+                last_cursor: None,
+                popup_watch: None,
             }));
             let weak = Rc::downgrade(&state);
             let dispatch: Rc<dyn Fn(Event, isize, usize, isize)> =
@@ -247,6 +250,9 @@ fn start(initial: Option<RendererBackend>) -> Option<Link> {
                         }
                     }
                     state.borrow_mut().reap();
+                } else if msg.message == POPUP && msg.hwnd.is_null() {
+                    foreground::clear_popup_pending();
+                    state.borrow_mut().restore_popup_order();
                 } else if msg.message == FOCUS && msg.hwnd.is_null() {
                     state.borrow_mut().reap();
                 } else {

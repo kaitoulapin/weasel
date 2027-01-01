@@ -190,7 +190,7 @@ impl PanelHost {
     pub fn hwnd(&self) -> isize {
         self.0.hwnd.get() as isize
     }
-    #[cfg(feature = "native-bridge")]
+    #[cfg(any(feature = "native-bridge", feature = "independent-renderer"))]
     pub(crate) fn visible(&self) -> bool {
         // SAFETY: the host owns this HWND on the current UI thread.
         unsafe { IsWindowVisible(self.hwnd() as HWND) != 0 }
@@ -295,6 +295,27 @@ impl PanelHost {
             unsafe {
                 ShowWindow(hwnd, command);
             }
+        }
+    }
+    #[cfg(feature = "independent-renderer")]
+    /// Reveal the already presented independent frame without activating it.
+    pub(crate) fn show_topmost(&self) -> bool {
+        let state = self.0.clone();
+        let hwnd = state.hwnd.get();
+        if !state.correct_thread() || hwnd.is_null() {
+            return false;
+        }
+        // SAFETY: owned HWND; the Rc stays alive across synchronous dispatch.
+        unsafe {
+            SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            ) != 0
         }
     }
     pub fn invalidate(&self) {

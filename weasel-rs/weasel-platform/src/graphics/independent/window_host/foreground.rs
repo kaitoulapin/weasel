@@ -17,6 +17,10 @@ impl FocusTarget {
         })
     }
 
+    pub(super) fn pid(self) -> u32 {
+        self.pid
+    }
+
     pub(super) fn accepts(self, root: u64, pid: u32) -> bool {
         self.root == root && self.pid == pid
     }
@@ -148,6 +152,9 @@ mod tests {
         }
     }
 }
+
+mod popup;
+pub(super) use popup::{PopupWatch, clear_popup_pending, host_popup_occludes};
 
 #[cfg(test)]
 mod hosted_focus_test;

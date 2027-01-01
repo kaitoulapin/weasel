@@ -18,6 +18,8 @@ pub(super) struct Host {
     pub(super) interaction: InteractionState,
     pub(super) backend: Option<RendererBackend>,
     pub(super) active: Option<Active>,
+    pub(super) last_cursor: Option<PointerPoint>,
+    pub(super) popup_watch: Option<foreground::PopupWatch>,
 }
 impl Host {
     fn gpu(&self) -> Option<weasel_core::render_backend::VelloGpuBackend> {
@@ -40,17 +42,21 @@ impl Host {
         }
         &self.panel
     }
-    fn show_current(&self) {
+    fn show_current(&self, raise: bool) {
         if self.renderer.native_vulkan_presented() {
             self.panel.show(SW_HIDE);
-            if let Some(panel) = self.native_panel.as_ref() {
-                panel.show(SW_SHOWNA);
+            if let Some(panel) = self.native_panel.as_ref()
+                && (raise || !panel.visible())
+            {
+                let _ = panel.show_topmost();
             }
         } else {
             if let Some(panel) = self.native_panel.as_ref() {
                 panel.show(SW_HIDE);
             }
-            self.panel.show(SW_SHOWNA);
+            if raise || !self.panel.visible() {
+                let _ = self.panel.show_topmost();
+            }
         }
         self.renderer.report_standalone(self.gpu().is_some());
     }
@@ -62,6 +68,8 @@ impl Host {
             panel.cancel_click();
         }
         self.interaction.reset();
+        self.last_cursor = None;
+        self.popup_watch = None;
         if let Some(active) = self.active.take() {
             active.session.emit(Payload::WindowState(WindowState {
                 id: Some(active.id),
@@ -77,6 +85,22 @@ impl Host {
             .is_some_and(|a| a.session.current_target(a.target.root) != Some(a.target))
         {
             self.hide();
+        }
+    }
+    pub(super) fn restore_popup_order(&mut self) {
+        self.reap();
+        let Some(active) = self.active.as_ref() else {
+            return;
+        };
+        let panel = self.visible_panel();
+        if foreground::host_popup_occludes(panel.hwnd(), active.target)
+            && active.session.current_target(active.target.root) == Some(active.target)
+        {
+            // Revealing a previously obscured HWND can synthesize mouse
+            // movement too. Do not treat that as the user's hover selection.
+            let cursor = panel::cursor_location();
+            self.last_cursor = cursor.valid.then_some(cursor.point);
+            let _ = self.visible_panel().show_topmost();
         }
     }
     pub(super) fn update(&mut self, job: Update) -> Result<(), String> {
@@ -202,6 +226,18 @@ impl Host {
         if self.interaction.publish(frame) {
             self.panel.cancel_click();
         }
+        // A moved or newly revealed window can receive WM_MOUSEMOVE even
+        // though the physical cursor is stationary. Sample before placement.
+        let previous = self.visible_panel().window_rect();
+        if self.active.is_none()
+            || previous.left != pos.origin.x
+            || previous.top != pos.origin.y
+            || previous.right - previous.left != size.width
+            || previous.bottom - previous.top != size.height
+        {
+            let cursor = panel::cursor_location();
+            self.last_cursor = cursor.valid.then_some(cursor.point);
+        }
         if !self.panel.resize(size.width, size.height)
             || !self.panel.place(pos.origin.x, pos.origin.y, false)
         {
@@ -240,7 +276,15 @@ impl Host {
             dpi: job.snapshot.dpi,
             target,
         });
-        self.show_current();
+        let pid = target.pid();
+        if self
+            .popup_watch
+            .as_ref()
+            .is_none_or(|watch| watch.pid != pid)
+        {
+            self.popup_watch = foreground::PopupWatch::new(pid);
+        }
+        self.show_current(true);
         let a = self.active.as_ref().ok_or("no active frame")?;
         a.session.emit(Payload::WindowState(WindowState {
             id: Some(id),
@@ -295,9 +339,14 @@ impl Host {
                     self.panel.cancel_click();
                     redraw = true;
                 }
-                let h = self.interaction.hover(p, reversed);
-                redraw |= h.redraw;
-                Some(h.event)
+                let screen = self.visible_panel().screen_point(p);
+                if self.last_cursor.replace(screen) == Some(screen) {
+                    None
+                } else {
+                    let h = self.interaction.hover(p, reversed);
+                    redraw |= h.redraw;
+                    Some(h.event)
+                }
             }
             Event::ClickTimer => {
                 self.interaction.end_press_animation();
@@ -345,7 +394,7 @@ impl Host {
             } else {
                 self.reap();
                 if self.active.is_some() {
-                    self.show_current();
+                    self.show_current(false);
                 }
             }
         }

@@ -562,6 +562,9 @@ fn renderer_window_ab() {
     };
     assert!(!visible.is_null());
     let r = rect(visible);
+    if mode == "owned" && std::env::var_os("WEASEL_WINDOW_BENCH_POPUP").is_some() {
+        popup::verify(foreground.0, visible);
+    }
     let hash = if can_capture {
         format!("{:016x}", pixels(visible, &mode, &backend))
     } else {
@@ -1013,3 +1016,5 @@ fn owned_fixture_child() {
 }
 
 mod multihost;
+
+mod popup;

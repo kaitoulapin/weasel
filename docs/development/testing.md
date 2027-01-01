@@ -194,7 +194,7 @@ cargo test --release -p weasel-platform --features independent-renderer,independ
 
 根据验证目的修改过滤测试名。
 
-实验包 CI 通过 `xmake build weasel-renderer-test` 执行确定性的跨进程 HWND 树和焦点身份回归。该测试不抢占用户的键盘焦点，不依赖实际 GPU 渲染。
+实验包 CI 通过 `xmake build weasel-renderer-test` 执行确定性的跨进程 HWND 树和焦点身份回归。该测试不抢占用户的键盘焦点，不依赖实际 GPU 渲染。同一入口检查实际窗口 Z 序：仅重叠、可见且属于有效前台窗口组的顶置弹窗允许触发恢复，无关窗口、无重叠或隐藏候选窗均不触发。
 
 | 测试 | 目的 |
 | --- | --- |
@@ -210,6 +210,7 @@ cargo test --release -p weasel-platform --features independent-renderer,independ
 | `actual_tip_pulls_persistent_handles` | 持久合成资源的 Pull 句柄方式 |
 | `composition_swapchain_cross_process_retirement_and_reuse` | Windows 11 上合成缓冲区退休与跨进程资源复用 |
 | `renderer_window_ab` | 传统、分离、完全独立路径的真实 HWND、像素、交互及响应对照 |
+| `renderer_window_ab`（`WEASEL_WINDOW_BENCH_POPUP=1`，owned） | 真实跨进程顶置列表、嵌套提示窗与候选窗竞争；验证自动恢复、无关窗口保留及焦点不变 |
 | `multi_host_window_ab` | 八个宿主切换、资源总量和 Renderer 重连 |
 | `vulkan_native_popup_capabilities`、`vulkan_inherit_alpha_probe` | 原生 Vulkan 窗口能力与 DWM 透明合成 |
 | `actual_presentations_report_the_selected_api_and_fallback` | 隐藏窗口的实机绘制设备、DX12/Vulkan 及回退诊断 |
