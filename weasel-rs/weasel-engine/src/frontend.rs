@@ -2,7 +2,7 @@
 //! Server-facing presentation policy over the independent engine owners.
 //! All effects are owned snapshots; the caller can forward them to an HWND
 //! owner without retaining any Rime or mutable session reference.
-use crate::RendererPreferences;
+use crate::{ConfigRead, RendererPreferences};
 use crate::{
     EnginePolicy, EngineState, ServiceState, SessionStyles, StartupOptions, build_response,
 };
@@ -19,6 +19,7 @@ use std::{
     ffi::CStr,
     time::{Duration, Instant},
 };
+use weasel_config::frontend_snapshot::FrontendSnapshot;
 use weasel_core::{
     Style,
     candidate::frame::{FrameContent, FrameStatus},
@@ -80,6 +81,7 @@ pub struct Frontend {
     content: FrameContent,
     palette: [u32; 9],
     preferences: RendererPreferences,
+    pending_frontend: Option<FrontendSnapshot>,
     notices: [Vec<u16>; 3],
     deadline: Option<Instant>,
     effects: Vec<UiEffect>,
@@ -106,6 +108,7 @@ impl Frontend {
             content: FrameContent::default(),
             palette,
             preferences: RendererPreferences::default(),
+            pending_frontend: None,
             notices,
             deadline: None,
             effects: Vec::new(),
@@ -159,6 +162,7 @@ impl Frontend {
         result
     }
     pub fn stop(&mut self) {
+        self.pending_frontend = None;
         stop_service(&mut self.state.engine, &mut self.state.registry);
         self.styles.clear();
         self.refresh(0, false);
@@ -178,11 +182,99 @@ impl Frontend {
         if u32::from(prefs.mode) | (u32::from(prefs.priority) << 8) != expected {
             return false;
         }
+        // Renderer preferences have always been safe to switch during input.
+        // Other edits in the same source snapshot wait for a safe boundary.
+        self.pending_frontend = Some(snapshot);
+        self.apply_pending_frontend();
+        if self.pending_frontend.is_some() {
+            self.preferences = prefs;
+            self.effects
+                .push(UiEffect::Preferences(self.preferences.clone()));
+        }
+        true
+    }
+
+    /// Accept a fully compiled snapshot without stopping or reopening Rime.
+    /// When any session is composing, apply it after that composition ends.
+    pub fn reload_frontend_config(&mut self) -> bool {
+        if self.state() != ServiceState::Ready {
+            return false;
+        }
+        let Ok(snapshot) = self.state.engine.compile_frontend() else {
+            return false;
+        };
+        self.pending_frontend = Some(snapshot);
+        self.apply_pending_frontend();
+        true
+    }
+
+    fn apply_pending_frontend(&mut self) {
+        if self.pending_frontend.is_none() {
+            return;
+        }
+        if self
+            .styles
+            .ids()
+            .into_iter()
+            .filter(|&id| id != 0)
+            .any(|id| {
+                self.state
+                    .engine
+                    .status(self.state.registry.lookup(id))
+                    .is_some_and(|status| status.is_composing)
+            })
+        {
+            return;
+        }
+        let snapshot = self
+            .pending_frontend
+            .take()
+            .expect("checked pending snapshot");
         self.state.engine.replace_frontend(snapshot);
-        self.preferences = prefs;
+        let Some(config) = self.state.engine.frontend_config() else {
+            return;
+        };
+        self.state.policy.load_app_options(config);
+        self.state.policy.load_notifications(config, true);
+        self.state.registry.set_global_ascii(
+            config
+                .boolean("global_ascii")
+                .ok()
+                .flatten()
+                .unwrap_or(false),
+        );
+        self.state.engine.set_global_schema(
+            config
+                .boolean("global_schema")
+                .ok()
+                .flatten()
+                .unwrap_or(false),
+        );
+        self.state.presentation.configure(config);
+        self.preferences = RendererPreferences::from_config(Some(config));
         self.effects
             .push(UiEffect::Preferences(self.preferences.clone()));
-        true
+        self.styles.set_base(&Style::default());
+        theme::base(
+            config,
+            self.state.presentation.dark,
+            |config, layer, name| {
+                let _ = self.styles.base_layer(config, layer, name, self.palette);
+                true
+            },
+        );
+        let active = self.state.registry.active();
+        for id in self.styles.ids().into_iter().filter(|&id| id != active) {
+            self.refresh_style(id, false);
+        }
+        if active != 0 {
+            self.refresh_style(active, false);
+        }
+        self.style = self.styles.active(active).clone();
+        self.tray(self.state.registry.lookup(active));
+        if self.counting() {
+            self.frame(None);
+        }
     }
     pub fn theme(&mut self, palette: [u32; 9], dark: bool) {
         if palette == self.palette && dark == self.state.presentation.dark {
@@ -261,6 +353,7 @@ impl Frontend {
             self.styles.erase(target);
         }
         plan.finish_activation(&mut self.state.registry);
+        self.apply_pending_frontend();
         (plan.handled(), response)
     }
     fn response(&mut self, id: u32) -> Option<crate::EncodedResponse> {

@@ -93,3 +93,11 @@ pub(super) unsafe fn open_frontend_config<'a>(engine: &'a WeaselEngine) -> Box<W
             }),
     )
 }
+
+/// Native comparison fixture: refresh only the independent frontend, then
+/// allow the C++ style oracle to read the new scoped snapshot.
+/// # Safety
+/// The fixture must exclusively own the engine and release all config views.
+pub(super) unsafe fn reload_frontend_config_for_fixture(engine: &mut WeaselEngine) -> bool {
+    engine.service_state() == crate::ServiceState::Ready && engine.deploy_frontend().is_ok()
+}

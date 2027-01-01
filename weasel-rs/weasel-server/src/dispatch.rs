@@ -25,6 +25,7 @@ pub enum Operation {
     ChangePage,
     TrayCommand,
     ReloadRenderPreferences,
+    ReloadFrontendConfig,
 }
 
 /// Legacy packed position before the native per-monitor DPI conversion.
@@ -99,6 +100,7 @@ fn plan(header: RequestHeader) -> Plan {
         Some(Command::ChangePage) => (Op::ChangePage, Zero),
         Some(Command::TrayCommand) => (Op::TrayCommand, Value),
         Some(Command::ReloadRenderPreferences) => (Op::ReloadRenderPreferences, Value),
+        Some(Command::ReloadFrontendConfig) => (Op::ReloadFrontendConfig, Value),
         command => {
             return Plan {
                 invocation: None,

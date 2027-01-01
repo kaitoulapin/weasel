@@ -45,6 +45,8 @@ struct Cli {
 enum Action {
     /// Rebuild the installed Rime workspace and Weasel configuration.
     Deploy,
+    /// Recompile and refresh only frontend configuration, without engine maintenance.
+    ReloadFrontend,
     /// Synchronize Rime user data and wait for the worker to finish.
     Sync,
     /// List, back up, restore, export or import user dictionaries.
@@ -180,6 +182,7 @@ fn execute(action: Action) -> Result<i32> {
     let config = Config;
     match action {
         Action::Deploy => config.deploy()?,
+        Action::ReloadFrontend => config.reload_frontend()?,
         Action::Sync => config.sync()?,
         Action::Dict { command } => command.execute(config, &mut out)?,
         Action::Schema { command } => command.execute(config, &mut out, format)?,

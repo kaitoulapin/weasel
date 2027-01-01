@@ -325,7 +325,10 @@ preset_color_schemes:
   // The effective frontend now requires a source as well as a compiled
   // overlay. A compiled file alone is deliberately treated as stale.
   std::ofstream(root / "shared/rabbit.yaml") << rabbit_yaml;
-  std::ofstream(root / "user/build/rabbit.yaml") << rabbit_yaml;
+  // Explicitly reload the source snapshot: editing a derived build file is
+  // no longer how the frontend updates. The native style assertions below
+  // remain the unchanged comparison oracle.
+  ASSERT_TRUE(reload_frontend_config_for_fixture(*view.engine));
   {
     constexpr unsigned int first_accent = 0xffd0b010;
     constexpr unsigned int second_accent = 0xff8040f0;

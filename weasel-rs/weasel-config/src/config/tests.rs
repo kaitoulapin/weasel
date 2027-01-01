@@ -552,7 +552,7 @@ fn rabbit_frontend_preserves_four_layer_priority_and_applies_patches_once() {
     fs::write(user.join("rabbit.custom.yaml"), rabbit).unwrap();
     let profile = Profile::new(&shared, &user, &root.path().join("log"), "Weasel test").unwrap();
     let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
-    assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+    assert!(deployer::frontend::deploy(&profile).unwrap());
     {
         let effective = runtime.user_settings("rabbit", "test").unwrap();
         assert_eq!(
@@ -593,7 +593,7 @@ fn rabbit_frontend_preserves_four_layer_priority_and_applies_patches_once() {
     assert!(!user.join("build/.rabbit/weasel-base.custom.yaml").exists());
     let compiled = user.join("build/rabbit.yaml");
     let modified = fs::metadata(&compiled).unwrap().modified().unwrap();
-    assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+    assert!(deployer::frontend::deploy(&profile).unwrap());
     assert_eq!(
         fs::metadata(&compiled).unwrap().modified().unwrap(),
         modified
@@ -603,7 +603,7 @@ fn rabbit_frontend_preserves_four_layer_priority_and_applies_patches_once() {
         source.replace("another: 7", "another: 21"),
     )
     .unwrap();
-    assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+    assert!(deployer::frontend::deploy(&profile).unwrap());
     let effective = runtime.user_settings("rabbit", "test").unwrap();
     assert_eq!(
         effective.string("style/another").unwrap().as_deref(),
@@ -629,7 +629,7 @@ fn migrates_legacy_flat_extensions_without_overwriting_newer_rabbit_settings() {
     .unwrap();
     let profile = Profile::new(&shared, &user, &root.path().join("log"), "Weasel test").unwrap();
     let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
-    assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+    assert!(deployer::frontend::deploy(&profile).unwrap());
     {
         let stock = runtime.user_settings("weasel", "test").unwrap();
         assert_eq!(stock.customization_keys().unwrap(), ["style/font_point"]);
@@ -670,7 +670,7 @@ fn migrates_legacy_flat_extensions_without_overwriting_newer_rabbit_settings() {
     }
     let standard = fs::read(user.join("weasel.custom.yaml")).unwrap();
     let rabbit = fs::read(user.join("rabbit.custom.yaml")).unwrap();
-    assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+    assert!(deployer::frontend::deploy(&profile).unwrap());
     assert_eq!(fs::read(user.join("weasel.custom.yaml")).unwrap(), standard);
     assert_eq!(fs::read(user.join("rabbit.custom.yaml")).unwrap(), rabbit);
 }
@@ -692,7 +692,7 @@ fn bundled_rabbit_theme_is_default_without_overriding_user_preferences() {
     .unwrap();
     let profile = Profile::new(&shared, &user, &root.path().join("log"), "Weasel test").unwrap();
     let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
-    assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+    assert!(deployer::frontend::deploy(&profile).unwrap());
     {
         let settings = runtime.user_settings("rabbit", "test").unwrap();
         for (key, expected) in [
@@ -731,7 +731,7 @@ fn bundled_rabbit_theme_is_default_without_overriding_user_preferences() {
     let rabbit = "patch:\n  'style/font_point': 21\n  'style/layout/reserve_mark_space': false\n  global_schema: false\n";
     fs::write(user.join("weasel.custom.yaml"), standard).unwrap();
     fs::write(user.join("rabbit.custom.yaml"), rabbit).unwrap();
-    assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+    assert!(deployer::frontend::deploy(&profile).unwrap());
     let settings = runtime.user_settings("rabbit", "test").unwrap();
     assert_eq!(
         settings.string("global_schema").unwrap().as_deref(),
@@ -778,7 +778,7 @@ fn staged_rime_ice_deploys_and_types() {
     let start = std::time::Instant::now();
     let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
     assert!(runtime.deploy_workspace().unwrap());
-    assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+    assert!(deployer::frontend::deploy(&profile).unwrap());
     eprintln!("Cold bundle deployment: {:?}", start.elapsed());
     {
         let frontend = runtime.user_settings("rabbit", "test").unwrap();
@@ -901,8 +901,7 @@ fn input_behavior_routes_rabbit_and_upstream_settings_independently() {
     )
     .unwrap();
     {
-        let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
-        assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+        assert!(deployer::frontend::deploy(&profile).unwrap());
     }
     assert_eq!(
         crate::behavior::read(&profile).unwrap(),
@@ -971,8 +970,7 @@ fn missing_rabbit_source_uses_stock_settings_and_preserves_inactive_patch() {
     fs::write(&rabbit_path, rabbit).unwrap();
     let profile = Profile::new(&shared, &user, &root.path().join("log"), "Weasel test").unwrap();
     let deploy = || {
-        let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
-        assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+        assert!(deployer::frontend::deploy(&profile).unwrap());
     };
     let assert_stock = || {
         let themes = read_themes(&profile).unwrap();
@@ -1045,9 +1043,13 @@ fn missing_rabbit_source_uses_stock_settings_and_preserves_inactive_patch() {
             .unwrap()
             .rabbit_available
     );
-    // An empty or invalid compiled overlay must not mask the stock settings.
+    // A damaged derived cache must not mask a valid source configuration.
     fs::write(&compiled, "{}\n").unwrap();
-    assert_stock();
+    assert!(crate::behavior::read(&profile).unwrap().rabbit_available);
+    assert_eq!(
+        read_themes(&profile).unwrap().light.as_deref(),
+        Some("paper")
+    );
     deploy();
     assert!(crate::behavior::read(&profile).unwrap().global_schema);
     // A stale overlay is present, but no longer has a source.
@@ -1116,8 +1118,7 @@ fn experimental_backend_is_a_rabbit_only_patch() {
     )
     .unwrap();
     {
-        let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
-        assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+        assert!(deployer::frontend::deploy(&profile).unwrap());
     }
     assert_eq!(
         crate::experimental::read(&profile).unwrap().renderer,
@@ -1290,8 +1291,7 @@ fn experimental_backend_is_a_rabbit_only_patch() {
     );
     fs::write(source, source_bytes).unwrap();
     {
-        let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
-        assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
+        assert!(deployer::frontend::deploy(&profile).unwrap());
     }
     assert!(
         crate::experimental::read(&profile)
@@ -1370,7 +1370,7 @@ fn frontend_only_deployment_preserves_live_input_session() {
     {
         let mut deployer = deployer::open(profile.settings().unwrap()).unwrap();
         assert!(deployer.deploy_workspace().unwrap());
-        assert!(deployer::frontend::deploy(&mut deployer, &profile).unwrap());
+        assert!(deployer::frontend::deploy(&profile).unwrap());
     }
     let mut traits = rime_api::Traits::new();
     traits
@@ -1518,4 +1518,190 @@ fn standalone_frontend_compiler_matches_native_distribution_and_patches() {
         native.remove("__build_info");
         assert_eq!(Node::map(native), *expected, "{name}");
     }
+    let native_settings = runtime.user_settings("rabbit", "oracle").unwrap();
+    assert_eq!(
+        crate::PreviewSnapshot::read(&native_settings, "win11_light").unwrap(),
+        crate::PreviewSnapshot::read_frontend(snapshot.effective(), "win11_light").unwrap()
+    );
+    drop(native_settings);
+    // Downgrading keeps the original source names available to the native deployer.
+    snapshot.publish_legacy(&user).unwrap();
+    assert!(
+        runtime
+            .deploy_config_file("weasel.yaml", "config_version")
+            .unwrap()
+    );
+    let downgraded = runtime.user_settings("weasel", "oracle").unwrap();
+    assert_eq!(downgraded.integer("style/font_point").unwrap(), Some(23));
+}
+
+#[test]
+#[ignore = "advisory frontend compile A/B; run explicitly"]
+fn frontend_compiler_ab_benchmark() {
+    use crate::frontend_snapshot::FrontendSnapshot;
+    use std::time::{Duration, Instant, UNIX_EPOCH};
+    let _runtime = RUNTIME_TEST.lock().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let shared = root.path().join("shared");
+    let native_user = root.path().join("native");
+    let rust_user = root.path().join("rust");
+    for path in [&shared, &native_user, &rust_user] {
+        fs::create_dir(path).unwrap();
+    }
+    fs::write(
+        shared.join("weasel.yaml"),
+        include_str!("../../../../output/data/weasel.yaml"),
+    )
+    .unwrap();
+    fs::write(
+        shared.join("rabbit.yaml"),
+        include_str!("../../../../output/data/rabbit.yaml"),
+    )
+    .unwrap();
+    let profile = Profile::new(
+        &shared,
+        &native_user,
+        &root.path().join("log"),
+        "Weasel test",
+    )
+    .unwrap();
+    let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
+    let mut native = || {
+        assert!(
+            runtime
+                .deploy_config_file("weasel.yaml", "config_version")
+                .unwrap()
+        );
+        assert!(
+            crate::frontend_deploy::compile_rabbit(&shared, &native_user, |file, key| runtime
+                .deploy_config_file(file, key))
+            .unwrap()
+        );
+    };
+    let rust = || {
+        FrontendSnapshot::compile(&shared, &rust_user)
+            .unwrap()
+            .publish_legacy(&rust_user)
+            .unwrap()
+    };
+    native();
+    rust();
+    let mut report = |label: &str, changed: bool| {
+        let mut old = Vec::new();
+        let mut new = Vec::new();
+        for i in 0..30 {
+            if changed {
+                let value = format!("patch:\n  style/font_point: {}\n", 12 + i % 8);
+                for user in [&native_user, &rust_user] {
+                    let path = user.join("weasel.custom.yaml");
+                    fs::write(&path, &value).unwrap();
+                    fs::OpenOptions::new()
+                        .write(true)
+                        .open(path)
+                        .unwrap()
+                        .set_modified(UNIX_EPOCH + Duration::from_secs(1_800_000_000 + i))
+                        .unwrap();
+                }
+            }
+            let mut sample = |old_first| {
+                if old_first {
+                    let start = Instant::now();
+                    native();
+                    old.push(start.elapsed().as_micros());
+                    let start = Instant::now();
+                    rust();
+                    new.push(start.elapsed().as_micros());
+                } else {
+                    let start = Instant::now();
+                    rust();
+                    new.push(start.elapsed().as_micros());
+                    let start = Instant::now();
+                    native();
+                    old.push(start.elapsed().as_micros());
+                }
+            };
+            sample(i % 2 == 0);
+        }
+        old.sort_unstable();
+        new.sort_unstable();
+        eprintln!(
+            "frontend-ab {label}: native p50={}us p95={}us; rust p50={}us p95={}us",
+            old[15], old[28], new[15], new[28]
+        );
+    };
+    report("unchanged", false);
+    report("changed", true);
+}
+
+#[test]
+#[ignore = "requires explicit frontend source directories; reads original sources only"]
+fn real_frontend_profile_native_ab() {
+    use crate::frontend_snapshot::FrontendSnapshot;
+    use rime_config::{Node, parse_yaml};
+    let _runtime = RUNTIME_TEST.lock().unwrap();
+    let actual_user =
+        PathBuf::from(std::env::var_os("WEASEL_FRONTEND_USER_DIR").expect("user source directory"));
+    let actual_shared = PathBuf::from(
+        std::env::var_os("WEASEL_FRONTEND_SHARED_DIR").expect("shared source directory"),
+    );
+    let snapshot = FrontendSnapshot::compile(&actual_shared, &actual_user).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let shared = root.path().join("shared");
+    let user = root.path().join("user");
+    fs::create_dir(&shared).unwrap();
+    fs::create_dir(&user).unwrap();
+    let mut copied = 0;
+    for resource in snapshot.dependencies() {
+        let relative = PathBuf::from(format!("{resource}.yaml"));
+        assert!(
+            relative
+                .components()
+                .all(|part| matches!(part, std::path::Component::Normal(_))),
+            "invalid fixture resource path"
+        );
+        for (source, dest) in [(&actual_user, &user), (&actual_shared, &shared)] {
+            let from = source.join(&relative);
+            if from.is_file() {
+                let to = dest.join(&relative);
+                fs::create_dir_all(to.parent().unwrap()).unwrap();
+                fs::copy(from, to).unwrap();
+                copied += 1;
+            }
+        }
+    }
+    let profile = Profile::new(&shared, &user, &root.path().join("log"), "Weasel test").unwrap();
+    let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
+    assert!(
+        runtime
+            .deploy_config_file("weasel.yaml", "config_version")
+            .unwrap()
+    );
+    if snapshot.rabbit().is_some() {
+        assert!(
+            crate::frontend_deploy::compile_rabbit(&shared, &user, |file, key| runtime
+                .deploy_config_file(file, key))
+            .unwrap()
+        );
+    }
+    let normalize = |name: &str| {
+        let raw = parse_yaml(&fs::read_to_string(user.join(format!("build/{name}.yaml"))).unwrap())
+            .unwrap();
+        let mut native = raw.as_map().unwrap().clone();
+        native.remove("__build_info");
+        Node::map(native)
+    };
+    assert!(
+        normalize("weasel") == *snapshot.weasel(),
+        "stock source tree mismatch"
+    );
+    if let Some(rabbit) = snapshot.rabbit() {
+        assert!(
+            normalize("rabbit") == *rabbit,
+            "Rabbit source tree mismatch"
+        );
+    }
+    eprintln!(
+        "frontend profile: {copied} source resources, {} compiled trees matched native oracle",
+        1 + usize::from(snapshot.rabbit().is_some())
+    );
 }
