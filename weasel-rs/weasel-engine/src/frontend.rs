@@ -171,18 +171,14 @@ impl Frontend {
         if self.state() != ServiceState::Ready {
             return false;
         }
-        let Some(runtime) = self.state.engine.runtime() else {
+        let Ok(snapshot) = self.state.engine.compile_frontend() else {
             return false;
         };
-        let Ok(Some(config)) =
-            theme::open_frontend(runtime, self.state.engine.rabbit_config_available())
-        else {
-            return false;
-        };
-        let prefs = RendererPreferences::from_config(Some(&config));
+        let prefs = RendererPreferences::from_config(Some(snapshot.effective()));
         if u32::from(prefs.mode) | (u32::from(prefs.priority) << 8) != expected {
             return false;
         }
+        self.state.engine.replace_frontend(snapshot);
         self.preferences = prefs;
         self.effects
             .push(UiEffect::Preferences(self.preferences.clone()));
@@ -197,11 +193,8 @@ impl Frontend {
             return;
         }
         self.state.presentation.dark = dark;
-        if let Some(runtime) = self.state.engine.runtime()
-            && let Ok(Some(config)) =
-                theme::open_frontend(runtime, self.state.engine.rabbit_config_available())
-        {
-            theme::base(&config, dark, |config, layer, name| {
+        if let Some(config) = self.state.engine.frontend_config() {
+            theme::base(config, dark, |config, layer, name| {
                 if layer == Layer::Base {
                     self.preferences = RendererPreferences::from_config(Some(config));
                     self.effects

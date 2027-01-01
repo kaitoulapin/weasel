@@ -503,7 +503,7 @@ style:
     )
     .unwrap();
     fs::remove_file(user.join("build/rabbit.yaml")).unwrap();
-    fs::remove_file(user.join("build/.rabbit/weasel-base.custom.yaml")).unwrap();
+    assert!(!user.join("build/.rabbit/weasel-base.custom.yaml").exists());
     initialize(&mut state, false, false, true, &mut layers);
     assert!(user.join("build/rabbit.yaml").is_file());
     assert_eq!(read_font(&state), Some(23));

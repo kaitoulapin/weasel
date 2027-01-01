@@ -1,4 +1,4 @@
-//! Deploy independent frontend configurations through librime's own compiler.
+//! Frontend configuration deployment and legacy-compatible patch editing.
 use std::{collections::HashSet, fs, io, io::Write, path::Path};
 
 use rime_api::{Deployer, UserSettings};
@@ -35,40 +35,16 @@ pub(crate) fn effective_settings<'a>(
 }
 
 pub(crate) fn deploy(runtime: &mut Deployer, profile: &Profile) -> Result<bool> {
-    // Deploy the stock frontend before preparing the unpatched baseline.
-    if !runtime.deploy_config_file("weasel.yaml", "config_version")? {
-        return Ok(false);
-    }
+    use crate::frontend_snapshot::FrontendSnapshot;
     let paths = profile.settings()?;
-    if !crate::frontend_deploy::rabbit_source_available(
-        Path::new(paths.shared_data_dir),
-        Path::new(paths.user_data_dir),
-    ) {
-        return Ok(true);
-    }
-    if migrate_extensions(runtime, profile)?
-        && !runtime.deploy_config_file("weasel.yaml", "config_version")?
-    {
-        return Ok(false);
-    }
-    if !crate::frontend_deploy::compile_rabbit(
-        Path::new(paths.shared_data_dir),
-        Path::new(paths.user_data_dir),
-        |file, key| runtime.deploy_config_file(file, key),
-    )? {
-        return Ok(false);
-    }
-    let generated = Path::new(paths.user_data_dir).join("build/rabbit.yaml");
-    let compiled = runtime.user_settings("rabbit", GENERATOR)?;
-    if !generated.is_file()
-        || !crate::frontend_deploy::rabbit_version_valid(
-            compiled.string("rabbit_config_version")?.as_deref(),
-            compiled.string("config_version")?.as_deref(),
-        )
-    {
-        return Err(Error::DeploymentNotApplied {
-            patch: "rabbit.yaml",
-        });
+    let shared = Path::new(paths.shared_data_dir);
+    let user = Path::new(paths.user_data_dir);
+    // Compile both resources before publishing either one. Native settings
+    // remain temporarily as the existing patch editor and downgrade oracle.
+    let snapshot = FrontendSnapshot::compile(shared, user)?;
+    snapshot.publish_legacy(user)?;
+    if snapshot.rabbit().is_some() && migrate_extensions(runtime, profile)? {
+        FrontendSnapshot::compile(shared, user)?.publish_legacy(user)?;
     }
     Ok(true)
 }

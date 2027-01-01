@@ -1,5 +1,7 @@
 //! Rime session policy for Weasel, independent of Windows UI and IPC.
 
+mod config_read;
+pub use config_read::ConfigRead;
 mod dispatch;
 #[allow(
     unsafe_code,

@@ -182,10 +182,14 @@ fn operates_on_typed_configuration_in_an_isolated_profile() {
         Ok(())
     })
     .unwrap();
-    assert!(
-        std::fs::read_to_string(user.join("build/weasel.yaml"))
-            .unwrap()
-            .contains("font_point: 23")
+    let built =
+        rime_config::parse_yaml(&fs::read_to_string(user.join("build/weasel.yaml")).unwrap())
+            .unwrap();
+    assert_eq!(
+        built
+            .get("style/font_point")
+            .and_then(rime_config::Node::as_i32),
+        Some(23)
     );
     let before = std::fs::read(&scheme_file).unwrap();
     for ids in [vec!["unknown".into()], vec!["alpha".into(), "alpha".into()]] {
@@ -586,10 +590,14 @@ fn rabbit_frontend_preserves_four_layer_priority_and_applies_patches_once() {
         fs::read_to_string(user.join("rabbit.custom.yaml")).unwrap(),
         rabbit
     );
-    let base = user.join("build/.rabbit/weasel-base.custom.yaml");
-    let modified = fs::metadata(&base).unwrap().modified().unwrap();
+    assert!(!user.join("build/.rabbit/weasel-base.custom.yaml").exists());
+    let compiled = user.join("build/rabbit.yaml");
+    let modified = fs::metadata(&compiled).unwrap().modified().unwrap();
     assert!(deployer::frontend::deploy(&mut runtime, &profile).unwrap());
-    assert_eq!(fs::metadata(&base).unwrap().modified().unwrap(), modified);
+    assert_eq!(
+        fs::metadata(&compiled).unwrap().modified().unwrap(),
+        modified
+    );
     fs::write(
         shared.join("weasel.yaml"),
         source.replace("another: 7", "another: 21"),

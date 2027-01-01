@@ -43,11 +43,12 @@ pub(crate) fn deploy_saved_patch(
             SavedPatch::Frontend => super::frontend::deploy(runtime, profile)?,
             SavedPatch::RabbitRender => {
                 let paths = profile.settings()?;
-                crate::frontend_deploy::compile_rabbit(
+                crate::frontend_snapshot::FrontendSnapshot::compile(
                     Path::new(paths.shared_data_dir),
                     Path::new(paths.user_data_dir),
-                    |file, key| runtime.deploy_config_file(file, key),
                 )?
+                .publish_legacy(Path::new(paths.user_data_dir))?;
+                true
             }
         };
         if !success {
@@ -58,28 +59,14 @@ pub(crate) fn deploy_saved_patch(
         if applied(runtime)? {
             return Ok(());
         }
+        // Frontend compilation reads actual source bytes and never relies on
+        // native timestamps. A failed verification is an error, not a retry.
+        if !matches!(patch, SavedPatch::Schemes) {
+            break;
+        }
         if attempt == 0 {
             let paths = profile.settings()?;
-            let user = Path::new(paths.user_data_dir);
-            match patch {
-                SavedPatch::Schemes => refresh_patch_timestamp(&user.join(patch.file()))?,
-                SavedPatch::RabbitRender => refresh_patch_timestamp(&user.join(patch.file()))?,
-                SavedPatch::Frontend => {
-                    let rabbit = crate::frontend_deploy::rabbit_source_available(
-                        Path::new(paths.shared_data_dir),
-                        user,
-                    );
-                    for name in ["weasel.custom.yaml", "rabbit.custom.yaml"] {
-                        if name == "rabbit.custom.yaml" && !rabbit {
-                            continue;
-                        }
-                        let path = user.join(name);
-                        if path.try_exists()? {
-                            refresh_patch_timestamp(&path)?;
-                        }
-                    }
-                }
-            }
+            refresh_patch_timestamp(&Path::new(paths.user_data_dir).join(patch.file()))?;
         }
     }
     Err(Error::DeploymentNotApplied {

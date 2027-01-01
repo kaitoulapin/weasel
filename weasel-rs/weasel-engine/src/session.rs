@@ -7,6 +7,7 @@ use std::{
 use crate::global_schema::GlobalSchema;
 use crate::key::KeyEvent;
 use crate::service::ServiceState;
+use weasel_config::frontend_snapshot::{FrontendSnapshot, Node};
 
 use rime_api::{
     Commit, Context, EngineRuntime, KeyStatus, MaintenanceOutcome, PageDirection, RuntimeRef,
@@ -26,6 +27,7 @@ pub(crate) struct NotificationMessage {
 pub struct SessionEngine {
     runtime: EngineRuntime,
     global_schema: RefCell<GlobalSchema>,
+    frontend: Option<FrontendSnapshot>,
     pub(crate) service_state: ServiceState,
 }
 
@@ -35,6 +37,7 @@ impl SessionEngine {
             runtime: EngineRuntime::prepare(traits, true)?,
             service_state: ServiceState::Stopped,
             global_schema: RefCell::default(),
+            frontend: None,
         })
     }
 
@@ -56,53 +59,48 @@ impl SessionEngine {
         self.runtime.configured_data_dirs()
     }
 
+    #[cfg(test)]
     pub(crate) fn rabbit_config_available(&self) -> bool {
-        self.runtime
-            .configured_data_dirs()
-            .is_some_and(|(shared, user)| {
-                weasel_config::frontend_deploy::rabbit_source_available(shared, user)
-                    && user.join("build/rabbit.yaml").is_file()
-            })
+        self.frontend
+            .as_ref()
+            .is_some_and(|snapshot| snapshot.rabbit().is_some())
+    }
+
+    pub(crate) fn frontend_config(&self) -> Option<&Node> {
+        self.frontend.as_ref().map(FrontendSnapshot::effective)
+    }
+
+    pub(crate) fn compile_frontend(&self) -> io::Result<FrontendSnapshot> {
+        let (shared, user) = self
+            .data_dirs()
+            .ok_or_else(|| io::Error::other("frontend data directories unavailable"))?;
+        FrontendSnapshot::compile(shared, user)
+    }
+
+    pub(crate) fn replace_frontend(&mut self, snapshot: FrontendSnapshot) {
+        self.frontend = Some(snapshot);
     }
 
     pub(crate) fn deploy_frontend(&mut self) -> io::Result<()> {
-        let Some((shared, user)) = self.runtime.configured_data_dirs() else {
+        let Some((shared, user)) = self.data_dirs() else {
             return Ok(());
         };
-        let (shared, user) = (shared.to_owned(), user.to_owned());
-        let rabbit = weasel_config::frontend_deploy::rabbit_source_available(&shared, &user);
-        if !self
-            .runtime
-            .deploy_config_file("weasel.yaml", "config_version")
-            .map_err(io::Error::other)?
-            || (rabbit
-                && !weasel_config::frontend_deploy::compile_rabbit(&shared, &user, |file, key| {
-                    self.runtime.deploy_config_file(file, key)
-                })?)
-        {
-            return Err(io::Error::other("Rabbit frontend deployment failed"));
+        match FrontendSnapshot::compile(shared, user).and_then(|snapshot| {
+            snapshot.publish_legacy(user)?;
+            Ok(snapshot)
+        }) {
+            Ok(snapshot) => {
+                self.frontend = Some(snapshot);
+                Ok(())
+            }
+            Err(error) => {
+                // Keep input available on an invalid edit or incomplete install.
+                if self.frontend.is_none() {
+                    self.frontend = FrontendSnapshot::load_legacy(shared, user).ok();
+                }
+                Err(error)
+            }
         }
-        if !rabbit {
-            return Ok(());
-        }
-        let runtime = self.runtime.runtime_ref().map_err(io::Error::other)?;
-        let config = runtime
-            .open_config_cstr(c"rabbit")
-            .map_err(io::Error::other)?
-            .ok_or_else(|| io::Error::other("Rabbit frontend configuration missing"))?;
-        if !weasel_config::frontend_deploy::rabbit_version_valid(
-            config
-                .string("rabbit_config_version")
-                .map_err(io::Error::other)?
-                .as_deref(),
-            config
-                .string("config_version")
-                .map_err(io::Error::other)?
-                .as_deref(),
-        ) {
-            return Err(io::Error::other("Rabbit frontend deployment did not apply"));
-        }
-        Ok(())
     }
 
     pub(crate) fn stop(&mut self) {
