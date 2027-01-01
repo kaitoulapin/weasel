@@ -3,7 +3,8 @@
 //! this module owns startup decisions and ordered session cleanup.
 use std::{ffi::CStr, io};
 
-use rime_api::{Config, MaintenanceOutcome};
+use crate::ConfigRead;
+use rime_api::MaintenanceOutcome;
 
 use crate::SessionEngine;
 use crate::policy::Policy;
@@ -46,7 +47,7 @@ pub fn initialize(
     policy: &mut Policy,
     presentation: &mut Presentation,
     options: StartupOptions,
-    mut apply: impl FnMut(&Config<'_>, Layer, &CStr) -> bool,
+    mut apply: impl FnMut(&dyn ConfigRead, Layer, &CStr) -> bool,
 ) -> StartupResult {
     if options.resume_only && engine.service_state == ServiceState::Ready {
         return StartupResult {
@@ -84,12 +85,10 @@ pub fn initialize(
     // the existing compiled style or Weasel fallback, and report the error.
     result.frontend_error = engine.deploy_frontend().err();
 
-    if let Some(runtime) = engine.runtime()
-        && let Ok(Some(config)) = theme::open_frontend(runtime, engine.rabbit_config_available())
-    {
+    if let Some(config) = engine.frontend_config() {
         if options.render {
             presentation.dark = options.dark;
-            if !theme::base(&config, presentation.dark, |config, layer, name| {
+            if !theme::base(config, presentation.dark, |config, layer, name| {
                 if !apply(config, layer, name) {
                     return false;
                 }
@@ -114,8 +113,8 @@ pub fn initialize(
                 .flatten()
                 .unwrap_or(false),
         );
-        presentation.configure(&config);
-        policy.load_app_options(&config);
+        presentation.configure(config);
+        policy.load_app_options(config);
     }
     presentation.remember_schema(c"");
     result

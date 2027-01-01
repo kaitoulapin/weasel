@@ -46,7 +46,7 @@ pub fn deploy_workspace(
     // The existing command always attempts the frontend configuration after
     // deploying the workspace, even when the first native task returns false.
     let workspace = runtime.deploy_workspace();
-    let frontend = frontend::deploy(runtime, profile);
+    let frontend = frontend::deploy(profile);
     workspace?;
     if !frontend? {
         return Err(crate::config::Error::DeploymentFailed {

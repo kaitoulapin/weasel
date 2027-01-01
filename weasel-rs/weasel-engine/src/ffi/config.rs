@@ -2,26 +2,24 @@
 use std::ffi::CStr;
 
 use super::bridge::generated;
+use crate::ConfigRead;
 use crate::SessionEngine as WeaselEngine;
-use rime_api::Config;
 
 /// A configuration supplied by a scoped renderer or a native-owned Box.
 /// The lifetime is retained instead of erasing it to 'static in Rust.
 pub enum WeaselConfig<'a> {
-    Owned(Config<'a>),
-    Borrowed(&'a Config<'a>),
+    Borrowed(&'a dyn ConfigRead),
     Missing,
 }
 
 impl<'a> WeaselConfig<'a> {
-    pub fn borrowed(config: &'a Config<'a>) -> Self {
+    pub fn borrowed(config: &'a dyn ConfigRead) -> Self {
         Self::Borrowed(config)
     }
 
-    pub(super) fn get(&self) -> Option<&Config<'a>> {
+    pub(super) fn get(&self) -> Option<&dyn ConfigRead> {
         match self {
-            Self::Owned(config) => Some(config),
-            Self::Borrowed(config) => Some(config),
+            Self::Borrowed(config) => Some(*config),
             Self::Missing => None,
         }
     }
@@ -87,10 +85,19 @@ fn number(value: Option<i32>) -> generated::ConfigNumber {
 /// C++ must drop the box before stopping its engine and serialize access to
 /// the engine and configuration for the whole borrow.
 pub(super) unsafe fn open_frontend_config<'a>(engine: &'a WeaselEngine) -> Box<WeaselConfig<'a>> {
-    let config = engine.runtime().and_then(|runtime| {
-        crate::presentation::theme::open_frontend(runtime, engine.rabbit_config_available())
-            .ok()
-            .flatten()
-    });
-    Box::new(config.map_or(WeaselConfig::Missing, WeaselConfig::Owned))
+    Box::new(
+        engine
+            .frontend_config()
+            .map_or(WeaselConfig::Missing, |config| {
+                WeaselConfig::borrowed(config)
+            }),
+    )
+}
+
+/// Native comparison fixture: refresh only the independent frontend, then
+/// allow the C++ style oracle to read the new scoped snapshot.
+/// # Safety
+/// The fixture must exclusively own the engine and release all config views.
+pub(super) unsafe fn reload_frontend_config_for_fixture(engine: &mut WeaselEngine) -> bool {
+    engine.service_state() == crate::ServiceState::Ready && engine.deploy_frontend().is_ok()
 }

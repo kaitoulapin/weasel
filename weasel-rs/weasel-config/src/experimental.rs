@@ -2,11 +2,7 @@
 //! separately from input policy, theme fields, and scheme ordering.
 use crate::{
     config::Result,
-    deployer::{
-        self,
-        configuration::{self, SavedPatch},
-        profile::Profile,
-    },
+    deployer::{self, profile::Profile},
 };
 use weasel_core::render_backend::{
     D2dDevicePreference, DISABLE_RENDER_FALLBACK_KEY, INDEPENDENT_RENDERING_KEY,
@@ -27,15 +23,12 @@ pub struct RenderPreferences {
     pub renderer_priority: RendererPriority,
     pub rabbit_available: bool,
 }
-const GENERATOR: &str = "Weasel::Config";
 
 pub(crate) fn read(profile: &Profile) -> Result<RenderPreferences> {
-    let mut runtime = deployer::open(profile.settings()?)?;
-    let id = deployer::frontend::effective_id(&mut runtime, profile)?;
-    if id != "rabbit" {
+    let settings = deployer::frontend::effective_settings(profile)?;
+    if !settings.rabbit_available() {
         return Ok(RenderPreferences::default());
     }
-    let settings = runtime.user_settings(id, GENERATOR)?;
     Ok(RenderPreferences {
         rabbit_available: true,
         renderer_priority: RendererPriority::from_config(
@@ -101,17 +94,8 @@ pub(crate) fn set_renderer_priority(profile: &Profile, value: RendererPriority) 
 }
 
 fn set(profile: &Profile, key: &str, value: &str) -> Result<()> {
-    let mut runtime = deployer::open(profile.settings()?)?;
-    if deployer::frontend::effective_id(&mut runtime, profile)? != "rabbit" {
+    if !deployer::frontend::effective_settings(profile)?.rabbit_available() {
         return Err(crate::config::Error::RabbitUnavailable);
     }
-    {
-        let mut settings = runtime.user_settings("rabbit", GENERATOR)?;
-        settings.set_string(key, value)?;
-        settings.save()?;
-    }
-    configuration::deploy_saved_patch(&mut runtime, profile, SavedPatch::RabbitRender, |runtime| {
-        let settings = deployer::frontend::effective_settings(runtime, profile)?;
-        Ok(settings.string(key)?.as_deref() == Some(value))
-    })
+    deployer::frontend::write_changes(profile, &[(key.into(), value.into())])
 }

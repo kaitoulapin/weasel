@@ -1,7 +1,7 @@
 //! Presentation state and policy, independent of the native window.
 use std::ffi::CStr;
 
-use rime_api::Config;
+use crate::ConfigRead;
 
 use crate::policy::{Notice, Policy};
 use crate::registry::{IpcId, SessionRegistry};
@@ -35,7 +35,7 @@ impl Default for Presentation {
 }
 
 impl Presentation {
-    pub(crate) fn configure(&mut self, config: &Config<'_>) {
+    pub(crate) fn configure(&mut self, config: &dyn ConfigRead) {
         self.notification_time = config
             .integer_cstr(c"show_notifications_time")
             .ok()

@@ -213,7 +213,9 @@ impl NativeHost {
         #[cfg(feature = "native-engine")]
         if !matches!(
             invocation.operation,
-            Operation::TrayCommand | Operation::ReloadRenderPreferences
+            Operation::TrayCommand
+                | Operation::ReloadRenderPreferences
+                | Operation::ReloadFrontendConfig
         ) {
             return Err(io::ErrorKind::InvalidInput.into());
         }

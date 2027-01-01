@@ -27,6 +27,12 @@ fn all_command_ids_match_the_native_contract() {
         assert_eq!(encoded[..4], raw.to_le_bytes());
         assert_eq!(RequestHeader::decode(encoded).command(), Some(command));
     }
+    let reload = RequestHeader::new(Command::ReloadFrontendConfig, 0, 0);
+    assert_eq!(reload.command_id, 0x8100);
+    assert_eq!(
+        RequestHeader::decode(reload.encode()).command(),
+        Some(Command::ReloadFrontendConfig)
+    );
     for raw in [0, 0x8000, 0x8012, u32::MAX] {
         let header = RequestHeader {
             command_id: raw,

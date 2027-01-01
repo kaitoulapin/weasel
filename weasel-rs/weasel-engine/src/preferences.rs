@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 //! Frontend-specific settings, independent of any native bridge.
-use rime_api::Config;
+use crate::ConfigRead;
 use weasel_core::render_backend::{RenderBackend, RendererPriority, VelloGpuBackend};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -16,7 +16,7 @@ impl Default for RendererPreferences {
     }
 }
 impl RendererPreferences {
-    pub(crate) fn from_config(config: Option<&Config<'_>>) -> Self {
+    pub(crate) fn from_config(config: Option<&dyn ConfigRead>) -> Self {
         let rabbit = config.filter(|config| {
             weasel_config::frontend_deploy::rabbit_version_valid(
                 config

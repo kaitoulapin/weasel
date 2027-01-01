@@ -503,7 +503,7 @@ style:
     )
     .unwrap();
     fs::remove_file(user.join("build/rabbit.yaml")).unwrap();
-    fs::remove_file(user.join("build/.rabbit/weasel-base.custom.yaml")).unwrap();
+    assert!(!user.join("build/.rabbit/weasel-base.custom.yaml").exists());
     initialize(&mut state, false, false, true, &mut layers);
     assert!(user.join("build/rabbit.yaml").is_file());
     assert_eq!(read_font(&state), Some(23));
@@ -916,4 +916,66 @@ fn real_runtime_preserves_long_configuration_scalars() {
     );
     assert_eq!(native_icon.as_deref(), Some(icon_name.as_str()));
     stop_service(&mut state.engine, &mut state.registry);
+}
+
+#[test]
+fn standalone_frontend_reload_defers_policy_and_preserves_composition() {
+    let _exclusive = REAL_RUNTIME
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let (root, traits) = fixture();
+    let user = root.path().join("user");
+    let mut frontend = crate::Frontend::new(
+        EngineState::prepare(traits, 42).unwrap(),
+        [0; 9],
+        Default::default(),
+    );
+    assert_eq!(
+        frontend.initialize(false, false, false).state,
+        ServiceState::Ready
+    );
+    let (id, _, _) = frontend.create_session(c"test.exe").unwrap();
+    let session = frontend.state.registry.lookup(id.get());
+    assert!(frontend.state.engine.select_schema(session, c"fixture"));
+    assert!(
+        frontend
+            .command(
+                id.get(),
+                Command::Key(KeyEvent {
+                    code: u16::from(b'a'),
+                    modifiers: 0
+                })
+            )
+            .0
+    );
+    assert!(frontend.state.engine.status(session).unwrap().is_composing);
+    let old = frontend.state.engine.frontend_config().unwrap().clone();
+    fs::write(
+        user.join("weasel.custom.yaml"),
+        "patch:\n  style/font_point: 27\n  global_ascii: true\n",
+    )
+    .unwrap();
+    assert!(frontend.reload_frontend_config());
+    assert_eq!(frontend.state.engine.frontend_config().unwrap(), &old);
+    assert!(frontend.state.engine.status(session).unwrap().is_composing);
+    assert_eq!(frontend.state.registry.lookup(id.get()), session);
+    frontend.command(id.get(), Command::Clear);
+    use crate::ConfigRead;
+    assert_eq!(
+        frontend
+            .state
+            .engine
+            .frontend_config()
+            .unwrap()
+            .integer("style/font_point")
+            .unwrap(),
+        Some(27)
+    );
+    assert_eq!(frontend.state.registry.lookup(id.get()), session);
+    let applied = frontend.state.engine.frontend_config().unwrap().clone();
+    fs::write(user.join("weasel.custom.yaml"), "patch: [invalid\n").unwrap();
+    assert!(!frontend.reload_frontend_config());
+    assert_eq!(frontend.state.engine.frontend_config().unwrap(), &applied);
+    assert_eq!(frontend.state(), ServiceState::Ready);
+    frontend.stop();
 }

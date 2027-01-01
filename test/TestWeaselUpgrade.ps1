@@ -204,7 +204,7 @@ function Assert-InstalledCli([string]$Directory) {
   if ($LASTEXITCODE -ne 0 -or !$user) {
     throw 'The CLI did not resolve the installed user directory.'
   }
-  foreach ($file in @('build\default.yaml', 'build\weasel.yaml')) {
+  foreach ($file in @('build\default.yaml', 'build\rabbit.yaml')) {
     if (!(Test-Path -LiteralPath (Join-Path $user $file) -PathType Leaf)) {
       throw ('Installation did not deploy the workspace: ' + $file)
     }

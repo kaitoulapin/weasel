@@ -13,16 +13,12 @@ use crate::config::{Error, Result};
 #[derive(Clone, Copy)]
 pub(crate) enum SavedPatch {
     Schemes,
-    Frontend,
-    RabbitRender,
 }
 
 impl SavedPatch {
     fn file(self) -> &'static str {
         match self {
             Self::Schemes => "default.custom.yaml",
-            Self::Frontend => "weasel.custom.yaml or rabbit.custom.yaml",
-            Self::RabbitRender => "rabbit.custom.yaml",
         }
     }
 }
@@ -40,15 +36,6 @@ pub(crate) fn deploy_saved_patch(
     for attempt in 0..2 {
         let success = match patch {
             SavedPatch::Schemes => runtime.deploy_workspace()?,
-            SavedPatch::Frontend => super::frontend::deploy(runtime, profile)?,
-            SavedPatch::RabbitRender => {
-                let paths = profile.settings()?;
-                crate::frontend_deploy::compile_rabbit(
-                    Path::new(paths.shared_data_dir),
-                    Path::new(paths.user_data_dir),
-                    |file, key| runtime.deploy_config_file(file, key),
-                )?
-            }
         };
         if !success {
             return Err(Error::DeploymentFailed {
@@ -60,26 +47,7 @@ pub(crate) fn deploy_saved_patch(
         }
         if attempt == 0 {
             let paths = profile.settings()?;
-            let user = Path::new(paths.user_data_dir);
-            match patch {
-                SavedPatch::Schemes => refresh_patch_timestamp(&user.join(patch.file()))?,
-                SavedPatch::RabbitRender => refresh_patch_timestamp(&user.join(patch.file()))?,
-                SavedPatch::Frontend => {
-                    let rabbit = crate::frontend_deploy::rabbit_source_available(
-                        Path::new(paths.shared_data_dir),
-                        user,
-                    );
-                    for name in ["weasel.custom.yaml", "rabbit.custom.yaml"] {
-                        if name == "rabbit.custom.yaml" && !rabbit {
-                            continue;
-                        }
-                        let path = user.join(name);
-                        if path.try_exists()? {
-                            refresh_patch_timestamp(&path)?;
-                        }
-                    }
-                }
-            }
+            refresh_patch_timestamp(&Path::new(paths.user_data_dir).join(patch.file()))?;
         }
     }
     Err(Error::DeploymentNotApplied {
@@ -144,8 +112,8 @@ pub struct Themes {
 }
 
 /// Reads deployed themes from the same merged configuration as the panel.
-pub fn themes(runtime: &mut Deployer, profile: &Profile) -> Result<Themes> {
-    let settings = super::frontend::effective_settings(runtime, profile)?;
+pub fn themes(profile: &Profile) -> Result<Themes> {
+    let settings = super::frontend::effective_settings(profile)?;
     let mut available = Vec::new();
     for id in settings.map_keys("preset_color_schemes")? {
         // Include unnamed presets too; the ID remains a usable label.
@@ -166,12 +134,7 @@ pub fn themes(runtime: &mut Deployer, profile: &Profile) -> Result<Themes> {
     })
 }
 
-pub fn set_themes(
-    runtime: &mut Deployer,
-    profile: &Profile,
-    light: Option<&str>,
-    dark: Option<&str>,
-) -> Result<()> {
+pub fn set_themes(profile: &Profile, light: Option<&str>, dark: Option<&str>) -> Result<()> {
     let selections = [(ThemeSlot::Light, light), (ThemeSlot::Dark, dark)];
     let requested = || {
         selections
@@ -179,7 +142,7 @@ pub fn set_themes(
             .filter_map(|(slot, id)| Some((slot.key(), id?)))
     };
     let changes = {
-        let settings = super::frontend::effective_settings(runtime, profile)?;
+        let settings = super::frontend::effective_settings(profile)?;
         let available = settings.map_keys("preset_color_schemes")?;
         // Validate every choice before staging a change to either slot.
         for (_, id) in requested() {
@@ -198,16 +161,7 @@ pub fn set_themes(
     if changes.is_empty() {
         return Ok(());
     }
-    super::frontend::write_changes(runtime, profile, &changes)?;
-    deploy_saved_patch(runtime, profile, SavedPatch::Frontend, |runtime| {
-        let settings = super::frontend::effective_settings(runtime, profile)?;
-        for (key, id) in requested() {
-            if settings.string(key)?.as_deref() != Some(id) {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    })
+    super::frontend::write_changes(profile, &changes)
 }
 
 pub fn schemas(runtime: &mut Deployer) -> Result<SchemaSelection> {

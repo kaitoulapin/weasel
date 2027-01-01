@@ -138,7 +138,8 @@ def check_renderer_lifecycle(Client, p, K, directory, endpoint, clients):
             time.sleep(0.025)
 
     no_pipe()
-    config = directory / 'profile/Rime/build/rabbit.yaml'
+    # Runtime now recompiles source on reload, not the derived cache.
+    config = directory / 'data/rabbit.yaml'
     original = config.read_text(encoding='utf-8')
     enabled, count = re.subn(r'(?m)^(\s*independent_rendering:\s*)false\b', r'\g<1>true', original)
     assert count == 1, count
@@ -222,7 +223,15 @@ def replay(repo, server, data, work, phase, prefix, registry, notices, logging_m
         (dir / 'data' / name).write_text(contents, encoding='utf-8')
     shutil.copy2(data, dir / 'data/weasel.yaml')
     if renderer_lifecycle is not None:
-        shutil.copy2(repo / 'output/data/rabbit.yaml', dir / 'data/rabbit.yaml')
+        defaults = (repo / 'output/data/rabbit.yaml').read_text(encoding='utf-8')
+        if phase == 'baseline':
+            # Old executables require the original explicit layer entry.
+            defaults = (
+                '__include: build/.rabbit/weasel-base.custom:/\n'
+                + defaults.replace('rabbit_defaults_format: overlay\n', '')
+                + '\n__patch:\n  - weasel.custom:/patch?\n  - rabbit.custom:/patch?\n'
+            )
+        (dir / 'data/rabbit.yaml').write_text(defaults, encoding='utf-8')
     custom = "patch:\n      style/display_tray_icon: false\n      style/inline_preedit: true\n      style/preedit_type: preview_all\n      style/label_format: '[%s] %%'\n      style/color_scheme: aqua\n      style/color_scheme_dark: aqua\n      show_notifications: false\n    "
     if notices:
         custom = custom.replace('show_notifications: false', 'show_notifications: [schema, ascii_mode]\n      show_notifications_time: 4500\n      style/ascii_tip_follow_cursor: false')

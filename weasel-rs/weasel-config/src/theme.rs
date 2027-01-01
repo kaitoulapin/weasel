@@ -3,7 +3,6 @@
 use crate::PreviewSnapshot;
 use std::collections::BTreeMap;
 
-use rime_api::Deployer;
 use weasel_core::{ColorFormat, parse_color};
 
 use crate::config::{Error, Result};
@@ -98,10 +97,8 @@ fn prefix(id: &str) -> Result<String> {
 }
 
 pub(crate) fn read(profile: &Profile, id: &str) -> Result<ThemeEdit> {
-    let mut runtime = deployer::open(profile.settings()?)?;
-    let frontend = deployer::frontend::effective_id(&mut runtime, profile)?;
     let prefix = prefix(id)?;
-    let settings = runtime.user_settings(frontend, "Weasel::Config")?;
+    let settings = deployer::frontend::effective_settings(profile)?;
     if !settings
         .map_keys("preset_color_schemes")?
         .iter()
@@ -129,12 +126,12 @@ pub(crate) fn read(profile: &Profile, id: &str) -> Result<ThemeEdit> {
         })
         .collect::<Result<Vec<_>>>()?;
     Ok(ThemeEdit {
-        rabbit_available: frontend == "rabbit",
+        rabbit_available: settings.rabbit_available(),
         id: id.to_owned(),
         name,
         format,
         colors,
-        preview: PreviewSnapshot::read(&settings, id)?,
+        preview: PreviewSnapshot::read_frontend(settings.root(), id)?,
     })
 }
 
@@ -147,19 +144,13 @@ pub(crate) fn apply(
     if changes.is_empty() {
         return Ok(());
     }
-    let mut runtime = deployer::open(profile.settings()?)?;
-    apply_changes(&mut runtime, profile, edit, &changes)
+    apply_changes(profile, edit, &changes)
 }
 
-fn apply_changes(
-    runtime: &mut Deployer,
-    profile: &Profile,
-    edit: &ThemeEdit,
-    changes: &[(String, String)],
-) -> Result<()> {
+fn apply_changes(profile: &Profile, edit: &ThemeEdit, changes: &[(String, String)]) -> Result<()> {
     let prefix = prefix(&edit.id)?;
     {
-        let settings = deployer::frontend::effective_settings(runtime, profile)?;
+        let settings = deployer::frontend::effective_settings(profile)?;
         if !settings
             .map_keys("preset_color_schemes")?
             .iter()
@@ -195,21 +186,7 @@ fn apply_changes(
         .iter()
         .map(|(key, value)| (format!("{prefix}/{key}"), value.clone()))
         .collect::<Vec<_>>();
-    deployer::frontend::write_changes(runtime, profile, &paths)?;
-    deployer::configuration::deploy_saved_patch(
-        runtime,
-        profile,
-        deployer::configuration::SavedPatch::Frontend,
-        |runtime| {
-            let settings = deployer::frontend::effective_settings(runtime, profile)?;
-            for (key, value) in changes {
-                if settings.string(&format!("{prefix}/{key}"))?.as_deref() != Some(value) {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
-        },
-    )
+    deployer::frontend::write_changes(profile, &paths)
 }
 
 #[cfg(test)]

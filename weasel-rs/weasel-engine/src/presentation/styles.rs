@@ -2,13 +2,13 @@
 //! Owned session styles and typed configuration resolution. The platform
 //! supplies a palette snapshot, not a graphics or Rime handle.
 use super::theme::{self, Icon, Layer};
+use crate::ConfigRead;
 use crate::{EnginePolicy, Presentation, SessionEngine, SessionRegistry};
-use rime_api::Config;
 use std::{borrow::Cow, cell::RefCell, collections::BTreeMap, ffi::CStr, path::Path};
 use weasel_core::{PaletteConfig, Style, StyleConfig, apply_colors, apply_style};
 
-struct RimeConfig<'a, 'b>(&'a Config<'b>);
-impl StyleConfig for RimeConfig<'_, '_> {
+struct RimeConfig<'a>(&'a dyn ConfigRead);
+impl StyleConfig for RimeConfig<'_> {
     fn text(&self, key: &str) -> Option<Cow<'_, str>> {
         self.0.string(key).ok().flatten().map(Cow::Owned)
     }
@@ -57,7 +57,7 @@ impl SessionStyles {
 
     pub fn base_layer(
         &mut self,
-        config: &Config<'_>,
+        config: &dyn ConfigRead,
         layer: Layer,
         name: &CStr,
         palette: [u32; 9],

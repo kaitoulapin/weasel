@@ -3,6 +3,9 @@
 #[cfg(feature = "frontend-deploy")]
 pub mod frontend_deploy;
 
+#[cfg(feature = "frontend-deploy")]
+pub mod frontend_snapshot;
+
 #[cfg(all(windows, feature = "config-api"))]
 mod deployer;
 

@@ -1,11 +1,7 @@
 //! Input-policy settings are independent of style presets and scheme ordering.
 use crate::{
     config::{Error, Result},
-    deployer::{
-        self,
-        configuration::{self, SavedPatch},
-        profile::Profile,
-    },
+    deployer::{self, profile::Profile},
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -40,7 +36,7 @@ impl BehaviorOption {
     }
 }
 
-fn enabled(settings: &rime_api::UserSettings<'_>, key: &str) -> Result<bool> {
+fn enabled(settings: &deployer::frontend::SettingsView, key: &str) -> Result<bool> {
     // Match librime's case-insensitive true/false scalar conversion.
     Ok(settings
         .string(key)?
@@ -48,34 +44,23 @@ fn enabled(settings: &rime_api::UserSettings<'_>, key: &str) -> Result<bool> {
 }
 
 pub(crate) fn read(profile: &Profile) -> Result<InputBehavior> {
-    let mut runtime = deployer::open(profile.settings()?)?;
-    let id = deployer::frontend::effective_id(&mut runtime, profile)?;
-    let settings = runtime.user_settings(id, "Weasel::Config")?;
+    let settings = deployer::frontend::effective_settings(profile)?;
     Ok(InputBehavior {
-        rabbit_available: id == "rabbit",
+        rabbit_available: settings.rabbit_available(),
         global_ascii: enabled(&settings, "global_ascii")?,
         global_schema: enabled(&settings, "global_schema")?,
-        discard_preedit_on_external_termination: id == "rabbit"
+        discard_preedit_on_external_termination: settings.rabbit_available()
             && enabled(&settings, "discard_preedit_on_external_termination")?,
     })
 }
-
 pub(crate) fn set(profile: &Profile, option: BehaviorOption, value: bool) -> Result<()> {
-    let mut runtime = deployer::open(profile.settings()?)?;
-    let key = option.key();
-    {
-        let id = deployer::frontend::effective_id(&mut runtime, profile)?;
-        if option != BehaviorOption::GlobalAscii && id != "rabbit" {
-            return Err(Error::RabbitUnavailable);
-        }
-        let settings = runtime.user_settings(id, "Weasel::Config")?;
-        if enabled(&settings, key)? == value {
-            return Ok(());
-        }
+    let settings = deployer::frontend::effective_settings(profile)?;
+    if option != BehaviorOption::GlobalAscii && !settings.rabbit_available() {
+        return Err(Error::RabbitUnavailable);
     }
-    deployer::frontend::write_changes(&mut runtime, profile, &[(key.into(), value.to_string())])?;
-    configuration::deploy_saved_patch(&mut runtime, profile, SavedPatch::Frontend, |runtime| {
-        let settings = deployer::frontend::effective_settings(runtime, profile)?;
-        Ok(enabled(&settings, key)? == value)
-    })
+    let key = option.key();
+    if enabled(&settings, key)? == value {
+        return Ok(());
+    }
+    deployer::frontend::write_changes(profile, &[(key.into(), value.to_string())])
 }

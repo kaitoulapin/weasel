@@ -137,7 +137,7 @@ weasel-config experimental disable-render-fallback set false
 weasel-config experimental independent-rendering set false
 ```
 
-独立模式的设备、优先级和回退设置要求先开启独立渲染。配置工具会验证 Rabbit 配置可用性，并保存设置、仅编译 Rabbit 前端配置，再通过 IPC 通知运行中的 WeaselServer 更新渲染偏好。这个过程不需要重新部署输入方案，也不会主动结束现有 Rime 会话。
+独立模式的设备、优先级和回退设置要求先开启独立渲染。配置工具会验证 Rabbit 配置可用性，并保存设置、重新编译独立前端配置，再通过 IPC 通知运行中的 WeaselServer 更新渲染偏好。这个过程不需要重新部署输入方案，也不会主动结束现有 Rime 会话。
 
 ## 反馈异常
 

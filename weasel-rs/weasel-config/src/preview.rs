@@ -14,7 +14,7 @@ pub enum PreviewScope {
     GlobalStyle,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Scalar {
     text: Option<String>,
     integer: Option<i32>,
@@ -23,7 +23,7 @@ struct Scalar {
 
 /// Detached, immutable values of the deployed style and selected preset.
 /// No Rime handle, user file or deployer is retained by the preview.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PreviewSnapshot {
     values: BTreeMap<String, Scalar>,
 }
@@ -48,6 +48,42 @@ impl PreviewSnapshot {
         }
         for key in ["rabbit_config_version", "config_version"] {
             snapshot.capture(settings, key)?;
+        }
+        Ok(snapshot)
+    }
+
+    /// Capture only the preview keys from the independently compiled source.
+    pub fn read_frontend(root: &crate::frontend_snapshot::Node, preset: &str) -> Result<Self> {
+        use crate::frontend_snapshot::Node;
+        if preset.is_empty() || preset.contains(['/', '\0']) {
+            return Err(invalid());
+        }
+        let mut snapshot = Self::default();
+        let mut capture = |key: String| {
+            let item = root.get(&key);
+            snapshot.values.insert(
+                key,
+                Scalar {
+                    text: item.and_then(Node::as_str).map(str::to_owned),
+                    integer: item.and_then(Node::as_i32),
+                    boolean: item.and_then(Node::as_bool),
+                },
+            );
+        };
+        for section in [
+            "style".to_owned(),
+            "style/layout".to_owned(),
+            format!("preset_color_schemes/{preset}"),
+            "experimental".to_owned(),
+        ] {
+            if let Some(map) = root.get(&section).and_then(Node::as_map) {
+                for key in map.keys() {
+                    capture(format!("{section}/{key}"));
+                }
+            }
+        }
+        for key in ["rabbit_config_version", "config_version"] {
+            capture(key.to_owned());
         }
         Ok(snapshot)
     }

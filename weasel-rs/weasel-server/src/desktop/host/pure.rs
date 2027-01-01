@@ -392,6 +392,9 @@ impl PipeHost {
                     },
                 };
             }
+            Op::ReloadFrontendConfig => {
+                return Reply::value(u32::from(frontend.reload_frontend_config()));
+            }
             Op::ReloadRenderPreferences => {
                 return Reply::value(u32::from(
                     frontend.reload_render_preferences(request.parameter),

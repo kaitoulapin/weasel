@@ -57,9 +57,7 @@ fn invalid(message: &str) -> Error {
 }
 
 pub(crate) fn read(profile: &Profile) -> Result<GlobalStyleEdit> {
-    let mut runtime = deployer::open(profile.settings()?)?;
-    let id = deployer::frontend::effective_id(&mut runtime, profile)?;
-    let settings = runtime.user_settings(id, "Weasel::Config")?;
+    let settings = deployer::frontend::effective_settings(profile)?;
     let values = style_fields()
         .map(|field| {
             Ok((
@@ -73,7 +71,7 @@ pub(crate) fn read(profile: &Profile) -> Result<GlobalStyleEdit> {
         .map(|(key, _)| Ok(((*key).into(), settings.string(key)?)))
         .collect::<Result<_>>()?;
     Ok(GlobalStyleEdit {
-        rabbit_available: id == "rabbit",
+        rabbit_available: settings.rabbit_available(),
         values,
         legacy_layout,
     })
@@ -88,9 +86,8 @@ pub(crate) fn apply(
     if changes.is_empty() {
         return Ok(());
     }
-    let mut runtime = deployer::open(profile.settings()?)?;
     {
-        let settings = deployer::frontend::effective_settings(&mut runtime, profile)?;
+        let settings = deployer::frontend::effective_settings(profile)?;
         // Protect both edited fields and any legacy layout switches we clear.
         for (key, _) in &changes {
             let field = style_fields()
@@ -111,21 +108,7 @@ pub(crate) fn apply(
         // librime configuration scalars use their textual representation; the
         // renderer reads booleans and integers through the typed config API.
     }
-    deployer::frontend::write_changes(&mut runtime, profile, &changes)?;
-    deployer::configuration::deploy_saved_patch(
-        &mut runtime,
-        profile,
-        deployer::configuration::SavedPatch::Frontend,
-        |runtime| {
-            let settings = deployer::frontend::effective_settings(runtime, profile)?;
-            for (key, value) in &changes {
-                if settings.string(key)?.as_deref() != Some(value) {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
-        },
-    )
+    deployer::frontend::write_changes(profile, &changes)
 }
 
 #[cfg(test)]

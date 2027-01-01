@@ -1,10 +1,12 @@
-//! Shared frontend overlay compilation for manual and automatic deployment.
+//! Frontend source/version compatibility and the historical native test oracle.
+use std::path::Path;
+#[cfg(all(test, windows, feature = "config-api"))]
 use std::{
     fs, io,
     io::Write,
-    path::Path,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+#[cfg(all(test, windows, feature = "config-api"))]
 const BASE: &str = "build/.rabbit/weasel-base.custom.yaml";
 
 /// An old or incomplete installation may have no Rabbit source. A cached
@@ -19,6 +21,7 @@ pub fn rabbit_version_valid(rabbit: Option<&str>, weasel: Option<&str>) -> bool 
 
 /// Keep the source resource separate from any automatically applied user patch.
 /// Its .custom suffix deliberately disables librime's automatic patch plugin.
+#[cfg(all(test, windows, feature = "config-api"))]
 fn prepare_base(shared: &Path, user: &Path) -> io::Result<()> {
     let bytes = match fs::read(user.join("weasel.yaml")) {
         Ok(bytes) => bytes,
@@ -61,6 +64,7 @@ fn prepare_base(shared: &Path, user: &Path) -> io::Result<()> {
 /// Compile Rabbit using the same raw Weasel baseline and native Rime compiler
 /// in both deployment paths. The caller must deploy weasel.yaml first.
 /// Returns false when the native task reports failure or no output was created.
+#[cfg(all(test, windows, feature = "config-api"))]
 pub fn compile_rabbit(
     shared: &Path,
     user: &Path,

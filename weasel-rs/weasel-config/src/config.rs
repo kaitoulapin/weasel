@@ -53,7 +53,7 @@ pub enum Error {
     #[error("the dictionary path is not UTF-8: {0}")]
     InvalidPath(PathBuf),
     #[error(
-        "render preference saved; could not reload the running frontend: {0}; restart Weasel to apply"
+        "frontend configuration saved; could not reload the running frontend: {0}; restart Weasel to apply"
     )]
     RenderReload(#[source] io::Error),
     #[error("could not resume Weasel after maintenance: {0}")]
@@ -125,7 +125,7 @@ impl Config {
 
     /// Write only the selected behavior key and deploy the frontend configuration.
     pub fn set_input_behavior(self, option: crate::BehaviorOption, enabled: bool) -> Result<()> {
-        self.run(|profile| crate::behavior::set(profile, option, enabled))
+        self.run_frontend(|profile| crate::behavior::set(profile, option, enabled))
     }
 
     /// Read the real server's last rendered frame without acquiring the deployer mutex.
@@ -287,7 +287,7 @@ impl Config {
         if edit.changes(draft)?.is_empty() {
             return Ok(());
         }
-        self.run(|profile| crate::style::apply(profile, edit, draft))
+        self.run_frontend(|profile| crate::style::apply(profile, edit, draft))
     }
     /// Apply only the changed color keys under the selected preset.
     pub fn apply_theme_colors(
@@ -298,7 +298,7 @@ impl Config {
         if edit.changes(draft)?.is_empty() {
             return Ok(());
         }
-        self.run(|profile| crate::theme::apply(profile, edit, draft))
+        self.run_frontend(|profile| crate::theme::apply(profile, edit, draft))
     }
 
     pub fn set_theme(self, slot: ThemeSlot, id: &str) -> Result<()> {
@@ -314,7 +314,7 @@ impl Config {
         if light.is_none() && dark.is_none() {
             return Ok(());
         }
-        self.run(|profile| write_themes(profile, light, dark))
+        self.run_frontend(|profile| write_themes(profile, light, dark))
     }
 
     /// Lists user dictionary names without opening the databases or pausing Weasel.
@@ -349,6 +349,42 @@ impl Config {
     fn read_profile<T>(self, operation: impl FnOnce(&Profile) -> Result<T>) -> Result<T> {
         let _exclusive = Exclusive::acquire()?.ok_or(Error::DeployerBusy)?;
         operation(&Profile::installed()?)
+    }
+
+    /// Recompile a manually edited frontend without entering engine maintenance.
+    pub fn reload_frontend(self) -> Result<()> {
+        self.run_frontend(|profile| {
+            let paths = profile.settings()?;
+            crate::frontend_snapshot::FrontendSnapshot::compile(
+                Path::new(paths.shared_data_dir),
+                Path::new(paths.user_data_dir),
+            )?
+            .publish(Path::new(paths.user_data_dir))?;
+            Ok(())
+        })
+    }
+
+    fn run_frontend(self, operation: impl FnOnce(&Profile) -> Result<()>) -> Result<()> {
+        use weasel_ipc::{Command, RequestHeader, client::HeaderClient};
+        let _exclusive = Exclusive::acquire()?.ok_or(Error::DeployerBusy)?;
+        let profile = Profile::installed()?;
+        operation(&profile)?;
+        let name = current_user_pipe_name()?;
+        let mut client =
+            match HeaderClient::connect_with_timeout(&name, std::time::Duration::from_secs(3)) {
+                Ok(client) => client,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+                Err(error) => return Err(Error::RenderReload(error)),
+            };
+        let result = client
+            .send(RequestHeader::new(Command::ReloadFrontendConfig, 0, 0))
+            .map_err(Error::RenderReload)?;
+        if result.0 != 1 {
+            return Err(Error::RenderReload(io::Error::other(
+                "frontend reload not acknowledged",
+            )));
+        }
+        Ok(())
     }
 
     fn run_render_preferences(self, operation: impl FnOnce(&Profile) -> Result<()>) -> Result<()> {
@@ -543,16 +579,11 @@ fn write_schemes(profile: &Profile, ids: &[String]) -> Result<()> {
 }
 
 fn read_themes(profile: &Profile) -> Result<Themes> {
-    configuration::themes(&mut deployer::open(profile.settings()?)?, profile)
+    configuration::themes(profile)
 }
 
 fn write_themes(profile: &Profile, light: Option<&str>, dark: Option<&str>) -> Result<()> {
-    configuration::set_themes(
-        &mut deployer::open(profile.settings()?)?,
-        profile,
-        light,
-        dark,
-    )
+    configuration::set_themes(profile, light, dark)
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{CStr, CString};
 
-use rime_api::Config;
+use crate::ConfigRead;
 use rime_api::SessionId;
 
 use crate::SessionEngine;
@@ -32,7 +32,7 @@ pub(crate) enum Notice {
 }
 
 impl Policy {
-    pub fn load_app_options(&mut self, config: &Config<'_>) {
+    pub fn load_app_options(&mut self, config: &dyn ConfigRead) {
         self.discard_preedit_on_external_termination =
             weasel_config::frontend_deploy::rabbit_version_valid(
                 config
@@ -161,7 +161,7 @@ impl Policy {
         inline
     }
 
-    pub fn load_notifications(&mut self, config: &Config<'_>, initialize: bool) {
+    pub fn load_notifications(&mut self, config: &dyn ConfigRead, initialize: bool) {
         let explicit = config.boolean_cstr(c"show_notifications").ok().flatten();
         let mut items = BTreeSet::new();
         if explicit.is_none() {

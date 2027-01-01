@@ -1,75 +1,61 @@
-//! Deploy independent frontend configurations through librime's own compiler.
-use std::{collections::HashSet, fs, io, io::Write, path::Path};
-
-use rime_api::{Deployer, UserSettings};
+//! Standalone front-end configuration compilation and source-preserving edits.
+mod edit;
 
 use super::profile::Profile;
 use crate::config::{Error, Result};
+use crate::frontend_snapshot::{FrontendSnapshot, Node};
+use edit::Patch;
+use std::{fs, io, io::Write, path::Path};
 
-const GENERATOR: &str = "Weasel::Config";
+pub(crate) struct SettingsView {
+    snapshot: FrontendSnapshot,
+}
+impl SettingsView {
+    pub(crate) fn rabbit_available(&self) -> bool {
+        self.snapshot.rabbit().is_some()
+    }
+    pub(crate) fn root(&self) -> &Node {
+        self.snapshot.effective()
+    }
+    pub(crate) fn string(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .root()
+            .get(key)
+            .and_then(Node::as_str)
+            .map(str::to_owned))
+    }
+    pub(crate) fn map_keys(&self, key: &str) -> Result<Vec<String>> {
+        Ok(self
+            .root()
+            .get(key)
+            .and_then(Node::as_map)
+            .map(|m| m.keys().cloned().collect())
+            .unwrap_or_default())
+    }
+}
 
-/// Select the same frontend as the engine, ignoring orphaned compiled overlays.
-pub(crate) fn effective_id(runtime: &mut Deployer, profile: &Profile) -> Result<&'static str> {
+pub(crate) fn effective_settings(profile: &Profile) -> Result<SettingsView> {
     let paths = profile.settings()?;
+    let snapshot = FrontendSnapshot::compile(
+        Path::new(paths.shared_data_dir),
+        Path::new(paths.user_data_dir),
+    )?;
+    Ok(SettingsView { snapshot })
+}
+
+/// Full deployment may migrate legacy extension-only literal keys, but no
+/// native compiler or Levers API is required for the frontend.
+pub(crate) fn deploy(profile: &Profile) -> Result<bool> {
+    let paths = profile.settings()?;
+    let shared = Path::new(paths.shared_data_dir);
     let user = Path::new(paths.user_data_dir);
-    if crate::frontend_deploy::rabbit_source_available(Path::new(paths.shared_data_dir), user)
-        && user.join("build/rabbit.yaml").is_file()
-    {
-        let settings = runtime.user_settings("rabbit", GENERATOR)?;
-        if crate::frontend_deploy::rabbit_version_valid(
-            settings.string("rabbit_config_version")?.as_deref(),
-            settings.string("config_version")?.as_deref(),
-        ) {
-            return Ok("rabbit");
-        }
-    }
-    Ok("weasel")
-}
-
-pub(crate) fn effective_settings<'a>(
-    runtime: &'a mut Deployer,
-    profile: &Profile,
-) -> Result<UserSettings<'a>> {
-    let id = effective_id(runtime, profile)?;
-    Ok(runtime.user_settings(id, GENERATOR)?)
-}
-
-pub(crate) fn deploy(runtime: &mut Deployer, profile: &Profile) -> Result<bool> {
-    // Deploy the stock frontend before preparing the unpatched baseline.
-    if !runtime.deploy_config_file("weasel.yaml", "config_version")? {
-        return Ok(false);
-    }
-    let paths = profile.settings()?;
-    if !crate::frontend_deploy::rabbit_source_available(
-        Path::new(paths.shared_data_dir),
-        Path::new(paths.user_data_dir),
-    ) {
-        return Ok(true);
-    }
-    if migrate_extensions(runtime, profile)?
-        && !runtime.deploy_config_file("weasel.yaml", "config_version")?
-    {
-        return Ok(false);
-    }
-    if !crate::frontend_deploy::compile_rabbit(
-        Path::new(paths.shared_data_dir),
-        Path::new(paths.user_data_dir),
-        |file, key| runtime.deploy_config_file(file, key),
-    )? {
-        return Ok(false);
-    }
-    let generated = Path::new(paths.user_data_dir).join("build/rabbit.yaml");
-    let compiled = runtime.user_settings("rabbit", GENERATOR)?;
-    if !generated.is_file()
-        || !crate::frontend_deploy::rabbit_version_valid(
-            compiled.string("rabbit_config_version")?.as_deref(),
-            compiled.string("config_version")?.as_deref(),
-        )
-    {
-        return Err(Error::DeploymentNotApplied {
-            patch: "rabbit.yaml",
-        });
-    }
+    let snapshot = FrontendSnapshot::compile(shared, user)?;
+    let snapshot = if snapshot.rabbit().is_some() {
+        migrate_extensions(shared, user, snapshot)?
+    } else {
+        snapshot
+    };
+    snapshot.publish(user)?;
     Ok(true)
 }
 
@@ -112,153 +98,151 @@ fn is_extension(key: &str, value: &str) -> bool {
         || (preset_id(key).is_some() && crate::theme::SYSTEM_COLORS.contains(&value))
 }
 
-/// Migrate only literal patch keys emitted by our previous configuration tool.
-/// Never infer ownership from a nested or arbitrary Rime patch expression.
-fn migrate_extensions(runtime: &mut Deployer, profile: &Profile) -> Result<bool> {
-    let mut legacy = {
-        let settings = runtime.user_settings("weasel", GENERATOR)?;
-        let mut legacy = Vec::new();
-        let keys = settings.customization_keys()?;
-        for key in &keys {
-            if keys.iter().any(|other| overlaps_manual_key(other, key)) {
-                continue;
-            }
-            if let Some(value) = settings.string(key)?
-                && is_extension(key, &value)
-            {
-                legacy.push((key.clone(), value));
-            }
-        }
-        legacy
+/// Migrate only literal patch keys emitted by older configuration tools.
+/// Preserve comments/unknown directives and retain the exact original backup.
+fn migrate_extensions(
+    shared: &Path,
+    user: &Path,
+    snapshot: FrontendSnapshot,
+) -> Result<FrontendSnapshot> {
+    // Unsupported manual patch expressions remain valid compiler input but
+    // must not be silently rewritten by the settings tool.
+    let Ok(mut stock) = Patch::load(shared, user, "weasel.custom") else {
+        return Ok(snapshot);
     };
-    if legacy.is_empty() {
-        return Ok(false);
+    if stock.original().is_none() {
+        return Ok(snapshot);
     }
-    // Retain once the original customization (including comments) before the
-    // first migration; subsequent deployments do not overwrite the backup.
-    let paths = profile.settings()?;
-    let user = Path::new(paths.user_data_dir);
+    let Ok(keys) = stock.keys() else {
+        return Ok(snapshot);
+    };
+    // Only migration needs the independently compiled stock view; the
+    // running frontend keeps just the effective Rabbit configuration.
+    if !keys
+        .iter()
+        .any(|key| is_extension(key, "") || preset_id(key).is_some())
+    {
+        return Ok(snapshot);
+    }
+    let stock_snapshot = FrontendSnapshot::compile_stock(shared, user)?;
+    let mut legacy = Vec::new();
+    for key in &keys {
+        if keys.iter().any(|other| overlaps_manual_key(other, key)) {
+            continue;
+        }
+        if let Some(value) = stock_snapshot.effective().get(key).and_then(Node::as_str)
+            && is_extension(key, value)
+        {
+            legacy.push((key.clone(), value.to_owned()));
+        }
+    }
+    if legacy.is_empty() {
+        return Ok(snapshot);
+    }
+    let Ok(mut rabbit) = Patch::load(shared, user, "rabbit.custom") else {
+        return Ok(snapshot);
+    };
+    let Ok(existing) = rabbit.keys() else {
+        return Ok(snapshot);
+    };
+    legacy.retain(|(key, _)| !existing.iter().any(|other| overlaps_manual_key(other, key)));
+    if legacy.is_empty() {
+        return Ok(snapshot);
+    }
+    for (key, value) in &legacy {
+        if !existing.contains(key) {
+            rabbit.set(key, value)?;
+        }
+        stock.remove(key)?;
+    }
     let backup = user.join("build/.rabbit/weasel.custom.before-migration.yaml");
     let directory = backup.parent().expect("backup has a parent");
     fs::create_dir_all(directory)?;
     if !backup.try_exists()? {
-        let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
-        temporary.write_all(&fs::read(user.join("weasel.custom.yaml"))?)?;
-        temporary.as_file().sync_all()?;
-        temporary
-            .persist_noclobber(&backup)
-            .map_err(|error| error.error)?;
+        let mut temp = tempfile::NamedTempFile::new_in(directory)?;
+        temp.write_all(stock.original().unwrap_or_default().as_bytes())?;
+        temp.as_file().sync_all()?;
+        temp.persist_noclobber(&backup).map_err(|e| e.error)?;
     }
-    {
-        let mut settings = runtime.user_settings("rabbit", GENERATOR)?;
-        let existing = settings
-            .customization_keys()?
-            .into_iter()
-            .collect::<HashSet<_>>();
-        let mut changed = false;
-        legacy.retain(|(key, _)| !existing.iter().any(|other| overlaps_manual_key(other, key)));
-        if legacy.is_empty() {
-            return Ok(false);
-        }
-        for (key, value) in &legacy {
-            // The newer explicit customization always wins.
-            if !existing.contains(key) {
-                settings.set_string(key, value)?;
-                changed = true;
-            }
-        }
-        if changed {
-            settings.save()?;
-        }
-        let saved = settings.customization_keys()?;
-        if legacy.iter().any(|(key, _)| !saved.contains(key)) {
-            return Err(Error::DeploymentNotApplied {
-                patch: "rabbit.custom.yaml",
-            });
-        }
-    }
-    // Only remove the old values after their destination was persisted.
-    let mut settings = runtime.user_settings("weasel", GENERATOR)?;
-    for (key, _) in &legacy {
-        settings.remove_customization(key)?;
-    }
-    settings.save()?;
-    Ok(true)
+    Ok(edit::commit(shared, user, &stock, Some(&rabbit), |_| {
+        Ok(())
+    })?)
 }
 
-/// Save compatible values to upstream and extension-only values to Rabbit.
-/// A literal color in Weasel is deliberately retained as a downgrade fallback.
-pub(crate) fn write_changes(
-    runtime: &mut Deployer,
-    profile: &Profile,
-    changes: &[(String, String)],
-) -> Result<()> {
-    if effective_id(runtime, profile)? == "weasel" {
-        // Do not modify inactive Rabbit patches or write incompatible extensions
-        // into the upstream customization when Rabbit cannot be applied.
-        if changes.iter().any(|(key, value)| is_extension(key, value)) {
-            return Err(Error::RabbitUnavailable);
-        }
-        let mut settings = runtime.user_settings("weasel", GENERATOR)?;
-        for (key, value) in changes {
-            settings.set_string(key, value)?;
-        }
-        settings.save()?;
+/// Route standard values to the stock patch; only Rabbit extensions or
+/// Rabbit-specific presets go to its own patch. No native settings runtime.
+pub(crate) fn write_changes(profile: &Profile, changes: &[(String, String)]) -> Result<()> {
+    if changes.is_empty() {
         return Ok(());
     }
-    let stock_presets = {
-        let stock = runtime.user_settings("weasel", GENERATOR)?;
-        stock
-            .map_keys("preset_color_schemes")?
-            .into_iter()
-            .collect::<HashSet<_>>()
+    let paths = profile.settings()?;
+    let shared = Path::new(paths.shared_data_dir);
+    let user = Path::new(paths.user_data_dir);
+    let snapshot = FrontendSnapshot::compile(shared, user)?;
+    let mut stock = Patch::load(shared, user, "weasel.custom")?;
+    let mut rabbit = snapshot
+        .rabbit()
+        .map(|_| Patch::load(shared, user, "rabbit.custom"))
+        .transpose()?;
+    if rabbit.is_none() && changes.iter().any(|(key, value)| is_extension(key, value)) {
+        return Err(Error::RabbitUnavailable);
+    }
+    // Only preset routing needs to distinguish upstream from Rabbit defaults.
+    let stock_snapshot = if rabbit.is_some()
+        && changes.iter().any(|(key, _)| {
+            preset_id(key).is_some()
+                || matches!(
+                    key.as_str(),
+                    "style/color_scheme" | "style/color_scheme_dark"
+                )
+        }) {
+        Some(FrontendSnapshot::compile_stock(shared, user)?)
+    } else {
+        None
     };
-    let rabbit_keys = {
-        let rabbit = runtime.user_settings("rabbit", GENERATOR)?;
-        rabbit
-            .customization_keys()?
-            .into_iter()
-            .collect::<HashSet<_>>()
-    };
-    let (rabbit, stock): (Vec<_>, Vec<_>) = changes.iter().partition(|(key, value)| {
-        is_extension(key, value)
-            || preset_id(key).is_some_and(|id| !stock_presets.contains(id))
-            || (matches!(
-                key.as_str(),
-                "style/color_scheme" | "style/color_scheme_dark"
-            ) && !stock_presets.contains(value))
-    });
-    if stock.iter().any(|(key, _)| {
-        rabbit_keys
-            .iter()
-            .any(|other| overlaps_manual_key(other, key))
-    }) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "a manual Rabbit patch overlaps this setting; edit that patch directly",
-        )
-        .into());
-    }
-    if !stock.is_empty() {
-        let mut settings = runtime.user_settings("weasel", GENERATOR)?;
-        for (key, value) in &stock {
-            settings.set_string(key, value)?;
+    let stock_presets = stock_snapshot
+        .as_ref()
+        .and_then(|stock| stock.effective().get("preset_color_schemes"))
+        .and_then(Node::as_map);
+    let is_stock_preset = |id: &str| stock_presets.is_some_and(|m| m.contains_key(id));
+    for (key, value) in changes {
+        let rabbit_only = rabbit.is_some()
+            && (is_extension(key, value)
+                || preset_id(key).is_some_and(|id| !is_stock_preset(id))
+                || (matches!(
+                    key.as_str(),
+                    "style/color_scheme" | "style/color_scheme_dark"
+                ) && !is_stock_preset(value)));
+        if rabbit_only {
+            rabbit.as_mut().expect("Rabbit present").set(key, value)?;
+        } else {
+            if let Some(rabbit) = &mut rabbit {
+                if rabbit
+                    .keys()?
+                    .iter()
+                    .any(|other| overlaps_manual_key(other, key))
+                {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "manual Rabbit patch overlaps this setting; edit manually",
+                    )
+                    .into());
+                }
+                rabbit.remove(key)?;
+            }
+            stock.set(key, value)?;
         }
-        settings.save()?;
     }
-    let remove = stock
-        .into_iter()
-        .filter(|(key, _)| rabbit_keys.contains(key))
-        .collect::<Vec<_>>();
-    if !rabbit.is_empty() || !remove.is_empty() {
-        let mut settings = runtime.user_settings("rabbit", GENERATOR)?;
-        for (key, value) in rabbit {
-            settings.set_string(key, value)?;
+    let snapshot = edit::commit(shared, user, &stock, rabbit.as_ref(), |snapshot| {
+        for (key, value) in changes {
+            if snapshot.effective().get(key).and_then(Node::as_str) != Some(value.as_str()) {
+                return Err(io::Error::other(format!(
+                    "frontend edit did not apply: {key}"
+                )));
+            }
         }
-        for (key, _) in remove {
-            settings.remove_customization(key)?;
-        }
-        settings.save()?;
-    }
+        Ok(())
+    })?;
+    snapshot.publish(user)?;
     Ok(())
 }

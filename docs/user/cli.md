@@ -16,10 +16,11 @@ weasel-config theme --help
 
 ```text
 weasel-config deploy
+weasel-config reload-frontend
 weasel-config sync
 ```
 
-`deploy` 重新部署 Rime 工作区和前端配置。`sync` 同步用户数据，并等待工作完成。两者使用当前注册用户目录，默认读取 `%APPDATA%\Rime`。
+`deploy` 重新部署 Rime 工作区和前端配置。`reload-frontend` 只重新编译并刷新前端配置，不进入 Rime 维护模式；活动组合结束后应用新的完整快照。`sync` 同步用户数据，并等待工作完成。两者使用当前注册用户目录，默认读取 `%APPDATA%\Rime`。
 
 ## 输入方案
 

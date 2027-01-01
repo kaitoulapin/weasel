@@ -2,6 +2,8 @@
 //! Native code only applies layers to its renderer and resolves Win32 paths.
 use std::ffi::{CStr, CString};
 
+use crate::ConfigRead;
+#[cfg(test)]
 use rime_api::{Config, RuntimeRef};
 
 use crate::SessionEngine;
@@ -23,10 +25,11 @@ pub(crate) enum Icon {
     Half,
 }
 
-fn read(config: &Config<'_>, key: &CStr) -> Option<CString> {
+fn read(config: &dyn ConfigRead, key: &CStr) -> Option<CString> {
     CString::new(config.string(key.to_str().ok()?).ok().flatten()?).ok()
 }
 
+#[cfg(test)]
 pub(crate) fn open_frontend(
     runtime: RuntimeRef<'_>,
     rabbit_available: bool,
@@ -54,9 +57,9 @@ fn color_key(dark: bool) -> &'static CStr {
 }
 
 pub(crate) fn base(
-    config: &Config<'_>,
+    config: &dyn ConfigRead,
     dark: bool,
-    mut apply: impl FnMut(&Config<'_>, Layer, &CStr) -> bool,
+    mut apply: impl FnMut(&dyn ConfigRead, Layer, &CStr) -> bool,
 ) -> bool {
     if !apply(config, Layer::Base, c"") {
         return false;
@@ -71,7 +74,7 @@ pub(crate) fn schema(
     engine: &SessionEngine,
     schema: &CStr,
     dark: bool,
-    mut apply: impl FnMut(&Config<'_>, Layer, &CStr) -> bool,
+    mut apply: impl FnMut(&dyn ConfigRead, Layer, &CStr) -> bool,
     mut icon: impl FnMut(Icon, Option<&CStr>) -> bool,
 ) {
     let Some(runtime) = engine.runtime() else {
@@ -91,8 +94,8 @@ pub(crate) fn schema(
             if !apply(&config, Layer::Colors, &name) {
                 return;
             }
-        } else if let Ok(Some(global)) = open_frontend(runtime, engine.rabbit_config_available())
-            && !apply(&global, Layer::Colors, &name)
+        } else if let Some(global) = engine.frontend_config()
+            && !apply(global, Layer::Colors, &name)
         {
             return;
         }
