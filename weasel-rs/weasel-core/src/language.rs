@@ -9,7 +9,7 @@ pub enum UiLanguage {
 }
 
 impl UiLanguage {
-    /// The BCP 47 locale used by the embedded catalogs and plum-rs.
+    /// The BCP 47 locale used by the embedded catalogs.
     pub fn locale_tag(self) -> &'static str {
         match self {
             Self::English => "en-US",

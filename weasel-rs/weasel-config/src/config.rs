@@ -1,8 +1,6 @@
 use std::{
     fs, io,
-    os::windows::process::CommandExt,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 use thiserror::Error;
@@ -12,7 +10,7 @@ use crate::deployer::{
     self, configuration,
     maintenance::Maintenance,
     process::Exclusive,
-    profile::{Profile, program_dir, user_dir},
+    profile::{Profile, user_dir},
 };
 
 mod folders;
@@ -99,19 +97,6 @@ impl Config {
     /// interrupting typing.
     pub fn switcher_details(self) -> Result<SwitcherDetails> {
         self.read_profile(read_switcher_details)
-    }
-
-    /// Open the bundled package selector in its own console, then reload
-    /// scheme metadata. Installation does not deploy or pause the running IME.
-    pub fn acquire_schemes_interactively(self) -> Result<SwitcherDetails> {
-        let _exclusive = Exclusive::acquire()?.ok_or(Error::DeployerBusy)?;
-        let profile = Profile::installed()?;
-        let root = program_dir()?;
-        let status = plum_command(&root, Path::new(profile.settings()?.user_data_dir))?.status()?;
-        if !status.success() {
-            return Err(io::Error::other(format!("rime-install.exe exited with {status}")).into());
-        }
-        read_switcher_details(&profile)
     }
 
     pub fn set_schemes(self, ids: &[String]) -> Result<()> {
@@ -526,36 +511,6 @@ fn export_dictionary(profile: &Profile, name: &str, file: &str) -> Result<usize>
 
 fn import_dictionary(profile: &Profile, name: &str, file: &str) -> Result<usize> {
     Ok(deployer::open_for_dictionary(profile.settings()?)?.import_user_dictionary(name, file)?)
-}
-
-fn plum_command(root: &Path, user_dir: &Path) -> io::Result<Command> {
-    use windows_sys::Win32::System::Threading::CREATE_NEW_CONSOLE;
-
-    let installer = root.join("rime-install.exe");
-    if !installer.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            format!(
-                "Bundled scheme installer is missing: {}",
-                installer.display()
-            ),
-        ));
-    }
-    // A GUI process has no console. Give the interactive selector its own
-    // terminal and explicitly target the same user profile as the settings UI.
-    let mut command = Command::new(installer);
-    command
-        .args(["--rime-frontend", "weasel", "--rime-dir"])
-        .arg(user_dir)
-        .args(["--select", ":all"])
-        .current_dir(root)
-        .creation_flags(CREATE_NEW_CONSOLE);
-    // Follow the settings language unless the caller explicitly overrides
-    // the standalone package manager's locale.
-    if std::env::var_os("PLUM_LANG").is_none_or(|value| value.is_empty()) {
-        command.env("PLUM_LANG", crate::ui_language().locale_tag());
-    }
-    Ok(command)
 }
 
 fn read_switcher_details(profile: &Profile) -> Result<SwitcherDetails> {

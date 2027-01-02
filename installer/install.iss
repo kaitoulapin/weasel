@@ -250,7 +250,6 @@ Source: "WeaselServer.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "weasel-config.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "weasel-config-ui.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "weasel-renderer.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
-Source: "rime-install.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "weasel.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "weaselx64.dll"; DestDir: "{app}"; Flags: ignoreversion
 #if WEASEL_ARCH == "arm64"
@@ -262,7 +261,6 @@ Source: "WinSparkle.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "docs\LICENSE.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "docs\README.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "docs\README-UPSTREAM.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
-Source: "docs\COPYING-plum-rs.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
 #if WEASEL_FLAVOR == "ice"
 Source: "docs\COPYING-rime-ice.txt"; DestDir: "{app}\docs"; Flags: ignoreversion uninsneveruninstall
 #endif

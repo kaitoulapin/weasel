@@ -23,23 +23,6 @@ mod icon_tests {
     }
 
     #[test]
-    fn scheme_acquisition_refresh_preserves_unsaved_selection_and_order() {
-        let previous = vec!["alpha".to_owned(), "beta".to_owned()];
-        let refreshed = vec!["alpha".to_owned(), "gamma".to_owned()];
-        let mut draft = previous.clone();
-        update_scheme_draft(&mut draft, Some(&previous), &refreshed);
-        assert_eq!(draft, refreshed);
-        draft = vec!["beta".to_owned(), "alpha".to_owned()];
-        update_scheme_draft(&mut draft, Some(&previous), &refreshed);
-        assert_eq!(draft, ["beta", "alpha"]);
-        draft.clear();
-        update_scheme_draft(&mut draft, Some(&previous), &refreshed);
-        assert!(draft.is_empty());
-        update_scheme_draft(&mut draft, None, &refreshed);
-        assert_eq!(draft, refreshed);
-    }
-
-    #[test]
     fn current_theme_editor_targets_selected_presets_and_dark_fallback() {
         let mut themes = Themes {
             available: vec![

@@ -68,7 +68,6 @@ rule_end()
 -- The settings UI is part of the ordinary x64 and ARM64 builds.
 target("weasel-config-ui")
   set_kind("phony")
-  add_deps("rime-install")
   add_packages("weasel-librime-sdk")
   add_rules("weasel.stage-rime-runtime", "weasel.config-ui")
 target_end()

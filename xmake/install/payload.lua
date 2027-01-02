@@ -85,7 +85,6 @@ end
 function stage(root, dest, sevenzip, arch, flavor, independent, signer, signed_cache)
   import("bundle_manifest", {rootdir = path.join(root, "xmake", "install")})
   import("install_data", {rootdir = path.join(root, "xmake", "install")})
-  import("plum_release", {rootdir = path.join(root, "xmake", "packages")})
   import("windows_arch", {rootdir = path.join(root, "xmake", "windows")})
   local output = path.join(root, "output")
   local runtime = windows_arch.output_dir(root, arch)
@@ -108,11 +107,9 @@ function stage(root, dest, sevenzip, arch, flavor, independent, signer, signed_c
   copy(output, dest, "data/rabbit.yaml")
   import("signing", {rootdir = path.join(root, "xmake", "install")})
   signing.stage(signer, dest, arch, independent, signed_cache)
-  print("Staging plum-rs")
-  plum_release.stage_one(path.join(root, "build", "installer-sources"), dest, arch)
   local docs = path.join(dest, "docs")
   os.mkdir(docs)
-  for _, name in ipairs({"COPYING-plum-rs.txt", "COPYING-WinSparkle.txt",
+  for _, name in ipairs({"COPYING-WinSparkle.txt",
     "COPYING-WinSparkle-expat.txt", "COPYING-WIL.txt"}) do
     os.mv(path.join(dest, name), docs)
   end

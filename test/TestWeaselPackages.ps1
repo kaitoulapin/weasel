@@ -75,7 +75,7 @@ function Assert-Machine([string]$Path, [int]$Machine) {
 }
 
 $machine = @{ x64 = 0x8664; arm64 = 0xaa64 }[$Arch]
-$runtime = @('WeaselServer.exe', 'weasel-config.exe', 'rime-install.exe', 'rime.dll', 'WinSparkle.dll')
+$runtime = @('WeaselServer.exe', 'weasel-config.exe', 'rime.dll', 'WinSparkle.dll')
 $runtime += 'weasel-config-ui.exe'
 if ($ExperimentalVelloGpu) { $runtime += 'weasel-renderer.exe' }
 $tsf = @{ 'weasel.dll' = 0x14c }
@@ -103,6 +103,9 @@ try {
     if ($LASTEXITCODE) { throw "Archive extraction failed: $archive" }
     $root = Join-Path $temp $name
     foreach ($file in $runtime) { Assert-Machine (Join-Path $root $file) $machine }
+    foreach ($file in 'rime-install.exe', 'COPYING-plum-rs.txt', 'docs\COPYING-plum-rs.txt') {
+      if (Test-Path -LiteralPath (Join-Path $root $file)) { throw "Retired scheme installer resource leaked into package: $file" }
+    }
     if ($ExperimentalVelloGpu) {
       Assert-WeaselSignature (Join-Path $root 'weasel-renderer.exe')
       foreach ($file in 'weasel-renderer.exe', 'weasel-config-ui.exe') {

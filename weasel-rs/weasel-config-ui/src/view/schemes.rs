@@ -1,42 +1,17 @@
 use super::{
-    Settings, Update,
+    Settings,
     controls::{button, button_content},
 };
 use crate::{
     appearance::Palette,
-    fluent_components::{ButtonStyle, card, empty, fluent_icon, label},
+    fluent_components::{ButtonStyle, card, empty, label},
     localization::tr,
 };
 use gpui::{AnyElement, Context, div, prelude::*, px};
 
 impl Settings {
     pub(super) fn scheme_page(&self, p: &Palette, cx: &Context<Self>) -> AnyElement {
-        let mut list = div().flex().flex_col().gap_2().child(
-            card(p)
-                .child(fluent_icon("\u{e896}"))
-                .child(label(
-                    tr("schemes-acquisition-title"),
-                    tr("schemes-acquisition-description"),
-                    p,
-                ))
-                .child(button(
-                    "get-more-schemes",
-                    tr("schemes-acquisition-button"),
-                    ButtonStyle {
-                        enabled: !self.busy,
-                        primary: false,
-                    },
-                    p,
-                    |state, cx| {
-                        state.run(cx, |config| {
-                            config
-                                .acquire_schemes_interactively()
-                                .map(Update::SchemesAcquired)
-                        });
-                    },
-                    cx,
-                )),
-        );
+        let mut list = div().flex().flex_col().gap_2();
         let Some(schemes) = &self.schemes else {
             return list
                 .child(empty(tr("schemes-not-loaded"), p))

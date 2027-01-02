@@ -27,7 +27,7 @@ Origin 内置原始 Rime 方案，Ice 内置雾凇拼音。两个包共享 Rabbi
 
 从 Windows 输入法列表选择小狼毫开始输入。方案切换快捷键取决于当前 Rime 配置，可以在设置界面的输入方案页面查看。
 
-通过托盘菜单、TSF 语言栏或开始菜单打开设置。用户数据目录默认为 `%APPDATA%\Rime`；便携版默认使用相邻的 `userdata\` 目录。编辑配置文件后需要重新部署。也可以通过随包提供的 `rime-install.exe`（plum-rs）安装更多 Rime 方案。
+通过托盘菜单、TSF 语言栏或开始菜单打开设置。用户数据目录默认为 `%APPDATA%\Rime`；便携版默认使用相邻的 `userdata\` 目录。编辑配置文件后需要重新部署。更多输入方案可从方案仓库自行安装。
 
 ## 文档
 
@@ -57,7 +57,7 @@ Rime 的通用定制方法可参考[《Rime 定制指南》](https://github.com/
 - 注音、地球拼音：维护者为佛振、瑾昀。
 - 仓颉五代：发明人为朱邦复先生，码表源自 [www.chinesecj.com](https://www.chinesecj.com/)，构词码表作者为惜缘。
 
-五笔、粤拼、上海及苏州吴语、中古汉语拼音和国际音标等方案可以通过 [plum-rs](https://github.com/rime-rs/plum-rs) 获取。
+五笔、粤拼、上海及苏州吴语、中古汉语拼音和国际音标等方案可从各自的方案仓库获取。
 
 ### 上游程序设计
 
@@ -79,7 +79,7 @@ Rime 的通用定制方法可参考[《Rime 定制指南》](https://github.com/
 
 ### 开源依赖
 
-感谢 [librime](https://github.com/rime/librime)、[OpenCC](https://github.com/BYVoid/OpenCC)、[LevelDB](https://github.com/google/leveldb)、[marisa-trie](https://github.com/s-yata/marisa-trie)、[yaml-cpp](https://github.com/jbeder/yaml-cpp)、[GoogleTest](https://github.com/google/googletest)、[Boost](https://www.boost.org/)（兼容性测试）、[WIL](https://github.com/microsoft/wil)、[WinSparkle](https://github.com/vslavik/winsparkle)、[plum-rs](https://github.com/rime-rs/plum-rs)、[GPUI](https://github.com/zed-industries/gpui)、[tray-icon](https://github.com/tauri-apps/tray-icon)、[muda](https://github.com/tauri-apps/muda)、[Vello](https://github.com/linebender/vello)、[wgpu](https://github.com/gfx-rs/wgpu) 及其他开源项目。具体构建依赖和版本由本仓库的 Xmake 包定义、Cargo 清单与锁文件维护。
+感谢 [librime](https://github.com/rime/librime)、[OpenCC](https://github.com/BYVoid/OpenCC)、[LevelDB](https://github.com/google/leveldb)、[marisa-trie](https://github.com/s-yata/marisa-trie)、[yaml-cpp](https://github.com/jbeder/yaml-cpp)、[GoogleTest](https://github.com/google/googletest)、[Boost](https://www.boost.org/)（兼容性测试）、[WIL](https://github.com/microsoft/wil)、[WinSparkle](https://github.com/vslavik/winsparkle)、[GPUI](https://github.com/zed-industries/gpui)、[tray-icon](https://github.com/tauri-apps/tray-icon)、[muda](https://github.com/tauri-apps/muda)、[Vello](https://github.com/linebender/vello)、[wgpu](https://github.com/gfx-rs/wgpu) 及其他开源项目。具体构建依赖和版本由本仓库的 Xmake 包定义、Cargo 清单与锁文件维护。
 
 ## 许可证
 

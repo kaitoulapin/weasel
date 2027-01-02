@@ -73,16 +73,8 @@ impl ThemeDraft {
     }
 }
 
-/// Refresh after package acquisition without losing unsaved selection or order.
-fn update_scheme_draft(draft: &mut Vec<String>, previous: Option<&[String]>, enabled: &[String]) {
-    if previous.is_none_or(|previous| draft == previous) {
-        *draft = enabled.to_vec();
-    }
-}
-
 enum Update {
     Schemes(SwitcherDetails),
-    SchemesAcquired(SwitcherDetails),
     Themes(Themes),
     Dictionaries(Vec<String>),
     DictionaryMerged(weasel_config::Result<Vec<String>>),
@@ -363,13 +355,6 @@ impl Settings {
                         state.draft.clone_from(&schemes.enabled);
                         state.expanded_scheme = None;
                         state.schemes = Some(schemes);
-                    }
-                    Ok(Update::SchemesAcquired(schemes)) => {
-                        let previous = state.schemes.as_ref().map(|s| s.enabled.as_slice());
-                        update_scheme_draft(&mut state.draft, previous, &schemes.enabled);
-                        state.schemes = Some(schemes);
-                        state.expanded_scheme = None;
-                        state.report = Some(Ok(tr("schemes-acquisition-finished")));
                     }
                     Ok(Update::Themes(themes)) => {
                         state.themes = Some(themes);

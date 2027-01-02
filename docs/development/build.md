@@ -156,7 +156,7 @@ xmake build
 xmake sign --arch=x64
 ```
 
-打包任务在临时目录签名本项目的 EXE、TSF DLL 及 Rabbit 分支的 `rime.dll`，签名后再生成资源清单和压缩包。两种预装方案复用相同的已签名公共文件，避免时间戳导致公共文件摘要不一致。WinSparkle 和 plum-rs 等固定来源的第三方二进制保持原始字节。便携归档本身不是 PE 文件，不使用 Authenticode；其项目二进制文件带有签名。
+打包任务在临时目录签名本项目的 EXE、TSF DLL 及 Rabbit 分支的 `rime.dll`，签名后再生成资源清单和压缩包。两种预装方案复用相同的已签名公共文件，避免时间戳导致公共文件摘要不一致。WinSparkle 等固定来源的第三方二进制保持原始字节。便携归档本身不是 PE 文件，不使用 Authenticode；其项目二进制文件带有签名。
 
 GitHub 仓库的 Secrets 使用以下名称：
 
@@ -175,9 +175,7 @@ Origin 依靠固定提交的 7 个 Rime 资源仓库组装。Ice 使用经过 SH
 
 Ice 另附智能直角引号处理器，按输入方案处理器顺序在 punctuator 前插入 Lua 处理器。此处理器不混入 Origin 包。
 
-方案安装程序 plum-rs 的版本及各架构资源摘要在 `xmake/packages/plum_release.lua` 中固定（当前为 `v0.1.8`）。解包与重用缓存时均应验证资源身份及摘要。
-
-安装版与便携版保留原有二进制路径；文档集中在 `docs/`，其中 `README.txt` 是本项目说明，`README-UPSTREAM.txt` 是上游 README 的原样快照（上游提交 `3c7b5a5`），许可证只有一份。覆盖安装时仅清理校验匹配的旧根目录文档。
+安装版与便携版保留原有二进制路径；文档集中在 `docs/`，其中 `README.txt` 是本项目说明，`README-UPSTREAM.txt` 是上游 README 的原样快照（上游提交 `3c7b5a5`），许可证只有一份。覆盖安装时仅清理校验匹配的旧根目录文档和退役的内置方案安装器及其许可证，保留自行修改或替换的文件。
 
 所有包以 `metadata/rabbit-bundle.manifest` 记录预装资源的相对路径和 SHA-256 摘要。成功安装后将资源归属另存为 `metadata/.rabbit-bundle-installed.manifest`，覆盖新包不会覆盖上一包的归属记录。
 

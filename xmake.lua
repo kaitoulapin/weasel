@@ -47,7 +47,7 @@ add_rules("weasel.version")
 
 add_includedirs("$(projectdir)/weasel-tsf")
 add_rules("weasel.resources")
-includes("xmake/packages.lua", "xmake/version/sync-version.lua", "xmake/install/installer.lua", "xmake/install/portable.lua", "xmake/install/sign.lua", "xmake/lint/format.lua", "xmake/lint/tidy.lua", "xmake/lint/clippy.lua", "xmake/packages/plum.lua")
+includes("xmake/packages.lua", "xmake/version/sync-version.lua", "xmake/install/installer.lua", "xmake/install/portable.lua", "xmake/install/sign.lua", "xmake/lint/format.lua", "xmake/lint/tidy.lua", "xmake/lint/clippy.lua")
 -- Keep MSVC-specific inline elimination explicit; the remaining switches
 -- come from Xmake policies or compiler defaults.
 add_cxflags("/Zc:inline")

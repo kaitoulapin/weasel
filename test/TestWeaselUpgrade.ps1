@@ -114,7 +114,7 @@ function Test-SameInstalledPath([string]$Actual, [string]$Expected) {
 
 function Assert-InstalledDocs([string]$Directory) {
   $docs = Join-Path $Directory 'docs'
-  foreach ($name in @('LICENSE.txt', 'README.txt', 'README-UPSTREAM.txt', 'COPYING-plum-rs.txt', 'COPYING-rime-ice.txt',
+  foreach ($name in @('LICENSE.txt', 'README.txt', 'README-UPSTREAM.txt', 'COPYING-rime-ice.txt',
                       'COPYING-WinSparkle.txt', 'COPYING-WinSparkle-expat.txt',
                       'COPYING-FluentSystemIcons.txt')) {
     if (!(Test-Path -LiteralPath (Join-Path $docs $name) -PathType Leaf) -or
@@ -346,18 +346,11 @@ try {
   $installDirectory = (Get-ItemProperty $registryPath).WeaselRoot
   $unmanagedData = Join-Path $installDirectory 'data\weasel-ci-unmanaged.txt'
   Set-Content -LiteralPath $unmanagedData -Value 'unmanaged fixture'
-  $plum = Join-Path $installDirectory 'rime-install.exe'
   Assert-InstalledDocs $installDirectory
   Assert-InstalledCli $installDirectory
   Assert-InstalledServer $installDirectory
-  if (!(Test-Path -LiteralPath $plum)) {
-    throw 'The independent plum-rs executable was not installed.'
-  }
-  $plumVersion = & $plum --version
-  if ($LASTEXITCODE -ne 0 -or $plumVersion -notmatch '^rime-install \d+\.\d+\.\d+$') {
-    throw ('The installed plum-rs executable failed: ' + $plumVersion)
-  }
-  foreach ($obsolete in @('rime-install.bat', 'rime-install-config.bat', '7z.exe',
+  foreach ($obsolete in @('rime-install.exe', 'COPYING-plum-rs.txt', 'docs\COPYING-plum-rs.txt',
+                            'rime-install.bat', 'rime-install-config.bat', '7z.exe',
                             '7z.dll', 'curl.exe', 'curl-ca-bundle.crt', 'COPYING-curl.txt',
                             '7-zip-license.txt')) {
     if (Test-Path -LiteralPath (Join-Path $installDirectory $obsolete)) {

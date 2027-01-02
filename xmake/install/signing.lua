@@ -40,7 +40,7 @@ function installer_args(config)
 end
 
 -- Sign only our binaries (including the Rabbit librime build). Preserve the
--- pinned third-party plum-rs and WinSparkle binaries byte-for-byte.
+-- pinned third-party WinSparkle binaries byte-for-byte.
 function names(arch, independent)
   local result = {"WeaselServer.exe", "weasel-config.exe", "rime.dll"}
   if arch ~= "x86" then table.insert(result, "weasel-config-ui.exe") end

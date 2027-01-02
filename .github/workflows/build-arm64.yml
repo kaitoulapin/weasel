@@ -50,7 +50,7 @@ jobs:
           xmake portable --arch=arm64 --flavor=all
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           # Verify architecture, not just filenames: reject accidentally staged x64 SDKs.
-          foreach ($file in 'output/weaselARM64.dll','output/ARM64/WeaselServer.exe','output/ARM64/weasel-config.exe','output/ARM64/weasel-config-ui.exe','output/ARM64/rime.dll','output/ARM64/WinSparkle.dll','output/ARM64/rime-install.exe') {
+          foreach ($file in 'output/weaselARM64.dll','output/ARM64/WeaselServer.exe','output/ARM64/weasel-config.exe','output/ARM64/weasel-config-ui.exe','output/ARM64/rime.dll','output/ARM64/WinSparkle.dll') {
             $reader = [IO.BinaryReader]::new([IO.File]::OpenRead((Resolve-Path -LiteralPath $file).Path))
             try {
               $reader.BaseStream.Position = 0x3c

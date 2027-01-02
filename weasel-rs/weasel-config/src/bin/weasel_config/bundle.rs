@@ -49,7 +49,10 @@ fn valid_name(name: &str) -> bool {
         || name == "docs/COPYING-rime-ice.txt"
         || name == "README.txt"
         || name == "LICENSE.txt"
-        || name == "weasel-renderer.exe")
+        || name == "weasel-renderer.exe"
+        || name == "rime-install.exe"
+        || name == "docs/COPYING-plum-rs.txt"
+        || name == "COPYING-plum-rs.txt")
         && name.split('/').all(|part| {
             !part.is_empty()
                 && part != "."
@@ -501,6 +504,50 @@ mod tests {
             fs::read(root.join("README.txt")).unwrap(),
             b"modified readme"
         );
+    }
+
+    #[test]
+    fn retires_only_known_bundled_scheme_installer_files() {
+        let known = Manifest::parse(LEGACY).unwrap();
+        assert_eq!(known.0["rime-install.exe"].hashes.len(), 6);
+        for name in ["docs/COPYING-plum-rs.txt", "COPYING-plum-rs.txt"] {
+            assert_eq!(known.0[&name.to_ascii_lowercase()].hashes.len(), 1);
+        }
+
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let user = root.join("userdata");
+        fs::create_dir(&user).unwrap();
+        fs::create_dir(root.join("docs")).unwrap();
+        fs::write(user.join("rime-install.exe"), b"user program").unwrap();
+        fs::write(root.join("rime-install.exe"), b"known old CLI").unwrap();
+        fs::write(root.join("docs/COPYING-plum-rs.txt"), b"known license").unwrap();
+        fs::write(root.join("COPYING-plum-rs.txt"), b"modified license").unwrap();
+        let base = [
+            ("data/default.yaml", b"default" as &[u8]),
+            ("data/weasel.yaml", b"weasel"),
+            ("data/rabbit.yaml", b"rabbit"),
+        ];
+        stage(root, &base);
+        let legacy = inventory(&[
+            ("rime-install.exe", b"known old CLI"),
+            ("docs/COPYING-plum-rs.txt", b"known license"),
+            ("COPYING-plum-rs.txt", b"known license"),
+        ]);
+        let report = reconcile(root, &user, Mode::Prune, legacy).unwrap();
+        assert_eq!(report.removed, 2);
+        assert_eq!(report.preserved, 1);
+        assert!(!root.join("rime-install.exe").exists());
+        assert!(!root.join("docs/COPYING-plum-rs.txt").exists());
+        assert_eq!(
+            fs::read(root.join("COPYING-plum-rs.txt")).unwrap(),
+            b"modified license"
+        );
+        assert_eq!(
+            fs::read(user.join("rime-install.exe")).unwrap(),
+            b"user program"
+        );
+        assert!(root.join("data/default.yaml").exists());
     }
 
     #[test]
