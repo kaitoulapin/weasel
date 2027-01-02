@@ -4,6 +4,11 @@
 )
 
 $ErrorActionPreference = 'Stop'
+$engineCompiledDefault = switch ($env:WEASEL_LIBRIME_DELIVERY) {
+  'nightly' { 'build\default.config.bin' }
+  'stable' { 'build\default.yaml' }
+  default { throw 'The CI delivery lane must be specified.' }
+}
 . (Join-Path $PSScriptRoot 'AssertWeaselSignature.ps1')
 
 # This test installs software and changes language settings on a disposable runner.
@@ -204,7 +209,7 @@ function Assert-InstalledCli([string]$Directory) {
   if ($LASTEXITCODE -ne 0 -or !$user) {
     throw 'The CLI did not resolve the installed user directory.'
   }
-  foreach ($file in @('build\default.yaml', 'build\rabbit.yaml')) {
+  foreach ($file in @($engineCompiledDefault, 'build\rabbit.yaml')) {
     if (!(Test-Path -LiteralPath (Join-Path $user $file) -PathType Leaf)) {
       throw ('Installation did not deploy the workspace: ' + $file)
     }
@@ -452,7 +457,7 @@ try {
     if ($LASTEXITCODE -ne 0 -or $actualLanguage -ne 'en-US') {
       throw ('Upgrade did not select or preserve the display language: ' + $actualLanguage)
     }
-    if (!(Test-Path -LiteralPath (Join-Path $originalUserDir 'build\default.yaml'))) {
+    if (!(Test-Path -LiteralPath (Join-Path $originalUserDir $engineCompiledDefault))) {
       throw 'Changing the user directory removed existing configuration files.'
     }
     Assert-InstalledDocs (Get-ItemProperty $registryPath).WeaselRoot
@@ -539,7 +544,7 @@ try {
         if ($uninstaller.Count -ne 1) { throw 'The Inno Setup uninstaller was not found.' }
         Invoke-Setup $uninstaller[0].FullName '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
         Assert-MachinePath $pathWithoutWeasel
-        if (!(Test-Path -LiteralPath (Join-Path $customUserDir 'build\default.yaml'))) {
+        if (!(Test-Path -LiteralPath (Join-Path $customUserDir $engineCompiledDefault))) {
           throw 'Uninstall removed the custom user data directory.'
         }
         foreach ($owned in 'data\default.yaml', 'data\rime_ice.schema.yaml', 'metadata\.rabbit-bundle-installed.manifest') {

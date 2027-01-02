@@ -138,7 +138,6 @@ mod tests {
             std::fs::create_dir_all(&shared).map_err(|e| e.to_string())?;
             std::fs::create_dir_all(user.join("build")).map_err(|e| e.to_string())?;
             std::fs::write(shared.join("weasel.yaml"), yaml).map_err(|e| e.to_string())?;
-            std::fs::write(user.join("build/weasel.yaml"), yaml).map_err(|e| e.to_string())?;
             let mut traits = rime_api::Traits::new();
             traits
                 .set_shared_data_dir(shared.to_str().unwrap())
@@ -153,6 +152,12 @@ mod tests {
                 .set_log_dir(root.path().to_str().unwrap())
                 .map_err(|e| e.to_string())?;
             let mut deployer = rime_api::Deployer::new(traits).map_err(|e| e.to_string())?;
+            if !deployer
+                .deploy_config_file("weasel.yaml", "config_version")
+                .map_err(|e| e.to_string())?
+            {
+                return Err("native preview fixture deployment failed".into());
+            }
             let settings = deployer
                 .user_settings("weasel", "Preview fixture")
                 .map_err(|e| e.to_string())?;

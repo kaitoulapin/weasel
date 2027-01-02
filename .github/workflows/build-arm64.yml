@@ -6,6 +6,9 @@ on:
       librime_revision:
         type: string
         required: true
+      librime_delivery:
+        type: string
+        required: true
       artifact_version:
         type: string
         required: true
@@ -20,6 +23,7 @@ jobs:
     runs-on: windows-11-arm
     env:
       WEASEL_LIBRIME_REVISION: ${{ inputs.librime_revision }}
+      WEASEL_LIBRIME_DELIVERY: ${{ inputs.librime_delivery }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -28,6 +32,7 @@ jobs:
         with:
           sdk-lane: arm64-multi
           librime-revision: ${{ inputs.librime_revision }}
+          librime-delivery: ${{ inputs.librime_delivery }}
       - name: Install ARM64 Rust target
         run: rustup target add aarch64-pc-windows-msvc i686-pc-windows-msvc x86_64-pc-windows-msvc --toolchain stable
       - name: Prepare Authenticode signing

@@ -11,6 +11,68 @@ __patch:
 // librime deliberately permits only one headless runtime per process.
 static RUNTIME_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+fn published_frontend(user: &Path) -> rime_config::Node {
+    rime_config::parse_yaml(&fs::read_to_string(user.join("build/rabbit.yaml")).unwrap()).unwrap()
+}
+
+fn frontend_text<'a>(root: &'a rime_config::Node, key: &str) -> Option<&'a str> {
+    root.get(key).and_then(rime_config::Node::as_str)
+}
+
+fn native_cache(user: &Path, id: &str, schema: bool) -> PathBuf {
+    let path = crate::frontend_deploy::native_cache_path(user, id, schema);
+    assert!(path.is_file(), "missing native output: {path:?}");
+    path
+}
+
+/// Read the native compiled tree through its public Config API, independently
+/// of its cache representation and without duplicating the binary codec.
+fn native_tree(config: &rime_api::Config<'_>, path: &str) -> rime_config::Node {
+    use rime_config::Node;
+    if let Some(entries) = config.map_entries(path).unwrap() {
+        return Node::map(
+            entries
+                .into_iter()
+                .filter_map(|entry| {
+                    let key = entry.key.unwrap();
+                    if path.is_empty() && key == "__build_info" {
+                        return None;
+                    }
+                    Some((key, native_tree(config, &entry.path)))
+                })
+                .collect(),
+        );
+    }
+    if let Some(entries) = config.list_entries(path).unwrap() {
+        return Node::list(
+            entries
+                .into_iter()
+                .map(|entry| native_tree(config, &entry.path))
+                .collect(),
+        );
+    }
+    config
+        .string(path)
+        .unwrap()
+        .map(Node::scalar)
+        .unwrap_or_default()
+}
+
+fn open_native_oracle(profile: &Profile) -> rime_api::Engine {
+    let settings = profile.settings().unwrap();
+    let mut traits = rime_api::Traits::new();
+    traits
+        .set_shared_data_dir(settings.shared_data_dir)
+        .unwrap();
+    traits
+        .set_prebuilt_data_dir(settings.shared_data_dir)
+        .unwrap();
+    traits.set_user_data_dir(settings.user_data_dir).unwrap();
+    traits.set_log_dir(settings.log_dir).unwrap();
+    traits.set_app_name(settings.app_name).unwrap();
+    rime_api::Engine::new(traits).unwrap()
+}
+
 #[test]
 fn dictionary_roundtrip_and_sync_use_real_isolated_databases() {
     let _runtime = RUNTIME_TEST.lock().unwrap();
@@ -148,7 +210,7 @@ fn operates_on_typed_configuration_in_an_isolated_profile() {
     // First installation requires neither a settings dialog nor customization
     // metadata. Deploy the bundled defaults into a brand-new user profile.
     run(&mut || deploy(&profile)).unwrap();
-    assert!(user.join("build/default.yaml").is_file());
+    native_cache(&user, "default", false);
     assert!(user.join("build/rabbit.yaml").is_file());
     assert!(!user.join("build/weasel.yaml").exists());
     assert_eq!(read_schemes(&profile).unwrap().enabled, ["alpha"]);
@@ -552,32 +614,19 @@ fn rabbit_frontend_preserves_four_layer_priority_and_applies_patches_once() {
     fs::write(user.join("weasel.custom.yaml"), standard).unwrap();
     fs::write(user.join("rabbit.custom.yaml"), rabbit).unwrap();
     let profile = Profile::new(&shared, &user, &root.path().join("log"), "Weasel test").unwrap();
-    let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
     assert!(deployer::frontend::deploy(&profile).unwrap());
     {
-        let effective = runtime.user_settings("rabbit", "test").unwrap();
-        assert_eq!(
-            effective.string("style/font_point").unwrap().as_deref(),
-            Some("12")
-        );
-        assert_eq!(
-            effective.string("style/margin").unwrap().as_deref(),
-            Some("9")
-        );
-        assert_eq!(
-            effective.string("style/another").unwrap().as_deref(),
-            Some("7")
-        );
+        let effective = published_frontend(&user);
+        assert_eq!(frontend_text(&effective, "style/font_point"), Some("12"));
+        assert_eq!(frontend_text(&effective, "style/margin"), Some("9"));
+        assert_eq!(frontend_text(&effective, "style/another"), Some("7"));
         for (index, value) in ["base", "user", "rabbit"].into_iter().enumerate() {
             assert_eq!(
-                effective
-                    .string(&format!("style/list/@{index}"))
-                    .unwrap()
-                    .as_deref(),
+                frontend_text(&effective, &format!("style/list/@{index}")),
                 Some(value)
             );
         }
-        assert!(effective.string("style/list/@3").unwrap().is_none());
+        assert!(frontend_text(&effective, "style/list/@3").is_none());
     }
     assert_eq!(
         fs::read_to_string(shared.join("weasel.yaml")).unwrap(),
@@ -605,11 +654,8 @@ fn rabbit_frontend_preserves_four_layer_priority_and_applies_patches_once() {
     )
     .unwrap();
     assert!(deployer::frontend::deploy(&profile).unwrap());
-    let effective = runtime.user_settings("rabbit", "test").unwrap();
-    assert_eq!(
-        effective.string("style/another").unwrap().as_deref(),
-        Some("21")
-    );
+    let effective = published_frontend(&user);
+    assert_eq!(frontend_text(&effective, "style/another"), Some("21"));
 }
 
 #[test]
@@ -629,45 +675,41 @@ fn migrates_legacy_flat_extensions_without_overwriting_newer_rabbit_settings() {
     )
     .unwrap();
     let profile = Profile::new(&shared, &user, &root.path().join("log"), "Weasel test").unwrap();
-    let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
     assert!(deployer::frontend::deploy(&profile).unwrap());
     {
-        let stock = runtime.user_settings("weasel", "test").unwrap();
-        assert_eq!(stock.customization_keys().unwrap(), ["style/font_point"]);
+        let stock =
+            crate::frontend_snapshot::FrontendSnapshot::compile_stock(&shared, &user).unwrap();
+        let patch =
+            rime_config::parse_yaml(&fs::read_to_string(user.join("weasel.custom.yaml")).unwrap())
+                .unwrap();
         assert_eq!(
-            stock
-                .string("preset_color_schemes/paper/back_color")
+            patch
+                .get("patch")
                 .unwrap()
-                .as_deref(),
+                .as_map()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            ["style/font_point"]
+        );
+        assert_eq!(
+            frontend_text(stock.effective(), "preset_color_schemes/paper/back_color"),
             Some("0xffffff")
         );
-        assert!(
-            stock
-                .string("style/layout/reserve_mark_space")
-                .unwrap()
-                .is_none()
-        );
+        assert!(frontend_text(stock.effective(), "style/layout/reserve_mark_space").is_none());
     }
     {
-        let effective = runtime.user_settings("rabbit", "test").unwrap();
+        let effective = published_frontend(&user);
         assert_eq!(
-            effective
-                .string("style/layout/reserve_mark_space")
-                .unwrap()
-                .as_deref(),
+            frontend_text(&effective, "style/layout/reserve_mark_space"),
             Some("false")
         );
         assert_eq!(
-            effective
-                .string("preset_color_schemes/paper/back_color")
-                .unwrap()
-                .as_deref(),
+            frontend_text(&effective, "preset_color_schemes/paper/back_color"),
             Some("system.accent")
         );
-        assert_eq!(
-            effective.string("style/font_point").unwrap().as_deref(),
-            Some("20")
-        );
+        assert_eq!(frontend_text(&effective, "style/font_point"), Some("20"));
     }
     let standard = fs::read(user.join("weasel.custom.yaml")).unwrap();
     let rabbit = fs::read(user.join("rabbit.custom.yaml")).unwrap();
@@ -692,10 +734,9 @@ fn bundled_rabbit_theme_is_default_without_overriding_user_preferences() {
     )
     .unwrap();
     let profile = Profile::new(&shared, &user, &root.path().join("log"), "Weasel test").unwrap();
-    let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
     assert!(deployer::frontend::deploy(&profile).unwrap());
     {
-        let settings = runtime.user_settings("rabbit", "test").unwrap();
+        let settings = published_frontend(&user);
         for (key, expected) in [
             ("global_schema", "true"),
             ("style/color_scheme", "win11_light"),
@@ -714,18 +755,15 @@ fn bundled_rabbit_theme_is_default_without_overriding_user_preferences() {
             ),
             ("preset_color_schemes/win11_light/author", "amzxyz"),
         ] {
-            assert_eq!(
-                settings.string(key).unwrap().as_deref(),
-                Some(expected),
-                "{key}"
-            );
+            assert_eq!(frontend_text(&settings, key), Some(expected), "{key}");
         }
         assert!(
             settings
-                .map_keys("preset_color_schemes")
+                .get("preset_color_schemes")
                 .unwrap()
-                .iter()
-                .any(|id| id == "aqua")
+                .as_map()
+                .unwrap()
+                .contains_key("aqua")
         );
     }
     let standard = "patch:\n  'style/color_scheme': aqua\n  'style/font_point': 20\n";
@@ -733,24 +771,12 @@ fn bundled_rabbit_theme_is_default_without_overriding_user_preferences() {
     fs::write(user.join("weasel.custom.yaml"), standard).unwrap();
     fs::write(user.join("rabbit.custom.yaml"), rabbit).unwrap();
     assert!(deployer::frontend::deploy(&profile).unwrap());
-    let settings = runtime.user_settings("rabbit", "test").unwrap();
+    let settings = published_frontend(&user);
+    assert_eq!(frontend_text(&settings, "global_schema"), Some("false"));
+    assert_eq!(frontend_text(&settings, "style/color_scheme"), Some("aqua"));
+    assert_eq!(frontend_text(&settings, "style/font_point"), Some("21"));
     assert_eq!(
-        settings.string("global_schema").unwrap().as_deref(),
-        Some("false")
-    );
-    assert_eq!(
-        settings.string("style/color_scheme").unwrap().as_deref(),
-        Some("aqua")
-    );
-    assert_eq!(
-        settings.string("style/font_point").unwrap().as_deref(),
-        Some("21")
-    );
-    assert_eq!(
-        settings
-            .string("style/layout/reserve_mark_space")
-            .unwrap()
-            .as_deref(),
+        frontend_text(&settings, "style/layout/reserve_mark_space"),
         Some("false")
     );
     assert_eq!(
@@ -782,25 +808,19 @@ fn staged_rime_ice_deploys_and_types() {
     assert!(deployer::frontend::deploy(&profile).unwrap());
     eprintln!("Cold bundle deployment: {:?}", start.elapsed());
     {
-        let frontend = runtime.user_settings("rabbit", "test").unwrap();
+        let frontend = published_frontend(&user);
         for (key, expected) in [
             ("style/color_scheme", "win11_light"),
             ("style/color_scheme_dark", "win11_dark"),
             ("style/layout/reserve_mark_space", "true"),
         ] {
-            assert_eq!(
-                frontend.string(key).unwrap().as_deref(),
-                Some(expected),
-                "{key}"
-            );
+            assert_eq!(frontend_text(&frontend, key), Some(expected), "{key}");
         }
         // Current Rabbit defaults enable inline preedit globally. The old
         // Firefox-specific workaround is optional, not a required source key.
-        let firefox_inline = frontend
-            .string("app_options/firefox.exe/inline_preedit")
-            .unwrap()
-            .or(frontend.string("style/inline_preedit").unwrap());
-        assert_eq!(firefox_inline.as_deref(), Some("true"));
+        let firefox_inline = frontend_text(&frontend, "app_options/firefox.exe/inline_preedit")
+            .or(frontend_text(&frontend, "style/inline_preedit"));
+        assert_eq!(firefox_inline, Some("true"));
     }
     {
         let config = runtime.user_settings("default", "test").unwrap();
@@ -1401,15 +1421,11 @@ fn frontend_only_deployment_preserves_live_input_session() {
     let input = session.input_state().unwrap();
     assert_eq!(input.text, "a");
     let id = session.id();
-    let config = engine.open_config("rabbit").unwrap().unwrap();
+    let config = published_frontend(&user);
     assert_ne!(
-        config
-            .string("experimental/render_backend")
-            .unwrap()
-            .as_deref(),
+        frontend_text(&config, "experimental/render_backend"),
         Some("vello")
     );
-    drop(config);
 
     // Snapshots of compiled scheme and dictionary files must remain unchanged.
     let files = fs::read_dir(user.join("build"))
@@ -1425,7 +1441,7 @@ fn frontend_only_deployment_preserves_live_input_session() {
     assert!(
         files
             .iter()
-            .any(|(p, _, _)| p.file_name().unwrap() == "fixture.schema.yaml")
+            .any(|(p, _, _)| p == &native_cache(&user, "fixture", true))
     );
     let child = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
@@ -1446,19 +1462,13 @@ fn frontend_only_deployment_preserves_live_input_session() {
     assert_eq!(session.id(), id);
     assert_eq!(session.input_state().unwrap(), input);
     assert_eq!(session.current_schema_id().unwrap(), "fixture");
-    let config = engine.open_config("rabbit").unwrap().unwrap();
+    let config = published_frontend(&user);
     assert_eq!(
-        config
-            .string("experimental/render_backend")
-            .unwrap()
-            .as_deref(),
+        frontend_text(&config, "experimental/render_backend"),
         Some("vello")
     );
     assert_eq!(
-        config
-            .string("experimental/vello_gpu_backend")
-            .unwrap()
-            .as_deref(),
+        frontend_text(&config, "experimental/vello_gpu_backend"),
         Some("vulkan")
     );
     for (p, modified, data) in files {
@@ -1495,7 +1505,6 @@ fn legacy_rabbit_defaults(source: &str) -> String {
 #[test]
 fn standalone_frontend_compiler_matches_native_distribution_and_patches() {
     use crate::frontend_snapshot::FrontendSnapshot;
-    use rime_config::{Node, parse_yaml};
     let _runtime = RUNTIME_TEST.lock().unwrap();
     let root = tempfile::tempdir().unwrap();
     let shared = root.path().join("shared");
@@ -1540,29 +1549,30 @@ fn standalone_frontend_compiler_matches_native_distribution_and_patches() {
             .deploy_config_file(file, key))
         .unwrap()
     );
-    for (name, expected) in [
-        ("weasel", stock.effective()),
-        ("rabbit", snapshot.effective()),
-    ] {
-        let raw = parse_yaml(&fs::read_to_string(user.join(format!("build/{name}.yaml"))).unwrap())
-            .unwrap();
-        let mut native = raw.as_map().unwrap().clone();
-        native.remove("__build_info");
-        assert_eq!(Node::map(native), *expected, "{name}");
-    }
     let native_settings = runtime.user_settings("rabbit", "oracle").unwrap();
     assert_eq!(
         crate::PreviewSnapshot::read(&native_settings, "win11_light").unwrap(),
         crate::PreviewSnapshot::read_frontend(snapshot.effective(), "win11_light").unwrap()
     );
     drop(native_settings);
+    drop(runtime);
+    {
+        let engine = open_native_oracle(&profile);
+        for (name, expected) in [
+            ("weasel", stock.effective()),
+            ("rabbit", snapshot.effective()),
+        ] {
+            native_cache(&user, name, false);
+            let config = engine.open_config(name).unwrap().unwrap();
+            assert_eq!(native_tree(&config, ""), *expected, "{name}");
+        }
+    }
+    let mut runtime = deployer::open(profile.settings().unwrap()).unwrap();
     // Downgrading keeps the original source names available to the native deployer.
-    let original_stock = fs::read(user.join("build/weasel.yaml")).unwrap();
+    let stock_cache = native_cache(&user, "weasel", false);
+    let original_stock = fs::read(&stock_cache).unwrap();
     snapshot.publish(&user).unwrap();
-    assert_eq!(
-        fs::read(user.join("build/weasel.yaml")).unwrap(),
-        original_stock
-    );
+    assert_eq!(fs::read(&stock_cache).unwrap(), original_stock);
     assert!(
         runtime
             .deploy_config_file("weasel.yaml", "config_version")
@@ -1686,7 +1696,6 @@ fn frontend_compiler_ab_benchmark() {
 #[ignore = "requires explicit frontend source directories; reads original sources only"]
 fn real_frontend_profile_native_ab() {
     use crate::frontend_snapshot::FrontendSnapshot;
-    use rime_config::{Node, parse_yaml};
     let _runtime = RUNTIME_TEST.lock().unwrap();
     let actual_user =
         PathBuf::from(std::env::var_os("WEASEL_FRONTEND_USER_DIR").expect("user source directory"));
@@ -1741,12 +1750,11 @@ fn real_frontend_profile_native_ab() {
             .unwrap()
         );
     }
+    drop(runtime);
+    let engine = open_native_oracle(&profile);
     let normalize = |name: &str| {
-        let raw = parse_yaml(&fs::read_to_string(user.join(format!("build/{name}.yaml"))).unwrap())
-            .unwrap();
-        let mut native = raw.as_map().unwrap().clone();
-        native.remove("__build_info");
-        Node::map(native)
+        native_cache(&user, name, false);
+        native_tree(&engine.open_config(name).unwrap().unwrap(), "")
     };
     assert!(
         normalize("weasel") == *stock.effective(),

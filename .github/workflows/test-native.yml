@@ -6,6 +6,9 @@ on:
       librime_revision:
         type: string
         required: true
+      librime_delivery:
+        type: string
+        required: true
 
 jobs:
   run:
@@ -13,6 +16,7 @@ jobs:
     timeout-minutes: 60
     env:
       WEASEL_LIBRIME_REVISION: ${{ inputs.librime_revision }}
+      WEASEL_LIBRIME_DELIVERY: ${{ inputs.librime_delivery }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -21,6 +25,7 @@ jobs:
         with:
           sdk-lane: test-x64
           librime-revision: ${{ inputs.librime_revision }}
+          librime-delivery: ${{ inputs.librime_delivery }}
       - name: Test response parser
         shell: pwsh
         run: |

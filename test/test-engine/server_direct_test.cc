@@ -658,8 +658,21 @@ preset_color_schemes:
   EXPECT_TRUE(
       engine::has_effect(resumed.effects, engine::dispatch_effect::refresh));
   EXPECT_FALSE(resumed.disabled);
-  EXPECT_TRUE(
-      std::filesystem::is_regular_file(root / "user/build/default.yaml"));
+  const auto yaml = root / "user/build/default.yaml";
+  const auto binary = root / "user/build/default.config.bin";
+  std::array<wchar_t, 16> delivery{};
+  GetEnvironmentVariableW(L"WEASEL_LIBRIME_DELIVERY", delivery.data(),
+                          static_cast<DWORD>(delivery.size()));
+  if (std::wstring_view(delivery.data()) == L"nightly") {
+    EXPECT_TRUE(std::filesystem::is_regular_file(binary));
+    EXPECT_FALSE(std::filesystem::exists(yaml));
+  } else if (std::wstring_view(delivery.data()) == L"stable") {
+    EXPECT_TRUE(std::filesystem::is_regular_file(yaml));
+    EXPECT_FALSE(std::filesystem::exists(binary));
+  } else {
+    EXPECT_NE(std::filesystem::is_regular_file(yaml),
+              std::filesystem::is_regular_file(binary));
+  }
   EXPECT_FALSE(std::filesystem::exists(root / "user/build/weasel.yaml"));
   EXPECT_TRUE(
       std::filesystem::is_regular_file(root / "user/build/rabbit.yaml"));

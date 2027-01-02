@@ -61,6 +61,25 @@ fn prepare_base(shared: &Path, user: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// The native oracle consumes the configured engine cache, not the frontend's
+/// independently published YAML. CI always declares the delivery lane.
+#[cfg(all(test, windows, feature = "config-api"))]
+pub(crate) fn native_cache_path(user: &Path, id: &str, schema: bool) -> std::path::PathBuf {
+    let build = user.join("build");
+    let binary = build.join(format!(
+        "{id}.{}.bin",
+        if schema { "schema" } else { "config" }
+    ));
+    let yaml = build.join(format!("{id}{}.yaml", if schema { ".schema" } else { "" }));
+    match std::env::var("WEASEL_LIBRIME_DELIVERY").as_deref() {
+        Ok("nightly") => binary,
+        Ok("stable") => yaml,
+        Ok(other) => panic!("unexpected delivery: {other}"),
+        Err(_) if binary.is_file() => binary,
+        Err(_) => yaml,
+    }
+}
+
 /// Compile Rabbit using the same raw Weasel baseline and native Rime compiler
 /// in both deployment paths. The caller must deploy weasel.yaml first.
 /// Returns false when the native task reports failure or no output was created.
@@ -73,6 +92,6 @@ pub fn compile_rabbit(
     prepare_base(shared, user)?;
     Ok(
         deploy("rabbit.yaml", "config_version").map_err(io::Error::other)?
-            && user.join("build/rabbit.yaml").is_file(),
+            && native_cache_path(user, "rabbit", false).is_file(),
     )
 }

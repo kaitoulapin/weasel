@@ -6,6 +6,9 @@ on:
       librime_revision:
         type: string
         required: true
+      librime_delivery:
+        type: string
+        required: true
 
 jobs:
   run:
@@ -14,6 +17,7 @@ jobs:
     continue-on-error: true
     env:
       WEASEL_LIBRIME_REVISION: ${{ inputs.librime_revision }}
+      WEASEL_LIBRIME_DELIVERY: ${{ inputs.librime_delivery }}
       WEASEL_BENCH_SAMPLES: '500'
       WEASEL_BENCH_COLD_SAMPLES: '12'
     steps:
@@ -25,6 +29,7 @@ jobs:
         with:
           sdk-lane: ipc-benchmark-x64
           librime-revision: ${{ inputs.librime_revision }}
+          librime-delivery: ${{ inputs.librime_delivery }}
       - name: Run isolated native IPC pressure A/B
         shell: pwsh
         run: |

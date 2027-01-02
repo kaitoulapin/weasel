@@ -41,7 +41,7 @@ function build(root, arch, vello, independent, sparse, diagnostics)
   local revision = librime_revision.resolve()
   print("Building with Rabbit librime " .. revision)
   local function xmake(args)
-    os.execv(os.programfile(), args, {curdir = root, envs = {WEASEL_LIBRIME_REVISION = revision}})
+    os.execv(os.programfile(), args, {curdir = root, envs = {WEASEL_LIBRIME_REVISION = revision, WEASEL_LIBRIME_DELIVERY = librime_revision.delivery()}})
   end
   local function configure_and_build(target_arch, target)
     local renderer = target and "n" or vello
