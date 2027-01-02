@@ -3,7 +3,7 @@ use std::{fs, sync::Mutex};
 static REAL_RUNTIME: Mutex<()> = Mutex::new(());
 
 use crate::{
-    EngineState, KeyEvent, ServiceState, SessionCommand as Command, StartupOptions,
+    ConfigRead, EngineState, KeyEvent, ServiceState, SessionCommand as Command, StartupOptions,
     dispatch_session, initialize_service,
     presentation::{
         SchemaChange,
@@ -142,12 +142,7 @@ fn real_runtime_sessions_policy_style_response_and_teardown() {
         let runtime = engine.runtime().unwrap();
         // Compatibility fallback works for an older installation without a
         // deployed Rabbit file. The distinct default confirms the source.
-        let frontend = crate::presentation::theme::open_frontend(
-            runtime,
-            state.engine.rabbit_config_available(),
-        )
-        .unwrap()
-        .unwrap();
+        let frontend = engine.frontend_config().unwrap();
         assert_eq!(
             frontend
                 .string("style/color_scheme_dark")
@@ -167,12 +162,13 @@ fn real_runtime_sessions_policy_style_response_and_teardown() {
                 .replace("font_point: 17", "font_point: 25"),
         )
         .unwrap();
-        let rabbit = crate::presentation::theme::open_frontend(
-            runtime,
-            state.engine.rabbit_config_available(),
+        let fallback = weasel_config::frontend_snapshot::FrontendSnapshot::load_legacy(
+            &root.path().join("shared"),
+            &root.path().join("user"),
         )
-        .unwrap()
         .unwrap();
+        assert!(fallback.rabbit().is_none());
+        let rabbit = fallback.effective();
         // An orphaned compiled Rabbit file must not override Weasel.
         assert_eq!(rabbit.integer("style/font_point").unwrap(), Some(17));
         let config = runtime.open_config_cstr(c"default").unwrap().unwrap();
@@ -477,16 +473,17 @@ style:
     let mut state = EngineState::prepare(traits, 42).unwrap();
     let mut layers = Vec::new();
     initialize(&mut state, false, false, true, &mut layers);
-    assert!(user.join("build/default.yaml").is_file());
+    let yaml = user.join("build/default.yaml");
+    let binary = user.join("build/default.config.bin");
+    match std::env::var("WEASEL_LIBRIME_DELIVERY").as_deref() {
+        Ok("nightly") => assert!(binary.is_file() && !yaml.exists()),
+        Ok("stable") => assert!(yaml.is_file() && !binary.exists()),
+        Ok(other) => panic!("unexpected delivery: {other}"),
+        Err(_) => assert_ne!(yaml.is_file(), binary.is_file()),
+    }
     assert!(user.join("build/rabbit.yaml").is_file());
     let read_font = |state: &EngineState| {
-        let runtime = state.engine.runtime().unwrap();
-        let config = crate::presentation::theme::open_frontend(
-            runtime,
-            state.engine.rabbit_config_available(),
-        )
-        .unwrap()
-        .unwrap();
+        let config = state.engine.frontend_config().unwrap();
         config.integer("style/font_point").unwrap()
     };
     assert_eq!(read_font(&state), Some(13));
@@ -509,20 +506,14 @@ style:
     assert_eq!(read_font(&state), Some(23));
     assert!(state.policy.discard_preedit_on_external_termination);
     {
-        let runtime = state.engine.runtime().unwrap();
-        let config = crate::presentation::theme::open_frontend(
-            runtime,
-            state.engine.rabbit_config_available(),
-        )
-        .unwrap()
-        .unwrap();
+        let config = state.engine.frontend_config().unwrap();
         assert_eq!(config.integer("style/label_font_point").unwrap(), Some(12));
         assert_eq!(
-            crate::RendererPreferences::from_config(Some(&config)).priority,
+            crate::RendererPreferences::from_config(Some(config)).priority,
             weasel_core::render_backend::RendererPriority::High as u8
         );
         assert_eq!(
-            crate::RendererPreferences::from_config(Some(&config)).mode,
+            crate::RendererPreferences::from_config(Some(config)).mode,
             if cfg!(feature = "independent-rendering") {
                 8
             } else {

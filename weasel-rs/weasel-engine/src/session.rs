@@ -59,13 +59,6 @@ impl SessionEngine {
         self.runtime.configured_data_dirs()
     }
 
-    #[cfg(test)]
-    pub(crate) fn rabbit_config_available(&self) -> bool {
-        self.frontend
-            .as_ref()
-            .is_some_and(|snapshot| snapshot.rabbit().is_some())
-    }
-
     pub(crate) fn frontend_config(&self) -> Option<&Node> {
         self.frontend.as_ref().map(FrontendSnapshot::effective)
     }

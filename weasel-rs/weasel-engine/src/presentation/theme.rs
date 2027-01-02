@@ -3,8 +3,6 @@
 use std::ffi::{CStr, CString};
 
 use crate::ConfigRead;
-#[cfg(test)]
-use rime_api::{Config, RuntimeRef};
 
 use crate::SessionEngine;
 
@@ -27,25 +25,6 @@ pub(crate) enum Icon {
 
 fn read(config: &dyn ConfigRead, key: &CStr) -> Option<CString> {
     CString::new(config.string(key.to_str().ok()?).ok().flatten()?).ok()
-}
-
-#[cfg(test)]
-pub(crate) fn open_frontend(
-    runtime: RuntimeRef<'_>,
-    rabbit_available: bool,
-) -> rime_api::errors::Result<Option<Config<'_>>> {
-    // librime may return an empty configuration handle for a missing file.
-    // A compiled Rabbit config inherits the upstream version field.
-    if rabbit_available
-        && let Some(config) = runtime.open_config_cstr(c"rabbit")?
-        && weasel_config::frontend_deploy::rabbit_version_valid(
-            config.string("rabbit_config_version")?.as_deref(),
-            config.string("config_version")?.as_deref(),
-        )
-    {
-        return Ok(Some(config));
-    }
-    runtime.open_config_cstr(c"weasel")
 }
 
 fn color_key(dark: bool) -> &'static CStr {
