@@ -28,6 +28,7 @@ jobs:
     uses: ./.github/workflows/quality-clippy.yml
     with:
       librime_revision: ${{ needs.lint.outputs.librime_revision }}
+      librime_delivery: ${{ needs.lint.outputs.librime_delivery }}
 
   tidy-x64:
     name: TSF Clang-Tidy (x64)
@@ -35,6 +36,7 @@ jobs:
     uses: ./.github/workflows/quality-tidy.yml
     with:
       librime_revision: ${{ needs.lint.outputs.librime_revision }}
+      librime_delivery: ${{ needs.lint.outputs.librime_delivery }}
 
   test-x64:
     name: Windows x64 code tests
@@ -42,6 +44,7 @@ jobs:
     uses: ./.github/workflows/test-native.yml
     with:
       librime_revision: ${{ needs.lint.outputs.librime_revision }}
+      librime_delivery: ${{ needs.lint.outputs.librime_delivery }}
 
   test-tsf-diagnostics:
     name: Windows TSF diagnostics
@@ -49,6 +52,7 @@ jobs:
     uses: ./.github/workflows/test-tsf-diagnostics.yml
     with:
       librime_revision: ${{ needs.lint.outputs.librime_revision }}
+      librime_delivery: ${{ needs.lint.outputs.librime_delivery }}
 
   build:
     name: Windows x64 packages
@@ -56,6 +60,7 @@ jobs:
     uses: ./.github/workflows/build-x64.yml
     with:
       librime_revision: ${{ needs.lint.outputs.librime_revision }}
+      librime_delivery: ${{ needs.lint.outputs.librime_delivery }}
       artifact_version: ${{ needs.lint.outputs.artifact_version }}
     secrets:
       SIGNING_CERT_BASE64: ${{ secrets.SIGNING_CERT_BASE64 }}
@@ -68,6 +73,7 @@ jobs:
     uses: ./.github/workflows/build-x64-experimental.yml
     with:
       librime_revision: ${{ needs.lint.outputs.librime_revision }}
+      librime_delivery: ${{ needs.lint.outputs.librime_delivery }}
       artifact_version: ${{ needs.lint.outputs.artifact_version }}
     secrets:
       SIGNING_CERT_BASE64: ${{ secrets.SIGNING_CERT_BASE64 }}
@@ -79,6 +85,7 @@ jobs:
     uses: ./.github/workflows/test-ipc-benchmark.yml
     with:
       librime_revision: ${{ needs.lint.outputs.librime_revision }}
+      librime_delivery: ${{ needs.lint.outputs.librime_delivery }}
 
   build-x86:
     name: Windows x86 (cross build)
@@ -86,6 +93,7 @@ jobs:
     uses: ./.github/workflows/build-x86.yml
     with:
       librime_revision: ${{ needs.lint.outputs.librime_revision }}
+      librime_delivery: ${{ needs.lint.outputs.librime_delivery }}
       artifact_version: ${{ needs.lint.outputs.artifact_version }}
     secrets:
       SIGNING_CERT_BASE64: ${{ secrets.SIGNING_CERT_BASE64 }}
@@ -97,6 +105,7 @@ jobs:
     uses: ./.github/workflows/build-arm64.yml
     with:
       librime_revision: ${{ needs.lint.outputs.librime_revision }}
+      librime_delivery: ${{ needs.lint.outputs.librime_delivery }}
       artifact_version: ${{ needs.lint.outputs.artifact_version }}
     secrets:
       SIGNING_CERT_BASE64: ${{ secrets.SIGNING_CERT_BASE64 }}

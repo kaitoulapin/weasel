@@ -48,6 +48,7 @@ package("__PACKAGE__")
   set_kind("library")
   add_urls("__SOURCE__")
   add_configs("source_revision", {description = "Full Git source revision", default = "", type = "string"})
+  add_configs("messagepack_cache", {description = "Compiled cache mode", default = "n", type = "string"})
   on_source(function (package)
     import("librime_revision", {rootdir = os.projectdir()})
     librime_revision.pin(package)
@@ -58,7 +59,7 @@ package("__PACKAGE__")
     local actual = os.iorunv("git", {"rev-parse", "HEAD"}):trim()
     assert(actual == revision, "checkout did not match the complete Git SHA")
     io.writefile(path.join(package:installdir(), "revision.txt"), actual)
-    print("PIN_VERIFIED " .. revision .. " " .. package:buildhash())
+    print("PIN_VERIFIED " .. revision .. " " .. package:buildhash() .. " " .. package:config("messagepack_cache"))
   end)
 package_end()
 add_requires("__PACKAGE__ rabbit", {system = false})
@@ -87,10 +88,10 @@ target("pin-regression")
             run("git", "branch", "-f", "rabbit", revision, cwd=source)
             for delivery, expected in (("nightly", revision), ("stable", stable)):
                 env["WEASEL_LIBRIME_DELIVERY"] = delivery
-                code = import_code + 'print("DELIVERY_PIN " .. librime_revision.resolve())'
+                code = import_code + 'print("DELIVERY_PIN " .. librime_revision.resolve() .. " " .. librime_revision.messagepack_cache())'
                 output = run("xmake", "l", "-c", code, cwd=project, env=env)
-                match = re.search(r"DELIVERY_PIN ([0-9a-f]{40})", output)
-                assert match and match[1] == expected, (delivery, expected, output)
+                match = re.search(r"DELIVERY_PIN ([0-9a-f]{40}) ([yn])", output)
+                assert match and match[1] == expected and match[2] == ("y" if delivery == "nightly" else "n"), (delivery, expected, output)
 
                 # The same resolver call as the CI plan must ignore any
                 # inherited explicit revision and select the requested channel.
@@ -111,15 +112,26 @@ target("pin-regression")
             raise AssertionError("invalid channel silently selected a revision")
         env.pop("WEASEL_LIBRIME_DELIVERY", None)
 
+        env["WEASEL_LIBRIME_REVISION"] = revisions["alpha"]
+        output = run("xmake", "l", "-c", import_code + 'print("MODE " .. librime_revision.messagepack_cache())', cwd=project, env=env)
+        assert "MODE n" in output, output
+        env["WEASEL_LIBRIME_DELIVERY"] = "nightly"
         hashes = set()
         for kind, revision in sorted(revisions.items()):
             env["WEASEL_LIBRIME_REVISION"] = revision
             output = run("xmake", "f", "-m", "release", "-y", "-c", cwd=project, env=env)
             print(output, end="")
-            match = re.search(r"PIN_VERIFIED ([0-9a-f]{40}) ([0-9a-f]+)", output)
-            assert match and match[1] == revision, f"{kind} revision was not verified"
+            match = re.search(r"PIN_VERIFIED ([0-9a-f]{40}) ([0-9a-f]+) ([yn])", output)
+            assert match and match[1] == revision and match[3] == "y", f"{kind} revision was not verified"
             hashes.add(match[2])
         assert len(hashes) == 2, "distinct revisions share an installation cache hash"
+        # Same source revision, different delivery: it must install to a new SDK
+        # cache identity, not reuse the Nightly binary with MessagePack enabled.
+        env["WEASEL_LIBRIME_DELIVERY"] = "stable"
+        output = run("xmake", "f", "-m", "release", "-y", "-c", cwd=project, env=env)
+        match = re.search(r"PIN_VERIFIED ([0-9a-f]{40}) ([0-9a-f]+) ([yn])", output)
+        assert match and match[1] == revision and match[3] == "n", output
+        assert match[2] not in hashes, "different delivery modes share an SDK cache"
         print("Stable and Nightly delivery pins, exact Git revisions, and cache identities verified.")
 
 

@@ -52,9 +52,9 @@ xmake clean
 
 ## librime 与其他依赖
 
-稳定 Release（包括 `delivery=stable` 手动验收）使用与 `librime-sys-xbuild` 一致的已发布 SDK 源码提交，在 `xmake/packages/librime_revision.lua` 中固定发布标签与完整 SHA；Nightly 和日常开发从 [kaitoulapin/librime](https://github.com/kaitoulapin/librime) 的 `rabbit` 分支解析 HEAD。各架构使用同一份完整 SHA，SDK 包版本和缓存键按 SHA 区分。
+稳定 Release（包括 `delivery=stable` 手动验收）使用与 `librime-sys-xbuild` 一致的已发布 SDK 源码提交，在 `xmake/packages/librime_revision.lua` 中固定发布标签与完整 SHA；Nightly 和日常开发从 [kaitoulapin/librime](https://github.com/kaitoulapin/librime) 的 `rabbit` 分支解析 HEAD。各架构使用同一份完整 SHA，SDK 包版本和缓存键按 SHA 与交付通道区分。Nightly 的 HEAD SDK 显式启用 `--messagepack_cache=y`，稳定 Release 保持原有 YAML 编译产物。引擎缓存与前端独立的 `build/rabbit.yaml` 不互相影响。
 
-本地默认跟随 HEAD；需要复现稳定版内核时，可在运行 Xmake 前设置 `WEASEL_LIBRIME_DELIVERY=stable`。CI 解析后通过 `WEASEL_LIBRIME_REVISION` 传递同一不可变快照。升级稳定内核时应同时更新 Rust API 及其 sys 依赖的发布 pin。
+本地默认跟随 HEAD；需要复现稳定版内核时，可在运行 Xmake 前设置 `WEASEL_LIBRIME_DELIVERY=stable`。CI 解析后通过 `WEASEL_LIBRIME_REVISION` 与 `WEASEL_LIBRIME_DELIVERY` 传递同一不可变快照及缓存模式。显式指定历史 SHA 时默认不启用 MessagePack，可同时指定 `WEASEL_LIBRIME_DELIVERY=nightly` 选择启用。切换交付通道或提交后，应执行 `xmake f -c` 重新解析两者，避免复用上一次配置。升级稳定内核时应同时更新 Rust API 及其 sys 依赖的发布 pin。
 
 SDK 由 librime 自身的 Xmake 构建系统生成，包含头文件、导入库、动态库及 OpenCC 数据。构建采用共享库、受管理依赖和合并插件方式。应用的 Cargo 构建通过 `LIBRIME_SYS_SDK_DIR` 使用这份 SDK，确保 C++ 和 Rust 消费者引用同一份原生库。
 

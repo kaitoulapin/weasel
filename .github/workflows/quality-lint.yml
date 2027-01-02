@@ -9,6 +9,8 @@ on:
     outputs:
       librime_revision:
         value: ${{ jobs.run.outputs.librime_revision }}
+      librime_delivery:
+        value: ${{ jobs.run.outputs.librime_delivery }}
       artifact_version:
         value: ${{ jobs.run.outputs.artifact_version }}
       experimental:
@@ -19,6 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       librime_revision: ${{ steps.librime.outputs.revision }}
+      librime_delivery: ${{ inputs.delivery }}
       artifact_version: ${{ steps.version.outputs.artifact_version }}
       experimental: ${{ steps.version.outputs.experimental }}
     steps:

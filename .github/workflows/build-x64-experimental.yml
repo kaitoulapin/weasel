@@ -6,6 +6,9 @@ on:
       librime_revision:
         type: string
         required: true
+      librime_delivery:
+        type: string
+        required: true
       artifact_version:
         type: string
         required: true
@@ -21,6 +24,7 @@ jobs:
     timeout-minutes: 60
     env:
       WEASEL_LIBRIME_REVISION: ${{ inputs.librime_revision }}
+      WEASEL_LIBRIME_DELIVERY: ${{ inputs.librime_delivery }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -29,6 +33,7 @@ jobs:
         with:
           sdk-lane: experimental-x64-x86
           librime-revision: ${{ inputs.librime_revision }}
+          librime-delivery: ${{ inputs.librime_delivery }}
       - name: Install x86 Rust target for TSF
         run: rustup target add i686-pc-windows-msvc --toolchain stable
       - name: Prepare Authenticode signing

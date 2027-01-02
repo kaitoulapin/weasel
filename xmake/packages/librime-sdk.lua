@@ -7,6 +7,7 @@ package("weasel-librime-sdk")
   add_urls("https://github.com/kaitoulapin/librime.git")
   add_links("rime")
   add_configs("source_revision", {description = "Full Git source revision", default = "", type = "string"})
+  add_configs("messagepack_cache", {description = "Compiled configuration cache", default = "n", type = "string"})
 
   -- Xmake invokes on_source before selecting the package version and cache key.
   on_source(function (package)
@@ -61,10 +62,19 @@ package("weasel-librime-sdk")
     local function run(args)
       os.vrunv(os.programfile(), args, {envs = envs, curdir = source})
     end
-    run({"f", "-P", source, "-p", package:plat(), "-a", package:arch(),
+    local cache = package:config("messagepack_cache")
+    assert(cache == "y" or cache == "n", "invalid librime cache mode")
+    local options = io.readfile(path.join(source, "xmake", "options.lua"))
+    local supports_cache = options and options:find('option("messagepack_cache")', 1, true)
+    assert(cache == "n" or supports_cache, "Nightly requires the MessagePack cache option")
+    local args = {"f", "-P", source, "-p", package:plat(), "-a", package:arch(),
       "-m", "release", "--toolchain=msvc", "--runtimes=MT", "--builddir=build",
       "--library=shared", "--deps=managed", "--tests=n", "--tools=n",
-      "--merged_plugins=y", "-y", "-c"})
+      "--merged_plugins=y", "-y", "-c"}
+    if supports_cache then
+      table.insert(args, "--messagepack_cache=" .. cache)
+    end
+    run(args)
     run({"build", "-P", source, "-y"})
     run({"install", "-P", source, "--packages=n", "-o", package:installdir(), "-y"})
     local sdk = package:installdir()
@@ -75,6 +85,7 @@ package("weasel-librime-sdk")
            os.isfile(path.join(sdk, "share", "rime-data", "opencc", "s2t.json")),
            "incomplete Rabbit librime SDK")
     io.writefile(path.join(sdk, "rabbit-revision.txt"), revision .. "\n")
+    io.writefile(path.join(sdk, "rabbit-messagepack-cache.txt"), cache .. "\n")
   end)
 package_end()
 

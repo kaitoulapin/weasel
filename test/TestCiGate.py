@@ -209,7 +209,7 @@ class CiGateTest(unittest.TestCase):
         self.assertNotIn("restore-keys:", block)
         self.assertIn("steps.sdk-dir.outputs.path", block)
         key = re.search(r"(?m)^        key: (.+)$", block)[1]
-        for component in ("weasel-sdk-v2-", "runner.os", "runner.arch", "inputs.sdk-lane",
+        for component in ("weasel-sdk-v3-", "inputs.librime-delivery", "runner.os", "runner.arch", "inputs.sdk-lane",
                           "inputs.librime-revision", "steps.toolchain.outputs.fingerprint", "xmake/packages.lua"):
             self.assertIn(component, key)
         self.assertNotIn("'xmake.lua'", key)

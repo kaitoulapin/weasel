@@ -25,6 +25,24 @@ function resolve_delivery(delivery)
   return checked_revision(remote:match("^(%x+)%s+refs/heads/rabbit%s*$")), "rabbit HEAD"
 end
 
+-- Delivery is independent of the pinned commit: a stable tag and HEAD can
+-- eventually refer to the same snapshot while requiring different features.
+function delivery()
+  local selected = os.getenv("WEASEL_LIBRIME_DELIVERY")
+  if selected and selected ~= "" then
+    assert(selected == "stable" or selected == "nightly", "librime delivery must be stable or nightly")
+    return selected
+  end
+  local requested = os.getenv("WEASEL_LIBRIME_REVISION")
+  -- An explicitly pinned historical revision remains reproducible without
+  -- requiring a feature it may predate. CI always specifies its delivery.
+  return requested and requested ~= "" and "stable" or "nightly"
+end
+
+function messagepack_cache()
+  return delivery() == "nightly" and "y" or "n"
+end
+
 function resolve()
   if revision then return revision end
   local requested = os.getenv("WEASEL_LIBRIME_REVISION")
@@ -32,8 +50,7 @@ function resolve()
     -- The delivery plan passes the already resolved immutable snapshot.
     revision = checked_revision(requested)
   else
-    local delivery = os.getenv("WEASEL_LIBRIME_DELIVERY")
-    revision = resolve_delivery((delivery and delivery ~= "") and delivery or "nightly")
+    revision = resolve_delivery(delivery())
   end
   return revision
 end
@@ -46,6 +63,7 @@ function pin(package)
   info.version = pinned
   info.configs = info.configs or {}
   info.configs.source_revision = pinned
+  info.configs.messagepack_cache = messagepack_cache()
 end
 
 function selected_revision(package)
